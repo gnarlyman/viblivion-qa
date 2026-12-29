@@ -29,6 +29,7 @@ from vibqa.play import floorroute, levers, solid
 
 VERSION = 1
 TILE = 64.0
+WIDE = 1 << 20  # more squares than any place is wide
 MARGIN = 300.0  # of the map round the paths and doors of a place
 ROOM = 1500.0  # and so far over and under them
 MOST = 6000.0  # what a way may cost
@@ -49,17 +50,22 @@ class Floors:
         self.nodes, self._rows = nodes, tiles
 
     @cached_property
-    def _tiles(self) -> dict[tuple[int, int], list[tuple[float, int]]]:
-        out: dict[tuple[int, int], list[tuple[float, int]]] = defaultdict(list)
-        for i, j, z, floor in self._rows.tolist():
-            out[int(i), int(j)].append((z, int(floor)))
-        return out
+    def _tiles(self) -> tuple[np.ndarray, np.ndarray]:
+        """The rows in the order of their squares, and the number of the square of each."""
+        square = self._rows[:, 0].astype(np.int64) * WIDE + self._rows[:, 1].astype(np.int64)
+        order = np.argsort(square, kind="stable")
+        return square[order], self._rows[order]
 
     def at(self, p: Any) -> int | None:
         """The floor under this spot, or under what it lies on: a table, a shelf."""
         i, j = (math.floor(v / TILE) for v in p[:2])
-        near = [(max(abs(a), abs(b)), abs(z - p[2]), floor) for a in (-1, 0, 1) for b in (-1, 0, 1)
-                for z, floor in self._tiles.get((i + a, j + b), ()) if -solid.BODY <= z - p[2] <= solid.STEP]
+        squares, rows = self._tiles
+        near = []
+        for a in (-1, 0, 1):  # three squares side by side are numbered one after the other
+            first, last = np.searchsorted(squares, ((i + a) * WIDE + j - 1, (i + a) * WIDE + j + 2))
+            near += [(max(abs(a), abs(int(y) - j)), abs(z - p[2]), int(floor))
+                     for _, y, z, floor in rows[first:last].tolist()
+                     if -solid.BODY <= z - p[2] <= solid.STEP]
         return min(near, default=(0, 0.0, None))[2]
 
 

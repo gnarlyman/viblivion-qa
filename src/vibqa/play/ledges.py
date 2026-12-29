@@ -4,7 +4,7 @@ The way into Miscarcand is such a drop: off a walkway, 356 units down into the l
 to the block that opens the gate above. The path data of the game knows nothing of it, for nobody but the
 player falls on purpose. Here every floor that lies under or beside the paths of another part is looked at
 with the solid things around it (`solid`), and a way that leads over one edge becomes a drop of the path grid.
-It is a way down only, and still the last thing to try: any chain of doors comes first (see floorroute.chain).
+It is a way down only, and still the last thing to try: any chain of doors comes first (see nav.plan).
 Where no edge is on the way, the path data only left out a few steps, and they are joined.
 """
 

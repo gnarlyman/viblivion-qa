@@ -58,16 +58,3 @@ def test_survey_distinguishes_the_gate_from_the_destination(session, query, onwa
 def test_unknown_distance_does_not_get_an_estimate(session, query):
     (row,) = vision.compact(vision.survey(session, query))
     assert row.keys().isdisjoint({"estimated_walk", "walk_after_gate", "route_distance_units"})
-
-
-def test_gate_refinement_keeps_the_walk_inside_the_final_door(session, monkeypatch):
-    session.nav = SimpleNamespace(for_world=lambda space: space)
-
-    def detour_from_first_gate(space, start, end, avoid, *, off_factor):
-        return [[8000, 8000, 0], [8500, 8000, 0]] if space == 60 and start[0] == 8000 else []
-
-    monkeypatch.setattr(vision.skills, "_route", detour_from_first_gate)
-    row = vision.compact(vision.survey(session, "Mint"))[0]
-    assert row["via_ref"] == "0000000E" and row["dist"] == 4000
-    assert row["doors"] == 2
-    assert row["walk_after_gate"] == 520 and row["estimated_walk"] == 4520

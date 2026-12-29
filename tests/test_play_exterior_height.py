@@ -26,8 +26,8 @@ def test_exterior_route_accepts_a_goal_without_height():
 
 def test_survey_prefers_gate_with_path_to_elevated_destination():
     start, city_climb, high_gate = (0, 0, 0), (0, 1200, 200), (2400, 0, 400)
-    low_landing, wrong_level = (300, 0, 0), (900, 0, 0)
-    high_landing, road, destination = (3000, 0, 400), (3000, 4000, 500), (1000, 0, 500)
+    low_landing, wrong_level = (-3000, 0, 0), (-2400, 0, 0)
+    high_landing, road, destination = (3000, 0, 400), (3000, 1000, 500), (1000, 0, 500)
     city = navgrid.NavGrid([start, city_climb, high_gate], [[1], [0, 2], [1]])
     outside = navgrid.NavGrid(
         [low_landing, wrong_level, high_landing, road, destination],

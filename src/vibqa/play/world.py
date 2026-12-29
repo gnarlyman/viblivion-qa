@@ -25,11 +25,12 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from vibqa.compare.ess_diff import SKILL_NAMES
 from vibqa.play import advancement, commerce, hazards, magic, pits, plates, zones
 from vibqa.play import esm_names as E
-from vibqa.play.nav import NoWay
+from vibqa.play.nav import NoWay, Way
 from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
 
 if TYPE_CHECKING:
     from vibqa.play.nav.outside import Island
+    from vibqa.play.nav.plan import Atlas, Reach
 
 _VERSION = 38
 _CELL_SIZE = 4096
@@ -83,10 +84,9 @@ class _Placement(NamedTuple):
 
 
 _CROSSED, _BEFORE = 500.0, 250.0  # units from a door: too far to use it, and near enough
-_SPREADS = 12  # searches through the doors kept open, each from one spot
 _AT_DRAWN = 400.0  # units: she stands so near to a door she goes through or comes out of
+_SPARE = 6  # more results are measured than asked for: the straight line may have misled
 _IN_THE_AIR, _UNDER_IT = 500.0, 800.0  # units above the land and the paths, and units round about
-_DROP = 5000.0  # what a way costs that ends in a fall from a balcony: only when there is no other
 
 
 class _Record(NamedTuple):
@@ -103,16 +103,6 @@ class _Record(NamedTuple):
     leads: Sequence[int] = ()  # of a door that leads to one of these cells or lands: the game draws one
     opens_to: int | None = None  # of a door that is `later`: the one behind it
     stand: tuple[float, ...] | None = None  # where to use it, when nobody comes out there
-
-
-class _Arrival(NamedTuple):
-    transitions: int
-    first: _Record
-    landing: _Record
-    walk: float
-    second_ref: int = 0
-    walk_to_second: float = 0
-    by_lot: bool = False  # only through a door that leads wherever the lot falls, or may not be there yet
 
 
 # The arms of road signs (`CitySigns*` activators) carry the bare name of a city, and one is spelt "SkinGrad".
@@ -326,8 +316,15 @@ class World:
         for ways in incoming.values():
             for door, landing in ways:
                 self._incoming[self._place(landing)].append((door, landing))
-        self.__dict__.pop("_sides", None)
-        self.__dict__.pop("_spreads", None)
+        for made in ("_sides", "planes", "atlas"):
+            self.__dict__.pop(made, None)
+
+    @cached_property
+    def atlas(self) -> Atlas:
+        """Whoever asks for a way to anywhere asks this one."""
+        from vibqa.play.nav.plan import Atlas
+
+        return Atlas(self)
 
     def _leads(self, room: Space, outside: Space, without: frozenset[int]) -> bool:
         """Whether one comes from this room to that land through rooms alone, and by none of those doors."""
@@ -361,12 +358,6 @@ class World:
                     out.add(r.ref)
         self._hangs = frozenset(out)
 
-    def drop_beyond(self, door: _Record) -> float | None:
-        """What this door costs, on either side of it, for the drop from it to the ground. None when nobody
-        gets down from there."""
-        space = self._on_island.get(door.ref) or self._on_island.get(door.link)
-        return 0.0 if space is None else _DROP if self._islands[space].down else None
-
     def no_walk(self, ref: Any, cell_id: Any, pos: Sequence[float] | None,
                 at: Sequence[float] | None = None) -> NoWay | None:
         """Why no walk under the open sky leads from here to this door or thing: only doors lead up to an
@@ -384,9 +375,9 @@ class World:
             return None
         if there == here or there not in self._islands and self._islands[here].down:
             return None
-        way = self._way(cell, list(pos), frozenset(), lambda space: space == there)
+        way = self.atlas.reach(cell, pos).to((there, None), at)
         return NoWay("onto_island" if there in self._islands else "off_island", round(at[2] - pos[2]),
-                     fmt_id(way[0].ref) if way else None)
+                     fmt_id(way.steps[0][0].ref) if way and way.steps and not way.unsure else None)
 
     def hangs(self, ref: Any) -> bool:
         return parse_hex_id(ref) in self._hangs
@@ -491,10 +482,20 @@ class World:
 
     def plane(self, cell: int | None) -> int | None:
         """The land of Oblivion this cell is a part of, if it is one."""
-        land, home = self._cells[cell].world if cell in self._cells else None, (True, _OPEN_WORLDSPACE)
-        if land is None or home not in self._sides:
-            return None
-        return land if self._sides.get((True, land), self._sides[home]) != self._sides[home] else None
+        land = self._cells[cell].world if cell in self._cells else None
+        return land if land in self.planes else None
+
+    @cached_property
+    def planes(self) -> frozenset[int]:
+        """The lands of Oblivion."""
+        home = self._sides.get((True, _OPEN_WORLDSPACE))
+        return frozenset(space[1] for space, side in self._sides.items() if space[0] and side != home
+                         ) if home is not None else frozenset()
+
+    def elsewhere(self, door: _Record, dest: Space) -> bool:
+        """Whether that door leads to another plane than the one she came by."""
+        return bool(self.came_by and door.leads and dest[0] and dest[1] not in (
+            self.came_by, _OPEN_WORLDSPACE))
 
     def person(self, ref: int) -> tuple[str, str] | None:
         """(name, town) of somebody the master file has placed."""
@@ -762,12 +763,12 @@ class World:
 
     def way_out(self, cell_id: str, pos: list[float], shut: set[str] | dict[str, Any] = frozenset()
                 ) -> str | None:
-        """The first door on the way with the fewest doors from a building or cave to the open air."""
+        """The first door on the best way from a building or cave to the open air."""
         cell = parse_hex_id(cell_id)
         if cell not in self._cells or self._space(cell)[0]:
             return None
-        way = self._way(cell, pos, shut, self._open_air)
-        return fmt_id(way[0].ref) if way else None
+        way = self._out(cell, pos, shut, self._open_air)
+        return fmt_id(way.steps[0][0].ref) if way else None
 
     def open_land(self, cell_id: str, pos: list[float], shut: set[str] | dict[str, Any] = frozenset()
                   ) -> tuple[str, str, Point] | None:
@@ -775,31 +776,18 @@ class World:
         place where she comes out."""
         cell, land = parse_hex_id(cell_id), (True, _OPEN_WORLDSPACE)
         if cell not in self._cells or self._at(cell, pos) == land or not (
-                way := self._way(cell, pos, shut, lambda space: space == land)):
+                way := self._out(cell, pos, shut, lambda space: space == land)):
             return None
-        out = self._by_ref[way[1].link]
-        return (fmt_id(way[0].ref), fmt_id(out.cell), out.pos) if out.pos else None
+        out = self._by_ref[way.out]
+        return (fmt_id(way.steps[0][0].ref), fmt_id(out.cell), out.pos) if out.pos else None
 
-    def _way(self, cell: int, pos: list[float], shut: set[str] | dict[str, Any],
-             there: Callable[[Space], bool]) -> tuple[_Record, _Record] | None:
-        """The first and the last door on the way with the fewest doors to a space that is `there`."""
-        reached: dict[Space, _Record | None] = {self._at(cell, pos): None}
-        frontier = list(reached)
-        while frontier:
-            found = sorted(
-                ((self._distance(pos, first or door), (first or door).ref, dest, first or door, door)
-                 for space in frontier for dest, door in self._edges.get(space, ())
-                 for first in (reached[space],)
-                 if door.link and dest not in reached and fmt_id(door.ref) not in shut),
-                key=lambda row: row[:2])
-            if out := next(((first, last) for _, _, dest, first, last in found if there(dest)), None):
-                return out
-            frontier = []
-            for _, _, dest, first, _ in found:
-                if dest not in reached:
-                    reached[dest] = first
-                    frontier.append(dest)
-        return None
+    def _out(self, cell: int, pos: Sequence[float], shut: Iterable[Any],
+             there: Callable[[Space], bool]) -> Way | None:
+        """The best way to a space that is `there`, by doors that are there now."""
+        off = frozenset(parse_hex_id(ref) for ref in shut)
+        way = self.atlas.reach(cell, pos, self.atlas.can._replace(shut=off)).out(there)
+        return way if way and way.unsure < 2 else None
+
 
     def beside(self, cell: Any, pos: Any, other: Any, reach: float) -> bool:
         """Whether this place outdoors is at most `reach` from another cell of the same land."""
@@ -844,7 +832,7 @@ class World:
         door, at = self._by_ref.get(parse_hex_id(ref)), self.behind(ref)
         if not at or not at[1] or self._space(door.cell)[0] or self._space(at[0])[0]:
             return False
-        return self._way(at[0], list(at[1]), {fmt_id(door.link)}, self._open_air) is None
+        return self._out(at[0], at[1], {fmt_id(door.link)}, self._open_air) is None
 
     def door_link(self, ref: str) -> str | None:
         """The reciprocal door of a same-cell door pair (the Runed Portal 000C529F <-> 000C6C2F in Blood
@@ -1114,33 +1102,6 @@ class World:
         axes = min(len(position), 3)
         return math.dist(position[:axes], record.pos[:axes])
 
-    def _routes(
-        self, cell: int, position: list[float], destinations: set[Space], *, nearest_first: bool = False
-    ) -> dict[Space, list[_Arrival]]:
-        """Keep each landing at minimum door depth. Compare distances only within one space.
-
-        A door drawn by lot counts only for what no other way leads to. rt_shara_39 stood in the tower with
-        the Sigil Stone, and four stones of other towers looked nearer: out through the portal, and in again
-        by the same one (AI-653)."""
-        if not destinations:
-            return {}
-        origin = self._at(cell, position)
-        routes, visited = self._spread_doors(origin, position, destinations, nearest_first, lots=False)
-        rest = destinations - visited
-        if rest and any(space in self._lots for space in visited):
-            by_lot, _ = self._spread_doors(origin, position, rest, nearest_first, lots=True)
-            for space in rest & by_lot.keys():
-                routes[space] = [a._replace(by_lot=True) for a in by_lot[space]]
-        if self._later_ways and (rest := destinations - visited - routes.keys()):
-            later, _ = self._spread_doors(origin, position, rest, nearest_first, lots=True, later=True)
-            for space in rest & later.keys():
-                routes[space] = [a._replace(by_lot=True) for a in later[space]]
-        return routes
-
-    @cached_property
-    def _lots(self) -> frozenset[Space]:
-        return frozenset(self._space(door.cell) for door in self.by_chance)
-
     @cached_property
     def gates(self) -> frozenset[int]:
         """Every Oblivion Gate, on both sides."""
@@ -1154,123 +1115,6 @@ class World:
         gates = [r for rows in self._by_type.get("DOOR", {}).values() for r in rows
                  if "oblivion gate" in r.name.casefold() and r.pos and math.dist(r.pos, pos[:3]) <= AT_GATE]
         return min(gates, key=lambda r: math.dist(r.pos, pos[:3])).ref if gates else None
-
-    def _landing(self, door: _Record) -> _Record:
-        """Where she stands behind that door. The gate back from a plane is one record for all of them, and
-        linked to a gate near Cheydinhal. rt_shara_56 went in at Skingrad, and the nearest smith was in
-        Cheydinhal (AI-729)."""
-        back = door.leads and _OPEN_WORLDSPACE in door.leads and self._by_ref.get(self.gate_in)
-        return back or self._by_ref[door.link]
-
-    def _drawn_elsewhere(self, door: _Record, dest: Space) -> bool:
-        """Whether that door leads to another plane than the one she came by."""
-        return bool(self.came_by and door.leads and dest[0] and dest[1] not in (
-            self.came_by, _OPEN_WORLDSPACE))
-
-    def _spread_doors(
-        self, origin: Space, position: list[float], destinations: set[Space], nearest_first: bool, *,
-        lots: bool, later: bool = False,
-    ) -> tuple[dict[Space, list[_Arrival]], set[Space]]:
-        """From door to door until every destination is reached, or nothing is left.
-
-        The next search from the same spot goes on where this one stopped. The list of goals asked it anew for
-        each quest in the log, and that was a third of the harness's own work (AI-751)."""
-        barred = getattr(self, "barred", frozenset())  # doors behind a gate she found shut (AI-872)
-        spot = (origin, tuple(position), nearest_first, lots, later, self.came_by, self.gate_in, barred,
-                tuple(self.fallen.items()))
-        known = self.__dict__.setdefault("_spreads", {})
-        frontier, visited, routes, depth = known.pop(spot, None) or ({origin}, {origin}, defaultdict(list), 0)
-        while frontier and not destinations.issubset(visited):
-            depth += 1
-            following = set()
-            for space in frontier:
-                for dest, door in (*self._edges.get(space, ()), *(
-                        self._later_ways.get(space, ()) if later else ())):
-                    if dest in visited or door.link is None or door.ref in barred or door.leads and (
-                            not lots or self._drawn_elsewhere(door, dest) or not self.may_lead(door)):
-                        continue
-                    if space == origin:
-                        cost, first = self._distance(position, door), door
-                        second_ref, walk_to_second = 0, 0.0
-                    else:
-                        # One best approach per outgoing door bounds the search even
-                        # when several gates lead into the same city.
-                        cost, first, second_ref, walk_to_second = min(
-                            (
-                                a.walk if nearest_first
-                                else a.walk + self._distance(a.landing.pos or (), door),
-                                a.first, a.second_ref, a.walk_to_second,
-                            )
-                            for a in routes[space]
-                        )
-                        if depth == 2:
-                            second_ref, walk_to_second = door.ref, cost
-                    routes[dest].append(_Arrival(
-                        depth, first, self._landing(door), cost, second_ref, walk_to_second,
-                    ))
-                    following.add(dest)
-            frontier = following
-            visited.update(frontier)
-        known[spot] = frontier, visited, routes, depth
-        if len(known) > _SPREADS:
-            known.pop(next(iter(known)), None)  # the one not asked for the longest
-        return dict(routes), visited
-
-    def parallel_gates(self, ref: str) -> list[tuple[dict, dict]]:
-        """All reciprocal passages between the same two exterior worldspaces."""
-        door = self._by_ref.get(parse_hex_id(ref))
-        landing = door and self._by_ref.get(door.link)
-        if not door or not landing or landing.link != door.ref:
-            return []
-        source, dest = self._space(door.cell), self._space(landing.cell)
-        if not source[0] or not dest[0] or source == dest:
-            return []
-        return [
-            (self._describe(gate), self._describe(other))
-            for space, gate in self._edges[source]
-            if space == dest and (other := self._by_ref.get(gate.link)) and other.link == gate.ref
-        ]
-
-    def interior_crossings(self, ref: str, limit: int) -> list[tuple[dict, dict, dict, dict]]:
-        """Reciprocal door pairs that cross one interior and return to the same worldspace."""
-        entrance = self._by_ref.get(parse_hex_id(ref))
-        arrival = entrance and self._by_ref.get(entrance.link)
-        if not entrance or not arrival or arrival.link != entrance.ref:
-            return []
-        exterior, interior = self._space(entrance.cell), self._space(arrival.cell)
-        if not exterior[0] or interior[0] or entrance.approach is None or arrival.approach is None:
-            return []
-        crossings = []
-        for space, exit_door in self._edges[interior]:
-            landing = self._by_ref.get(exit_door.link)
-            if (
-                space == exterior and exit_door.ref != arrival.ref
-                and landing and landing.link == exit_door.ref
-                and exit_door.approach is not None and landing.approach is not None
-            ):
-                crossings.append((
-                    self._describe(entrance), self._describe(arrival),
-                    self._describe(exit_door), self._describe(landing),
-                ))
-                if len(crossings) >= limit:
-                    break
-        return crossings
-
-    def first_door(
-        self, cell_id: str, destination_cell_id: str, position: list[float]
-    ) -> dict[str, Any] | None:
-        """The closest first door on a shortest directed route, where a cell transition is needed."""
-        source, destination = parse_hex_id(cell_id), parse_hex_id(destination_cell_id)
-        if source not in self._cells or destination not in self._cells:
-            return None
-        assert source is not None and destination is not None
-        if self._at(source, position) == self._space(destination):
-            return None
-        target_space = self._space(destination)
-        routes = self._routes(source, position, {target_space}, nearest_first=True).get(target_space)
-        if not routes:
-            return None
-        return self._describe(min(routes, key=lambda a: (a.walk, a.first.ref)).first)
 
     def _typed_matches(
         self, groups: list[dict[int, list[_Record]]], source: int | None, origin: Space | None, limit: int
@@ -1717,58 +1561,42 @@ class World:
         if not matches:
             return []
         spaces = {record.ref: self._place(record) for record in matches}
-        routes = {}
+        reach, nearest = None, {}
         if origin is not None and source is not None:
             local = [record for record in matches if spaces[record.ref] == origin]
             if len(local) >= limit and not details and not first:
                 matches = local
-            else:
-                routes = self._routes(source, position, set(spaces.values()) - {origin})
+            reach = self.atlas.reach(source, position)
+            for space in {spaces[record.ref] for record in matches} - {origin}:
+                if stand := next(reach.stands(space, [math.inf]), None):
+                    nearest[space] = stand
         if reachable_only:
-            reachable = {origin, *routes}
-            matches = [record for record in matches if spaces[record.ref] in reachable]
+            matches = [record for record in matches if spaces[record.ref] in {origin, *nearest}]
 
         def beyond_gate(space: Space) -> bool:
             """rt_shara_08 looked for the Sigil Stone of the tower before her, and the stones of Tamriel
             came first, back through the gate (AI-561)."""
             return self._sides.get(space, space) != self._sides.get(origin, origin)
 
-        def approach(record: _Record) -> tuple[float, _Arrival]:
-            return min(
-                (a.walk + self._distance(a.landing.pos or (), record), a)
-                for a in routes[spaces[record.ref]]
-            )
-
-        def rank(record: _Record) -> tuple:
-            space = spaces[record.ref]
+        def rank(record: _Record, cost: float, doors: int) -> tuple:
+            space, named = spaces[record.ref], (record.name, record.ref)
             if record.ref in self._hangs:
-                return (4, 0, 0, record.name, record.ref)
+                return (4, (), 0, *named)
+            if space != origin and space not in nearest:
+                return (3, (), math.inf, *named)
             # A short walk across a loading door can beat a long trip in the same space.
             if details:
-                if space == origin:
-                    return (0, self._distance(position, record), 0, record.name, record.ref)
-                if routes.get(space):
-                    distance, arrival = approach(record)
-                    return (0, distance, arrival.transitions, record.name, record.ref)
+                return (0, (), cost, doors, *named)
             if space == origin:
-                return (
-                    int(record.cell != source),
-                    0,
-                    self._distance(position, record),
-                    record.name,
-                    record.ref,
-                )
-            if arrivals := routes.get(space):
-                return (2, (beyond_gate(space), arrivals[0].by_lot, arrivals[0].transitions),
-                        approach(record)[0], record.name, record.ref)
-            return (3, math.inf, math.inf, record.name, record.ref)
+                return (int(record.cell != source), (), cost, *named)
+            return (2, (beyond_gate(space), nearest[space].unsure), cost, *named)
 
         # Of things with one name, those beyond a gate are no help while there is one on this side. The Sigil
         # Stone of a siege engine near Bruma led rt_shara_12 out of Oblivion twice (AI-586). Nor are those
         # that only the lot could lead her to, and things without any way.
-        behind = {space for space, ways in routes.items() if ways and (beyond_gate(space) or ways[0].by_lot)}
+        behind = {space for space, stand in nearest.items() if beyond_gate(space) or stand.unsure}
         here = {self._name(r) for r in matches if r.ref not in self._hangs and (
-            (space := spaces[r.ref]) == origin or routes.get(space) and space not in behind)}
+            (space := spaces[r.ref]) == origin or space in nearest and space not in behind)}
 
         there = here | {self._name(r) for r in matches if spaces[r.ref] in behind}
 
@@ -1776,43 +1604,74 @@ class World:
             space = spaces[r.ref]
             if r.ref in first or space == origin:
                 return True
-            if routes.get(space):
+            if space in nearest:
                 return space not in behind or self._name(r) not in here
             return self._name(r) not in there or r.kind in ("NPC_", "CREA", "SPAWN")
 
-        if routes:
+        if reach:
             matches = [r for r in matches if of_use(r)]
+
+        def as_the_bird_flies(record: _Record) -> tuple:
+            """Without a look at the paths and the floors: there may be thousands."""
+            space = spaces[record.ref]
+            if space == origin or space not in nearest:
+                return rank(record, self._distance(position, record), 0)
+            # The map may take her near, but of two places she wants the one that is the shorter walk.
+            cost, doors = min((
+                (stand.walk if details else max(stand.cost, stand.walk)) + self._distance(stand.at, record),
+                stand.long) for stand in reach.arrived[space])
+            return rank(record, cost, doors)
+
         out = []
-        for record in nsmallest(limit, matches, key=lambda r: (r.ref not in first, rank(r))):
+        for record in nsmallest(limit + _SPARE, matches, key=lambda r: (
+                r.ref not in first, as_the_bird_flies(r))):
             hit = {**self._describe(record), **(seen or {}).get(record.ref, {})}
+            space, distance = spaces[record.ref], self._distance(position, record)
+            way = self._way_to(reach, record) if space == origin or space in nearest else None
+            order = as_the_bird_flies(record)
+            if way:
+                if math.isfinite(distance):
+                    far = way.walk if details else max(way.cost, way.walk) if space != origin else distance
+                    order = rank(record, far, len(way.steps))
+                hit.update(self.told(way, math.isfinite(distance)) if way.steps else {})
             if details:
                 hit.update(details[record.ref])
                 if region := self._region(record.cell):
                     hit["region"] = region
-                if spaces[record.ref] == origin:
-                    distance = self._distance(position, record)
-                    if math.isfinite(distance):
-                        hit.update(estimated_walk=round(distance), doors=0)
-            if routes.get(spaces[record.ref]):
-                distance, arrival = approach(record)
-                hit["getting_there"] = self._describe(arrival.first)
-                hit["doors"] = arrival.transitions
-                hit["_by_doors"] = [fmt_id(ref) for ref in (
-                    arrival.first.ref, arrival.second_ref, arrival.landing.link) if ref]
-                if beyond_gate(spaces[record.ref]):
-                    hit["beyond_gate"] = True
-                if math.isfinite(distance):
-                    # The route sums straight-line legs within each space and excludes teleports.
-                    first_leg = self._distance(position, arrival.first)
-                    hit.update(estimated_walk=round(distance), walk_after_gate=round(distance - first_leg))
-                if arrival.second_ref:
-                    onward = self._by_ref[arrival.second_ref]
-                    if onward.link and self._by_ref[onward.link].link == onward.ref:
-                        hit["onward"] = self._describe(onward)
-                        if math.isfinite(distance):
-                            hit["_walk_after_onward"] = max(0.0, distance - arrival.walk_to_second)
-            out.append(hit)
-        return out
+                if way and not way.steps and math.isfinite(distance):
+                    hit.update(estimated_walk=round(way.walk), doors=0)
+            if space in nearest and beyond_gate(space):
+                hit["beyond_gate"] = True
+            out.append(((record.ref not in first, order), hit))
+        out.sort(key=lambda row: row[0])
+        return [hit for _, hit in out[:limit]]
+
+    def _way_to(self, reach: Reach, record: _Record) -> Way | None:
+        """The way to this thing. Any spot of its place will do where its own is not known."""
+        at = record.approach or record.pos
+        if at is None or not all(map(math.isfinite, at[:3])):
+            return reach.to((self._space(record.cell), None), None)
+        return reach.to(self.atlas.place(record.cell, at), at)
+
+    def told(self, way: Way, known: bool = True) -> dict[str, Any]:
+        """The way in the words of a search result: the first door, and how far it is if the place is `known`.
+        """
+        steps = [rec for rec, _ in way.steps]
+        doors = [rec for rec in steps if rec.link is not None]
+        return {
+            "getting_there": self.step(steps[0]), "doors": len(doors),
+            "door_chain": [fmt_id(rec.ref) for rec in self.atlas.certain(way)],
+            "_by_doors": [fmt_id(ref) for rec in doors for ref in (rec.ref, rec.link)],
+            **({"estimated_walk": round(way.walk), "walk_after_gate": round(way.walk - way.first)}
+               if known else {})}
+
+    def step(self, rec: Any) -> dict[str, Any]:
+        """A step of a way: a door, or the switch of a great gate or of a floor that falls."""
+        if isinstance(rec, _Record):
+            return self._describe(rec)
+        name = self._cell_name(rec.cell) if rec.cell in self._cells else ""
+        return {"ref": fmt_id(rec.ref), "type": "ACTI", "name": rec.name, "cell": fmt_id(rec.cell),
+                "pos": list(rec.pos), "static": True, **({"cell_name": name} if name else {})}
 
 
 def _records(

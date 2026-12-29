@@ -9,6 +9,7 @@ from test_play_onward import world as at
 
 from vibqa.play import floorroute, levers, navgrid, onward, vision
 from vibqa.play import world as W
+from vibqa.play.nav import ask
 
 TAMRIEL, PLANE = 0x3C, 0x99
 FIELD, YARD, TOWER, KEEP = 0x01, 0x10, 0x20, 0x30
@@ -57,10 +58,8 @@ def _session(cell=YARD, pos=WEST, walls=(WALL,), **more):
 
 
 def _way(session, goal_cell=KEEP, goal=STONE):
-    cell = int(session.cur["cell_id"], 16)
-    steps = floorroute.chain(session.nav, session.world, cell, session.cur["pos"], goal_cell, goal, PLANE,
-                             opened=levers.stand_open(session))
-    return steps and [int(step["ref"], 16) for step in steps]
+    way = ask.way(session, session.cur, goal_cell, goal)
+    return [int(step["ref"], 16) for step in ask.steps(session, way, session.cur["pos"])]
 
 
 def test_the_way_through_a_shut_gate_begins_at_its_switch():
@@ -113,10 +112,10 @@ def test_what_she_looks_for_leads_to_the_switch_first():
     assert (leg["ref"], leg["type"], leg["name"], leg["cell_name"]) == (
         CONTROL.ref, "ACTI", "Gate Control", "Tsunami") and hit["can_approach"]
     assert [int(ref, 16) for ref in hit["door_chain"]] == [0xA0A, TOWER_DOOR + 1, KEEP_DOOR]
-    assert floorroute.pending(s, s.cur)[0] == {
+    assert ask.pending(s, s.cur)[0] == {
         "ref": CONTROL.ref, "leads_to": "nowhere: it opens the War Gate"}
     levers.observe(s, {"mode": 1, "target": {"ref": f"0x{CONTROL.ref}"}}, "key_down 0x39")
-    assert floorroute.pending(s, s.cur)[0]["ref"] == f"{TOWER_DOOR + 1:08X}"
+    assert ask.pending(s, s.cur)[0]["ref"] == f"{TOWER_DOOR + 1:08X}"
 
 
 @pytest.mark.parametrize("near", [True, False])

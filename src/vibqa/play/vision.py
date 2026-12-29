@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import itertools
 import math
 import re
 from collections.abc import Callable, Container, Iterable
 from typing import Any
 
 from vibqa.play import (
-    floorroute,
     hazards,
     hearsay,
     lava,
@@ -24,6 +22,7 @@ from vibqa.play import (
     whereabouts,
 )
 from vibqa.play import protocol as P
+from vibqa.play.nav import NoWay, ask
 from vibqa.play.world import is_road_sign, service_info
 
 _LIMIT = 8
@@ -214,305 +213,6 @@ def preview(session: Any, point: list[float]) -> dict[str, Any]:
     }
 
 
-def _choose_exterior_gate(session: Any, hit: dict) -> None:
-    """Refine the first suggested gate with actual paths on both sides of the wall."""
-    world = session.world
-    nav = getattr(session, "nav", None)
-    if not hasattr(nav, "for_world") or not hasattr(world, "parallel_gates"):
-        return
-    gates = world.parallel_gates(hit["getting_there"]["ref"])
-    if not 2 <= len(gates) <= _LIMIT:
-        return
-    origin = session.cur["pos"]
-    onward = hit.get("onward") or hit
-    dest = onward.get("approach") or onward.get("pos")
-    if not dest or not world.same_space(gates[0][1]["cell"], onward["cell"]):
-        return
-    # When the next destination is a second door, keep the walk from its landing to the target.
-    final_leg = hit.get("_walk_after_onward", 0)
-    if onward is not hit and "_walk_after_onward" not in hit:
-        return
-    city = skills.nav_for(session, session.cur)
-    outside = nav.for_world(P.parse_hex_id(gates[0][1]["worldspace"]))
-    if not city or not outside:
-        return
-
-    def walk(grid, start, end):
-        start, end = start[:3], end[:3]  # A door approach can include a fourth heading value.
-        anchored = getattr(grid, "anchored_route", None)
-        path = anchored(start, end, off_factor=skills.OFF_GRID_LAND) if anchored else []
-        legs = path or [*skills._route(grid, start, end, [], off_factor=skills.OFF_GRID_LAND), end]
-        points = [start[:3], *legs]
-        return bool(path), sum(math.dist(a, b) for a, b in zip(points, points[1:], strict=False))
-
-    options = []
-    for gate, other in gates:
-        point = gate.get("approach") or gate["pos"]
-        landing = other.get("approach") or other["pos"]
-        # Bound repeated survey work. A distant destination needs a regional
-        # estimate, not a separate cross-country path search per city gate.
-        if not point or not landing or math.dist(landing[:2], dest[:2]) > 24000:
-            return
-        outside_connected, outside_walk = walk(outside, landing, dest)
-        city_connected, city_walk = walk(city, origin, point)
-        remaining = outside_walk + final_leg
-        # No city anchor at a shop exit need not invalidate a known bridge beyond a gate.
-        options.append((
-            not outside_connected, not city_connected if outside_connected else False,
-            city_walk + remaining, gate["ref"], gate, remaining,
-        ))
-    _, _, total, _, hit["getting_there"], remaining = min(options)
-    hit["estimated_walk"] = round(total)
-    hit["walk_after_gate"] = round(remaining)
-    hit["_gate_estimate"] = total - final_leg, remaining - final_leg
-
-
-def _path_length(start, path) -> float:
-    return sum(math.dist(a, b) for a, b in zip([start, *path], path, strict=False))
-
-
-def _crossing_estimate(hit: dict, total: float, remaining: float) -> None:
-    """Share the part up to a common junction, excluding this result's own final walk."""
-    if hit.get("onward") and "_walk_after_onward" not in hit:
-        hit.pop("_gate_estimate", None)
-        return
-    final = hit.get("_walk_after_onward", 0)
-    hit["_gate_estimate"] = total - final, remaining - final
-
-
-_STAYS = ("DOOR", "CONT", "ACTI", "FURN", "FLOR")
-_SWIMS = 100.0  # so deep she swims
-
-
-def _water_between(session: Any, start: Any, goal: Any) -> bool:
-    """Whether the straight way in the open leads through water in which she swims."""
-    land, world, cell = getattr(session, "ground", None), session.world, session.cur.get("cell_id")
-    top = world.water(cell) if hasattr(world, "water") else None
-    if top is None or not hasattr(land, "height") or not hasattr(world, "worldspace"):
-        return False
-    space, far = P.parse_hex_id(world.worldspace(cell)), math.dist(start[:2], goal[:2])
-    steps = max(1, math.ceil(far / 200.0))
-    floors = (land.height(space, *(start[k] + (goal[k] - start[k]) * n / steps for k in (0, 1)))
-              for n in range(1, steps))
-    return any(floor is not None and floor < top - _SWIMS for floor in floors)
-
-
-def _crossings_near(world: Any, cell: Any, origin: list[float], locked: Any) -> list:
-    """The ways through a building or cave that begin within a walk of here, the nearest doors first.
-    batch1_knight_059 swam Lake Rumare to a cliff, and the cave under it was 3,200 units back (AI-852)."""
-    doors = sorted((math.dist(origin, door.approach[:3]), door.ref)
-                   for _, door in world._edges.get(world._at(P.parse_hex_id(cell), origin), ())
-                   if door.approach and P.fmt_id(door.ref) != locked)
-    ways = (world.interior_crossings(P.fmt_id(ref), limit=2) for far, ref in doors if far <= ON_FOOT)
-    return list(itertools.islice(itertools.chain.from_iterable(ways), 3))
-
-
-def _interior_detour(session: Any, hit: dict, query: str) -> None:
-    """Use a nearby door when an interior has a verified way around an exterior obstruction."""
-    # Only for what stays where it is. The game lists the chests of the cells around her too, at 11,000 units,
-    # and a chest it lists is not `static` here (AI-852).
-    if not hit.get("name") or not hasattr(session.world, "interior_crossings") or (
-        not hit.get("static") and hit.get("type") not in _STAYS
-    ):
-        return
-    obs, world = session.cur, session.world
-    cell, origin = obs["cell_id"], obs["pos"][:3]
-    grid = skills.nav_for(session, obs)
-    if not hasattr(grid, "anchored_route"):
-        return
-
-    locked = skills.locked_target(obs)
-    identity = hit.get("ref") or hit.get("_provider_ref") or query.strip().casefold()
-    destination = (identity, hit["name"], None if hit.get("ref") else hit.get("cell"))
-    previous = getattr(session, "survey", None)
-    saved = previous[0].get("_interior_detour") if previous else None
-    if P.is_interior(obs):
-        # A side lookup can replace the survey while we're still crossing a building.
-        # Keep only the last confirmed crossing for this visit and this destination.
-        if not saved:
-            saved = getattr(session, "crossing", None)
-        if not saved or not world.same_space(cell, saved["exit"]["cell"]):
-            return
-        exit_door = saved["exit"]
-        if exit_door["ref"] == locked or exit_door["ref"] in access_warnings(session, obs):
-            session.crossing = None
-            return
-        # After entering, the next shared door can differ from the junction outside.
-        # Measure the common portion here before allowing a more specific query.
-        junction = (hit.get("onward") or {}).get("ref")
-        final = hit.get("_walk_after_onward")
-        if saved["destination"] == destination:
-            remaining = saved["remaining"]
-        elif junction and junction == saved.get("junction") and final is not None:
-            remaining = saved["common_walk"] + final
-        else:
-            return
-        if junction and final is not None and 0 <= final <= remaining:
-            saved = dict(saved, junction=junction, common_walk=remaining - final)
-        point = exit_door["approach"][:3]
-        walk = grid.anchored_route(origin, point, off_factor=skills.OFF_GRID_LAND)
-        distance = _path_length(origin, walk) if walk else math.dist(origin, point)
-        session.crossing = saved
-        _crossing_estimate(hit, distance + remaining, remaining)
-        hit.update(getting_there=exit_door, estimated_walk=round(distance + remaining),
-                   walk_after_gate=round(remaining), _interior_detour=saved)
-        return
-
-    leg = hit.get("getting_there") or hit
-    point = leg.get("approach") or leg.get("pos")
-    if (
-        not point or (leg.get("static") and not leg.get("cell"))
-        or (leg.get("cell") and not world.same_space(cell, leg["cell"]))
-        or not hasattr(getattr(session, "nav", None), "for_cell")
-    ):
-        return
-    if leg["type"] == "DOOR" and not leg.get("approach"):
-        point = skills.door_approach(session, leg.get("ref")) or point
-    point = point[:3]
-    distance = math.dist(origin, point)
-    if not skills.ARRIVE_DIST < distance <= 24000:
-        return
-    # Check live doors in reach before spending the budget on path searches.
-    doors = [
-        door["ref"] for door in P.nearby_raw(obs)
-        if door["type"] == "DOOR" and door["dist"] <= skills.PICK_DIST and door["ref"] != locked
-    ][:3]
-    crossings = [
-        crossing for ref in doors for crossing in world.interior_crossings(ref, limit=2)
-        if math.dist(origin, crossing[0]["approach"][:3]) <= skills.ARRIVE_DIST
-    ]
-    if not crossings and _water_between(session, origin, point):
-        crossings = _crossings_near(world, cell, origin, locked)
-    if not crossings or grid.anchored_route(origin, point, off_factor=skills.OFF_GRID_LAND):
-        return
-
-    options = []
-    warned = access_warnings(session, obs) if crossings else {}
-    for entrance, arrival, exit_door, landing in crossings:
-        if entrance["ref"] in warned or exit_door["ref"] in warned:
-            continue
-        to_door = math.dist(origin, entrance["approach"][:3])
-        if to_door > skills.ARRIVE_DIST:
-            way = grid.anchored_route(origin, entrance["approach"][:3], off_factor=skills.OFF_GRID_LAND)
-            if not way:
-                continue
-            to_door = _path_length(origin, way)
-        interior = session.nav.for_cell(P.parse_hex_id(arrival["cell"]))
-        if not interior:
-            continue
-        inside_start, inside_goal = arrival["approach"][:3], exit_door["approach"][:3]
-        inside = interior.anchored_route(inside_start, inside_goal, off_factor=skills.OFF_GRID_LAND)
-        if not inside:
-            continue
-        outside_start = landing["approach"][:3]
-        if math.dist(outside_start, point) > 24000:
-            continue
-        outside = grid.anchored_route(outside_start, point, off_factor=skills.OFF_GRID_LAND)
-        if not outside:
-            continue
-        remaining = _path_length(outside_start, outside) + hit.get("walk_after_gate", 0)
-        through_interior = _path_length(inside_start, inside) + remaining
-        total = to_door + through_interior
-        options.append((
-            total, entrance["ref"], exit_door["ref"], entrance, exit_door, through_interior, remaining,
-        ))
-    if options:
-        total, _, _, entrance, exit_door, through_interior, remaining = min(options)
-        _crossing_estimate(hit, total, through_interior)
-        hit.update(
-            getting_there=entrance, estimated_walk=round(total), walk_after_gate=round(through_interior),
-            doors=hit.get("doors", 0) + 2,
-            _interior_detour={"destination": destination, "exit": exit_door, "remaining": remaining},
-        )
-
-
-def _floor_route(
-    session: Any, obs: dict[str, Any], cell: str, hit: dict[str, Any], *, remember: bool
-) -> None:
-    """Route through the interior's floors: the cell-level door search does not know which pathgrid part
-    each door stands on (sig_p11: from the Corridors of Dark Salvation it never offered 00085FA4, the one
-    door back into the upper Blood Feast)."""
-    world = session.world
-    here = P.parse_hex_id(cell)
-    goal_cell = P.parse_hex_id(str(hit.get("cell") or ""))
-    if goal_cell is None and not hit.get("static"):
-        goal_cell = here  # a thing in sight names no cell
-    rec = world._by_ref.get(P.parse_hex_id(hit.get("ref"))) if hit.get("ref") else None
-    goal = (floorroute._front(rec) if rec and rec.approach is not None else None) or hit.get("pos")
-    if goal_cell is None or here is None or not goal or not obs.get("pos"):
-        return
-    room = hit.get("type") == "CELL"  # its place on the map is one of its doors, and any other will do
-    nav, plane = getattr(session, "nav", None), _came_by_plane(session)
-    # From a cave behind a gate any door to the Wastes looked like the way home, the one she came by first.
-    # Urzara went through the same pairs of doors for 190 decisions (AI-864).
-    gate = world.gate_out(here, goal_cell, plane) if hasattr(world, "gate_out") else None
-    if gate is not None:
-        goal_cell, goal, room = gate.cell, floorroute._front(gate), False
-    steps = floorroute.chain(
-        nav, world, here, obs["pos"], goal_cell, None if room else goal, plane, levers.doors_off(session),
-        levers.drops(session).values(), levers.stand_open(session))
-    home = gate is not None or hasattr(world, "leads_home") and rec is not None and world.leads_home(rec)
-    if steps is None and (home or hit.get("getting_there")) and hasattr(world, "behind_gate") and (
-            world.behind_gate(cell) and world.behind_gate(P.fmt_id(goal_cell))) and (
-            floorroute.no_way(nav, world, here, obs["pos"], goal_cell, goal)):
-        hit["no_way"] = NO_WAY_BACK if home else NO_WAY
-        return
-    if steps is None and hit.get("getting_there") and not hit.get("_interior_detour"):  # confirmed already
-        steps = _outward(session, obs, hit, goal_cell, goal)
-    if not steps:
-        return
-    door = world._by_ref.get(P.parse_hex_id(steps[0]["ref"]))
-    first = world._describe(door) if door else floorroute.worked(session, steps[0]["ref"])
-    if first is None:
-        return
-    hit["getting_there"] = first
-    hit["door_chain"] = [s["ref"] for s in steps]
-    if not remember:
-        return
-    session._floor_route = {"steps": steps, "at": 0, "goal": floorroute.stand(
-        session.nav, world, goal_cell, None if room else goal)}
-
-
-def cut_off_from_home(session: Any, obs: dict[str, Any]) -> bool:
-    """Whether she is behind an Oblivion Gate and no way back to it is known."""
-    world, nav, pos = getattr(session, "world", None), getattr(session, "nav", None), obs.get("pos")
-    if nav is None or not pos or not hasattr(world, "gate_of") or not world.behind_gate(obs.get("cell_id")):
-        return False
-    here, plane = P.parse_hex_id(obs["cell_id"]), _came_by_plane(session)
-    gate = world.gate_of(plane)
-    if gate is None or (at := floorroute._front(gate)) is None:
-        return False
-    spot = floorroute.stand(nav, world, here, pos)
-    shut, opened = levers.doors_off(session), levers.stand_open(session)
-    key = spot, tuple(world.fallen.items()), opened, *sorted(shut)
-    known = session.__dict__.setdefault("_cut_off_home", {})
-    if spot[1] is None:  # in the air, or off the paths: as it was in this place
-        return known.get(spot[0], False)
-    if key not in known:
-        known[key] = floorroute.chain(
-            nav, world, here, pos, gate.cell, at, plane, shut, levers.drops(session).values(), opened
-        ) is None and floorroute.no_way(nav, world, here, pos, gate.cell, at)
-    known[spot[0]] = known[key]
-    return known[key]
-
-
-def _came_by_plane(session: Any) -> int | None:
-    """The plane of Oblivion she was in last: its caves and towers lead back to it."""
-    world = getattr(session, "world", None)
-    if world is None:
-        return None
-    plane = getattr(world, "plane", lambda _: None)
-    lands = (plane(P.parse_hex_id(cell)) for cell in reversed(getattr(session, "area_history", None) or ()))
-    session._plane = next((land for land in lands if land is not None), getattr(session, "_plane", None))
-    if hasattr(world, "came_by"):
-        world.came_by = session._plane
-        state = getattr(session, "_stash", None) or {}
-        world.gate_in = state.get("gate_in")
-        lots = state.get("lots", {})
-        world.fallen = {P.parse_hex_id(door): P.parse_hex_id(to) for door, to in lots.items()}
-    return session._plane
-
-
 def went_in(session: Any, before: dict[str, Any], after: dict[str, Any]) -> None:
     """Remember the gate by which she goes into Oblivion, and where the doors in there lead that are drawn by
     lot, also for the next session."""
@@ -528,10 +228,7 @@ def went_in(session: Any, before: dict[str, Any], after: dict[str, Any]) -> None
                                                    after["pos"])):
         door, to = map(P.fmt_id, pair)
         state["lots"] = {**state.get("lots", {}), door: to, to: door}
-    _came_by_plane(session)
-
-
-ON_FOOT = 6000.0  # so much of the ground outside counts. For anything farther she takes the map
+    ask.came_by(session)
 
 
 def no_go(session: Any, obs: dict[str, Any]) -> set[str]:
@@ -541,163 +238,56 @@ def no_go(session: Any, obs: dict[str, Any]) -> set[str]:
             *levers.doors_off(session)}
 
 
-def ways_out(session: Any, obs: dict[str, Any]) -> list[tuple[float, list[dict[str, Any]], Any]]:
-    nav, world = getattr(session, "nav", None), getattr(session, "world", None)
-    if nav is None or not hasattr(world, "_cells") or not obs.get("pos"):
-        return []
-    cell = P.parse_hex_id(obs.get("cell_id"))
-    return floorroute.ways_out(nav, world, cell, obs["pos"], no_go(session, obs))
+def way_out(session: Any, obs: dict[str, Any]) -> str | None:
+    """The first door on the best way from here to the open air."""
+    ask.atlas(session, obs)
+    world = getattr(session, "world", None)
+    if not hasattr(world, "way_out") or not obs.get("pos"):
+        return None
+    return world.way_out(obs["cell_id"], obs["pos"], no_go(session, obs))
 
 
-def _leads_in(session: Any, door: Any, goal_cell: int, goal: Any) -> bool:
-    """Whether one gets to the goal behind this door of the open air. rt_life_25 went out of Miscarcand and in
-    again by the same door, five times: from one place to the next there are doors, but not from where she
-    comes in (AI-661)."""
-    nav, world = session.nav, session.world
-    inside = world._by_ref.get(door.link)
-    if inside is None or world._cells[inside.cell].world is not None:
-        return True
-    at = floorroute.landing(inside)
-    here, there = floorroute.stand(nav, world, inside.cell, at), floorroute.stand(nav, world, goal_cell, goal)
-    if here[1] is None or there[1] is None or here == there:
-        return True  # no paths to judge by, or she is there
-    shut = levers.doors_off(session) if inside.cell == P.parse_hex_id(session.cur.get("cell_id")) else ()
-    return floorroute.chain(nav, world, inside.cell, at, goal_cell, goal, shut=shut) is not None
+def _lay_way(session: Any, obs: dict[str, Any], hit: dict[str, Any], *, remember: bool) -> None:
+    """Say how one gets to this thing: by which doors, or that there is no way."""
+    world, cell = session.world, P.parse_hex_id(str(hit.get("cell") or obs["cell_id"]))
+    at = (hit.get("approach") or hit.get("pos") or ())[:3]
+    # The place of a room on the map is one of its doors, and any other will do.
+    found = ask.way(session, obs, cell, None if hit.get("type") == "CELL" or not at else at)
+    if found is None:
+        return
+    if isinstance(found, NoWay):
+        if world.behind_gate(obs["cell_id"]) and (
+                world.atlas.place(P.parse_hex_id(obs["cell_id"]), obs["pos"])[1] is not None):
+            home = not world.behind_gate(P.fmt_id(cell)) or any(
+                world.leads_home(rec) for rec in [world._by_ref.get(P.parse_hex_id(hit.get("ref")))] if rec)
+            hit["no_way"] = NO_WAY_BACK if home else NO_WAY
+        return
+    for old in ("getting_there", "door_chain", "_by_doors"):
+        hit.pop(old, None)
+    if found.steps:
+        hit.update(world.told(found, bool(at) or hit.get("type") == "CELL"))
+        if remember and ask.apart(session, obs):
+            world.atlas.heading = cell, at or None
+    elif "estimated_walk" in hit or hit.get("type") == "DOOR":
+        hit["route_length"] = round(found.walk)
 
 
-def _cut_off_outside(session: Any, ways: list, space: Any, goal: Any) -> set[int]:
-    """The doors out from which no path leads to the goal, when another door has one and is near it.
-
-    Wellspring Cave has a door on each side of Lake Rumare. The chest is 2,300 units from the far one.
-    batch1_knight_059 went out by the one she stood at, and into the water: of its 11,300 units only `ON_FOOT`
-    counted, and no map leads nearer to that chest than the cave itself (AI-852)."""
-    world, nav = session.world, getattr(session, "nav", None)
-    outside = nav.for_world(space[1]) if space[0] and hasattr(nav, "for_world") else None
-    if not hasattr(outside, "anchored_route"):
-        return set()
-    ends = {door.ref: floorroute.landing(world._by_ref[door.link]) for _, _, door in ways
-            if world._space(world._by_ref[door.link].cell) == space}
-    ends = {ref: at for ref, at in ends.items() if at}
-    near = {ref for ref, at in ends.items() if math.dist(at, goal) <= ON_FOOT}
-    if len(ends) < 2 or not near:
-        return set()
-
-    def path(ref: int) -> float | None:
-        way = outside.anchored_route(list(ends[ref]), list(goal[:3]), off_factor=skills.OFF_GRID_LAND)
-        return _path_length(ends[ref], way) if way else None
-
-    lengths = {ref: path(ref) for ref in list(ends)[:_LIMIT]}
-    if not any(lengths.get(ref) is not None and lengths[ref] <= ON_FOOT for ref in near):
-        return set()
-    return {ref for ref, length in lengths.items() if length is None}
-
-
-BROKEN = "no path is known to it from here, though there is one to another door"
-_BY_IT = 600.0  # units: this near, a path that ends short of the door says nothing
-
-
-def _no_path(session: Any, obs: dict[str, Any], point: Any) -> bool:
-    """Whether no path of this plane of Oblivion leads to a door, when one leads to another door. That one
-    says that she stands on the map at all. Of the recorded walks to such a door one in eight arrived, of
-    those with a path 138 in 163. batch1_good_065 took a broken bridge to a tower, and fell into the lava
-    (AI-854)."""
-    world, nav, pos = getattr(session, "world", None), getattr(session, "nav", None), obs.get("pos")
-    cell = P.parse_hex_id(obs.get("cell_id"))
-    if not pos or not hasattr(nav, "for_world") or not hasattr(world, "_edges") or not world.plane(cell) or (
-            math.dist(pos[:2], point[:2]) <= _BY_IT):
-        return False
-    space = world._space(cell)
-    ground = nav.for_world(space[1])
-    if not hasattr(ground, "anchored_route"):
-        return False
-
-    def path(goal: Any) -> bool:
-        return bool(ground.anchored_route(list(pos[:3]), list(goal[:3]), off_factor=skills.OFF_GRID_LAND))
-
-    return not path(point) and any(
-        path(at) for _, door in world._edges.get(space, ()) if (at := floorroute.landing(door) or door.pos))
-
-
-def _with_a_way_first(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Of several with one name, those she can get to come first. The rest of the list stays as it is."""
+def _best_first(hits: list[dict[str, Any]], indoors: bool = True) -> list[dict[str, Any]]:
+    """Of several with one name, those she can get to come first, and indoors of doors to one place the
+    nearest on foot. The rest of the list stays as it is."""
     out = list(hits)
     alike: dict[Any, list[int]] = {}
     for i, hit in enumerate(hits):
-        alike.setdefault((hit.get("type"), hit.get("name")), []).append(i)
+        alike.setdefault((hit.get("type"), hit.get("name"), hit.get("leads_to")), []).append(i)
+
+    def rank(hit: dict[str, Any]) -> tuple[bool, float]:
+        walk = hit.get("route_length", hit.get("estimated_walk", 0.0))
+        return bool(hit.get("no_way")), walk if indoors and hit.get("type") == "DOOR" else 0.0
+
     for places in alike.values():
-        for i, hit in zip(places, sorted((hits[i] for i in places), key=lambda h: bool(h.get("no_way"))),
-                          strict=True):
+        for i, hit in zip(places, sorted((hits[i] for i in places), key=rank), strict=True):
             out[i] = hit
     return out
-
-
-def _outward(session: Any, obs: dict[str, Any], hit: dict[str, Any], goal_cell: int, goal: Any
-             ) -> list[dict[str, Any]] | None:
-    """The doors out of this building on the best way to a goal beyond the open air (AI-385)."""
-    world, best = session.world, None
-    ways = ways_out(session, obs)
-    if not ways:
-        return None
-    space = world._space(goal_cell)
-    tried: dict[Any, int] = {}
-    no_path = _cut_off_outside(session, ways, space, goal)
-    for cost, steps, door in ways:
-        landing = world._by_ref[door.link]
-        outside = world._space(landing.cell)
-        tried[outside] = tried.get(outside, 0) + 1
-        if tried[outside] > 3 or landing.pos is None:
-            continue
-        rest, more = math.dist(landing.pos, goal), 0
-        if outside != space:
-            routes = [a for a in world._routes(landing.cell, list(landing.pos), {space}).get(space) or ()
-                      if _leads_in(session, a.first, goal_cell, goal)]
-            if not routes:
-                continue
-            rest = min(a.walk + math.dist(a.landing.pos or goal, goal) for a in routes)
-            more = routes[0].transitions
-        far = rest + ON_FOOT if door.ref in no_path else min(rest, ON_FOOT)
-        score = cost + floorroute.DOOR_COST * more + far
-        if best is None or score < best[0]:
-            best = score, steps, cost - floorroute.DOOR_COST * len(steps), rest, more
-    if best is None:
-        return None
-    _, steps, inside, rest, more = best
-    hit.update(doors=len(steps) + more, estimated_walk=round(inside + rest),
-               walk_after_gate=round(max(0.0, inside + rest - steps[0].get("dist", 0))))
-    return steps
-
-
-def _rank_door_routes(session: Any, hits: list[dict[str, Any]]) -> None:
-    """Compare only matching live load doors in an interior path search."""
-    if not P.is_interior(session.cur) or len(hits) < 2 or hits[0]["type"] != "DOOR":
-        return
-    if not hasattr(session.world, "door_destination"):
-        return
-    dest = session.world.door_destination(hits[0]["ref"])
-    if not dest:
-        return
-    slots = []
-    for i, hit in enumerate(hits[:_LIMIT]):
-        if hit["type"] != "DOOR" or hit["name"] != hits[0]["name"]:
-            continue
-        other = session.world.door_destination(hit["ref"])
-        # Different exterior cells can share a single named worldspace.
-        if other and (other == dest or session.world.same_space(dest, other)):
-            slots.append(i)
-    if len(slots) < 2 or not (grid := skills.nav_for(session, session.cur)):
-        return
-    start = session.cur["pos"]
-    for i in slots:
-        hit = hits[i]
-        point = skills.door_approach(session, hit["ref"])
-        if not point:
-            continue
-        path = skills._route(grid, start, point, [], off_factor=skills.OFF_GRID_LAND)
-        if path or abs(start[2] - point[2]) <= skills.TRAVEL_Z_TOL:
-            hit["route_length"] = skills.route_length(start, path, point)
-    ranked = sorted((hits[i] for i in slots), key=lambda h: h.get("route_length", math.inf))
-    for i, hit in zip(slots, ranked, strict=True):
-        hits[i] = hit
 
 
 def remote_item_matches(hits: list[dict]) -> bool:
@@ -1152,36 +742,6 @@ def supply_leads(session: Any, kind: str, *, mapped: bool = False) -> list[dict]
     return hits[:3]
 
 
-def _floor_crossing(session, cell, goal):
-    """A nearby door may join floors that share a cell but no pathgrid edge."""
-    origin = session.cur["pos"]
-    if (
-        not hasattr(session.world, "interior_link")
-        or abs(goal[2] - origin[2]) <= skills.PICK_DIST + skills.EYE_HEIGHT
-    ):
-        return None
-    choices = []
-    for door in P.nearby_raw(session.cur):
-        if door["type"] != "DOOR":
-            continue
-        link = session.world.interior_link(cell, door["ref"])
-        if not link:
-            continue
-        name, start, end = link
-        remaining = math.dist(end[:2], goal[:2])
-        if (
-            abs(start[2] - origin[2]) > skills.TRAVEL_Z_TOL
-            or abs(end[2] - goal[2]) > skills.PICK_DIST
-            or remaining > 3 * skills.PICK_DIST
-        ):
-            continue
-        choices.append((math.dist(start[:2], origin[:2]) + remaining, {
-            "ref": door["ref"], "name": name, "landing_dz": round(end[2] - origin[2]),
-            "remaining_xy": round(remaining),
-        }))
-    return min(choices, key=lambda option: option[0])[1] if choices else None
-
-
 # Portable things a player carries: a "path to Anvil" survey is never after a book titled "Guide to Anvil".
 _ITEM_TYPES = frozenset(
     {"BOOK", "ALCH", "INGR", "MISC", "WEAP", "ARMO", "CLOT", "KEYM", "SGST", "SLGM", "AMMO", "APPA"}
@@ -1216,7 +776,7 @@ def _rephrased(query: str) -> list[str]:
 def survey(session: Any, query: str) -> list[dict[str, Any]]:
     """The search as asked, then plainer. "path to Cloud Top" found nothing in nat_01_zzi and "Cloud Top" is a
     place on the map. "Great Chapel of Stendarr" cost nat_01_zn six searches."""
-    _came_by_plane(session)  # which of the lands a tower's portal can lead to
+    ask.atlas(session, session.cur)
     near = match[1] if (match := _NEAR.search(query)) else ""
     hits = _survey(session, query) or next(
         (hits for other in _rephrased(query) if (hits := _survey(session, other, near))), None) or (
@@ -1227,7 +787,8 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
             for hit in hits]
     # The number is the place in the list. shara_after_027 paid for a room, asked for option 5, and was led to
     # two strangers' doors: the beds had been sorted after they were numbered.
-    return [{**hit, "i": i} for i, hit in enumerate(_with_a_way_first(_beds(session, hits)))]
+    return [{**hit, "i": i} for i, hit in enumerate(
+        _best_first(_beds(session, hits), P.is_interior(session.cur)))]
 
 
 def _in_town(session: Any, query: str, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1499,8 +1060,7 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         # shara_after_013 stood in the Waterworks before two doors to the same sewer. One of them led out.
         # Castle Skingrad has eight doors nearer than the one that does, and rt_shara_52 was not shown it: she
         # looked for it three times and stayed in there (AI-708).
-        if len(hits) > 1 and P.is_interior(obs) and (ways := ways_out(session, obs)):
-            first = ways[0][1][0]["ref"]
+        if len(hits) > 1 and P.is_interior(obs) and (first := way_out(session, obs)):
             hits = [{**hit, "note": "The way outside starts here."} if hit.get("ref") == first else hit
                     for hit in hits]
             hits.sort(key=lambda hit: hit.get("ref") != first)
@@ -1533,7 +1093,6 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
             hits.sort(key=lambda hit: hit.get("dead") is True)
         if path_query:
             hits = [h for h in hits if not _named_item(h, term)]
-            _rank_door_routes(session, hits)
         if world and len(hits) < _LIMIT and term not in ("enemy", "corpse", "loot"):
             live = {obj["ref"] for obj in P.nearby_raw(obs)}
             actors = {h["name"].casefold() for h in hits if "dead" in h}
@@ -1602,33 +1161,8 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         hits = shelves.rows(session, term, hits, _LIMIT)
     results = []
     for i, hit in enumerate(hits[:_LIMIT]):
-        if i == 0:
-            if hit.get("getting_there"):
-                _choose_exterior_gate(session, hit)
-            if hit["type"] != "SCENERY":
-                _interior_detour(session, hit, query)
-        elif i and hit.get("getting_there") and "_gate_estimate" in hits[0]:
-            # Reuse the bounded graph search for other doors and deeper destinations
-            # reached through the same crossing. Keep their individual final walks.
-            first = hits[0]
-            onward = hit.get("onward") or hit
-            if (
-                onward.get("ref") and onward["ref"] == (first.get("onward") or first).get("ref")
-                and (onward is hit or "_walk_after_onward" in hit)
-                and world.same_space(hit["getting_there"]["cell"], first["getting_there"]["cell"])
-            ):
-                total, remaining = first["_gate_estimate"]
-                final_leg = hit.get("_walk_after_onward", 0)
-                if first.get("_interior_detour") and not P.is_interior(obs):
-                    hit["doors"] = hit.get("doors", 0) + 2
-                hit.update(getting_there=first["getting_there"], estimated_walk=round(total + final_leg),
-                           walk_after_gate=round(remaining + final_leg))
-        if (
-            hasattr(world, "_by_ref")
-            and getattr(session, "nav", None) is not None
-            and (hit.get("static") or hit["type"] == "DOOR") and floorroute.apart(session, obs)
-        ):
-            _floor_route(session, obs, cell, hit, remember=i == 0)
+        if hit["type"] != "SCENERY":
+            _lay_way(session, obs, hit, remember=i == 0)
         leg = hit.get("getting_there") or hit
         local = not hit["static"] or leg["cell"] == cell or (world and world.same_space(cell, leg["cell"]))
         point = (
@@ -1651,10 +1185,8 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
             row.update(can_approach=False, shut_off=seal)
         elif row["can_approach"] and lava.sunk(session, obs, point):
             row.update(can_approach=False, no_way=lava.SUNK)
-        elif row["can_approach"] and floorroute.cut_off(session, obs, point):
+        elif row["can_approach"] and ask.cut_off(session, obs, point):
             row["no_way"] = NO_WAY
-        elif row["can_approach"] and leg["type"] == "DOOR" and _no_path(session, obs, point):
-            row["no_way"] = BROKEN
         if leg["type"] == "DOOR":
             if row["can_approach"] and skills.steep_route(session, obs, point[:3]) == []:
                 row["can_approach"] = False
@@ -1671,11 +1203,6 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
                     row["path"] = "Door approach within reach. Check the target."
                 else:
                     row.update(preview(session, point[:3]))
-            if (
-                i == 0 and not hit["static"]
-                and "route_length" not in row and (crossing := _floor_crossing(session, cell, point))
-            ):
-                row["possible_crossing"] = crossing
             row["leg_dist"] = round(math.dist(pos[:2], point[:2]))
             row["leg_bearing"] = round(P.bearing_deg(pos, P.yaw_deg_of(obs) or 0, point))
         results.append(row)
@@ -1734,11 +1261,6 @@ def refresh_survey(session: Any, visible: dict) -> None:
     # Keep this advisory. The driver can take a different route at any point.
     target = visible.get("target") or {}
     step = {"toward": first["name"], "via_ref": gate["ref"]}
-    if first.get("_interior_detour"):
-        step["crossing"] = (
-            "Use the other exit to continue toward the destination." if P.is_interior(session.cur)
-            else "Enter, then use a different exit toward the destination."
-        )
     if "walk_after_gate" in first:
         step.update(
             estimated_walk=first["estimated_walk"],
@@ -1806,7 +1328,6 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "path",
                 "possible_one_way_drops",
                 "possible_detour",
-                "possible_crossing",
                 "floor_change_dz",
                 "there",
                 "shut_off",
@@ -1977,8 +1498,8 @@ def approach(session: Any, hit: dict[str, Any], *, escape: bool = False) -> dict
         return {"outcome": "no_route", "frames": 0, "steps": 0}
     leg = hit.get("getting_there") or hit
     ref = leg.get("ref")
-    if ref and leg["type"] == "DOOR" and not escape and floorroute.apart(session, session.cur) and (
-            chain := floorroute.for_target(session, session.cur, leg)):
+    if ref and leg["type"] == "DOOR" and not escape and (
+            chain := ask.by_doors(session, session.cur, leg)):
         # She has left the floor she looked round on. shara_after_044 fell into a pit, and the door that the
         # survey had named was up above: three walks ended at the wall under it (AI-424).
         return {"outcome": "wrong_floor", "frames": 0, "steps": 0, **chain}

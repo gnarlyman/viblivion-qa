@@ -7,9 +7,10 @@ from types import SimpleNamespace
 import pytest
 from test_play_world import _cell, _group, _placed, _rec, _sub
 
-from vibqa.play import floorroute, foes, levers, navgrid, navguide, skills, tracker, trip
+from vibqa.play import foes, levers, navgrid, navguide, skills, tracker, trip
 from vibqa.play import protocol as P
 from vibqa.play import world as W
+from vibqa.play.nav import ask
 
 # A hall of nine points along x, 200 apart. The gate closes the fifth.
 POINTS = [(200.0 * i, 0.0, 0.0) for i in range(9)]
@@ -458,21 +459,21 @@ BUTTON = levers.Drop(0x4F25E, "Push Button", 1, (1500.0, 0.0, 80.0), (1600.0, 0.
 def test_a_floor_that_falls_is_the_way_to_the_level_below():
     low = [1800.0, 0.0, -600.0]
     hall = _two_levels([BUTTON])
-    assert not floorroute.cut_off(hall, hall.cur, low)
-    out = floorroute.for_target(hall, hall.cur, {"ref": "00011EE3", "pos": low})
+    assert not ask.cut_off(hall, hall.cur, low)
+    out = ask.by_doors(hall, hall.cur, {"ref": "00011EE3", "pos": low})
     assert out["via_ref"] == "0004F25E" and "level below" in out["via_leads_to"]
-    assert floorroute.pending(hall, hall.cur)[0]["ref"] == "0004F25E"
+    assert ask.pending(hall, hall.cur)[0]["ref"] == "0004F25E"
     # And there is no way back up.
     hall.cur["pos"] = low
-    assert floorroute.cut_off(hall, hall.cur, [0.0, 0.0, 0.0])
+    assert ask.cut_off(hall, hall.cur, [0.0, 0.0, 0.0])
 
 
 def test_what_no_way_leads_to_says_so():
     hall = _two_levels()
-    assert floorroute.cut_off(hall, hall.cur, [1800.0, 0.0, -600.0])
-    assert not floorroute.cut_off(hall, hall.cur, [800.0, 0.0, 0.0])  # the same level
-    assert not floorroute.cut_off(hall, hall.cur, [800.0, 0.0, -3000.0])  # no path near it: nobody knows
-    assert not floorroute.cut_off(hall, hall.cur, None)
+    assert ask.cut_off(hall, hall.cur, [1800.0, 0.0, -600.0])
+    assert not ask.cut_off(hall, hall.cur, [800.0, 0.0, 0.0])  # the same level
+    assert not ask.cut_off(hall, hall.cur, [800.0, 0.0, -3000.0])  # no path near it: nobody knows
+    assert not ask.cut_off(hall, hall.cur, None)
 
 
 def _person(base, x, **more):
@@ -745,8 +746,8 @@ def test_the_short_way_out_of_a_ruin_is_no_way_in(tmp_path, plate, round_it, x, 
     assert levers.doors_off(hall) == ({"000000A1"} if shut else set())
     assert bool(levers.barred(hall, GOAL)) == shut
     if shut:
-        way = floorroute.chain(hall.nav, hall.world, 1, hall.cur["pos"], 2, None, shut=levers.doors_off(hall))
-        assert [s["ref"] for s in way or ()] == (["000000A2"] if round_it else [])
+        way = ask.way(hall, hall.cur, 2, None)
+        assert [rec.ref for rec, _ in getattr(way, "steps", ())] == ([0xA2] if round_it else [])
         levers._opened(hall, next(g for g in hall.levers.cells[1] if g.ref == GATE))
         assert not levers.doors_off(hall)
 

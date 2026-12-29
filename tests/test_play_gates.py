@@ -9,8 +9,9 @@ import pytest
 
 from tests.test_play_levers import FAR, GATE, GOAL, NEAR, POINTS, _Hall
 from tests.test_play_solid import _box, _ground
-from vibqa.play import floorroute, ledges, levers, locks, navgrid, reach, skills, solid, trip, vision
+from vibqa.play import floorroute, ledges, levers, locks, navgrid, reach, skills, solid, trip
 from vibqa.play import world as W
+from vibqa.play.nav import NoWay, Way, ask
 
 SECOND = "00000F01"
 
@@ -256,7 +257,7 @@ def test_out_and_in_again_by_the_same_door_is_no_way(gate, leads):
     hall.world = W.World({1: W._Cell("Miscarcand", None, None), 9: W._Cell("", 0x3C, (0, 0))}, {},
                          [front, inside])
     hall.cur["cell_id"] = "0x00000009"
-    assert vision._leads_in(hall, front, 1, GOAL) == leads
+    assert isinstance(ask.way(hall, hall.cur, 1, GOAL), Way if leads else NoWay)
 
 
 # --- Beside a shut gate ---

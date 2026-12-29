@@ -11,7 +11,7 @@ import pytest
 
 from vibqa.play import esm_names, hazards, navgrid, vision, whereabouts, world
 from vibqa.play import protocol as P
-from vibqa.play.nav import NoWay, outside
+from vibqa.play.nav import NoWay, Way, outside
 
 
 def test_a_door_to_rooms_with_no_other_way_out_is_a_dead_end():
@@ -32,12 +32,9 @@ def test_a_door_to_rooms_with_no_other_way_out_is_a_dead_end():
     assert "dead_end" not in vision.door_context(ship, [], "0000000A") and not ship.dead_end("000000FF")
 
 
-@pytest.mark.parametrize("case", ["linked", "same_floor", "missing", "other_cell", "unpaired", "exterior"])
-def test_floor_change_suggestion_requires_a_live_reciprocal_interior_connection(case):
-    origin = [0, 0, 500]
-    top = (175, 0, 500)
-    landing = (175, 0, 0)
-    target = [15, 0, 500 if case == "same_floor" else 90]
+@pytest.mark.parametrize("case", ["linked", "other_cell", "unpaired", "exterior"])
+def test_only_a_pair_of_doors_in_one_room_changes_the_floor(case):
+    top, landing = (175, 0, 500), (175, 0, 0)
     atlas = world.World(
         {1: world._Cell("Hall", 60 if case == "exterior" else None, None),
          2: world._Cell("Room", None, None)}, {}, [
@@ -46,32 +43,11 @@ def test_floor_change_suggestion_requires_a_live_reciprocal_interior_connection(
                           None if case == "unpaired" else 10, (*landing, 0)),
         ],
     )
-    live = [dict(ref="0000000C", ft=18, pos=target), dict(ref="0000000B", ft=24, pos=landing)]
-    if case != "missing":
-        live.append(dict(ref="0000000A", ft=24, pos=top))
-    s = SimpleNamespace(
-        world=atlas, cur=dict(cell_id="01", pos=origin, nearby=live, nearby_ok=True),
-        name_of=lambda ref, base: "Bell" if ref == "0000000C" else "Door",
-    )
-    row = vision.compact(vision.survey(s, "path to Bell"))[0]
-    assert row["ref"] == "0000000C" and row["dist"] == 15
+    down, up = (vision.door_context(atlas, [], ref) for ref in ("0000000A", "0000000B"))
     if case == "linked":
-        assert vision.door_context(atlas, [], "0000000A")["floor_change_dz"] == -500
-        assert vision.door_context(atlas, [], "0000000B")["floor_change_dz"] == 500
-        assert row["possible_crossing"] == dict(
-            ref="0000000A", name="Hatch", landing_dz=-500, remaining_xy=160,
-        )
-        # Looking for an exit above us after using the hatch must suggest the reverse link.
-        s.cur["pos"] = list(landing)
-        live[0].update(ft=24, pos=origin)
-        up = vision.compact(vision.survey(s, "path to Bell"))[0]
-        assert up["possible_crossing"] == dict(
-            ref="0000000B", name="Ladder", landing_dz=500, remaining_xy=175,
-        )
+        assert (down["floor_change_dz"], up["floor_change_dz"]) == (-500, 500)
     else:
-        assert "possible_crossing" not in row
-        if case in ("other_cell", "unpaired", "exterior"):
-            assert "floor_change_dz" not in vision.door_context(atlas, [], "0000000A")
+        assert "floor_change_dz" not in down
 
 
 def test_two_doors_that_have_each_others_spot_are_used_from_their_own():
@@ -486,7 +462,7 @@ def test_skill_book_locations_use_exact_loose_books_on_directed_routes(tmp_path,
         ("00002001", "Sneak", "00000003"), ("00002002", "Block", "00000001"),
     ]
     assert hits[0]["static"] is True and hits[0]["type"] == "BOOK"
-    assert hits[0]["cell_name"] == "Library" and hits[0]["estimated_walk"] == 15 and hits[0]["doors"] == 1
+    assert hits[0]["cell_name"] == "Library" and hits[0]["estimated_walk"] == 9 and hits[0]["doors"] == 1
     assert hits[0]["getting_there"]["ref"] == "00001000" and "crime_warning" not in hits[0]
     assert atlas.skill_book_locations({"Block", "Sneak"}, "100", position, set(), {"0x1"}, 1) == hits[:1]
     assert atlas.skill_book_locations({"Block"}, "100", position, set(), {"00000001"}, 5) == []
@@ -513,8 +489,7 @@ def test_what_a_quest_will_bring_is_found_and_said_to_come_later(tmp_path):
                  _cell(0x200, "TestDead", _placed(0x2001, 1, (0, 0, 0)))))
     atlas = world.load(master, tmp_path)
     hits = atlas.search("Gelebourne's Journal", "100", [0, 0, 0], 5)
-    assert [h["ref"] for h in hits] == ["00001001", "00002001"]
-    assert "quest" in hits[0]["there"] and "there" not in hits[1]
+    assert [h["ref"] for h in hits] == ["00001001"] and "quest" in hits[0]["there"]
     assert not atlas.search("Daughter of the Niben", "100", [0, 0, 0], 5)
 
 
@@ -966,6 +941,7 @@ def test_type_search_with_enough_source_items_does_not_scan_other_cells(
     atlas: world.World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     space = atlas._space
+    assert atlas.atlas  # the doors of all places are looked at once
 
     def source_only(cell: int) -> world.Space:
         assert cell == 0x100, f"scanned cell {cell:08X} even though the source had enough items"
@@ -1096,120 +1072,6 @@ def test_survey_chooses_gate_by_walk_on_both_sides_of_city_wall(query):
     assert not s.survey and not s.survey_query and not view
 
 
-@pytest.mark.parametrize(
-    "blocked", [None, "one_way", "interior", "onward", "direct", "distant_entry", "same_exit"],
-)
-def test_survey_can_cross_interior_to_reach_exterior_pathgrid(blocked, monkeypatch):
-    landing, street, gallery = (0, 0, 400), (0, 0, 0), (1800, 0, 0)
-    alternate = (400, 600, 0)
-    entry, exit_point = (0, 0, 10), (400, 0, 10)
-    records = [
-        world._Record(10, 1, "DOOR", "Door", landing, 11, landing),
-        world._Record(11, 2, "DOOR", "Door", entry, 10, entry),
-        world._Record(14, 1, "DOOR", "Door", gallery, 15, gallery),
-        world._Record(15, 3, "DOOR", "Door", entry, 14, entry),
-    ]
-    if blocked != "same_exit":
-        records.extend([
-            world._Record(12, 2, "DOOR", "Door", exit_point, 13, exit_point),
-            world._Record(13, 1, "DOOR", "Door", alternate, 11 if blocked == "one_way" else 12, alternate),
-        ])
-    atlas = world.World(
-        {
-            1: world._Cell("Town", navgrid.TAMRIEL, (0, 0)),
-            2: world._Cell("Shop", None, None),
-            3: world._Cell("Gallery", None, None),
-        },
-        {},
-        records,
-    )
-    inside_edges = [[], []] if blocked == "interior" else [[1], [0]]
-    inside = navgrid.NavGrid([entry, exit_point], inside_edges, z_tol=100)
-    points = [street, alternate, gallery]
-    edges = [[2], [], [0]] if blocked == "onward" else [[2], [2], [0, 1]]
-    if blocked == "direct":
-        points.append(landing)
-        edges.append([2])
-        edges[2].append(3)
-    outside = navgrid.NavGrid(
-        points, edges, interiors={2: inside},
-    )
-    session = SimpleNamespace(
-        world=atlas, nav=outside, name_of=lambda *_: "Door to Shop",
-        cur=dict(mode=1, cell_id="01", pos=[160, 0, 400] if blocked == "distant_entry" else list(landing),
-                 nearby=[dict(ref="0000000A", ft=24, pos=list(landing))]),
-        survey=[], survey_cell="01", survey_query="path to Gallery",
-    )
-
-    # Loaded actors and doors have no static placement cell. Their positions
-    # already refer to the current space.
-    nearby = vision.survey(session, "door")
-    assert nearby and nearby[0]["ref"] == "0000000A"
-    waypoint = dict(type="PATH", pos=[1000, 80, 0], static=False)
-    vision._interior_detour(session, waypoint, "path")
-    assert "getting_there" not in waypoint
-    session.survey = vision.survey(session, session.survey_query)
-    first = session.survey[0]
-    assert (first.get("getting_there") or first)["ref"] == ("0000000E" if blocked else "0000000A")
-    if blocked:
-        return
-
-    # A room and two doors beyond the same junction should share the crossing.
-    # Unrelated destinations must keep their own first leg.
-    with monkeypatch.context() as patch:
-        def choices(*args, **kwargs):
-            return [
-                dict(type="CELL", ref=f"{50 + i:08X}", name="Gallery", pos=gallery, cell="03",
-                     getting_there=dict(type="DOOR", ref="0000000E", static=True, cell="01", pos=gallery),
-                     static=True, onward=dict(ref=onward), doors=2, estimated_walk=2000 + i,
-                     walk_after_gate=200 + i, _walk_after_onward=10 + i)
-                for i, onward in enumerate(("11", "11", "11", "22"))
-            ]
-
-        patch.setattr(atlas, "search", choices)
-        hits = vision.survey(session, session.survey_query)
-        assert [h["getting_there"]["ref"] for h in hits] == ["0000000A"] * 3 + ["0000000E"]
-        assert hits[2]["estimated_walk"] == hits[0]["estimated_walk"] + 2
-        assert hits[2]["walk_after_gate"] == hits[0]["walk_after_gate"] + 2
-        assert [h["doors"] for h in hits] == [4, 4, 4, 2]
-
-    view = {}
-    vision.refresh_survey(session, view)
-    assert view["route_step"]["crossing"] == "Enter, then use a different exit toward the destination."
-    assert view["survey"][0]["path"] == "Door approach within reach. Check the target."
-
-    session.cur.update(cell_id="02", pos=list(entry), nearby=[], cflags=1)
-    view = {}
-    vision.refresh_survey(session, view)
-    assert view["route_step"]["via_ref"] == "0000000C"
-    assert view["route_step"]["crossing"] == "Use the other exit to continue toward the destination."
-    # Check for a live actor mid-crossing, then resume the original destination.
-    session.survey = vision.survey(session, "living Guide")
-    assert not session.survey
-    session.survey = vision.survey(session, session.survey_query)
-    assert session.survey[0]["getting_there"]["ref"] == "0000000C"
-    # The pilot can narrow the goal to a nearer doorway on the same route.
-    original = dict(session.survey[0], onward={"ref": "AA"}, _walk_after_onward=140)
-    vision._interior_detour(session, original, session.survey_query)
-    session.survey = [original]
-    room = dict(type="CELL", name="Another room", ref="CD", static=True, cell="99",
-                onward={"ref": "AA"}, _walk_after_onward=55)
-    other = dict(room, onward={"ref": "BB"})
-    vision._interior_detour(session, room, "path to room")
-    vision._interior_detour(session, other, "path to room")
-    assert "getting_there" not in other
-    assert room["getting_there"]["ref"] == "0000000C"
-    assert room["estimated_walk"] == original["estimated_walk"] - 85
-    session.progress = SimpleNamespace(access_warnings={"0000000C": "DOOR"})
-    assert not vision.survey(session, session.survey_query)[0].get("_interior_detour")
-    session.progress.access_warnings.clear()
-    session.cur.update(cell_id="01", pos=list(alternate), cflags=0)
-    view = {}
-    vision.refresh_survey(session, view)
-    first = session.survey[0]
-    assert (first.get("getting_there") or first)["ref"] == "0000000E"
-
-
 def test_what_is_in_this_land_comes_before_its_namesakes_behind_an_oblivion_gate() -> None:
     # rt_shara_08 stood before the tower and looked for its Sigil Stone: the stones of Tamriel came first.
     # rt_shara_12 left the plane twice for one of them, so they are not named at all (AI-586).
@@ -1285,28 +1147,23 @@ def test_worldspace_and_cell_follow_exterior_coordinates_only_within_that_world(
     assert atlas.worldspace("100") is None and atlas.worldspace("999") is None
 
 
-def test_first_door_chooses_a_shortest_directed_path_and_closest_entrance(atlas: world.World) -> None:
-    door = atlas.first_door("200", "120", [0, 0, 0])
-    assert door is not None and door["ref"] == "00000210"
+def _first(atlas: world.World, source: str, destination: str, pos: list[float]) -> str | None:
+    """The first door on the way to that place."""
+    way = atlas.atlas.plan((int(source, 16), pos), (int(destination, 16), None))
+    return f"{way.steps[0][0].ref:08X}" if isinstance(way, Way) and way.steps else None
+
+
+def test_the_first_door_of_the_shortest_way(atlas: world.World) -> None:
+    assert _first(atlas, "200", "120", [0, 0, 0]) == "00000210"
+    assert _first(atlas, "120", "202", [0, 0, 0]) == "00000121"
+    assert _first(atlas, "120", "140", [0, 0, 0]) == "00000122"
+    for source, destination in [("140", "120"), ("200", "202"), ("200", "401"), ("100", "160")]:
+        assert _first(atlas, source, destination, [0, 0, 0]) is None
+    door = atlas._describe(atlas._by_ref[0x210])
     assert door["cell"] == "00000200" and door["destination"] == "00000100"
     assert door["destination_ref"] == "00000110" and door["destination_name"] == "Armory"
     assert door["pos"] == [20.0, 0.0, 0.0] and door["approach"] == [1.0, 2.0, 3.0, 0.5]
-    other_door = atlas.first_door("200", "120", [90, 0, 0])
-    assert other_door is not None and other_door["ref"] == "00000211"
-    tied_door = atlas.first_door("200", "120", [60, 0, 0])
-    assert tied_door is not None and tied_door["ref"] == "00000210"
-    return_door = atlas.first_door("120", "202", [0, 0, 0])
-    assert return_door is not None and return_door["ref"] == "00000121"
-    one_way = atlas.first_door("120", "140", [0, 0, 0])
-    assert one_way is not None and one_way["ref"] == "00000122" and "approach" not in one_way
-    for source, destination in [
-        ("140", "120"),
-        ("200", "202"),
-        ("200", "401"),
-        ("100", "160"),
-        ("999", "120"),
-    ]:
-        assert atlas.first_door(source, destination, [0, 0, 0]) is None
+    assert "approach" not in atlas._describe(atlas._by_ref[0x122])
 
 
 def test_static_cache_round_trips_places_and_door_routes(
@@ -1320,7 +1177,7 @@ def test_static_cache_round_trips_places_and_door_routes(
     monkeypatch.setattr(world, "_index", unexpected_build)
     cached = world.load(*files)
     assert cached.search("places", "200", [0, 0, 0]) == original.search("places", "200", [0, 0, 0])
-    assert cached.first_door("120", "202", [50, 0, 0]) == original.first_door("120", "202", [50, 0, 0])
+    assert _first(cached, "120", "202", [50, 0, 0]) == _first(original, "120", "202", [50, 0, 0])
 
 
 def test_lock_keys_are_static_links_and_check_carried_counts_separately(tmp_path):
@@ -1514,7 +1371,7 @@ def _bridge():
         {land: world._Cell("", 60, (0, 0)), city: world._Cell("City", 75, (0, 0)),
          school: world._Cell("School", 76, (0, 0)), cave: world._Cell("Cave", None, None)},
         {60: "", 75: "City", 76: "School"}, rows)
-    atlas.part([_floor(60, {10, 12}, *((0.0, 40.0 * i, 3000.0) for i in range(16)))])
+    atlas.part([_floor(60, {10, 12}, *((0.0, 40.0 * i, 3000.0) for i in range(16)), down=False)])
     return atlas
 
 
@@ -1527,13 +1384,13 @@ def test_from_an_island_only_its_doors_lead_on():
     way = atlas.search("cave", "01", ON_IT, limit=1)[0]
     assert way["getting_there"]["ref"] == "0000000C" and way["doors"] == 2
     assert atlas.open_land("01", ON_IT)[0] == "0000000C"
-    assert atlas.first_door("01", "04", ON_IT)["ref"] == "0000000C"
+    assert _first(atlas, "01", "04", ON_IT) == "0000000C"
 
 
 def test_from_below_the_bridge_the_way_up_is_through_the_city():
     atlas = _bridge()
     assert {d["ref"] for d in atlas.exits("01", BELOW_IT, None, 8)} == {"0000000F", "00000010"}
-    assert atlas.first_door("01", "03", BELOW_IT)["ref"] == "0000000F"
+    assert _first(atlas, "01", "03", BELOW_IT) == "0000000F"
     assert "getting_there" not in atlas.search("cave", "01", BELOW_IT, limit=1)[0]
 
 
@@ -1626,18 +1483,10 @@ def test_whoever_walked_off_the_balcony_is_looked_for_where_he_is():
     assert atlas.no_walk("0000BEEF", "01", street, deck).nearest_reachable == "00000010"
 
 
-def test_what_a_balcony_costs_hangs_on_whether_one_gets_down():
-    doors = [(_upstairs(front=True, down=down), down) for down in (True, False)]
-    for atlas, down in doors:
-        out, inside, street = (atlas._by_ref[ref] for ref in (0x12, 0x13, 0x11))
-        assert atlas.drop_beyond(street) == 0.0
-        assert atlas.drop_beyond(out) == atlas.drop_beyond(inside) == (world._DROP if down else None)
-
-
 def test_the_only_door_of_a_house_can_be_reached_somehow():
     atlas = _upstairs(front=False)
     assert atlas.no_walk("00000012", "01", [900.0, 0.0, 0.0]) is None
-    assert atlas.first_door("01", "02", [900.0, 0.0, 0.0])["ref"] == "00000012"
+    assert _first(atlas, "01", "02", [900.0, 0.0, 0.0]) == "00000012"
 
 
 def test_the_map_counts_the_walk_down_from_the_bridge():
@@ -1705,11 +1554,6 @@ def test_no_way_leads_through_a_door_behind_a_gate_she_found_shut(tmp_path):
         + _group(0, b"CELL", _cell(0x10, "Yard", door(0x100, 100.0, 0x200), door(0x101, 5000.0, 0x201)),
                  _cell(0x20, "Passage", door(0x200, 0.0, 0x100), door(0x201, 900.0, 0x101))))
     land = world.load(path, tmp_path)
-    goal = (False, 0x20)
-
-    def nearest():
-        return min(land._routes(0x10, [0.0, 0.0, 0.0], {goal})[goal], key=lambda a: a.walk).first.ref
-
-    assert nearest() == 0x100
+    assert _first(land, "10", "20", [0.0, 0.0, 0.0]) == "00000100"
     land.barred = frozenset({0x100})
-    assert nearest() == 0x101
+    assert _first(land, "10", "20", [0.0, 0.0, 0.0]) == "00000101"

@@ -24,8 +24,9 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import breath, companions, floorroute, foes, hazards, heels, hurting, levers, lifts, reach
+from vibqa.play import breath, companions, foes, hazards, heels, hurting, levers, lifts, reach
 from vibqa.play import protocol as P
+from vibqa.play.nav import ask
 
 ON = os.environ.get("VIBQA_TRIP", "1") != "0"
 STOPS = os.environ.get("VIBQA_WAYSIDE", "1") != "0"
@@ -544,7 +545,7 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
 
     try:
         if goal_at := where():
-            if round_by := floorroute.off_the_paths(session, session.cur, trip.goal, goal_at):
+            if round_by := ask.off_the_paths(session, session.cur, trip.goal, goal_at):
                 return {"outcome": "wrong_floor", "steps": 0, "frames": 0, **round_by}
             if over := trip.run_down(session.cur):
                 return {"steps": 0, "frames": 0, **over}

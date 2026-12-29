@@ -7,11 +7,13 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+from test_play_nav_plan import doors
 from test_play_onward import GATE, HALL, SHOP, player, quiet, seen, smith  # noqa: F401
 from test_play_onward import world as at
 from test_play_world import _cell, _full, _group, _placed, _rec, _sub
 
 from vibqa.play import floorroute, navgrid, onward, quest_log, quest_spots, skills, vision, world
+from vibqa.play.nav import ask, plan
 
 TAMRIEL, PLANE, OTHER = 0x3C, 0x99, 0x98
 FIELD, LOW, HIGH, ELSEWHERE = 0x01, 0x10, 0x11, 0x12
@@ -69,8 +71,10 @@ def _nav():
 
 
 def _way(cell, pos, goal_cell, goal, plane=None):
-    steps = floorroute.chain(_nav(), _atlas(), cell, pos, goal_cell, goal, plane)
-    return steps and [(int(s["ref"], 16), s["leads_to"]) for s in steps]
+    atlas = _atlas()
+    atlas.came_by = plane
+    steps = doors(_nav(), atlas, cell, pos, goal_cell, goal)
+    return [(int(s["ref"], 16), s["leads_to"]) for s in steps]
 
 
 def test_which_land_is_a_plane_of_oblivion():
@@ -81,13 +85,13 @@ def test_which_land_is_a_plane_of_oblivion():
 
 def test_the_way_to_the_upper_terrace_leads_through_the_caves():
     # rt_shara_09 walked straight at a cave door on the terrace above, and got stuck below it.
-    lot = floorroute.BY_CHANCE
+    lot = ask.BY_CHANCE
     portal = (6000.0, 0.0, 2000.0)
     assert _way(LOW, AT_GATE, HIGH, portal) == [(TUNNEL, lot)]  # what lies behind it, she sees there
     assert _way(CAVE, AT_GATE, HIGH, portal) == [(0xB2, lot)]
     assert _way(TWIN, AT_GATE, HIGH, portal) == [(0xC2, lot)]
     assert _way(DEEP, AT_GATE, HIGH, portal) == [(0xD4, lot)]
-    assert _way(HIGH, [5000.0, 0.0, 2000.0], HIGH, portal) is None  # she stands on it
+    assert _way(HIGH, [5000.0, 0.0, 2000.0], HIGH, portal) == []  # she stands on it
     # The other cave is shorter, but the lot has fallen: back through the door she came by is the same cave.
     assert _way(CAVE, [100.0, 0.0, 0.0], HIGH, portal) == [(0xB2, lot)]
 
@@ -97,9 +101,8 @@ def test_a_tower_and_its_stone_are_behind_the_portal_and_the_gate_is_behind_the_
     assert _way(HIGH, [5000.0, 0.0, 2000.0], KEEP, stone)[0][0] == PORTAL
     assert _way(LOW, AT_GATE, SPIRE, stone)[0][0] == TUNNEL
     assert _way(KEEP, AT_GATE, LOW, (0.0, 0.0, 0.0))[0][0] == 0xD1
-    # From a cave to a tower the way leads over the land she came by. Without one, nobody can tell.
+    # From a cave to a tower the way leads over the land she came by.
     assert _way(CAVE, AT_GATE, KEEP, stone, PLANE)[0][0] == 0xB2
-    assert _way(CAVE, AT_GATE, KEEP, stone) is None
 
 
 @pytest.mark.parametrize("gap, rise, one", [(700, 100, True), (700, 600, False), (1000, 0, False)])
@@ -153,10 +156,11 @@ def test_the_known_way_comes_before_a_shorter_one_by_lot():
 
     link(0xE8, KEEP, 0xE9, room)
     link(0xEA, room, 0xEB, SPIRE)  # to the other tower, which the portal could lead to as well
-    way, = atlas._routes(KEEP, AT_GATE, {(False, SPIRE)})[False, SPIRE]
-    assert (way.first.ref, way.transitions, way.by_lot) == (0xE8, 2, False)
-    way, *_ = atlas._routes(KEEP, AT_GATE, {(False, TWIN)})[False, TWIN]
-    assert way.first.ref == 0xD1 and way.by_lot
+    atlas.__dict__.pop("atlas", None)  # these doors are new
+    way = atlas.atlas.plan((KEEP, AT_GATE), (SPIRE, None))
+    assert [rec.ref for rec, _ in way.steps] == [0xE8, 0xEA] and not way.unsure
+    way = atlas.atlas.plan((KEEP, AT_GATE), (TWIN, None))
+    assert way.steps[0][0].ref == 0xD1 and way.unsure == 1
 
 
 def test_a_door_drawn_by_lot_is_one_way_out_and_not_two():
@@ -167,13 +171,13 @@ def test_a_door_drawn_by_lot_is_one_way_out_and_not_two():
 def test_she_does_not_walk_at_a_door_on_another_terrace():
     s = _shara()
     door = {"ref": f"{PORTAL:08X}", "type": "DOOR", "pos": [6000.0, 0.0, 2000.0]}
-    way = floorroute.for_target(s, s.cur, door)
-    assert way["via_ref"] == f"{TUNNEL:08X}" and floorroute.apart(s, s.cur)
-    assert floorroute.pending(s, s.cur) == [{"ref": f"{TUNNEL:08X}", "leads_to": floorroute.BY_CHANCE}]
+    way = ask.by_doors(s, s.cur, door)
+    assert way["via_ref"] == f"{TUNNEL:08X}" and ask.apart(s, s.cur)
+    assert ask.pending(s, s.cur) == [{"ref": f"{TUNNEL:08X}", "leads_to": ask.BY_CHANCE}]
     hit = {"can_approach": True, "static": True, **door, "cell": f"{HIGH:08X}"}
     out = vision.approach(s, hit)
     assert (out["outcome"], out["via_ref"]) == ("wrong_floor", f"{TUNNEL:08X}")
-    assert not floorroute.apart(s, {"cell_id": f"{FIELD:08X}", "cflags": 0})
+    assert not ask.apart(s, {"cell_id": f"{FIELD:08X}", "cflags": 0})
     assert skills.floorroute is floorroute
 
 
@@ -290,36 +294,35 @@ def test_the_way_back_from_a_plane_ends_at_the_gate_she_went_in_by():
     """rt_shara_56 went in at Skingrad and was sent to the smith of Cheydinhal (AI-729)."""
     s = _shara(FIELD, (0.0, 0.0, 0.0))
     s.world, s._stash = _atlas(), {}
-    out = s.world._by_ref[OUT]
     vision.went_in(s, s.cur, {"cell_id": f"{CAVE:08X}"})
     assert s._stash == {}  # a cave of this world
     vision.went_in(s, {**s.cur, "pos": [5000.0, 0.0, 0.0]}, {"cell_id": f"{LOW:08X}"})
     assert s._stash == {}  # no gate where she was
     vision.went_in(s, s.cur, {"cell_id": f"{LOW:08X}"})
-    assert s._stash == {"gate_in": 0xA0} and s.world._landing(out).ref == 0xA0
+
+    def home():
+        return s.world.atlas.plan((LOW, AT_GATE), (FIELD, None))
+
+    assert s._stash == {"gate_in": 0xA0} and home().steps[0][0].ref == OUT and home().out == 0xA0
     vision.went_in(s, {"cell_id": f"{LOW:08X}", "pos": [0.0, 0.0, 0.0]}, {"cell_id": f"{HIGH:08X}"})
     assert s._stash == {"gate_in": 0xA0}
     s.world = _atlas()  # the next session starts from the save
-    vision._came_by_plane(s)
-    assert s.world._landing(out).ref == 0xA0
+    ask.came_by(s)
+    assert home().out == 0xA0
 
 
 def test_the_next_search_from_a_spot_goes_on_where_the_last_one_stopped():
     """The list of goals asked the way anew for each quest in the log (AI-751)."""
-    atlas, fresh = _atlas(), _atlas
-    here, at = atlas._space(FIELD), [0.0, 0.0, 0.0]
-    spaces = [atlas._space(cell) for cell in atlas._cells]
-    for to in spaces:
-        got, seen = atlas._spread_doors(here, at, {to}, True, lots=True)
-        want, _ = fresh()._spread_doors(here, at, {to}, True, lots=True)
-        assert (to in seen) == (to == here or to in want) and got.get(to) == want.get(to)
-    assert len(atlas._spreads) == 1
-    atlas.came_by = PLANE  # another way in: what was found before may not hold
-    atlas._spread_doors(here, at, set(spaces), True, lots=True)
-    assert len(atlas._spreads) == 2
-    for x in range(2 * world._SPREADS):
-        atlas._spread_doors(here, [float(x), 0.0, 0.0], set(spaces), True, lots=True)
-    assert len(atlas._spreads) == world._SPREADS
+    asked, src = _atlas(), (FIELD, AT_GATE)
+    for cell in asked._cells:
+        assert asked.atlas.plan(src, (cell, None)) == _atlas().atlas.plan(src, (cell, None))
+    first = asked.atlas.reach(*src)
+    assert asked.atlas.reach(*src) is first
+    asked.came_by = PLANE  # another way in: what was found before may not hold
+    assert asked.atlas.reach(*src) is not first
+    for x in range(2 * plan.KEPT):
+        asked.atlas.reach(FIELD, [float(x), 0.0, 0.0])
+    assert len(asked.atlas._reach) == plan.KEPT
 
 
 def test_a_merchant_of_an_evil_guild_serves_its_members_only():
@@ -444,20 +447,20 @@ def test_a_door_drawn_by_lot_is_known_once_she_has_been_through():
     portal = (6000.0, 0.0, 2000.0)
 
     def way(atlas):
-        steps = floorroute.chain(_nav(), atlas, LOW, AT_GATE, HIGH, portal, PLANE)
-        return [(int(step["ref"], 16), step["leads_to"]) for step in steps]
+        atlas.came_by = PLANE
+        return [(int(step["ref"], 16), step["leads_to"])
+                for step in doors(_nav(), atlas, LOW, AT_GATE, HIGH, portal)]
 
-    assert way(s.world) == [(TUNNEL, "Hate Tunnels"), (0xB2, floorroute.BY_CHANCE)]
+    assert way(s.world) == [(TUNNEL, "Hate Tunnels"), (0xB2, ask.BY_CHANCE)]
     s.world = _atlas()  # the next session starts from the save
-    vision._came_by_plane(s)
+    ask.came_by(s)
     assert way(s.world)[0] == (TUNNEL, "Hate Tunnels")
     by_ref = {(door.ref, door.link): door for door in s.world.by_chance}
     assert s.world.may_lead(by_ref[TUNNEL, 0xB1]) and not s.world.may_lead(by_ref[TUNNEL, 0xC1])
     assert not s.world.may_lead(by_ref[0xF1, 0xB1])  # that one has its other end
     assert s.world.may_lead(by_ref[MOUTH, 0xD4])
-    routes = s.world._routes(LOW, AT_GATE, {(False, CAVE), (False, TWIN)})
-    assert routes[False, CAVE][0].first.ref == TUNNEL and all(
-        a.transitions > 1 for a in routes.get((False, TWIN), ()))
+    assert [d["ref"] for d in doors(_nav(), s.world, LOW, AT_GATE, CAVE, None)] == [f"{TUNNEL:08X}"]
+    assert len(doors(_nav(), s.world, LOW, AT_GATE, TWIN, None) or "no") > 1
 
 
 def test_what_is_no_passage_of_a_drawn_door_is_not_taken_for_one():
@@ -508,14 +511,14 @@ def test_cut_off_from_home_is_known_and_stays_so_off_the_paths():
     lots = {"000000D3": "000000B2", "000000B2": "000000D3", "000000B1": f"{TUNNEL:08X}",
             f"{TUNNEL:08X}": "000000B1"}
     s = _urzara(DEEP, [500.0, 0.0, 0.0], split=True)
-    assert not vision.cut_off_from_home(s, s.cur)  # there are ends she has not seen
+    assert not ask.cut_off_from_home(s, s.cur)  # there are ends she has not seen
     s._stash["lots"] = lots
-    assert vision.cut_off_from_home(s, s.cur)
-    assert vision.cut_off_from_home(s, {**s.cur, "pos": [500.0, 0.0, 5000.0]})  # in a leap
+    assert ask.cut_off_from_home(s, s.cur)
+    assert ask.cut_off_from_home(s, {**s.cur, "pos": [500.0, 0.0, 5000.0]})  # in a leap
     whole = _urzara(DEEP, [500.0, 0.0, 0.0])
     whole._stash["lots"] = lots
-    assert not vision.cut_off_from_home(whole, whole.cur)
+    assert not ask.cut_off_from_home(whole, whole.cur)
     at_gate = _urzara(LOW)
-    assert not vision.cut_off_from_home(at_gate, at_gate.cur)
+    assert not ask.cut_off_from_home(at_gate, at_gate.cur)
     home = _shara(FIELD)
-    assert not vision.cut_off_from_home(home, home.cur)
+    assert not ask.cut_off_from_home(home, home.cur)

@@ -101,7 +101,7 @@ def test_short_wilderness_options_prefer_less_exposed_entries_and_deduplicate():
     room, _ = sites.add("Open Mine", 2000, [("LVLC", 2000)])
     sites.pair(1, room, 4000)
     sites.add("Other Fort", 2500, [("CREA", 2000)])
-    sites.add("Fourth Cave", 10000, [("CREA", 2500)])
+    sites.add("Fourth Cave", 14000, [("CREA", 2500)])
     session = sites.session()
     result = outings.query(session)
     assert result["distance_units"] == "game units"
