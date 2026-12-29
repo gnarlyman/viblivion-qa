@@ -72,7 +72,15 @@ from vibqa.play import (
 )
 from vibqa.play import protocol as P
 from vibqa.play import v3 as V3
-from vibqa.play.brain import Failure, PlannerRequest, PlanStep, build_vision_prompt
+from vibqa.play.brain import (
+    Arbiter,
+    AsyncPlanner,
+    BrainState,
+    PlannerRequest,
+    PlanStep,
+    build_vision_prompt,
+    onward_state,
+)
 from vibqa.play.drivers import Decision
 from vibqa.play.results import ActionCause, ActionResult, ActionStatus, StateDelta
 from vibqa.play.situation_v1.runner import SituationController
@@ -81,7 +89,7 @@ from vibqa.play.state import WorldSnapshot
 from vibqa.play.viewer import on_disk
 from vibqa.rt_play import ledger
 from vibqa.rt_play import moves as M
-from vibqa.rt_play.minds import MOST_STEPS, STEPS, Choice
+from vibqa.rt_play.minds import MOST_STEPS, PLAN_S, STEPS, Choice
 
 THINK_FRAMES = 6  # of one turn while an answer is on its way
 GUARD_NEAR = 450.0  # an enemy this close: the shield goes up while she thinks
@@ -251,6 +259,33 @@ class Plan:
         return [s for s in self.steps if s.state == "open"]
 
 
+@dataclass(slots=True, eq=False)
+class PlanJob:
+    """One isolated request. Only a current broker reply can commit its rich decision."""
+    planner: Any
+    recent: list[dict]
+    strategy: str
+    about: dict
+    turn: int
+    done: threading.Event | None = None
+    result: Decision | None = None
+
+
+def _plan(request: PlannerRequest) -> tuple[PlanStep, ...]:
+    job = request.context
+    if isinstance(job, VisualJob):
+        job.run()
+        if not job.diagnosis.steps or job.diagnosis.decision.error:
+            raise ValueError("Invalid visual plan")
+        return job.diagnosis.steps
+    assert isinstance(job, PlanJob)
+    job.result = job.planner.plan(request.goal, job.recent, job.strategy, job.about, job.turn)
+    parsed = read_plan(job.result.reply) if job.result and not job.result.error else None
+    if not parsed:
+        raise ValueError("Invalid plan")
+    return tuple(PlanStep(step.action["type"], "RtPilot", M.same(step.action)) for step in parsed[0].steps)
+
+
 class Later:
     """A call in a thread of its own. The game and the session go on."""
 
@@ -317,6 +352,7 @@ class Diagnosis:
     request: PlannerRequest
     paths: tuple[str, ...]
     decision: Decision
+    epoch: int = 0
     steps: tuple[PlanStep, ...] = ()
 
     def run(self, minds: Any, folder: Any) -> None:
@@ -367,6 +403,14 @@ class Diagnosis:
             self.decision.error = "No usable visual replan"
 
 
+@dataclass(slots=True, eq=False)
+class VisualJob:
+    diagnosis: Diagnosis
+    run: Callable[[], None]
+    began: float
+    done: threading.Event | None = None
+
+
 class RtPilot(SituationController):
     """The controller of a session with `decision_mode == "rt-play"`."""
 
@@ -375,7 +419,14 @@ class RtPilot(SituationController):
         self.minds = session.driver
         self.minds.decision.session = session.dir.name
         self.plan: Plan | None = None
-        self.planning: Later | None = None
+        self.brain = BrainState()
+        self.planner = AsyncPlanner(_plan, timeout_s=PLAN_S, backoff_s=PLAN_FAILED_S, max_backoff_s=120)
+        self.planning: PlanJob | None = None
+        self._pending_reply = None
+        self._plan_stage = None
+        self._lineage = None
+        self._frame = None
+        self._boundary = None
         self._asked: tuple[int, str, Any] = (0, "", None)  # the turn it was ordered, why, the journal then
         self.looked_up: list[dict[str, Any]] = []
         self._read_at: list[Any] = []  # the journal when each of them was read
@@ -390,7 +441,7 @@ class RtPilot(SituationController):
         self._key: tuple[str, str, str] | None = None
         self.quarantine = QuarantineLedger()
         self._strikes: dict[tuple[str, str, str], Strike] = {}
-        self._diagnosing: Later | None = None
+        self._diagnosing: VisualJob | None = None
         self._detour: deque[PlanStep] = deque()
         self._place = ""  # where the map has taken her with it
         self._spoke: str | None = None  # whom `onward` asked on the way of this move
@@ -419,10 +470,119 @@ class RtPilot(SituationController):
         self._talk: tuple[str, Any] | None = None  # who waits for her answer, and the journal before it
         self.errors = 0
 
+    def invalidate_planning(self, reason: str) -> None:
+        epoch = self.planner.invalidate(reason)
+        self.planning = self._pending_reply = self._diagnosing = None
+        self.brain = BrainState()
+        self._detour.clear()
+        if reason == MOVED_ON:
+            self._wish = MOVED_ON
+        else:
+            self.plan = self._doing = self._key = self._origin = None
+            self._ends.clear()
+            self._strikes.clear()
+            self._last.clear()
+            self._plan_failed = False
+            self.lately.clear()
+            onward_state(self.session).plan = None
+        if not self._plan_failed:
+            self._plan_after = 0.0
+        self._log("planner.jsonl", {"event": "invalidate", "epoch": epoch, "reason": reason})
+
+    def _poll_planner(self) -> None:
+        if self._pending_reply is None:
+            self._pending_reply = self.planner.poll()
+
+    def _advance_planner(self) -> None:
+        """Check identity before taking a reply, including while onward owns the turn."""
+        s = self.session
+        obs = s.cur
+        stage = self._stage()
+        game = getattr(s, "running", None) or {}
+        lineage = (getattr(s, "attempt", 0), game.get("pid"), game.get("loads"), obs.get("save_loads"))
+        frame = obs.get("world_frame")
+        reason = None
+        if getattr(s, "handed_over", False):
+            reason = "handover"
+        elif obs.get("dead") or isinstance(obs.get("hp"), (int, float)) and obs["hp"] <= 0:
+            reason = "death"
+        elif self._lineage is not None and (
+                lineage != self._lineage or (frame is not None and self._frame is not None
+                                             and frame < self._frame)):
+            reason = "reload"
+        elif obs.get("discontinuity"):
+            reason = str(obs["discontinuity"])
+        elif self._plan_stage is not None and self._plan_stage != stage:
+            reason = MOVED_ON
+        self._lineage, self._plan_stage, self._frame = lineage, stage, frame
+        boundary = (reason, frame, obs.get("seq")) if reason else None
+        if reason and (reason == MOVED_ON or boundary != self._boundary):
+            self.invalidate_planning(reason)
+        self._boundary = boundary
+        self._poll_planner()
+
     # --- one decision ---
 
+    def _preempt(self, seen: dict, turn: int, note: str, *, record: bool = False):
+        s, obs = self.session, self.session.cur
+        state = onward_state(s)
+        menu = seen.get("menu") or {}
+        top = obs.get("top_menu")
+        kind = menu.get("kind")
+        # Existing skills own known screens. A mismatched screen or modal never inherits that ownership.
+        known = kind and kind == V3.MENU_NAMES.get(top)
+        owned = (top is None and kind == "dialogue") or (
+            known and kind not in ("pause", "title", "message", "generic"))
+        if top in (1001, 1011):
+            from vibqa.play.quests import DialogueOwner
+
+            owned = DialogueOwner.guard(obs, menu) is None
+        signals = {**obs, "menu": menu}
+        for flag in ("load_menu", "LoadMenu", "load_confirm", "modal"):
+            if seen.get(flag):
+                signals[flag] = True
+        if top == 1009 and kind not in (None, "dialogue"):
+            signals["modal"] = True
+        if obs.get("mode") == 1:
+            signals["in_lava"] = obs.get("in_lava") or lava.inside(s, obs)
+            signals["drowning"] = obs.get("drowning") or breath.due(s, obs)
+        choice = Arbiter.preempt(self.brain, WorldSnapshot.from_obs(obs), obs=signals, owned_menu=owned)
+        if record or choice:
+            self._log("arbiter.jsonl", {
+                "turn": turn, "epoch": self.planner.epoch, "tier": choice.tier if choice else "delegate",
+                "action": choice.action if choice else None, "onward": (state.plan or {}).get("next"),
+                "lava_tries": state.lava_tries, "planner_pending": self.brain.refresh_pending})
+        if choice is None:
+            return None
+        self.brain = choice.state
+        if choice.action == "cancel":
+            action = {"type": "press", "key": "tab"}
+        elif choice.action == "escape_lava":
+            if state.lava_tries >= lava.TRIES:
+                return None
+            state.lava_tries += 1
+            action = {"type": "rejoin_path"}
+        elif choice.action == "surface":
+            rescue = breath.rescue(s, obs)
+            action = rescue["action"] if rescue else {"type": "surface"}
+        elif choice.action == "brace":
+            action = {"type": "wait", "ms": 250}
+        else:
+            return None
+        self._judge(turn)
+        state.plan = None
+        self.tracker.state.active_commitment = None
+        self.last_action, self.last_spot_key = action, None
+        s._attack_max_frames = None
+        reply = {"action": action, "why": choice.reason, "note": note}
+        self._log("decisions.jsonl", {"turn": turn, "source": "arbiter", **reply, "latency_s": 0.0})
+        return reply, {"source": "arbiter", "tier": choice.tier, "calls": [], "latency_s": 0.0}
+
     def decide(self, mobs: dict[str, Any], model_turn: int, note: str, **kw: Any) -> tuple[dict, dict]:
+        self._advance_planner()
         self._hear(mobs)
+        if urgent := self._preempt(mobs, model_turn, note, record=True):
+            return urgent
         last = mobs.get("last") or {}
         if isinstance(native := last.get("result"), ActionResult):
             mobs = {**mobs, "last": {**last, "result": dict(native.detail, outcome=_label(native))}}
@@ -434,6 +594,8 @@ class RtPilot(SituationController):
                 n_markers: int | None = None, n_options: int | None = None) -> tuple[dict, dict]:
         """In place of the question to Sonnet, with the game running."""
         s = self.session
+        if urgent := self._preempt(seen, turn, note):
+            return urgent
         self._judge(turn)
         self._take_vision()
         # Only between two moves: a walk that is under way belongs to the plan before.
@@ -477,6 +639,9 @@ class RtPilot(SituationController):
         except P.Overtaken:
             about[0] = ledger.DROPPED
             raise
+        if urgent := self._preempt(seen, turn, note):
+            about[0] = ledger.DROPPED
+            return urgent
         choice: Choice = asking.result or Choice(None, error=asking.error or "no answer")
         move = next((m for m in rows if m.key == choice.key), None)
         source = "decision"
@@ -634,7 +799,8 @@ class RtPilot(SituationController):
 
         def over(seconds: float) -> bool:
             if self.planning is not None:
-                there = self.planning.done.wait(seconds)
+                self._poll_planner()
+                there = self._pending_reply is not None or self.planning.done.wait(seconds)
             else:
                 time.sleep(seconds)
                 there = time.monotonic() >= self._plan_after
@@ -1274,7 +1440,9 @@ class RtPilot(SituationController):
 
     def _stage(self) -> str:
         obs = self.session.cur
-        stage = obs.get("active_quest"), obs.get("active_quest_stage"), self._journal()
+        stages = sorted((str(q.get("id")), q.get("stage"), q.get("completed"))
+                        for q in obs.get("active_quests") or ())
+        stage = obs.get("active_quest"), obs.get("active_quest_stage"), stages, self._journal()
         return hashlib.sha256(json.dumps(stage, default=str).encode()).hexdigest()[:16]
 
     def _move_key(self, move: M.Move, seen: dict, stage: str) -> tuple[str, str, str]:
@@ -1309,6 +1477,17 @@ class RtPilot(SituationController):
                 and delta.moved is not None and _label(result) in ("done", "completed")):
             result = replace(result, goal_met=False, cause=ActionCause.UNCONFIRMED)
         old = self._strikes.get(key)
+        if key[2] != self._stage() or result.status is ActionStatus.INTERRUPTED:
+            return result
+        # The arbiter owns strike thresholds. Retain only the local frame and route context here.
+        local = old and old.local(obs)
+        failures = tuple(f for f in self.brain.failures if local or (f.action, f.target) != key[:2])
+        active = PlanStep(kind, "nav" if walking else "RtPilot", key[1],
+                          approach=old.approach if local else None)
+        decision = Arbiter.next(BrainState(active=active, failures=failures), WorldSnapshot.from_obs(obs),
+                                obs={}, result=result, spatial_bucket=obs.get("cell_id"),
+                                progressed=progress or not _failed(result))
+        self.brain = replace(self.brain, failures=decision.state.failures)
         if result.goal_met or progress or (
                 not _failed(result) and result.status is not ActionStatus.INTERRUPTED):
             if old:
@@ -1319,8 +1498,6 @@ class RtPilot(SituationController):
                 if old.count >= TRIES:
                     self._publish()
             return result
-        if not _failed(result) or key[2] != self._stage():
-            return result
         if old and not old.local(obs):
             self.quarantine.success(*key)
             if old.count >= TRIES:
@@ -1328,14 +1505,17 @@ class RtPilot(SituationController):
             old = None
         images = getattr(s.opt, "driver_images", False)
         path = s._latest_frame() if images else None
-        strike = Strike(what, _route_failure(result), old.count + 1 if old else 1, obs.get("cell_id"),
+        count = decision.state.failures[-1].strikes
+        strike = Strike(what, _route_failure(result), count, obs.get("cell_id"),
                         tuple(obs.get("pos") or ()),
                         path, old.approach if old else None)
         self._strikes.pop(key, None)
         self._strikes[key] = strike
-        if len(self._strikes) > 64:
+        if len(self._strikes) > 32:
             self._strikes.pop(next(iter(self._strikes)))
-        if strike.count < TRIES or self.quarantine.remaining(*key):
+        if decision.request_plan:
+            self._wish = self._wish or decision.failure_summary
+        if not decision.request_vision or self.quarantine.remaining(*key):
             return result
         self.quarantine.fail(*key, reason=_label(result))
         self._publish()
@@ -1344,16 +1524,21 @@ class RtPilot(SituationController):
         paths = tuple(dict.fromkeys(p for p in (old.path if old else None, path) if p))
         if not paths:
             return result
-        failed = Failure(kind, key[1], strike.cell, strike.count, result.status, result.cause,
-                         strike.approach)
-        summary = (f"{failed.summary()}. Last result {_label(result)}. "
+        failed = decision.failure
+        summary = (f"{decision.failure_summary}. Last result {_label(result)}. "
                    "For a physical detour use action walk, owner nav and the intended target.")
         request = PlannerRequest(turn, WorldSnapshot.from_obs(obs), str(s.goal["goal_text"]),
                                  failure_summary=summary, blocked=failed)
-        job = Diagnosis(key, strike, request, paths, Decision(None, cost_usd=None))
+        job = Diagnosis(key, strike, request, paths, Decision(None, cost_usd=None), self.planner.epoch)
         self._vision = job
         self._detour.clear()
-        self._diagnosing = Later(lambda: job.run(self.minds, s.dir))
+        # Visual replans supersede text. The broker waits for the old callable to return.
+        self.planning = self._pending_reply = None
+        self.brain = replace(self.brain, refresh_pending=True)
+        work = VisualJob(job, lambda: job.run(self.minds, s.dir), time.monotonic())
+        work.done = self.planner.request(request.snapshot, goal=request.goal, context=work,
+                                         blocked=failed, failure_summary=summary)
+        self._diagnosing = work
         return result
 
     def _publish(self) -> None:
@@ -1364,13 +1549,21 @@ class RtPilot(SituationController):
 
     def _take_vision(self) -> None:
         pending = self._diagnosing
-        if not pending or not pending.done.is_set():
+        if not pending:
             return
-        self._diagnosing = None
-        job, s = self._vision, self.session
+        self._poll_planner()
+        reply = self._pending_reply
+        if reply is None:
+            return
+        self._pending_reply = self._diagnosing = None
+        self.brain = self.planner.apply_reply(self.brain, reply)
+        if reply.error == "timeout":
+            self._log("planner.jsonl", {"event": "timeout", "epoch": reply.epoch, "source": "vision"})
+            return
+        job, s = pending.diagnosis, self.session
         d = job.decision
         d.latency_s = time.monotonic() - pending.began
-        d.error = pending.error or d.error
+        d.error = d.error or reply.error
         valid = bool(job.steps and not d.error and self._current(job))
         if job.paths:
             s._account(d)
@@ -1387,7 +1580,8 @@ class RtPilot(SituationController):
             self.since_plan.append(f"Visual diagnosis for {job.key[1]}: {d.reply}")
 
     def _current(self, job: Diagnosis) -> bool:
-        return (self._strikes.get(job.key) is job.strike and job.key[2] == self._stage()
+        return (job.epoch == self.planner.epoch and self._strikes.get(job.key) is job.strike
+                and job.key[2] == self._stage()
                 and job.strike.local(self.session.cur))
 
     def _visual_move(self, seen: dict, rows: list[M.Move], allowed: M.Allowed) -> M.Move | None:
@@ -1481,7 +1675,7 @@ class RtPilot(SituationController):
         elif kind == "travel" and end == "travelled" and not self._at_the_mark(step):
             step.cut += 1  # the map took her near it, and something stopped her there
         elif step.action["type"] in GOES and success and (
-                getattr(self.session, "_onward_told", {}).get("not_there_yet")):
+                onward_state(self.session).told.get("not_there_yet")):
             step.cut += 1  # through a door or two on the way there, and stopped behind it (AI-731)
         elif step.action["type"] == "ask" and self._spoke not in (None, step.action.get("ref", self._spoke)):
             step.cut += 1  # she has asked somebody else on the way there (AI-839)
@@ -1528,11 +1722,15 @@ class RtPilot(SituationController):
 
     def _wake_planner(self, seen: dict[str, Any], turn: int) -> None:
         """Start a new plan when there is a reason, and never two at once."""
-        if self.minds.planner is None or self.planning is not None or self._diagnosing:
+        self._advance_planner()
+        if self.minds.planner is None or self.planning is not None or self._diagnosing or (
+                getattr(self.session, "handed_over", False) or self.session.cur.get("dead")
+                or (self.session.cur.get("hp") is not None and self.session.cur["hp"] <= 0)):
             return
         # What the journal says now is worth a plan at once, unless the last call failed.
         if time.monotonic() < self._plan_after and (
-                self._plan_failed or self.plan is None or self.plan.journal == self._journal()):
+                self._plan_failed or self.plan is None or (
+                    self._wish != MOVED_ON and self.plan.journal == self._journal())):
             return
         if not (why := self._why_plan(seen, turn)):
             return
@@ -1560,13 +1758,18 @@ class RtPilot(SituationController):
         self._asked_in = s.cur.get("cell_id")
         self._in_a_talk = (seen.get("menu") or {}).get("kind") == "dialogue"
         recent = [_without_counts(row) for row in past]
-        self.planning = Later(lambda: self.minds.planner.plan(goal, recent, strategy, about, turn))
+        job = PlanJob(self.minds.planner, recent, strategy, about, turn)
+        job.done = self.planner.request(WorldSnapshot.from_obs(s.cur), goal=goal, context=job)
+        self.planning = job
+        self.brain = replace(self.brain, refresh_pending=True)
+        self._log("planner.jsonl", {"turn": turn, "epoch": self.planner.epoch, "event": "request",
+                                    "reason": why, "deadline_s": PLAN_S})
 
     def _why_plan(self, seen: dict[str, Any], turn: int) -> str | None:
         plan = self.plan
         if plan is None:
             return "there is no plan yet"
-        if plan.journal != self._journal():
+        if self._wish == MOVED_ON or plan.journal != self._journal():
             return MOVED_ON
         if not plan.open:
             return "every step is done or failed"
@@ -1590,10 +1793,28 @@ class RtPilot(SituationController):
         return tuple(sorted(quest_log.current(self.session).items()))
 
     def _take_plan(self, turn: int, seen: dict[str, Any] | None = None) -> None:
-        if self.planning is None or not self.planning.done.is_set():
+        self._advance_planner()
+        job = self.planning
+        if job is None:
             return
         asked, why, journal = self._asked
-        d: Decision = self.planning.result or Decision(reply=None, error=self.planning.error or "no plan")
+        if isinstance(job, PlanJob):
+            reply = self._pending_reply
+            if reply is None:
+                return
+            self._pending_reply = None
+            self.brain = self.planner.apply_reply(self.brain, reply)
+            if self.brain.refresh_pending:
+                return
+            d = job.result if not reply.error or (reply.error != "timeout" and job.done.is_set()) else None
+            if d is None:
+                d = Decision(reply=None, error=reply.error or "no plan")
+            elif reply.error and not d.error:
+                d.error = "not a plan"
+        elif job.done.is_set():  # compatibility with callers supplying an already-completed decision
+            d = job.result or Decision(reply=None, error=job.error or "no plan")
+        else:
+            return
         self.planning = None
         self._plan_failed = d.error is not None
         self._plan_after = time.monotonic() + (PLAN_FAILED_S if self._plan_failed else PLAN_REST_S)
@@ -1607,7 +1828,8 @@ class RtPilot(SituationController):
             "raw": d.raw[-20000:], "usage": d.usage, "cost_usd": d.cost_usd,
             "latency_s": round(d.latency_s, 3), "error": d.error, "valid": new is not None})
         self._log("plans.jsonl", {
-            "turn": asked, "taken_over": turn, "why": why, "latency_s": round(d.latency_s, 2),
+            "epoch": self.planner.epoch, "turn": asked, "taken_over": turn, "why": why,
+            "latency_s": round(d.latency_s, 2),
             "cost_usd": d.cost_usd, "error": d.error or (None if new else "not a plan"), "plan": d.reply})
         if new is None:
             return

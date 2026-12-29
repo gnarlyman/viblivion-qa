@@ -18,12 +18,17 @@ class QuestMemory:
     things_used: dict[str, int] = field(default_factory=dict)
 
 
+class _LegacyMemory(QuestMemory):
+    """For lightweight callers which still seed the old collection names."""
+
+
 def quest_memory(session: Any) -> QuestMemory:
     memory = getattr(session, "quest_memory", None)
+    if isinstance(memory, QuestMemory) and not isinstance(memory, _LegacyMemory):
+        return memory
     if not isinstance(memory, QuestMemory):
-        memory = QuestMemory()
+        memory = _LegacyMemory()
         session.quest_memory = memory
-    # Onward and liking still share these collections by their old names.
     for name in ("put_off", "ask_anew", "asked_moves", "they_want", "asked_at", "charmed"):
         alias = "_" + name
         existing = getattr(session, alias, None)

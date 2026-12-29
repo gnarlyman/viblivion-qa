@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 
 from vibqa.play.state import WorldSnapshot
 
@@ -22,6 +22,7 @@ class PlannerRequest:
     frames: tuple[bytes, ...] = field(default=(), repr=False)
     failure_summary: str = ""
     blocked: Failure | None = None
+    context: object | None = field(default=None, repr=False)
 
     def __post_init__(self):
         frames = tuple(self.frames)
@@ -43,6 +44,7 @@ class _Flight:
     request: PlannerRequest
     deadline: float
     future: Future[tuple[float, PlannerReply]]
+    ready: Event
     expired: bool = False
 
 
@@ -80,6 +82,7 @@ class AsyncPlanner:
         self._flight: _Flight | None = None
         self._pending: PlannerRequest | None = None
         self._pending_deadline = 0.0
+        self._ready = Event()
         self._reset = False
         self._reason = ""
 
@@ -112,27 +115,37 @@ class AsyncPlanner:
         frames: Sequence[bytes] = (),
         failure_summary: str = "",
         blocked: Failure | None = None,
-    ) -> None:
-        """Keep the latest distinct request. Repeated signals cannot extend a deadline."""
+        context: object | None = None,
+    ) -> Event:
+        """Keep the latest distinct request. Repeated signals cannot extend a deadline.
+
+        The returned event signals worker completion only. Poll for a current reply
+        or timeout. Superseded pending requests never run.
+        """
         with self._lock:
-            request = PlannerRequest(self._epoch, snapshot, goal, tuple(frames), failure_summary, blocked)
+            request = PlannerRequest(
+                self._epoch, snapshot, goal, tuple(frames), failure_summary, blocked, context
+            )
             self._reset = False
             if self._flight and not self._flight.expired and request == self._flight.request:
                 self._pending = None
-                return
+                return self._flight.ready
             if self._pending == request:
-                return
+                return self._ready
             now = self._clock()
             if self._pending is None:
                 self._pending_deadline = max(now, self._retry_at) + self._timeout
             self._pending = request
+            self._ready = Event()
             self._sequence += 1
             self._start(now)
+            return self._ready
 
     def _start(self, now: float) -> None:
         if self._flight or self._pending is None or now < self._retry_at:
             return
-        flight = _Flight(self._pending, now + self._timeout, Future())
+        flight = _Flight(self._pending, now + self._timeout, Future(), self._ready)
+        flight.future.add_done_callback(lambda _, ready=flight.ready: ready.set())
         self._flight = flight
         self._pending = None
         # Blocking provider code never runs under the broker lock. A hung provider
@@ -190,7 +203,7 @@ class AsyncPlanner:
                 flight.expired = True
                 if flight.request.epoch == self._epoch:
                     return self._failed(now, "timeout")
-            if self._pending is not None and now >= self._pending_deadline and self._flight:
+            if self._pending is not None and now >= self._pending_deadline:
                 self._pending = None
                 return self._failed(now, "timeout")
             self._start(now)
