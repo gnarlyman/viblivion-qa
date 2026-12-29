@@ -159,7 +159,7 @@ def test_disposition_help_requires_a_known_single_safe_charm_and_a_relevant_exch
 
 @pytest.mark.parametrize("case", [
     "attempt", "spent", "hostile", "wrong", "dead", "lost", "cost", "changed", "motion", "walks",
-    "sideways", "leaving",
+    "sideways", "leaving", "aside",
 ])
 def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeypatch, case):
     from vibqa.play import session
@@ -203,8 +203,9 @@ def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeyp
             s.cur = dict(raw, mode=2)
         elif key == "cast" and case == "spent":
             s.cur = dict(s.cur, mp=22)
-        elif key == "speaker_check" and case == "leaving":
-            s.cur = dict(s.cur, target=dict(form_type=24, ref="00000999"))
+        elif key == "speaker_check" and case in ("leaving", "aside"):  # aside: only for the first look
+            s.cur = dict(s.cur, target=raw["target"] if case == "aside" and len(aims) > 1 else dict(
+                form_type=24, ref="00000999"))
         elif key == "tab":
             selected = case != "changed"
             s.cur = dict(raw, possessions=dict(
@@ -218,8 +219,8 @@ def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeyp
     monkeypatch.setattr(care._Recovery, "click", lambda self, option: option.update(equipped=True))
     monkeypatch.setattr(care._Recovery, "options", lambda self, kind: [row])
     result = session.PlaySession._skill_for(s, action)()
-    assert keys.count("cast") == int(case in ("attempt", "spent", "walks"))
-    assert (result["outcome"] == "cast_unconfirmed") == (case in ("attempt", "walks"))
+    assert keys.count("cast") == int(case in ("attempt", "spent", "walks", "aside"))
+    assert (result["outcome"] == "cast_unconfirmed") == (case in ("attempt", "walks", "aside"))
     # The magicka is gone: that step is done, and the question that it was for comes next (AI-915).
     assert (result["outcome"] == "cast") == (case == "spent") and "cast" in pilot.DONE
     assert "activate" not in keys

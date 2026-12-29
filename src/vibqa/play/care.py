@@ -1323,16 +1323,18 @@ def charm(session: Any, ref: str) -> dict:
     saved = getattr(session, "saved_stats", None)
     offer = _known_charm(start.get("possessions") or {}, session.magic, saved)
 
-    def aligned(obs):
+    def willing(obs):
         npc = skills._find(obs, ref)
         return (
             obs.get("nearby_ok") and npc and npc["type"] == "NPC_"
             and npc["dead"] == 0 and npc["hostile"] == 0
-            and skills._target_ref(obs) == ref and obs["target"].get("form_type") == 35
             and all((obs.get("valid") or {}).get(k) is True for k in ("player", "cell", "target", "im"))
             and not risk(obs) and obs.get("cell_id") and obs["cell_id"] == start.get("cell_id")
             and obs["hp"] >= start["hp"] and _number(obs.get("mp"))
         )
+
+    def aligned(obs):
+        return willing(obs) and skills._target_ref(obs) == ref and obs["target"].get("form_type") == 35
 
     if not offer or not aligned(start):
         return dict(outcome="unavailable", steps=0, frames=0)
@@ -1375,7 +1377,7 @@ def charm(session: Any, ref: str) -> dict:
         worker.step("menu_fade", P.SHIM_FPS // 10)
     else:
         return finish("interrupted")
-    if not aligned(now):
+    if not willing(now):
         return finish("target_changed")
     # A close speaker can still be the activation pick while off to one side.
     # Center the view and get a second position sample before spending the power.
@@ -1391,18 +1393,18 @@ def charm(session: Any, ref: str) -> dict:
         now = session.step(turn, "charm_aim")
         worker.steps += 1
         worker.frames += int(now.get("frames_run", 0))
-        if not aligned(now) or now.get("fade_lock") or not now.get("frames_run"):
+        if not willing(now) or now.get("fade_lock") or not now.get("frames_run"):
             return finish("target_changed")
         # Schedules resume after the menu closes. A moving speaker can cross
         # the reticle during the cast animation even after a correct initial turn.
         worker.step("speaker_check", P.SHIM_FPS)
         now = session.cur
-        if not aligned(now) or now.get("fade_lock") or not now.get("frames_run"):
+        if not willing(now) or now.get("fade_lock") or not now.get("frames_run"):
             return finish("target_changed")
         updated = skills._find(now, ref)
         yaw = P.yaw_deg_of(now)
         if (
-            yaw is not None and P.pitch_deg_of(now) is not None
+            aligned(now) and yaw is not None and P.pitch_deg_of(now) is not None
             and math.dist(npc["pos"], updated["pos"]) <= 12
             and abs(P.bearing_deg(now["pos"], yaw, updated["pos"])) <= 10
             and abs(skills.aim_pitch_deg(now, updated, updated["dist"])) <= 12
