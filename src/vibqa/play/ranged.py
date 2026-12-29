@@ -13,7 +13,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import combat_magic, duel, kinds, skills, staffs
+from vibqa.play import combat_magic, duel, kinds, recharge, skills, staffs
 from vibqa.play import protocol as P
 
 ON = os.environ.get("VIBQA_RANGED", "1") != "0"
@@ -91,6 +91,7 @@ def choose(session: Any, ref: str) -> tuple[staffs.Staff, int, bool] | None:
                       key=lambda r: -r[0].damage * feels(r[0].element or "magic") * min(r[1], 10))
     if held := next((r for r in rows if r[2]), None):
         return held
+    rows = [r for r in rows if r[1] >= staffs.FEW]
     if target is None or not rows:
         return None
     hard = powers.worth_it([(duel._hp(f), 0.0) for f in foes], None)  # those far off are on their way
@@ -184,6 +185,8 @@ def _clear(obs: dict[str, Any], me: list[float], at: list[float], own: set[str])
 def fight(session: Any, ref: str) -> dict[str, Any] | None:
     """Shoot `ref` and whoever comes with it. None: no staff for this fight. Ends `killed`, `empty`,
     `no_effect`, `lost_sight`, `timeout`, `hp_low` (dead), `menu_opened` or `cell_changed`."""
+    from vibqa.play import immunity
+
     if not (chosen := choose(session, ref)):
         return None
     staff, left, held = chosen
@@ -194,6 +197,8 @@ def fight(session: Any, ref: str) -> dict[str, Any] | None:
     if not held and not take(session, staff.name):
         return None
     out = _shoot(session, ref, staff, left)
+    if not before and out["outcome"] in TO_BLADE:  # she came with the staff in hand
+        before = immunity.spare(session, first.get("base"))
     if before and before != staff.name and out["outcome"] != "hp_low":
         out["put_away"] = take(session, before)
     return out
@@ -390,4 +395,7 @@ def _shoot(session: Any, ref: str, staff: staffs.Staff, left: int) -> dict[str, 
         obs = session.step(P.TurnFile(session.seq, tick, False,
                                       sorted(lines, key=lambda ln: int(ln.split()[0]))), kind)
         steps, frames = steps + 1, frames + int(obs.get("frames_run", 0))
+        if left > 0 and shots and recharge.empty(obs):  # the game knows better, and nothing left the staff
+            staffs.fired(session, staff, staff.shots)
+            shots, left = max(0, shots - 1), 0
     return done("timeout")

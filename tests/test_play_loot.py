@@ -133,7 +133,7 @@ def test_a_staff_is_looked_for_among_the_weapons(monkeypatch):
     s = _session([dict(id="000914D0", ft=33, count=1, equipped=False),
                   dict(id="00000032", ft=20, count=1, equipped=False)])
     s.name_of = lambda ref, base: {"000914D0": "Greater Staff of Fire", "00000032": "Steel Boots"}.get(base)
-    s.cur["body"] = {"act": next(iter(loot.BLOW))}
+    s.cur["body"] = {"act": 0}  # she is still drawing the last one (AI-900)
     shown, waited = {"tab": "Weapons tab"}, []
 
     def menu_of(obs, **kw):

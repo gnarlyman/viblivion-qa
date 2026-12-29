@@ -3,6 +3,9 @@
 The Test of Resolve takes everything from her and gives her a battle axe, a claymore, armor and a Staff of
 Lightning, against two minotaurs. life_01_044 took the staff in hand, put it away again for the axe "as a
 melee backup", and died with 14 blows struck. The staff does 40 at a shot and has 24 of them: ten kill both.
+
+A staff that somebody else has used is not full. Mankar Camoran had left 9 of 5,000 in his, and Veyra
+fought on with it for the 263 shots of a full one (AI-900). The save tells the charge.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from vibqa.play import protocol as P
 
 STAFF = 4  # the kind of weapon in its DATA
 TARGET = 2  # the range of an effect that flies
+FEW = 3  # fewer shots than this are not worth taking it in hand for, nor carrying it
 ELEMENTS = {b"DGHE": "", b"FIDG": "fire", b"FRDG": "frost", b"SHDG": "shock"}
 
 
@@ -27,6 +31,8 @@ class Staff(NamedTuple):
     element: str
     area: int  # feet. She must not stand in it herself
     shots: int  # with a full charge
+    cost: int = 0  # of one shot, out of the charge
+    charge: int = 0  # when full
 
 
 def load(master: Path) -> dict[str, Staff]:
@@ -57,7 +63,7 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[str, Staff]:
         if name and cost and charge >= cost and hurts:
             key = P.fmt_id(form)
             out[key] = Staff(key, name, sum(e[1] * max(1, e[3]) for e in hurts), ELEMENTS[hurts[0][0]],
-                             max(e[2] for e in hurts), charge // cost)
+                             max(e[2] for e in hurts), charge // cost, cost, charge)
     return out
 
 
@@ -67,14 +73,17 @@ def _used(session: Any) -> dict[str, int]:
 
 
 def fired(session: Any, staff: Staff, shots: int = 1) -> None:
-    """Nothing outside the inventory shows the charge, so the shots are counted, and kept with the save."""
-    used = _used(session)
+    """The save tells the charge, and until the next one the shots are counted."""
+    used, charges = _used(session), getattr(session, "saved_charge", None) or {}
     used[staff.form] = min(staff.shots, used.get(staff.form, 0) + shots)
+    if staff.form in charges:
+        charges[staff.form] = max(0.0, charges[staff.form] - shots * staff.cost)
 
 
 def carried(session: Any) -> list[tuple[Staff, int, bool]]:
     """(staff, shots left, whether in hand) of those with a shot left, the one that can do the most first."""
     known, used = getattr(session, "staffs", None), _used(session)
+    charges = getattr(session, "saved_charge", None) or {}
     if not isinstance(known, dict):
         return []
     rows = []
@@ -82,9 +91,16 @@ def carried(session: Any) -> list[tuple[Staff, int, bool]]:
         staff = known.get(P.fmt_id(P.parse_hex_id(item.get("id"))) or "")
         if staff and (item.get("count") or 0) > 0:
             left = staff.shots * item["count"] - used.get(staff.form, 0)
+            if staff.cost and staff.form in charges:  # it is not full
+                left = min(left, int(charges[staff.form] // staff.cost))
             if left > 0:
                 rows.append((staff, left, item.get("equipped") is True))
     return sorted(rows, key=lambda r: (-r[0].damage * min(r[1], 10), r[0].name))
+
+
+def useful(session: Any) -> set[str]:
+    """Those that stay in her pack."""
+    return {staff.form for staff, left, held in carried(session) if held or left >= FEW}
 
 
 def annotate(session: Any, view: dict[str, Any]) -> None:

@@ -1184,6 +1184,7 @@ class PlaySession:
                     (self.saved_stats or {}).get("skills") or {},
                 )
                 staffs.annotate(self, visible)
+                recharge.annotate(self, visible, obs)
                 disarmed.annotate(self, visible)
         if self.new_game and "hp" in visible:
             if visible["mode"] == "game":
@@ -2292,7 +2293,7 @@ class PlaySession:
             reach.observe(self, after)  # AI-364: who is after us, and has a way to us
             foes.mark(self, after)  # AI-382: and who would be, had they noticed us
             whereabouts.observe(self, before, after)  # AI-383: who has left through a door
-            recharge.observe(self, after)  # AI-898: a weapon whose magic has run out
+            recharge.observe(self, after, before)  # AI-898: a weapon whose magic has run out
             levers.observe(self, before, text)  # AI-382: which gate a lever opened
             attackers.observe(self, after)  # AI-352: who is attacking us
             if stash.keeps(self):  # AI-364
@@ -3307,9 +3308,12 @@ class PlaySession:
         """
         items = ((after or getattr(self, "cur", None) or {}).get("possessions") or {}).get("items") or ()
         carried = {str(i.get("id")): i for i in items}
+        arm = immunity.in_hand({"possessions": {"items": items}})
+        staff = arm in (getattr(self, "staffs", None) or {})  # that took the place of the blade (AI-900)
         dropped = [
             key for key in worn_before
             if key in carried and carried[key].get("equipped") is False
+            and not (staff and P.FORM_TYPES.get(carried[key].get("ft")) == "WEAP")
         ]
         if not dropped:
             return
