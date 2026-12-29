@@ -351,7 +351,11 @@ class SituationTracker:
             if not ref:
                 continue
             seen_refs.add(ref)
-            raw = raw_by_ref.get(ref) or {}
+            norm_ref = P.fmt_id(P.parse_hex_id(ref)) or ref
+            ext = raw_ext_by_ref.get(norm_ref) or {}
+            raw = raw_by_ref.get(norm_ref) or ext
+            base = P.parse_hex_id(ext.get("base"))
+            base_id = P.fmt_id(base) if base and 0 < base <= 0xFFFFFFFF else None
             ent_type = str(row.get("type") or raw.get("type") or "UNKNOWN")
             name = str(row.get("name") or ent_type)
             rpos = raw.get("pos")
@@ -386,10 +390,10 @@ class SituationTracker:
             hp = float(hp_val) if isinstance(hp_val, (int, float)) and math.isfinite(hp_val) else None
 
             track = self.state.tracks.get(ref)
-            if track is None:
+            if track is None or (base_id and track.base_id and track.base_id != base_id):
                 archetype, is_ranged = classify_archetype(name, ent_type)
                 threat = (
-                    self._prior_lookup(raw.get("base"), archetype)
+                    self._prior_lookup(base_id, archetype)
                     if self._prior_lookup is not None
                     else ThreatPosterior(archetype=archetype, ranged=is_ranged)
                 )
@@ -397,11 +401,12 @@ class SituationTracker:
                     ref_id=ref,
                     entity_type=ent_type,
                     name=name,
-                    base_id=P.fmt_id(P.parse_hex_id(raw.get("base"))),
+                    base_id=base_id,
                     threat=threat,
                 )
                 self.state.tracks[ref] = track
 
+            track.base_id = base_id or track.base_id
             prev_sample = track.history[-1] if track.history else None
             track.name = name
             track.entity_type = ent_type
@@ -445,8 +450,6 @@ class SituationTracker:
                 track.hp_delta_per_s = 0.0
 
             track.hp = hp
-            norm_ref = P.fmt_id(P.parse_hex_id(ref)) or ref
-            ext = raw_ext_by_ref.get(norm_ref) or {}
             raw_mp = ext.get("mp")
             track.mp = float(raw_mp) if isinstance(raw_mp, (int, float)) and math.isfinite(raw_mp) else None
             raw_fat = ext.get("fatigue")

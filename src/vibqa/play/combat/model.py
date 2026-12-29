@@ -6,6 +6,8 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
+from vibqa.play.state import WorldSnapshot
+
 from .pace import CharacterPace
 
 Verdict = Literal["fight", "fight_at_choke", "help", "heal_first", "leave", "no_way_out"]
@@ -52,6 +54,27 @@ class FightWorld:
     can_heal: bool = False
     on_pathgrid: bool = True
     choke_available: bool = False
+    weapon: Literal["unknown", "ready", "broken", "depleted"] = "unknown"
+
+    def personal_dps(self, pace: CharacterPace) -> float:
+        # Don't extrapolate damage from an intact, charged weapon to a failed one.
+        # A depleted enchantment still leaves a physical attack. Only immunity
+        # or failed reachability excludes personal damage altogether.
+        impaired = self.weapon in ("broken", "depleted")
+        source = CharacterPace() if impaired else pace
+        return source.dps(level=self.level, max_hp=self.max_hp,
+                          weapon_out=self.weapon_out and not impaired, mp=self.mp)
+
+
+def weapon_readiness(snapshot: WorldSnapshot) -> Literal["unknown", "ready", "broken", "depleted"]:
+    for stack in snapshot.stacks or ():
+        if stack.worn and stack.form_type == 33:
+            if stack.health == 0:
+                return "broken"
+            if stack.charge == 0:
+                return "depleted"
+            return "ready" if snapshot.stacks_detailed else "unknown"
+    return "unknown"
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,11 +166,12 @@ def _duration(work, personal, healing, helpers, start):
 class FightModel:
     @staticmethod
     def assess(
-        world: FightWorld, *, pace: CharacterPace, exit_route: object | None = None
+        world: FightWorld, *, pace: CharacterPace, exit_route: object | None = None,
+        player_dps: float | None = None,
     ) -> FightAssessment:
         if pace.last_turn >= world.turn:
             raise ValueError("pace must contain only earlier turns")
-        dps = pace.dps(level=world.level, max_hp=world.max_hp, weapon_out=world.weapon_out, mp=world.mp)
+        dps = world.personal_dps(pace) if player_dps is None else player_dps
         views = []
         elapsed = pressure = cost = 0.0
         for i, foe in enumerate(world.foes):

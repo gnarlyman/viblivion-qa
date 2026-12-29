@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from vibqa.play import protocol as P
+from vibqa.play.results import ActionCause, ActionResult, ActionStatus, Retry
 from vibqa.play.situation_v1.belief import Commitment, SituationState
 from vibqa.play.situation_v1.options import OptionForecast
 
@@ -25,33 +26,6 @@ HP_RESERVE_RATIO = 0.35
 HP_SPIKE_MIN = 15.0
 HP_SPIKE_RATIO = 0.20
 MIN_MOVE_PROGRESS_UNITS = 25.0
-
-# Outcomes that always complete or invalidate a running commitment
-_TERMINAL_OUTCOMES = frozenset(
-    {
-        "killed",
-        "lost",
-        "arrived",
-        "already_here",
-        "at_door",
-        "escape_reassess",
-        "stuck",
-        "wrong_floor",
-        "no_path",
-        "hp_low",
-        "low_hp",
-        "low_breath",
-        "exchange_reversed",
-        "cell_changed",
-        "menu_opened",
-        "invalid_sample",
-        "hostile_near",
-        "hazard_near",
-        "quest_moved_on",
-        "companion_attacked",
-    }
-)
-
 
 @dataclass(slots=True)
 class ReflexVerdict:
@@ -135,6 +109,8 @@ def evaluate_reflex(
     curr_state: SituationState,
     *,
     last_outcome: str | None = None,
+    last_result: ActionResult | None = None,
+    immune: set[str] | None = None,
     pull_contact: str | None = None,
     masked_kinds: set[str] | None = None,
     nearby_refs: set[str] | None = None,
@@ -153,6 +129,19 @@ def evaluate_reflex(
     action = dict(comm.option_args)
     act_type = str(action.get("type") or "")
 
+    result = last_result
+    if result is None and last_outcome:
+        result = ActionResult.from_legacy(act_type, {"outcome": last_outcome})
+    # The saved word distinguishes contact from a reversed exchange (both ENEMY).
+    label = result.detail.get("outcome") if result else None
+    contact = bool(result and result.status is ActionStatus.INTERRUPTED
+                   and result.cause is ActionCause.ENEMY and label in (None, "hostile_near"))
+    # Walking timeouts are failures in the legacy adapter. Verify movement below
+    # before allowing another slice. A native failure keeps its retry contract.
+    timed_slice = bool(result and result.cause is ActionCause.TIME and (
+        (result.status is ActionStatus.INTERRUPTED and result.retry is Retry.NOW)
+        or (label == "timeout" and act_type in ("go_to", "travel", "evade"))))
+
     # 1. Hard environmental / lifecycle boundaries
     if curr_state.discontinuity is not None:
         return ReflexVerdict(
@@ -164,16 +153,12 @@ def evaluate_reflex(
         return ReflexVerdict(continue_reflex=False, reason="menu_active", expect_met=None)
     # c27 t2901: a healthy sprint toward a door continued twice after the
     # planner found a lone pursuer, advancing another 380 toward the pack.
-    if pull_contact and last_outcome == "hostile_near" and act_type in ("go_to", "travel"):
+    if pull_contact and contact and act_type in ("go_to", "travel"):
         return ReflexVerdict(
             continue_reflex=False, reason="pull_contact", expect_met=False, details={"ref": pull_contact},
         )
     if leaves_behind and act_type in ("go_to", "travel"):  # somebody who goes with her is in a fight (AI-511)
         return ReflexVerdict(continue_reflex=False, reason="companion_fights", expect_met=False)
-    if comm.slices_executed >= comm.max_slices:
-        return ReflexVerdict(continue_reflex=False, reason="max_slices_reached", expect_met=True)
-    if curr_state.sim_frame >= comm.deadline_frame:
-        return ReflexVerdict(continue_reflex=False, reason="deadline_reached", expect_met=True)
     is_escape_travel = act_type == "travel" and (
         comm.option_id == "escape_via_travel" or curr_state.player.hp_ratio < 0.70
     )
@@ -195,17 +180,21 @@ def evaluate_reflex(
         and moved_3d >= 80.0
     )
 
-    if last_outcome and last_outcome in _TERMINAL_OUTCOMES:
-        if not (
-            (is_escape_travel and last_outcome == "hostile_near")
-            or (safe_objective_sprint and last_outcome == "hostile_near")
-        ):
-            met = last_outcome in ("killed", "arrived", "at_door")
-            return ReflexVerdict(
-                continue_reflex=False,
-                reason=f"terminal_outcome:{last_outcome}",
-                expect_met=met,
-            )
+    if result is not None and (result.goal_met is True or not (
+            timed_slice or (contact and (is_escape_travel or safe_objective_sprint)))):
+        met = result.goal_met
+        if met is None:
+            met = result.status is ActionStatus.DONE or result.cause is ActionCause.ALREADY
+        return ReflexVerdict(
+            continue_reflex=False,
+            reason=f"terminal_outcome:{label or result.status.value}",
+            expect_met=met,
+        )
+
+    if comm.slices_executed >= comm.max_slices:
+        return ReflexVerdict(continue_reflex=False, reason="max_slices_reached", expect_met=True)
+    if curr_state.sim_frame >= comm.deadline_frame:
+        return ReflexVerdict(continue_reflex=False, reason="deadline_reached", expect_met=True)
 
     # 2. Health safety interrupts
     if "hp_below_reserve" in comm.abort_if and curr_state.player.hp_ratio < HP_RESERVE_RATIO:
@@ -255,6 +244,8 @@ def evaluate_reflex(
                 expect_met=False,
             )
         ref = str(action.get("ref") or "")
+        if immune and ref in immune:
+            return ReflexVerdict(continue_reflex=False, reason="target_immune", expect_met=False)
         if nearby_refs is not None and ref not in nearby_refs:
             return ReflexVerdict(continue_reflex=False, reason="target_not_in_nearby", expect_met=False)
         target = curr_state.tracks.get(ref)
@@ -317,13 +308,13 @@ def evaluate_reflex(
                 )
         # Continue on timeout, or on hostile_near during escape travel / safe objective sprint
         if (
-            last_outcome == "timeout"
-            or (is_escape_travel and last_outcome == "hostile_near" and hp_loss <= 1.0)
-            or (safe_objective_sprint and last_outcome == "hostile_near")
+            timed_slice
+            or (is_escape_travel and contact and hp_loss <= 1.0)
+            or (safe_objective_sprint and contact)
         ):
             reason = (
                 "reflex_continue_escape_travel"
-                if (is_escape_travel and last_outcome == "hostile_near")
+                if (is_escape_travel and contact)
                 else f"reflex_continue_{act_type}"
             )
             return ReflexVerdict(

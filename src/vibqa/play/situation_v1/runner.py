@@ -16,6 +16,9 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.play import companions, engagement, free_gear, immunity, journal, loot, onward, preparation
+from vibqa.play import protocol as P
+from vibqa.play.combat import AllyView, CharacterPace, FightAssessment, FightModel, FightWorld
+from vibqa.play.results import ActionResult
 from vibqa.play.situation_v1 import MODE_ID, SCHEMA_VERSION
 from vibqa.play.situation_v1.anomaly import AnomalyOracle
 from vibqa.play.situation_v1.belief import SituationState
@@ -24,9 +27,9 @@ from vibqa.play.situation_v1.context import (
     SITUATION_SYSTEM_PROMPT,
     compile_situation_observation,
 )
-from vibqa.play.situation_v1.dynamics import PriorRegistry, update_priors_from_step
+from vibqa.play.situation_v1.dynamics import PriorRegistry, advance_pace, fight_world, update_priors_from_step
 from vibqa.play.situation_v1.memory import SituationMemory
-from vibqa.play.situation_v1.options import OptionForecast, generate_options
+from vibqa.play.situation_v1.options import OptionForecast, exit_route, generate_options
 from vibqa.play.situation_v1.preparation_options import preparation_options
 from vibqa.play.situation_v1.reflex import (
     HP_RESERVE_RATIO,
@@ -36,6 +39,7 @@ from vibqa.play.situation_v1.reflex import (
 )
 from vibqa.play.situation_v1.tactics import TacticalField
 from vibqa.play.situation_v1.tracking import SituationTracker
+from vibqa.play.state import WorldSnapshot
 
 
 def _load_default_priors() -> PriorRegistry:
@@ -46,12 +50,68 @@ def _load_default_priors() -> PriorRegistry:
     return PriorRegistry(raw.get("priors") or {})
 
 
+def _id(value: Any) -> str | None:
+    return P.fmt_id(P.parse_hex_id(value))
+
+
+def _allies(model_obs: dict, state: SituationState, actors: dict) -> tuple[AllyView, ...]:
+    # PlaySession already calls companions.view. Keep its roster, joining the
+    # raw action target and HP which are omitted from the short driver text.
+    roster = model_obs.get("goes_with_you") or model_obs.get("companions") or ()
+    rows = roster.get("who", ()) if isinstance(roster, dict) else roster
+    foes = {_id(t.ref_id): t for t in state.live_hostiles()}
+    allies = []
+    for row in rows:
+        ref = _id(row.get("ref"))
+        raw = actors.get(ref, {})
+        if not ref or raw.get("dead") or row.get("dead"):
+            continue
+        attackers = {_id(r) for r in row.get("attacked_by") or ()}
+        attackers.update(r for r in foes if _id(actors.get(r, {}).get("after")) == ref)
+        pressure = sum(t.threat.expected_dps for r, t in foes.items() if r in attackers)
+        hp = raw.get("hp", row.get("hp"))
+        target = foes.get(_id(raw.get("after") or row.get("target")))
+        allies.append(AllyView(
+            ref, tuple(t.ref_id for r, t in foes.items() if r in attackers),
+            seconds_left=max(0, hp) / pressure if pressure and hp is not None else math.inf,
+            essential=bool(raw.get("essential") or row.get("essential")),
+            dps=max(0, row.get("dps") or 0), target=target.ref_id if target else None,
+        ))
+    return tuple(allies)
+
+
+def _finite(value: Any) -> Any:
+    """Unknown survival time or an unkillable foe must still produce valid JSON."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, (list, tuple)):
+        return [_finite(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    return value
+
+
+def _fight_record(world: FightWorld, assessment: FightAssessment, pace: CharacterPace) -> dict:
+    record = dataclasses.asdict(assessment)
+    for row, foe in zip(record["foes"], world.foes, strict=True):
+        row.update(base_id=foe.form, archetype=foe.archetype, immune=foe.immune,
+                   reachable=foe.reachable, hp=foe.hp)
+    record.update(weapon=world.weapon, can_heal=world.can_heal, on_pathgrid=world.on_pathgrid,
+                  choke_available=world.choke_available,
+                  pace={"last_turn": pace.last_turn, "samples": pace.dealt.count,
+                        "dps": world.personal_dps(pace),
+                        "latest_form": dataclasses.asdict(pace.opponents[-1]) if pace.opponents else None})
+    return _finite(record)
+
+
 class SituationController:
     """Manages the Situation Model v1 pipeline for one live PlaySession."""
 
     def __init__(self, session: Any) -> None:
         self.session = session
         self.priors = _load_default_priors()
+        self.pace = CharacterPace()
+        self.fight_world: FightWorld | None = None
         self.memory = SituationMemory.load_default()
         lineage = (
             str(getattr(session, "opt", None).from_node or "root")
@@ -134,6 +194,39 @@ class SituationController:
                 return None
         return None  # Default safe: defer to Tactician LLM unless explicitly armed for reflex slicing
 
+    def _assess(self, state: SituationState, raw: dict, seen: dict, anomalous: bool,
+                masked: set[str]) -> tuple[FightWorld, FightAssessment]:
+        actors = {ref: r for r in raw.get("nearby") or () if (ref := _id(r.get("ref")))}
+        hp = {t.ref_id: value for t in state.tracks.values()
+              if isinstance(value := actors.get(_id(t.ref_id), {}).get("hp"), (float, int))
+              and math.isfinite(value)}
+        before = self.fight_world
+        if state.discontinuity == "reload" or (before and state.revision <= before.turn):
+            self.pace = CharacterPace()
+        elif before and not anomalous and self.last_action:
+            self.pace = advance_pace(
+                self.pace, before, state, self.last_action, seconds=state.dt_frames / P.SHIM_FPS,
+                observed_hp=hp, last=seen.get("last"),
+            )
+
+        foes = state.live_hostiles()
+        immune = {t.ref_id for t in foes if immunity.refusal(self.session, t.ref_id)}
+        pack = raw.get("possessions") or {}
+        level = pack.get("level") or raw.get("level") or seen.get("level") or (
+            seen.get("last_checkpoint") or getattr(self.session, "saved_stats", None) or {}).get("level")
+        comm = state.active_commitment
+        focus = comm.option_args.get("ref") if comm and comm.option_args.get("type") == "attack" else None
+        world = fight_world(
+            state, self.pace, allies=_allies(seen, state, actors), immune=immune, focus=focus,
+            level=level if isinstance(level, int) else None,
+            snapshot=WorldSnapshot.from_obs({"possessions": pack}) if foes else None,
+            observed_hp=hp,
+        )
+        # Don't bridge an anomalous sample, menu, or broken time series.
+        self.fight_world = world if not anomalous and state.player.mode == "game" else None
+        route = exit_route(state, seen, masked) if foes else None
+        return world, FightModel.assess(world, pace=self.pace, exit_route=route)
+
     def prepare_observation(
         self,
         raw_obs: dict[str, Any],
@@ -163,16 +256,16 @@ class SituationController:
         was_committed = bool(
             state.active_commitment and state.active_commitment.option_id.startswith("engage_")
         )
+        world, fight = self._assess(state, raw_obs, model_obs, bool(anomalies), masked)
         options, exchange = generate_options(
             state, model_obs, masked_kinds=masked, was_committed=was_committed,
+            pace=self.pace, world=world, fight=fight,
             turns=getattr(self.session, 'turns', None), town=self._town(raw_obs),
         )
-        # A ghost or a wisp and no silver: the forecast counts blows that would do nothing (AI-464).
-        lost = {ref for o in options if (ref := o.action.get("ref")) and o.action.get("type") == "attack"
-                and immunity.refusal(self.session, ref)}
+        lost = {foe.ref for foe in world.foes if foe.immune}
         if lost:
-            options = [o for o in options if o.action.get("ref") not in lost]
-            exchange = dataclasses.replace(exchange, recommendation="disengage", p_win_before_reserve=0.0)
+            options = [o for o in options
+                       if o.action.get("ref") not in lost or o.action.get("type") != "attack"]
         if not state.live_hostiles() and state.player.mode != "menu":
             # AI-364: with no foe listed, getting ready competes with moving on.
             options += [o for o in preparation_options(model_obs) if o.kind not in masked]
@@ -188,6 +281,9 @@ class SituationController:
             self.recent_anomalies,
             last_commitment_outcome=last_commitment_outcome,
         )
+        record = _fight_record(world, fight, self.pace)
+        if fight.foes:
+            compiled["situation"]["fight"] = record
         self._log("beliefs.jsonl", state.to_summary_dict())
         self._log(
             "forecasts.jsonl",
@@ -195,6 +291,7 @@ class SituationController:
                 "revision": state.revision,
                 "sim_frame": state.sim_frame,
                 "exchange": exchange.to_dict(),
+                "fight": record,
                 "options": [o.to_card() for o in options[:6]],
                 "cards": [c.card_id for c in cards],
             },
@@ -227,6 +324,15 @@ class SituationController:
         """Drop-in decision hook called by PlaySession._decide when decision_mode == 'situation-v1'."""
         build_id = (self.session.build or {}).get("id")
         prev = self.prev_state
+        last = mobs.get("last") or {}
+        result = last.get("result")
+        typed = result if isinstance(result, ActionResult) else None
+        if typed is not None:
+            result = dict(typed.detail)
+            mobs = {**mobs, "last": {**last, "result": result}}
+        elif result:
+            action = (self.last_action or {}).get("type") or last.get("action") or ""
+            typed = ActionResult.from_legacy(str(action), result)
         compiled_obs, state = self.prepare_observation(self.session.cur, mobs, build_id=build_id)
 
         if going := onward.decide(self.session, mobs, note):
@@ -247,7 +353,8 @@ class SituationController:
         verdict = evaluate_reflex(
             prev,
             state,
-            last_outcome=str(last_outcome) if last_outcome else None,
+            last_result=typed,
+            immune={f.ref for f in self.fight_world.foes if f.immune} if self.fight_world else None,
             pull_contact=compiled_obs.get("pull_contact", {}).get("ref"),
             masked_kinds=self.last_masked,
             nearby_refs=nearby_refs,
@@ -263,6 +370,8 @@ class SituationController:
                     "sim_frame": state.sim_frame,
                     "option_id": state.active_commitment.option_id,
                     "slices_executed": state.active_commitment.slices_executed,
+                    "last_result": {"status": typed.status, "cause": typed.cause,
+                                    "goal_met": typed.goal_met, "retry": typed.retry} if typed else None,
                     **verdict.to_dict(),
                 },
             )
