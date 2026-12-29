@@ -28,6 +28,13 @@ ALIGNMENT_HELP = ("The character's moral compass, for life: lawful_good, neutral
 def add_play_parser(sub: Any) -> None:
     play = sub.add_parser("play", help="AI play proof of concept: one model-driven headless session")
     psub = play.add_subparsers(dest="play_cmd", required=True)
+    gate = psub.add_parser("replay-gate", help="Check recorded play contracts offline")
+    gate.add_argument("--manifest", type=Path, help="Use an explicit play-replay/1 manifest")
+    gate.add_argument("--suite", choices=("all", "walk", "combat", "menu", "post"), default="all")
+    gate.add_argument("--case", metavar="ID", help="Run a single case plus its family control")
+    gate.add_argument("--explain", action="store_true", help="Show every case and its contract")
+    gate.add_argument("--deadline-s", type=float, default=55, help="Internal time limit in seconds (max 55)")
+    gate.add_argument("--json-out", type=Path, help="Write machine-readable results")
     usage = psub.add_parser("storage", help="Read-only session disk usage and potential frame savings")
     usage.add_argument("--session", help="Inspect one session")
     usage.add_argument("--limit", type=int, default=20, help="Largest sessions to print (default 20)")
@@ -719,6 +726,10 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
 
 def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
     cmd = args.play_cmd
+    if cmd == "replay-gate":
+        from . import replay_gate
+
+        return replay_gate.main(args)
     if cmd in ("storage", "pack"):
         from vibqa.play import retention
         from vibqa.play.session import sessions_root
