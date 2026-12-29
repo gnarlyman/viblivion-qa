@@ -206,7 +206,9 @@ CREATE TABLE IF NOT EXISTS chat_requests (
 CREATE TABLE IF NOT EXISTS chat_capabilities (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     pid INTEGER NOT NULL,
-    steering TEXT NOT NULL
+    steering TEXT NOT NULL,
+    code_sha TEXT,
+    refresh_requested INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS chat_service (
@@ -221,6 +223,21 @@ CREATE TABLE IF NOT EXISTS ops_events (
     payload_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL
 );
+"""
+
+
+# Bound new writes even when the independent chat owner is offline. Remove at most
+# one old event per insert. A separate maintenance connection drains legacy rows.
+_EVENT_KEEP = 2_000
+_OLD_EVENTS = f"""
+    SELECT id FROM ops_events
+    WHERE id <= (SELECT id FROM ops_events ORDER BY id DESC LIMIT 1 OFFSET {_EVENT_KEEP})
+    ORDER BY id LIMIT
+"""
+OPS_SCHEMA_SQL += f"""
+CREATE TRIGGER IF NOT EXISTS ops_events_roll AFTER INSERT ON ops_events BEGIN
+    DELETE FROM ops_events WHERE id IN ({_OLD_EVENTS} 1);
+END;
 """
 
 
@@ -359,6 +376,22 @@ class OpsStore:
                 (topic, blob, now),
             )
             return int(cur.lastrowid or 0)
+
+    def drain_old_events(self, stop: threading.Event) -> None:
+        """Catch up once after upgrading. Yield to all other writers between small batches."""
+        with self._conn() as conn:
+            conn.execute("PRAGMA busy_timeout=0")
+            while not stop.is_set():
+                try:
+                    deleted = conn.execute(
+                        f"DELETE FROM ops_events WHERE id IN ({_OLD_EVENTS} 32)"
+                    ).rowcount
+                    if deleted < 32:
+                        return
+                except sqlite3.OperationalError as exc:
+                    if exc.sqlite_errorcode & 0xFF != sqlite3.SQLITE_BUSY:
+                        raise
+                stop.wait(0.05)
 
     def max_event_id(self) -> int:
         with self._conn() as conn:

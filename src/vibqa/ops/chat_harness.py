@@ -179,6 +179,11 @@ class LeadChatCoordinator:
         self._turns: dict[str, _Turn] = {}
         self.reconcile_orphaned_turns(drain_queued=auto_drain_queued)
 
+    def idle(self) -> bool:
+        # A finishing turn can start its queued successor under this same lock.
+        with self._lock:
+            return not self._turns
+
     def reconcile_orphaned_turns(self, *, drain_queued: bool = True) -> list[str]:
         """Replay only unsent inputs after restart. A lost acknowledgement is ambiguous."""
         cleaned: list[str] = []
