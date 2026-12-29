@@ -2414,11 +2414,12 @@ def test_a_failed_shed_crossing_fights_on_here(monkeypatch):
 
 
 def _race_kinds(monkeypatch, frames):
-    """Kinds sent against one Scamp at 120 whose action and our health follow `frames` [(act, our_hp)]."""
+    """Kinds sent against one Scamp at 120 whose action, our health and maybe its own follow `frames`
+    [(act, our_hp, its hp)]."""
     monkeypatch.setattr(duel, "_select_spell", lambda *a, **k: True)
 
-    def obs_at(act, our_hp, dead=0):
-        o = _obs(pos=[0.0, 120.0, 0.0], strat=1, los=1, act=act, hp=40.0, hp_base=80.0, base="0002D802",
+    def obs_at(act, our_hp, its=40.0, dead=0):
+        o = _obs(pos=[0.0, 120.0, 0.0], strat=1, los=1, act=act, hp=its, hp_base=80.0, base="0002D802",
                  dead=dead)
         o.update(hp=our_hp, mp=80.0, possessions={"spells": [{"id": "00047ADE", "selected": True}],
                                                   "selected_spell": "00047ADE", "max_hp": 176.0,
@@ -2462,6 +2463,18 @@ def test_a_window_still_goes_to_the_heal_while_heals_keep_up(monkeypatch):
     sent, result = _race_kinds(monkeypatch, [(A, 72.0), (R, 70.0), (A, 70.0), (A, 68.0), (R, 66.0)])
     # (The second window falls inside MEND_GAP of the first heal, with or without MEND_RACE.)
     assert sent[1] == "duel_mend" and "race_struck" not in result
+
+
+@pytest.mark.parametrize("ours, its, heals", [
+    (84.0, 40.0, True),  # it has got nothing back
+    (84.0, 75.0, False),  # it heals itself: each heal of ours is time for one more of its own
+    (55.0, 75.0, True),  # but low on health we heal all the same
+])
+def test_no_heal_at_half_health_for_a_foe_that_heals_itself(monkeypatch, ours, its, heals):
+    """Veyra cast 27 heals above 220 of 488 health, and Mankar Camoran got back 910 of his (AI-899)."""
+    A, R = duel.ACT_ATTACK, duel.ACT_RECOIL
+    sent, _ = _race_kinds(monkeypatch, [(A, ours, 30.0), (A, ours, its), (A, ours, its), (R, ours, its)])
+    assert (sent[3] == "duel_mend") == heals
 
 
 SHAFT_CELL = "0x0001D0C8"

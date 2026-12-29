@@ -520,8 +520,9 @@ class _Search:
 
     def dress(self, gear: list[str] = ()) -> list[str]:
         """`wear` what was found, a ring or an amulet for an empty place, better armor from the pack, and a
-        weapon for an empty hand. Then her sigil stones go on what she wears (`enchanted`)."""
-        from vibqa.play import chores, sigil  # they import this module
+        weapon for an empty hand. Then her sigil stones go on what she wears (`enchanted`), and a soul into an
+        enchanted weapon that is running out."""
+        from vibqa.play import chores, recharge, sigil  # they import this module
 
         names = [n for n in (*gear, *bonuses.to_put_on(self.s), *chores.better_carried(self.s))
                  if not _not_listed(self.s, n)]
@@ -532,6 +533,9 @@ class _Search:
             self.steps += made["steps"]
             self.frames += made["frames"]
             self.enchanted = made.get("enchanted") or []
+        if done := recharge.tend(self.s):
+            self.steps += done["steps"]
+            self.frames += done["frames"]
         return on
 
     def show(self, name: str, tab: str, worn: bool = False, onward: bool = False,

@@ -156,11 +156,13 @@ def struck(session: Any, result: dict[str, Any]) -> None:
 def due(session: Any) -> str | None:
     """Why she should mend what she wears now, before anything else. None: no need, no hammer, or it was tried
     and nothing has changed since (AI-556: 24 clicks to look for something to repair)."""
-    from vibqa.play import chores, foes
+    from vibqa.play import chores, foes, recharge
 
     obs = getattr(session, "cur", None) or {}
     if obs.get("mode") != 1 or foes.blockers(session, obs) or getattr(session, "_mend_goes", 0) >= GOES:
         return None
+    if recharge.ready(session):
+        return "the magic of her weapon runs out, and nobody is near: recharged before she goes on"
     now, blows = worst(session), getattr(session, "_blows", 0)
     if not has_hammers(session):
         # She can still change it for a better one from the pack.

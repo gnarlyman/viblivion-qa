@@ -367,6 +367,9 @@ def repair(session: Any) -> dict[str, Any]:
         return smith(session)
     if why := foes.hint(session):
         return {"outcome": "hostile_near", "steps": 0, "frames": 0, "hint": why}
+    from vibqa.play import recharge  # it imports this module
+
+    charged = recharge.tend(session)
     broken = {session.name_of(None, f) for f in getattr(session, "broken_items", None) or ()}
     if tool := blade_to_mend(session):
         broken.discard(tool[1])  # mended, but the sword stays in hand
@@ -400,6 +403,13 @@ def repair(session: Any) -> dict[str, Any]:
     if left and result["outcome"] in ("complete", "no_eligible_gear"):
         result["hint"] = (f"{', '.join(left)} stays broken: your hammers do not take it. An enchanted piece "
                           "needs Armorer 50. Any smith mends it for gold.")
+    if charged:
+        result.update({k: result.get(k, 0) + charged[k] for k in ("steps", "frames")})
+        if charged["recharged"]:
+            result["recharged"] = charged["recharged"]
+            if result["outcome"] in ("no_eligible_gear", "hammer_unavailable"):
+                result["outcome"] = "complete"
+                result.pop("hint", None)
     if on:
         result["put_on"] = on
     mended = [r["label"] for r in result.get("repairs") or () if r["label"] in broken]
