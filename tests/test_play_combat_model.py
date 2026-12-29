@@ -1,0 +1,103 @@
+import ast
+import math
+import sys
+from dataclasses import FrozenInstanceError, replace
+from pathlib import Path
+
+import pytest
+
+from vibqa.play import combat
+from vibqa.play.combat import AllyView, CharacterPace, FightModel, FightWorld, Opponent
+
+FOE = Opponent("foe", 60, archetype="melee", form="rat", incoming_dps=1)
+WORLD = FightWorld(5, 200, 200, (FOE,), mp=120, level=9)
+
+
+def assess(world=WORLD, pace=CharacterPace(), **kwargs):
+    return FightModel.assess(world, pace=pace, **kwargs)
+
+
+def test_package_is_pure():
+    for source in Path(combat.__file__).parent.glob("*.py"):
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf8"))):
+            if isinstance(node, ast.Import):
+                assert all(name.name.split(".")[0] in sys.stdlib_module_names for name in node.names)
+            if isinstance(node, ast.ImportFrom):
+                if node.level:
+                    assert node.level == 1 or (node.level == 2 and node.module in {"ipc", "state"})
+                else:
+                    assert node.module.split(".")[0] in sys.stdlib_module_names or node.module in {
+                        "vibqa.play.ipc",
+                        "vibqa.play.state",
+                    }
+
+
+def test_pace_strict_time_form_pooling_and_immutability():
+    cold = CharacterPace()
+    pace = cold.observe(turn=4, seconds=2, dealt=24, taken=12, healed=6, archetype="melee", form="rat")
+    assert cold.dealt.count == 0 and pace.dealt.mean == 12
+    assert pace.rates("melee", "rat", 1)[0] > pace.rates("melee", "wolf", 1)[0] > 1
+    assert pace.rates("ranged", None, 1) == (1, 0)
+    assert pace.rates("melee", "rat", 1)[1] == 3
+    assert pace.fork().last_turn == -1 and pace.fork().dealt == pace.dealt
+    with pytest.raises(FrozenInstanceError):
+        pace.last_turn = 5
+    for turn in (4, 3):
+        with pytest.raises(ValueError):
+            assess(replace(WORLD, turn=turn), pace)
+        with pytest.raises(ValueError):
+            pace.observe(turn=turn, seconds=1, archetype="melee")
+    with pytest.raises(ValueError):
+        pace.observe(turn=6, seconds=0, archetype="melee")
+    with pytest.raises(ValueError):
+        pace.observe(turn=6, seconds=1, archetype="melee", taken=math.nan)
+
+
+def test_damage_and_cold_priors():
+    view = assess()
+    low, mid, high = view.foes[0].seconds_to_kill
+    assert 0 < low < mid < high and 0 < view.p_win < 1
+    assert view.verdict == "fight" and view.exit is None
+    assert assess(replace(WORLD, mp=0, level=1)).foes[0].seconds_to_kill[1] > mid
+    assert assess(replace(WORLD, weapon_out=True)).foes[0].seconds_to_kill[1] < mid
+    fast = CharacterPace().observe(turn=3, seconds=5, dealt=85, archetype="melee")
+    assert assess(pace=fast).foes[0].seconds_to_kill[1] < mid
+    assert assess(replace(WORLD, foes=(replace(FOE, hp=None),))).foes[0].killable == "unknown"
+    assert assess(replace(WORLD, foes=())).p_win == 1
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        (dict(reachable=False), "out_of_reach"),
+        (dict(immune=True), "immune"),
+        (dict(healing_dps=100), "heals_itself"),
+    ],
+)
+def test_no_exit_unless_verified(changes, reason):
+    w = replace(WORLD, foes=(replace(FOE, **changes),))
+    result = assess(w)
+    assert result.verdict == "no_way_out" and result.p_win == 0
+    assert result.foes[0].killable == "no" and result.foes[0].why_not == reason
+    assert assess(w, exit_route=()).verdict == "leave"
+
+
+def test_healing_and_ally_lifetime():
+    healed = CharacterPace().observe(turn=3, seconds=2, healed=20, archetype="melee")
+    assert assess(pace=healed).foes[0].why_not == "heals_itself"
+    ally = AllyView("guard", attacked_by=("foe",), dps=10, seconds_left=20)
+    view = assess(replace(WORLD, allies=(ally,)))
+    assert view.total_cost == 0 and view.foes[0].killed_by == "both"
+    assert view.foes[0].seconds_to_kill[1] < assess().foes[0].seconds_to_kill[1]
+    w = replace(WORLD, foes=(replace(FOE, immune=True),), allies=(ally,))
+    assert assess(w).foes[0].killed_by == "ally"
+    assert assess(replace(w, allies=(replace(ally, seconds_left=1),))).verdict == "no_way_out"
+    short = assess(replace(WORLD, allies=(replace(ally, seconds_left=1),)))
+    assert 0 < short.total_cost < assess().total_cost and short.verdict == "help"
+    assert 0 < short.foes[0].aggro_share < 1
+
+
+def test_heal_and_choke():
+    assert assess(replace(WORLD, hp=30, can_heal=True)).verdict == "heal_first"
+    crowd = replace(WORLD, foes=(FOE, replace(FOE, ref="other", incoming_dps=10)), choke_available=True)
+    assert assess(crowd).verdict == "fight_at_choke"

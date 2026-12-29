@@ -114,3 +114,118 @@ def test_offline_budget_with_repeated_frozen_attack_inputs():
     assert result["attacks"] == 1814 and result["passed"]
     assert inventory_gate([PACK] * 1814, lambda _: [WORN, SELL])["passed"]
     assert time.perf_counter() - start < 5
+
+
+def _case(turn, frames=600):
+    return dict(
+        turn=turn,
+        model_turn=turn,
+        ref="target",
+        frames=frames,
+        outcome="killed",
+        belief=dict(
+            player=dict(hp=180, max_hp=200, mp=80),
+            hostiles=[dict(ref="target", hp=70, hostile=True, visible=True, dead=False)],
+        ),
+    )
+
+
+def test_causal_replay_and_checkpoint_fork(tmp_path):
+    from vibqa.play.soak import benchmarks as b
+
+    parent = tmp_path / "parent"
+    parent.mkdir()
+    (parent / "events.jsonl").write_text(
+        json.dumps(dict(model_turn=1, action=dict(type="attack", ref="target"), outcome="killed", hp=120))
+        + "\n"
+        + json.dumps(dict(model_turn=1, action=dict(type="attack", ref="target"), outcome="killed", hp=180))
+        + "\n"
+    )
+    node = tmp_path / "_nodes/parent_t00002"
+    node.mkdir(parents=True)
+    (node / "node.json").write_text(json.dumps(dict(session_id="parent", turn=2, advancement={"level": 4})))
+
+    def simulate(first, late):
+        runs = [
+            (1, "parent", [_case(1, first), _case(2, late), _case(4)], None),
+            (2, "fork", [_case(0)], node.name),
+            (3, "new", [_case(1)], None),
+        ]
+        return list(b._replay(tmp_path, runs))
+
+    base = simulate(600, 200)
+    earlier = simulate(120, 200)
+    later = simulate(600, 10000)
+    assert base[0][-1] == earlier[0][-1]
+    assert base[1][-1] != earlier[1][-1]
+    assert base[1][-1] == later[1][-1]
+    assert base[2][-1] != later[2][-1]
+    assert base[3][-1] == later[3][-1]
+    assert base[3][2].level == 4
+    pace = base[3][3]
+    assert pace.last_turn == -1 and pace.dealt.count == 1 and pace.dealt.mean == 7
+    assert pace.rates("unknown", None, 0)[0] == pytest.approx(1.5)
+    assert base[4][3].dealt.count == 0
+
+
+def test_fight_model_cli_chronological_split_and_cache(tmp_path):
+    import argparse
+    from types import SimpleNamespace
+
+    from vibqa.play import cli
+
+    root = tmp_path / "ai_sessions"
+    # Lexical and file modification order disagree with play order.
+    for n in (4, 3, 2, 1):
+        folder = root / str(5 - n)
+        folder.mkdir(parents=True)
+        (folder / "manifest.json").write_text(json.dumps({"created_at": f"2026-12-0{n}T01:00:00Z"}))
+        (folder / "result.json").write_text("{}")
+        case = _case(2)
+        step = dict(revision=7, sim_frame=31)
+        action = dict(type="attack", ref=case["ref"])
+        with ChapterWriter(folder) as writer:
+            writer.append(
+                "turns",
+                dict(
+                    turn=2,
+                    model_turn=2,
+                    action=action,
+                    result=dict(go_to=dict(outcome="killed" if n <= 2 else "timeout", frames=600)),
+                ),
+            )
+        logs = folder / "situation"
+        logs.mkdir()
+        (logs / "decisions.jsonl").write_text(json.dumps(dict(step, turn=2, action=action)))
+        (logs / "beliefs.jsonl").write_text(json.dumps(dict(step, **case["belief"])))
+
+    out = tmp_path / "out.json"
+    parser = argparse.ArgumentParser()
+    cli.add_play_parser(parser.add_subparsers())
+    args = parser.parse_args(
+        ["play", "benchmark", "--suite", "combat", "--candidate", "fight-model", "--json-out", str(out)]
+    )
+    cfg = SimpleNamespace(artifacts_root=tmp_path, game_dir=tmp_path)
+    assert cli.play_main(cfg, args) == 0
+    data = json.loads(out.read_bytes())
+    assert data["candidate"] == "fight-model"
+    report = data["combat"]
+    assert report["calibration_sessions"] == report["held_out_sessions"] == 2
+    assert report["calibration"]["kills"] == 2
+    assert report["held_out"]["misses"] == {"outcome/timeout": 2}
+    assert report["attacks"] == 4 and not report["qualified"]
+    assert cli.play_main(cfg, args) == 0
+    assert json.loads(out.read_bytes()) == data
+
+
+def test_qualification_needs_all_three_buckets():
+    from vibqa.play.soak.benchmarks import _score
+
+    pairs = [
+        (Attack({}, "foe", False, None), Prediction(1, 0.1)),
+        (Attack({}, "foe", True, 1), Prediction(1, 0.9)),
+    ]
+    assert _score(pairs)["passed"]
+    assert not _score(pairs, require_three=True)["passed"]
+    pairs.append((Attack({}, "foe", True, 1), Prediction(1, 0.4)))
+    assert _score(pairs, require_three=True)["passed"]
