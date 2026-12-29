@@ -38,9 +38,8 @@ REPLACE_TRIES = 40  # ~2 s in all
 
 
 def replace_retry(tmp: Path, dst: Path) -> None:
-    """os.replace that survives a concurrent reader, for the one rename left in a session: the mailbox act
-    file, which the shim must see appear whole. Everything else a reader can see is append-only or
-    written once (vibqa.play.journal, AI-3). On Windows a rename over a file another process holds open
+    """Publish a complete mailbox command or current status despite concurrent reads.
+    On Windows a rename over a file another process holds open
     fails with PermissionError; retry briefly."""
     import time
 
@@ -200,7 +199,20 @@ def last_event(d: Path) -> dict[str, Any] | None:
 def load_turns(d: Path) -> list[dict[str, Any]]:
     """turns.jsonl in turn order. Records are appended once complete, so a model turn's dialogue sub-steps
     precede it on disk; a torn last line is skipped."""
-    rows = [r for r in journal.read_lines(d / "turns.jsonl") if isinstance(r, dict)]
+    path = d / "turns.jsonl"
+    rows = [r for r in journal.read_lines(path) if isinstance(r, dict)] if journal.kept(path) else []
+    chapters = d / "chapters"
+    if chapters.is_dir():
+        from vibqa.play.soak.chapters import SEAL, read_chapter
+
+        for chapter in chapters.iterdir():
+            if not chapter.name.isdecimal():
+                continue
+            if (chapter / SEAL).is_file():
+                rows.extend(read_chapter(chapter))
+            elif is_active(d):
+                # Only the live viewer accepts a still-growing tail.
+                rows.extend(r for r in journal.read_lines(chapter / "turns.jsonl") if isinstance(r, dict))
     return sorted(rows, key=lambda r: int(r.get("turn", 0)))
 
 

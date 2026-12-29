@@ -15,10 +15,12 @@ The long journals of a finished session are packed (`play/packing.py`): `turns.j
 
 from __future__ import annotations
 
+import io
 import json
 import lzma
 import os
 import threading
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -95,6 +97,47 @@ def kept(path: Path) -> bool:
     return path.is_file() or packed(path).is_file()
 
 
+def _shards(path: Path):
+    """Only fall back for a missing flat journal. Chapter-aware readers handle mixed prefixes."""
+    if path.name in ("turns.jsonl", "status.jsonl", "driver_io.jsonl"):
+        from vibqa.play.soak.recording import _chapters
+
+        yield from _chapters(path.parent)
+
+
+class _ChapterReader(io.RawIOBase):
+    """Verified, forward-only byte stream for checkpoint validation and career recovery."""
+
+    def __init__(self, folders, stream):
+        self._folders = iter(folders)
+        self._stream = stream
+        self._file = None
+        self._stack = ExitStack()
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        from vibqa.play.soak.chapters import metadata, verified_stream
+
+        while True:
+            if self._file is None:
+                folder = next(self._folders, None)
+                if folder is None:
+                    return 0
+                ctx = verified_stream(folder, self._stream, metadata(folder))
+                self._file = self._stack.enter_context(ctx)
+            if size := self._file.readinto(buffer):
+                return size
+            self._stack.close()
+            self._file = None
+
+    def close(self):
+        self._stack.close()
+        self._file = None
+        super().close()
+
+
 def open_lines(path: Path) -> BinaryIO:
     """The journal's bytes from the start, as it was written or packed. Unpacking takes a tenth of the time
     that reading the JSON does."""
@@ -102,6 +145,8 @@ def open_lines(path: Path) -> BinaryIO:
         return path.open("rb")
     except FileNotFoundError:
         if not packed(path).is_file():
+            if folders := list(_shards(path)):
+                return io.BufferedReader(_ChapterReader(folders, path.stem))
             raise
         return lzma.open(packed(path), "rb")  # type: ignore[return-value]
 
@@ -112,6 +157,9 @@ def signature(path: Path) -> tuple[int, int]:
         stat = path.stat()
         return stat.st_size, stat.st_mtime_ns
     except FileNotFoundError:
+        if not packed(path).is_file() and (folders := list(_shards(path))):
+            stats = [(folder / path.name).stat() for folder in folders]
+            return sum(st.st_size for st in stats), max(st.st_mtime_ns for st in stats)
         try:
             row = json.loads((path.parent / CONTENTS).read_bytes())[path.name]
             return int(row["bytes"]), int(row["mtime_ns"])
