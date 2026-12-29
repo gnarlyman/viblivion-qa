@@ -104,7 +104,7 @@ class InventoryModel:
         forms (including player-made gear) stay protected pending instance metadata.
         """
         stacks = snapshot.stacks or ()
-        records = [catalog.get(s.form) for s in stacks]
+        records = [catalog.resolve(s) for s in stacks]
         values = [value_for_me(s, r, skills) if r else 0.0 for s, r in zip(stacks, records, strict=True)]
         roles: dict[int, str] = {}
         groups: dict[str, list[int]] = {}

@@ -1,14 +1,17 @@
-"""Immutable item facts from the Oblivion master. Instance extras live in StackView."""
+"""Immutable master and DLC item facts. Instance extras live in StackView."""
 
 from __future__ import annotations
 
 import mmap
+import os
 import struct
 import zlib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
+
+from .snapshot import StackView
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,10 +43,96 @@ class ItemCatalog:
     def get(self, form_id: str) -> ItemRecord | None:
         return self.records.get(form_id.upper())
 
+    def resolve(self, stack: StackView) -> ItemRecord | None:
+        """Only the runtime type establishes what a save-local form represents."""
+        if stack.form.startswith("FF") and stack.form_type == 40:
+            return ItemRecord(stack.form, "", "ALCH", kind="potion")
+        return self.get(stack.form)
+
     @classmethod
     def load(cls, path: Path) -> ItemCatalog:
         with path.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
             return cls({r.form_id: r for r in _items(data, 0, len(data))})
+
+    @classmethod
+    def load_data_dir(cls, data_dir: Path, plugins: Iterable[str | Path] | None = None) -> ItemCatalog:
+        """Read official items. An explicit plugin sequence is in runtime load order."""
+        paths = cls.load_order(data_dir, plugins)
+        records = dict(cls.load(paths[0]).records)
+        slots = {paths[0].name.casefold(): 0}
+        for index, path in enumerate(paths[1:], 1):
+            name = path.name.casefold()
+            if name in _OFFICIAL:
+                with (
+                    path.open("rb") as stream,
+                    mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data,
+                ):
+                    if len(data) < _HEADER.size or data[:4] != b"TES4":
+                        raise ValueError(f"Missing TES4 header in {name}")
+                    end = _HEADER.size + _HEADER.unpack_from(data)[1]
+                    if end > len(data):
+                        raise ValueError(f"Truncated TES4 header in {name}")
+                    masters = [
+                        v.rstrip(b"\0").decode("cp1252").casefold()
+                        for k, v in _subrecords(data[_HEADER.size : end])
+                        if k == b"MAST"
+                    ]
+                    if any(m not in slots for m in masters):
+                        raise ValueError(f"Missing or out-of-order master in {name}")
+                    # Local slots enumerate this file's MASTs, followed by the file itself.
+                    remap = tuple(slots[m] for m in masters) + (index,)
+                    for item in _items(data, end, len(data), remap=remap, records=records):
+                        records[item.form_id] = item
+            # Other active plugins still occupy a runtime slot.
+            slots[name] = index
+        return cls(records)
+
+    @staticmethod
+    def load_order(data_dir: Path, plugins: Iterable[str | Path] | None = None) -> tuple[Path, ...]:
+        files = {
+            p.name.casefold(): p
+            for p in data_dir.iterdir()
+            if p.suffix.casefold() in (".esm", ".esp") and p.is_file()
+        }
+        master = files.get("oblivion.esm", data_dir / "Oblivion.esm")
+        if plugins is None:
+            active = data_dir / "Plugins.txt"
+            if (
+                not active.is_file()
+                and data_dir.parent.name.casefold() == "oblivion"
+                and os.getenv("LOCALAPPDATA")
+            ):
+                active = Path(os.environ["LOCALAPPDATA"]) / "Oblivion" / "Plugins.txt"
+            enabled = _OFFICIAL
+            if active.is_file():
+                lines = active.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+                enabled = {line.strip().lstrip("*").casefold() for line in lines}
+            # Plugins.txt determines membership. TES4 sorts by file time. Reverse name
+            # ties reproduce the archived SpellTomes / MehrunesRazor order.
+            names = sorted((enabled & files.keys()) - {"oblivion.esm"}, reverse=True)
+            names.sort(key=lambda n: (files[n].suffix.lower() != ".esm", files[n].stat().st_mtime_ns))
+        else:
+            names = list(dict.fromkeys(Path(p).name.casefold() for p in plugins))
+            names = [n for n in names if n != "oblivion.esm"]
+        if len(names) >= 255 or any(n not in files for n in names):
+            raise ValueError("Invalid or missing plugin in load order")
+        return (master, *(files[n] for n in names))
+
+
+_OFFICIAL = frozenset(
+    {
+        "knights.esp",
+        "dlcbattlehorncastle.esp",
+        "dlcfrostcrag.esp",
+        "dlchorsearmor.esp",
+        "dlcmehrunesrazor.esp",
+        "dlcorrery.esp",
+        "dlcshiveringisles.esp",
+        "dlcspelltomes.esp",
+        "dlcthievesden.esp",
+        "dlcvilelair.esp",
+    }
+)
 
 
 _KINDS = {
@@ -85,7 +174,7 @@ _HEADER = struct.Struct("<4sIII4x")
 _SUB = struct.Struct("<4sH")
 
 
-def _items(data, pos, end, *, grouped=False):
+def _items(data, pos, end, *, grouped=False, remap=None, records=None):
     while pos < end:
         if end - pos < _HEADER.size:
             raise ValueError("Truncated TES4 record header")
@@ -97,8 +186,16 @@ def _items(data, pos, end, *, grouped=False):
         if tag == b"GRUP":
             # Only top-level item groups. Never walk the world/cell trees.
             if not grouped and flags.to_bytes(4, "little") in _KINDS and fid == 0:
-                yield from _items(data, start, pos, grouped=True)
-        elif tag in _KINDS and not flags & 0x20:
+                yield from _items(data, start, pos, grouped=True, remap=remap, records=records)
+        elif tag in _KINDS:
+            if remap is not None:
+                if fid >> 24 >= len(remap):
+                    raise ValueError("Unknown master index in TES4 item")
+                fid = (remap[fid >> 24] << 24) | (fid & 0xFFFFFF)
+            if flags & 0x20:
+                if records is not None:
+                    records.pop(f"{fid:08X}", None)
+                continue
             body = data[start:pos]
             if flags & 0x40000:
                 expected = int.from_bytes(body[:4], "little")
@@ -114,8 +211,7 @@ def _items(data, pos, end, *, grouped=False):
             yield _decode(tag, fid, flags, _fields(body))
 
 
-def _fields(body):
-    fields = {}
+def _subrecords(body):
     pos = 0
     extended = None
     while pos < len(body):
@@ -131,9 +227,16 @@ def _fields(body):
             if size != 4:
                 raise ValueError("Invalid extended field length")
             extended = int.from_bytes(body[start:pos], "little")
-        elif key in (b"FULL", b"DATA", b"ENIT", b"BMDT", b"ENAM", b"ANAM", b"EDID"):
+        else:
+            yield key, body[start:pos]
+
+
+def _fields(body):
+    fields = {}
+    for key, payload in _subrecords(body):
+        if key in (b"FULL", b"DATA", b"ENIT", b"BMDT", b"ENAM", b"ANAM", b"EDID"):
             # A second FULL can be the name of a scripted effect.
-            fields.setdefault(key, body[start:pos])
+            fields.setdefault(key, payload)
     return fields
 
 

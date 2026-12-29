@@ -331,3 +331,18 @@ def test_inventory_qualification_rejects_protected_sale(monkeypatch):
     result = benchmarks.qualify_inventory(sessions, ItemCatalog({}), {})
     assert result["protected_disposals"] == 2 and not result["passed"]
     assert result["unknown_by_form_prefix"] == {"00": 2}
+
+
+def test_inventory_cache_includes_active_plugin_changes(tmp_path):
+    from vibqa.play.soak.benchmarks import _version
+
+    esm = tmp_path / "Oblivion.esm"
+    esm.write_bytes(b"master")
+    plugin = tmp_path / "Knights.esp"
+    plugin.write_bytes(b"first")
+    version = _version(esm, "inventory-model")
+    plugin.write_bytes(b"second")
+    changed = _version(esm, "inventory-model")
+    assert version != changed
+    (tmp_path / "Plugins.txt").write_text("")
+    assert _version(esm, "inventory-model") not in (version, changed)

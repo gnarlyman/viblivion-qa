@@ -382,6 +382,10 @@ def qualify_inventory(sessions, catalog, legacy):
                     by_legacy[old][row.role.partition("(")[0]] += 1
                     if row.record is None:
                         unknown[fid[:2]] += 1
+                    elif fid.startswith("FF") and row.record.kind == "potion":
+                        counts["brewed"] += 1
+                    elif not fid.startswith(("00", "FF")):
+                        counts["plugin"] += 1
                     disposal = row.to_sell or row.to_drop
                     protected = row.stack.worn or row.record is None or row.record.quest_item
                     counts["unsafe"] += disposal and protected
@@ -409,6 +413,8 @@ def qualify_inventory(sessions, catalog, legacy):
         session_observations=counts["session"],
         detailed_observations=counts["detailed"],
         aggregate_observations=result["observations"] - counts["detailed"],
+        plugin_stacks=counts["plugin"],
+        dynamic_potion_stacks=counts["brewed"],
         unknown_stacks=sum(unknown.values()),
         unknown_by_form_prefix=dict(sorted(unknown.items())),
         protected_disposals=counts["unsafe"],
@@ -458,6 +464,11 @@ def _version(esm, candidate):
         for file in sorted((play / "combat").glob("*.py")):
             sha.update(file.read_bytes().replace(b"\r\n", b"\n"))
     if candidate == "inventory-model":
+        from vibqa.play.state import ItemCatalog
+
+        for path in ItemCatalog.load_order(esm.parent)[1:]:
+            stat = path.stat()
+            sha.update(str((path.name, stat.st_size, stat.st_mtime_ns)).encode())
         for folder in ("ui", "state"):
             for file in sorted((play / folder).glob("*.py")):
                 sha.update(file.read_bytes().replace(b"\r\n", b"\n"))
@@ -548,10 +559,12 @@ def baseline(root: Path, esm: Path, suite="all", recent=None, candidate="legacy"
             from vibqa.play.state import ItemCatalog
 
             report[name] = qualify_inventory(
-                sessions(), ItemCatalog.load(esm), _catalog(esm, root / "_cache")
+                sessions(), ItemCatalog.load_data_dir(esm.parent), _catalog(esm, root / "_cache")
             )
+            report[name]["load_order"] = [p.name for p in ItemCatalog.load_order(esm.parent)]
         else:
             report[name] = legacy_inventory(sessions(), _catalog(esm, root / "_cache"))
+
         summary = {"sources_sha256": identity, "scorer_sha256": version, name: report[name]}
         corpus.atomic(path, json.dumps(summary, allow_nan=False).encode())
     return report, False
