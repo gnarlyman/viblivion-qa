@@ -42,6 +42,9 @@ _DONE = re.compile(r"getstagedone\s+\"?(\w+)\"?[\s,]+(\d+)\s*==\s*([01])")
 _ONCE = re.compile(r"(\w+)\s*==\s*([01])")
 _FLAG = re.compile(r"set\s+(\w+)\s+to\s+(-?\d+)\s*$")
 _GONE = re.compile(r"player\s*\.\s*getitemcount\s+\"?(\w+)\"?\s*==\s*0")
+_WALKS_WITH = re.compile(r"(\w+)\s*\.\s*getiscurrentpackage\s+\"?(\w+)\"?\s*==\s*1")
+_WITH_HER = re.compile(r"(?!player\b)(\w+)\s*\.\s*getdistance\s+\"?(\w+)\"?\s*(?:<=?)\s*(\d+)")
+AT_HER_SIDE = 1000.0  # units within which whoever has to be there too is with her
 _OWN = re.compile(r"(\w+)\s*==\s*\d+")
 _IS = ("==", "!=", ">", ">=", "<", "<=")
 GET_STAGE = 58  # the function of a condition
@@ -70,6 +73,7 @@ class Spot(NamedTuple):
     zone: bool = False  # she has to stand in it, and `radius` is half its shorter side
     aim: bool = False  # the quest only points at it. Being there sets nothing, and `stage` is of no use
     leave: str = ""  # a thing that has to be out of her pack there
+    who: str = ""  # somebody who has to be there with her
 
     def waits(self, stage: int | None) -> bool:
         """Whether the quest stands where only her coming moves it."""
@@ -184,6 +188,53 @@ def leaves(script: str, quest: str) -> list[tuple[str, float, int, tuple[tuple[s
     return found
 
 
+def _stages_of(record: bytes) -> dict[int, tuple[tuple[str, int], ...]]:
+    """The stages of each quest at which a record holds."""
+    out: dict[int, tuple[tuple[str, int], ...]] = {}
+    for tag, raw in E._subrecords(record):
+        if tag in (b"CTDA", b"CTDT") and len(raw) >= 16:
+            kind, limit, asks, quest = struct.unpack_from("<B3xfII", raw)
+            if asks == GET_STAGE and not kind & 1 and kind >> 5 < len(_IS):
+                out[quest] = (*out.get(quest, ()), (_IS[kind >> 5], int(limit)))
+    return out
+
+
+def company(script: str, quest: str, walks: dict[str, tuple[tuple[str, int], ...]]
+            ) -> list[tuple[str, float, int, tuple[tuple[str, int], ...], bool, str]]:
+    """The same for spots where somebody has to be with her, with a mark for a mere scene and their name.
+    `walks`: the stages at which people follow which package of this quest.
+
+    Modryn Oreyn says that Arpenia is deserted once she has come to its middle and he walks behind her. The
+    spot at the entrance was the only one known. batch1_good_108 stood on that three times, turned back 180
+    units short of the other one, and gave the search up (AI-907)."""
+    found: list[tuple[str, float, int, tuple[tuple[str, int], ...], bool, str]] = []
+    for stack, line in _under(script):
+        parts = [part.strip().strip("()").strip() for part in " && ".join(stack).split("&&")]
+        place = next((match[1] for part in parts if (match := _NEAR.fullmatch(part))), None)
+        who, more, rest = set(), (), []
+        for part in parts:
+            if (match := _WALKS_WITH.fullmatch(part)) and match[2] in walks:
+                who.add(match[1])
+                more += walks[match[2]]
+            elif (match := _WITH_HER.fullmatch(part)) and match[2] in (place, "player", "playerref"):
+                who.add(match[1])
+            else:
+                rest.append(part)
+        flag, sets = _FLAG.match(line), _SET.search(line)
+        if len(who) != 1 or not (sets and sets[1] == quest or flag and flag[1] != _PACE) or not (
+                held := _held(rest, quest, {}, flag[1] if flag else "")):
+            continue
+        place, radius, asks = held
+        asks = tuple(dict.fromkeys(asks + more))
+        at = next((n for op, n in asks if op == "=="), None)
+        if sets:
+            found.append((place, radius, int(sets[2]), asks, False, *who))
+        elif at is not None:
+            found.append((place, radius, at + 1, asks, True, *who))
+    real = {(row[0], row[-1]) for row in found if not row[4]}
+    return [row for row in dict.fromkeys(found) if not row[4] or (row[0], row[-1]) not in real]
+
+
 @lru_cache(maxsize=2)
 def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Spot, ...]]:
     buf = memoryview(master.read_bytes())
@@ -191,8 +242,13 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Spot, ...]]
     quests: dict[int, tuple[str, int]] = {}
     boxes: dict[int, tuple[float, int]] = {}
     plain: set[int] = set()
-    for tag, form, record in E.group_records({b"SCPT", b"QUST"} | NAMELESS, buf, 0, len(buf)):
+    walks: dict[int, dict[str, tuple[tuple[str, int], ...]]] = {}
+    for tag, form, record in E.group_records({b"SCPT", b"QUST", b"PACK"} | NAMELESS, buf, 0, len(buf)):
         row = dict(E._subrecords(record))
+        if tag == b"PACK":
+            for quest, asks in _stages_of(record).items():
+                walks.setdefault(quest, {})[E._zstr(row.get(b"EDID", b"")).lower()] = asks
+            continue
         if tag in NAMELESS and not row.get(b"FULL"):
             plain.add(form)
         if tag == b"SCPT":
@@ -215,6 +271,10 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Spot, ...]]
         rows = [(*r, False) for r in read(text, name)] + [(*r, True) for r in scenes(text, name)]
         rows += [(*r, False, False, False, things[thing])
                  for *r, thing in laid.get(form, ()) if thing in things]
+        for place, radius, stage, asks, scene, who in company(text, name, walks.get(form, {})):
+            # A scene comes after those that the script begins at the same stage.
+            later = sum(1 for r in rows if scene and r[4] and r[3][0] == ("==", stage - 1))
+            rows.append((place, radius, stage + later, asks, scene, False, False, "", who))
         if rows:
             wanted[form] = rows
     boxes = {form: box for form, box in boxes.items()
@@ -224,13 +284,15 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Spot, ...]]
                if any(op == "==" for op, _ in asks)}
     aims = [(form, ref, asks) for form, rows in _aims(master, size, mtime_ns).items()
             for ref, asks in rows if asks]  # without a condition it is one of several, and which is not known
-    places, zones, spots_of = _places(
+    places, zones, spots_of, people = _places(
         buf, {row[0] for rows in wanted.values() for row in rows}, set(pointed), boxes,
-        {ref for _, ref, _ in aims}, plain)
+        {ref for _, ref, _ in aims}, plain,
+        {row[8] for rows in wanted.values() for row in rows if len(row) > 8})
     out = {}
     for form, rows in wanted.items():
         spots = [Spot(P.fmt_id(places[place][0]), places[place][1], places[place][2], radius, *rest)
-                 for place, radius, *rest in rows if place in places]
+                 for place, radius, *rest in ((*r[:8], people.get(r[8], "")) if len(r) > 8 else r
+                                              for r in rows) if place in places]
         if spots:
             out[form] = tuple(spots)
     for ref, (pos, cell, radius) in zones.items():
@@ -244,13 +306,14 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Spot, ...]]
 
 
 def _places(buf: memoryview, names: set[str], refs: set[int], boxes: dict[int, tuple[float, int]],
-            aims: set[int], plain: set[int]) -> tuple[
+            aims: set[int], plain: set[int], company: set[str]) -> tuple[
         dict[str, tuple[int, tuple[float, float, float], int]],
         dict[int, tuple[tuple[float, float, float], int, float]],
-        dict[int, tuple[tuple[float, float, float], int]]]:
+        dict[int, tuple[tuple[float, float, float], int]], dict[str, str]]:
     """Where the things with these names stand. People and beasts walk about, and are left out. And the zones
     among `refs`, as (place on the floor, cell, half the shorter side). And those of `aims` that are among the
-    `plain` things, which have no name."""
+    `plain` things, which have no name. And the references of the people called as in `company`."""
+    people: dict[str, str] = {}
     bare: dict[int, tuple[tuple[float, float, float], int]] = {}
     out: dict[str, tuple[int, tuple[float, float, float], int]] = {}
     zones: dict[int, tuple[tuple[float, float, float], int, float]] = {}
@@ -267,6 +330,10 @@ def _places(buf: memoryview, names: set[str], refs: set[int], boxes: dict[int, t
             body, off = off + 20, off + 20 + length
             if tag == b"PGRD":
                 paths[cell] = body, length, flags
+            if tag in (b"ACHR", b"ACRE") and company:
+                row = dict(E._subrecords(E._record_data(buf, body, length, flags)))
+                if (name := E._zstr(row.get(b"EDID", b"")).lower()) in company:
+                    people[name] = P.fmt_id(fid)
             if tag != b"REFR":
                 continue
             row = dict(E._subrecords(E._record_data(buf, body, length, flags)))
@@ -291,7 +358,7 @@ def _places(buf: memoryview, names: set[str], refs: set[int], boxes: dict[int, t
                 if (p := struct.unpack_from("<3f", raw, at)) and math.dist(p, pos) <= NODE
                 and pos[2] - size * LONG - BODY <= p[2] <= pos[2]]
         zones[ref] = (*pos[:2], min(near)[1] if near else pos[2]), cell, size * THIN
-    return out, zones, bare
+    return out, zones, bare, people
 
 
 # --- What she still has to go to ---
@@ -440,6 +507,9 @@ def how(session: Any, title: str) -> str | None:
     if not (hits := rows(session, title)):
         return None
     where = session.world.location_label(hits[0]["cell"], hits[0]["pos"])
+    if who := next((s.who for name, s in waiting(session) if name == title and s.ref == hits[0]["ref"]), ""):
+        return (f"It goes on once you and {session.name_of(who, None) or 'your companion'} get to a spot "
+                f"({where}). travel with query \"{title}\" goes to that spot.")
     thing = next((_called(session, spot) for name, spot in waiting(session)
                   if name == title and spot.ref == hits[0]["ref"] and spot.leave), None)
     if thing:
@@ -498,6 +568,11 @@ def told(session: Any, obs: dict[str, Any]) -> str | None:
             if spot.leave:
                 thing = _called(session, spot)
                 return f"{hit['name']} goes on when you leave {thing} right here: drop with item \"{thing}\"."
+            if spot.who and not any(r["ref"] == spot.who and r["dist"] <= AT_HER_SIDE
+                                    for r in P.nearby_raw(obs)):
+                name = session.name_of(spot.who, None) or "your companion"
+                return (f"{hit['name']} goes on right here once {name} is with you. Wait for them, or "
+                        "fetch them.")
             _been(session)[spot.ref] = spot.stage
         elif left < CLOSE:
             near.append((left, hit["name"]))

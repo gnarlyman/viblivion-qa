@@ -320,6 +320,75 @@ def test_a_thing_to_be_left_at_a_spot_is_read_from_the_script(tmp_path):
     assert [(s.stage, s.scene, s.leave) for s in spots] == [(61, True, ""), (70, False, "0004F790")]
 
 
+ARPENIA = """scn FGD05OreynScript
+begin gamemode
+if ( GetStage FGD05 == 35 )
+	if ( Player.GetDistance ArpeniaInteriorMarkerREF < 100 )
+		if ( markerVAR == 0 )
+			set markerVAR to 1
+		endif
+	endif
+endif
+if ( Player.GetDistance ArpeniaMarkerREF <= 512 )
+	if ( ModrynREF.GetIsCurrentPackage FGD05Follow == 1 )
+		if ( arpeniaVAR == 0 )
+			set arpeniaVAR to 1
+			ModrynREF.StartConversation Player Greeting
+		endif
+	endif
+endif
+end
+"""
+
+
+def test_a_spot_to_come_to_with_somebody_is_read_from_the_script(tmp_path):
+    """AI-907: only the spot at the entrance was known, and nothing happens there."""
+    walks = {"fgd05follow": (("==", 35),)}
+    row = ("arpeniamarkerref", 512.0, 36, (("==", 35),), True, "modrynref")
+    assert quest_spots.company(ARPENIA, "fgd05", walks) == [row]
+    assert quest_spots.company(ARPENIA, "fgd05", {}) == []  # it is not known when he walks with her
+    council = """begin gamemode
+if getstage mq16 >= 5 && getstage mq16 <= 9
+if martinref.getdistance hall < 600 && player.getdistance hall < 600
+setstage mq16 10
+endif
+endif
+end"""
+    assert quest_spots.company(council, "mq16", {}) == [
+        ("hall", 600.0, 10, ((">=", 5), ("<=", 9)), False, "martinref")]
+    # He waits somewhere else, or a talk has to come first: her coming alone does not do it.
+    assert not quest_spots.company(council.replace("martinref.getdistance hall", "martinref.getdistance inn"),
+                                   "mq16", {})
+    assert not quest_spots.company(council.replace("getstage mq16 >= 5", "talked == 2"), "mq16", {})
+    path = tmp_path / "Oblivion.esm"
+    here = _sub(b"DATA", struct.pack("<6f", *AT, 0, 0, 0))
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(b"SCPT", 0, _rec(b"SCPT", 0x10, _sub(b"SCTX", ARPENIA.encode() + b"\0")))
+        + _group(b"PACK", 0, _rec(b"PACK", 0x11, _sub(b"EDID", b"FGD05Follow\0"), _sub(
+            b"CTDA", struct.pack("<IfIIII", 0, 35.0, quest_spots.GET_STAGE, 0x2D71B, 0, 0))))
+        + _group(b"QUST", 0, _rec(b"QUST", 0x2D71B, _sub(b"EDID", b"FGD05\0"), _sub(b"SCRI", b"\x10\0\0\0"),
+                                  _sub(b"FULL", b"Azani Blackheart\0")))
+        + _group(struct.pack("<I", HOUSE), 6, b"".join((
+            _rec(b"REFR", 0x165BFF, _sub(b"EDID", b"ArpeniaInteriorMarkerREF\0"), here),
+            _rec(b"REFR", 0x2C606, _sub(b"EDID", b"ArpeniaMarkerREF\0"), here),
+            _rec(b"ACHR", 0x23510, _sub(b"EDID", b"ModrynREF\0"), here)))))
+    assert [(s.ref, s.stage, s.scene, s.who) for s in quest_spots.load(path)[0x2D71B]] == [
+        ("00165BFF", 36, True, ""), ("0002C606", 37, True, "00023510")]
+
+
+def test_a_spot_for_two_is_not_done_with_before_the_other_one_is_there():
+    spot = Spot("0002C606", AT, PERSISTENT, 512.0, 37, (("==", 35),), scene=True, who="00023510")
+    session = _session(35, pos=(AT[0], AT[1] + 100.0, AT[2]), spots=(spot,))
+    session.name_of = lambda ref, form: {"00023510": "Modryn Oreyn"}.get(ref)
+    assert "once you and Modryn Oreyn get to a spot" in quest_spots.how(session, "Legacy Lost")
+    assert "once Modryn Oreyn is with you" in quest_spots.told(session, session.cur)
+    assert quest_spots.waiting(session)
+    session.cur["nearby"] = [
+        dict(ref="0x00023510", ft=35, pos=[AT[0], AT[1] + 300.0, AT[2]], dead=0, hostile=0)]
+    assert quest_spots.told(session, session.cur) is None and not quest_spots.waiting(session)
+
+
 def test_she_is_led_back_to_where_a_thing_has_to_be_left_as_long_as_she_carries_it():
     from vibqa.play import onward
 
