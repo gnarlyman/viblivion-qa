@@ -142,15 +142,18 @@ def combat_gate(attacks: Iterable[Attack], predict: Callable[[dict, str], Predic
     All attacks count toward the threshold. Compare observed win fractions across populated
     low (<.2), middle and high (>.8) buckets. One populated bucket provides no ordering evidence.
     """
+    return _score((a, predict(a.before, a.ref)) for a in attacks)
+
+
+def _score(predictions, *, require_three=False):
     totals = [0, 0, 0]
     wins = [0, 0, 0]
     cases = timed = hits = invalid = kills = 0
-    for attack in attacks:
+    for attack, forecast in predictions:
         cases += 1
         kills += int(attack.killed)
         measurable = attack.killed and _finite(attack.seconds) and attack.seconds > 0
         timed += int(measurable)
-        forecast = predict(attack.before, attack.ref)
         p, ttk = forecast.p_win, forecast.ttk_s
         if not _finite(p) or not 0 <= p <= 1 or not _finite(ttk) or ttk <= 0:
             invalid += 1
@@ -162,7 +165,7 @@ def combat_gate(attacks: Iterable[Attack], predict: Callable[[dict, str], Predic
             hits += 1
     rates = [w / n if n else None for w, n in zip(wins, totals, strict=True)]
     observed = [r for r in rates if r is not None]
-    monotonic = len(observed) >= 2 and observed == sorted(observed)
+    monotonic = len(observed) >= (3 if require_three else 2) and observed == sorted(observed)
     return dict(
         passed=not invalid and kills > 0 and hits * 2 >= cases and monotonic,
         attacks=cases,
@@ -197,6 +200,28 @@ def legacy_prediction(before, ref):
     return Prediction(f.ttk_p50_s, f.p_win_before_reserve)
 
 
+def _exclusion(case):
+    before = case.get("belief")
+    if not case.get("ref") or not case.get("outcome"):
+        return "missing_target_or_outcome"
+    if not before or not before.get("player"):
+        return "missing_belief"
+    if not any(_live(h) for h in before.get("hostiles") or ()):
+        return "no_live_hostiles"
+    return None
+
+
+def _live(h):
+    return h.get("hostile") and h.get("visible") and not h.get("dead")
+
+
+def _attack(case):
+    killed = case["outcome"] == "killed"
+    frames = case.get("frames")
+    seconds = frames / SHIM_FPS if killed and _finite(frames) and frames > 0 else None
+    return Attack(case["belief"], case["ref"], killed, seconds)
+
+
 def legacy_combat(records):
     """Count exclusions explicitly. A missing forecast is never a recorded loss."""
     from collections import Counter
@@ -205,25 +230,14 @@ def legacy_combat(records):
     attacks = []
     recorded = []
     for case in records:
-        before = case.get("belief")
-        if not case.get("ref") or not case.get("outcome"):
-            excluded["missing_target_or_outcome"] += 1
+        if reason := _exclusion(case):
+            excluded[reason] += 1
             continue
-        if not before or not before.get("player"):
-            excluded["missing_belief"] += 1
-            continue
-        if not any(
-            h.get("hostile") and h.get("visible") and not h.get("dead") for h in before.get("hostiles") or ()
-        ):
-            excluded["no_live_hostiles"] += 1
-            continue
-        killed = case["outcome"] == "killed"
-        frames = case.get("frames")
-        seconds = frames / SHIM_FPS if killed and _finite(frames) and frames > 0 else None
-        attacks.append(Attack(before, case["ref"], killed, seconds))
+        attack = _attack(case)
+        attacks.append(attack)
         f = case.get("forecast") or {}
         if f.get("ttk_p50_s") and "p_win_before_reserve" in f:
-            recorded.append(Attack(f, case["ref"], killed, seconds))
+            recorded.append(Attack(f, attack.ref, attack.killed, attack.seconds))
     scores = combat_gate(attacks, legacy_prediction)
     historical = combat_gate(recorded, lambda f, ref: Prediction(f["ttk_p50_s"], f["p_win_before_reserve"]))
     return dict(
@@ -312,7 +326,7 @@ def legacy_inventory(sessions, catalog):
     )
 
 
-def _version(esm):
+def _version(esm, candidate):
     """Invalidate cached scores if a selector, the forecast, or the master changes."""
     import hashlib
 
@@ -338,13 +352,16 @@ def _version(esm):
         "esm_names",
     ):
         sha.update((play / (module + ".py")).read_bytes().replace(b"\r\n", b"\n"))
+    if candidate == "fight-model":
+        for file in sorted((play / "combat").glob("*.py")):
+            sha.update(file.read_bytes().replace(b"\r\n", b"\n"))
     if esm.is_file():
         stat = esm.stat()
         sha.update(str((esm.name, stat.st_size, stat.st_mtime_ns)).encode())
     return sha.hexdigest()
 
 
-def baseline(root: Path, esm: Path, suite="all", recent=None):
+def baseline(root: Path, esm: Path, suite="all", recent=None, candidate="legacy"):
     """Return a reproducible scorecard. A failing legacy score is a measurement, not a CLI error."""
     import hashlib
 
@@ -352,6 +369,8 @@ def baseline(root: Path, esm: Path, suite="all", recent=None):
 
     if recent is not None and recent < 1:
         raise ValueError("--recent must be positive")
+    if candidate == "fight-model" and suite == "inventory":
+        raise ValueError("fight-model needs --suite combat or all")
     entries = list(corpus.sources(root, recent))
     if not entries:
         raise ValueError("no completed sessions with recorded turns")
@@ -359,11 +378,19 @@ def baseline(root: Path, esm: Path, suite="all", recent=None):
     for _, sid, key, _ in entries:
         digest.update(sid.encode())
         digest.update(key.encode())
+        if candidate == "fight-model":
+            folder = str(root / sid)
+            digest.update(
+                str(
+                    (corpus._stamp(folder + "/manifest.json"), corpus._journal(folder + "/events.jsonl"))
+                ).encode()
+            )
     identity = digest.hexdigest()
-    version = _version(esm)
+    version = _version(esm, candidate)
     cache = root / "_cache" / corpus.CACHE
     report = dict(
         schema="play-baseline/1",
+        candidate=candidate,
         selection="Completed sessions with turn journals, newest result.json modification time first.",
         sources_sha256=identity,
         scorer_sha256=version,
@@ -375,7 +402,7 @@ def baseline(root: Path, esm: Path, suite="all", recent=None):
     selected = ("combat", "inventory") if suite == "all" else (suite,)
     missing = []
     for name in selected:
-        path = cache / f"{name}-{recent or 'all'}.json"
+        path = cache / f"{candidate}-{name}-{recent or 'all'}.json"
         if path.is_file():
             try:
                 result = json.loads(path.read_bytes())
@@ -398,7 +425,9 @@ def baseline(root: Path, esm: Path, suite="all", recent=None):
             yield data
 
     for name, path in missing:
-        if name == "combat":
+        if name == "combat" and candidate == "fight-model":
+            report[name] = qualify(root, sessions())
+        elif name == "combat":
             report[name] = legacy_combat(a for data in sessions() for a in data["attacks"])
         else:
             report[name] = legacy_inventory(sessions(), _catalog(esm, root / "_cache"))
@@ -425,7 +454,9 @@ def main(cfg, args):
             or (path.exists() and path.suffix.lower() != ".json")
         ):
             raise ValueError("Choose a new report or JSON file outside the session archive")
-        report, cached = baseline(root, cfg.game_dir / "Data" / "Oblivion.esm", args.suite, args.recent)
+        report, cached = baseline(
+            root, cfg.game_dir / "Data" / "Oblivion.esm", args.suite, args.recent, args.candidate
+        )
         if path:
             corpus.atomic(path, (json.dumps(report, indent=2, allow_nan=False) + "\n").encode())
     except (OSError, ValueError, EOFError, lzma.LZMAError) as exc:
@@ -439,6 +470,12 @@ def main(cfg, args):
         )
     if "combat" in report:
         combat = report["combat"]
+        if "held_out" in combat:
+            hold = combat["held_out"]
+            print(
+                f"Newest 30%: {hold['within_factor']}/{hold['attacks']} within 1.5x TTK, "
+                f"monotonic={hold['monotonic']}, qualified={combat['qualified']}"
+            )
         rates = ", ".join("-" if r is None else f"{r:.1%}" for r in combat["win_rates"])
         print(
             f"Combat: {combat['within_factor']}/{combat['attacks']} within 1.5x TTK, "
@@ -449,3 +486,209 @@ def main(cfg, args):
         f"{time.perf_counter() - start:.3f}s"
     )
     return 0
+
+
+def _world(before, ref, turn, level):
+    """Project only the pre-decision belief. Preserve an unseen target as unknown."""
+    from vibqa.play.combat import FightWorld, Opponent
+
+    p = before["player"]
+    foes = []
+    for h in before["hostiles"]:
+        if not _live(h):
+            continue
+        threat = h.get("threat") or {}
+        foes.append(
+            Opponent(
+                ref=h["ref"],
+                hp=h.get("hp"),
+                archetype=threat.get("archetype", "unknown"),
+                form=h.get("base"),
+                distance=h.get("dist") or 0,
+                dz=h.get("dz") or 0,
+                incoming_dps=threat.get("expected_dps"),
+                ranged=bool(threat.get("ranged")),
+                reachable=h.get("reachable"),
+                immune=h.get("immune", False),
+            )
+        )
+    foes.sort(key=lambda foe: foe.ref != ref)
+    if foes[0].ref != ref:
+        foes.insert(0, Opponent(ref, None, incoming_dps=0))
+    return FightWorld(
+        turn=turn,
+        hp=p["hp"],
+        max_hp=p["max_hp"],
+        foes=tuple(foes),
+        level=level,
+        mp=p.get("mp") or 0,
+        weapon_out=p.get("weapon_out", False),
+        can_heal=bool(p.get("instant_heal_potions") or p.get("has_heal_spell")),
+        on_pathgrid=p.get("on_pathgrid", True),
+    )
+
+
+def _advance(pace, world, case, event):
+    """After scoring only. Kill HP/time is an effective pace proxy, including unlogged assistance."""
+    target = world.foes[0]
+    frames = case.get("frames")
+    if not _finite(frames) or frames <= 0 or not target.hp or target.hp <= 0:
+        return pace
+    dealt = target.hp if case["outcome"] == "killed" else None
+    taken = None
+    if (
+        len(world.foes) == 1
+        and event
+        and event.get("outcome") == case["outcome"]
+        and _finite(event.get("hp"))
+    ):
+        taken = max(0, world.hp - event["hp"])
+    if dealt is None and taken is None:
+        return pace
+    return pace.observe(
+        turn=world.turn,
+        seconds=frames / SHIM_FPS,
+        archetype=target.archetype,
+        form=target.form,
+        dealt=dealt,
+        taken=taken,
+    )
+
+
+def _chronology(root, sessions):
+    from collections import Counter
+    from datetime import datetime
+
+    excluded = Counter()
+    runs = []
+    for data in sessions:
+        cases = []
+        for case in data["attacks"]:
+            if reason := _exclusion(case):
+                excluded[reason] += 1
+            else:
+                cases.append(case)
+        if cases:
+            sid = data["session"]
+            manifest = json.loads((root / sid / "manifest.json").read_bytes())
+            stamp = datetime.fromisoformat(manifest["created_at"]).timestamp()
+            runs.append((stamp, sid, sorted(cases, key=lambda c: c["turn"]), manifest.get("from_node")))
+    return sorted(runs), dict(excluded)
+
+
+def _initial(root, node, history, stamp):
+    from datetime import datetime
+
+    from vibqa.play.combat import CharacterPace
+
+    pace = CharacterPace()
+    if not node or not re.fullmatch(r"[A-Za-z0-9_.-]+_t[0-9]+", node):
+        return pace, None
+    path = root / "_nodes" / node / "node.json"
+    if not path.is_file():
+        return pace, None
+    saved = json.loads(path.read_bytes())
+    if saved.get("created_at") and datetime.fromisoformat(saved["created_at"]).timestamp() > stamp:
+        return pace, None
+    for turn, prior in history.get(saved["session_id"], ()):
+        if turn >= saved["turn"]:
+            break
+        pace = prior
+    return pace.fork(), (saved.get("advancement") or {}).get("level")
+
+
+def _replay(root, runs):
+    from vibqa.play.combat import FightModel
+    from vibqa.play.soak import recording
+
+    history = {}
+    for index, (stamp, sid, cases, node) in enumerate(runs):
+        pace, level = _initial(root, node, history, stamp)
+        checkpoints = [(-1, pace)]
+        events = {}
+        for event in recording.legacy(root / sid / "events.jsonl"):
+            action = event.get("action") or {}
+            if action.get("type") == "attack" and type(event.get("model_turn")) is int:
+                # A later retry must never supply an earlier attack's health reading.
+                key = event["model_turn"], action.get("ref")
+                events.setdefault(key, {"outcome": event.get("outcome"), "hp": event.get("hp")})
+        for case in cases:
+            world = _world(case["belief"], case["ref"], case["turn"], level)
+            assessment = FightModel.assess(world, pace=pace)
+            predicted = Prediction(assessment.foes[0].seconds_to_kill[1], assessment.p_win)
+            yield index, case, world, pace, predicted
+            event = events.get((case.get("model_turn"), case["ref"]))
+            pace = _advance(pace, world, case, event)
+            checkpoints.append((case["turn"], pace))
+        history[sid] = checkpoints
+
+
+def _breakdown(samples):
+    from collections import Counter, defaultdict
+
+    misses = Counter()
+    groups = defaultdict(Counter)
+    for attack, predicted, case, world, cold in samples:
+        hit = False
+        if not attack.killed:
+            misses["outcome/" + case["outcome"]] += 1
+        elif not attack.seconds:
+            misses["missing_timing"] += 1
+        elif predicted.ttk_s < attack.seconds / 1.5:
+            misses["predicted_too_short"] += 1
+        elif predicted.ttk_s > attack.seconds * 1.5:
+            misses["predicted_too_long"] += 1
+        else:
+            hit = True
+        for group in (
+            "cold" if cold else "measured",
+            "one_foe" if len(world.foes) == 1 else "multiple_foes",
+            "unknown_hp" if world.foes[0].hp is None else "known_hp",
+        ):
+            row = groups[group]
+            row["attacks"] += 1
+            row["kills"] += int(attack.killed)
+            row["within_factor"] += int(hit)
+    scores = _score(((a, p) for a, p, *_ in samples), require_three=True)
+    brier = sum((p.p_win - int(a.killed)) ** 2 for a, p, *_ in samples) / len(samples) if samples else None
+    return dict(
+        scores, brier_score=brier, misses=dict(misses), groups={k: dict(v) for k, v in groups.items()}
+    )
+
+
+def qualify(root, sessions):
+    from datetime import UTC, datetime
+
+    runs, excluded = _chronology(root, sessions)
+    split = len(runs) * 7 // 10
+    older = []
+    newest = []
+    for index, case, world, pace, predicted in _replay(root, runs):
+        partition = older if index < split else newest
+        partition.append((_attack(case), predicted, case, world, not pace.dealt.count))
+    full = _breakdown(older + newest)
+    hold = _breakdown(newest)
+    return dict(
+        full,
+        model="fight-model",
+        total_attacks=len(older) + len(newest) + sum(excluded.values()),
+        excluded=excluded,
+        qualified=bool(older and full["passed"] and hold["passed"]),
+        calibration_sessions=split,
+        held_out_sessions=len(runs) - split,
+        held_out_start=datetime.fromtimestamp(runs[split][0], UTC).isoformat() if runs else None,
+        calibration=_breakdown(older),
+        held_out=hold,
+        method=(
+            "Chronological split by manifest creation time of sessions with eligible attacks. "
+            "Coefficients frozen on the original older 698 sessions (5,403 attacks). "
+            "A new subset does not refit the model. Update pace only after each prediction. "
+            "Fork pace at the starting save, discarding parent outcomes at or after the checkpoint. "
+            "All eligible attacks count. Only timed kills score TTK hits. All three buckets required."
+        ),
+        limitations=(
+            "Kill HP divided by attack duration estimates effective DPS including movement and assistance. "
+            "Single-foe before/after HP is net damage. Archived beliefs lack reliable ally targeting, "
+            "foe healing, resistance, weapon condition and route evidence. Non-kills are censored."
+        ),
+    )
