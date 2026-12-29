@@ -260,8 +260,12 @@ def cross(grid: Any, rows: list[Any]) -> None:
     `crossings`). Where she jumps or falls it is a way for this direction only."""
     if _cached("crossed", grid) is not None:
         return
+    _CACHE[("crossed", id(grid))] = (grid, lay(grid, rows))
+
+
+def lay(grid: Any, rows: list[Any]) -> set[int]:
+    """Put these ways into the paths. Returns the points between two leaps of one way."""
     between: set[int] = set()
-    _CACHE[("crossed", id(grid))] = (grid, between)
     for start, end, cost, way in rows:
         i, last = (next((n for _, n in grid.near(p[0], p[1], 2.0) if abs(grid.pts[n][2] - p[2]) <= 2.0), None)
                    for p in (start, end))
@@ -284,6 +288,7 @@ def cross(grid: Any, rows: list[Any]) -> None:
                 between.add(j)
             i, extra = j, 0.0
     grid._index()
+    return between
 
 
 def _point(grid: Any, p: Any) -> int:
@@ -566,8 +571,8 @@ def _steps(world: Any, path: tuple[Any, ...]) -> list[dict[str, Any]]:
     return [_step(world, rec, i == 0, at) for i, (rec, at) in enumerate(path[:known])]
 
 
-def _drop(world: Any, rec: Any) -> float:
-    """What a door costs that stands in the air (AI-917)."""
+def _drop(world: Any, rec: Any) -> float | None:
+    """What a door costs that leads to a balcony, or None when nothing leads down from there."""
     return world.drop_beyond(rec) if hasattr(world, "drop_beyond") else 0.0
 
 
@@ -694,11 +699,10 @@ def ways_out(nav: Any, world: Any, cell: int, pos: list[float], shut: Any = froz
         return []
 
     def dear(rec: Any) -> float | None:
-        if fmt_id(rec.ref) in shut:
+        if fmt_id(rec.ref) in shut or (drop := _drop(world, rec)) is None:
             return None
         beyond = world._by_ref[rec.link].cell
-        return PRIVATE_COST * (bool(rec.mapped_lock) + (fmt_id(beyond) in world._owners)) + (
-            _drop(world, rec))
+        return PRIVATE_COST * (bool(rec.mapped_lock) + (fmt_id(beyond) in world._owners)) + drop
 
     out: list[tuple[float, list[dict[str, Any]], Any]] = []
     for cost, node, at, path in _spread(nav, world, (cell, part), pos, dear):

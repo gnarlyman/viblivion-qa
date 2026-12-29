@@ -11,6 +11,7 @@ import pytest
 
 from vibqa.play import esm_names, hazards, navgrid, vision, whereabouts, world
 from vibqa.play import protocol as P
+from vibqa.play.nav import NoWay, outside
 
 
 def test_a_door_to_rooms_with_no_other_way_out_is_a_dead_end():
@@ -1490,7 +1491,11 @@ def test_a_smith_whose_name_others_share_is_not_sent_for():
     assert World.smiths(here, "0x1", [0.0, 0.0, 0.0]) == [{"name": "Varel"}]
 
 
-def _bridge(*, below=0.0, length=3):
+def _floor(space, doors, *spots, down=True):
+    return outside.Island(space, frozenset(doors), outside._tiles(spots), down)
+
+
+def _bridge():
     """A bridge at 3,000 between the gates of a city and a university, over land with a cave and the main gate
     of the city: rt_life_08 came out on it for the cave (AI-590)."""
     land, city, school, cave = 1, 2, 3, 4
@@ -1509,19 +1514,14 @@ def _bridge(*, below=0.0, length=3):
         {land: world._Cell("", 60, (0, 0)), city: world._Cell("City", 75, (0, 0)),
          school: world._Cell("School", 76, (0, 0)), cave: world._Cell("Cave", None, None)},
         {60: "", 75: "City", 76: "School"}, rows)
-    up = [(0.0, 300.0 * i, 3000.0) for i in range(length)]
-    down = [(300.0 * i, 0.0, below) for i in range(20)]
-    pts = up + down
-    adj = [[j for j in (i - 1, i + 1) if 0 <= j < len(pts) and (i < length) == (j < length)]
-           for i in range(len(pts))]
-    atlas.high_places(navgrid.NavGrid(pts, adj))
+    atlas.part([_floor(60, {10, 12}, *((0.0, 40.0 * i, 3000.0) for i in range(16)))])
     return atlas
 
 
 ON_IT, BELOW_IT = [0.0, 290.0, 3010.0], [0.0, 290.0, 20.0]
 
 
-def test_from_a_high_bridge_only_its_doors_lead_on():
+def test_from_an_island_only_its_doors_lead_on():
     atlas = _bridge()
     assert {d["ref"] for d in atlas.exits("01", ON_IT, None, 8)} == {"0000000A", "0000000C"}
     way = atlas.search("cave", "01", ON_IT, limit=1)[0]
@@ -1537,8 +1537,7 @@ def test_from_below_the_bridge_the_way_up_is_through_the_city():
     assert "getting_there" not in atlas.search("cave", "01", BELOW_IT, limit=1)[0]
 
 
-@pytest.mark.parametrize("stairs", [False, True])
-def test_nobody_leaves_a_house_by_its_balcony(stairs):
+def test_nobody_leaves_a_house_by_its_balcony():
     """AI-633: the upper door of Benirus Manor leads to Anvil too, and rt_life_14 stood on the balcony."""
     town, house = 1, 2
     cells = {town: world._Cell("Town", 75, (0, 0)), house: world._Cell("Manor", None, None)}
@@ -1548,13 +1547,10 @@ def test_nobody_leaves_a_house_by_its_balcony(stairs):
             world._Record(0x13, house, "DOOR", "Door", (0.0, 0.0, 340.0), 0x12, (0.0, 0.0, 270.0, 0.0)),
             world._Record(0x20, town, "NPC_", "Arvin", (900.0, 0.0, 300.0))]
     atlas = world.World(cells, {75: "Anvil"}, rows)
-    pts, adj = [(0.0, -80.0, 300.0), (900.0, 0.0, 300.0)], [[1], [0]]
-    if stairs:
-        pts, adj = [*pts, (10.0, -60.0, 590.0)], [[1, 2], [0], [0]]
-    paths = navgrid.NavGrid(pts, adj)
-    atlas.high_places(SimpleNamespace(near=lambda *a: [], pts=[], for_world=lambda w: paths))
+    atlas.part([_floor(75, {0x12}, (10.0, -40.0, 594.0))])
     upstairs = atlas.search("Arvin", "02", [0.0, 0.0, 270.0], limit=1)[0]
-    assert upstairs["getting_there"]["ref"] == ("00000013" if stairs else "00000011")
+    assert upstairs["getting_there"]["ref"] == "00000011"
+    assert atlas.way_out("02", [0.0, 0.0, 270.0]) == "00000011"
 
 
 def test_a_stone_that_hangs_in_the_air_is_not_the_one_beyond_the_gate():
@@ -1581,55 +1577,66 @@ def test_a_stone_that_hangs_in_the_air_is_not_the_one_beyond_the_gate():
     assert hits[0]["getting_there"]["ref"] == "00000010"
 
 
-def test_a_house_is_left_by_the_door_at_the_ground():
-    """AI-917: from upstairs the door to the balcony was the nearer one, with no way down but a fall."""
-    town, house = 1, 2
-    cells = {town: world._Cell("", 75, (0, 0)), house: world._Cell("House", None, None)}
-    rows = [world._Record(0x10, town, "DOOR", "Door", (0.0, 0.0, 60.0), 0x11, (0.0, -60.0, 0.0, 0.0)),
-            world._Record(0x11, house, "DOOR", "Door", (0.0, 600.0, 0.0), 0x10, (0.0, 600.0, 0.0, 0.0)),
-            world._Record(0x12, town, "DOOR", "Door", (900.0, 0.0, 560.0), 0x13, (900.0, -40.0, 500.0, 0.0)),
-            world._Record(0x13, house, "DOOR", "Door", (0.0, 0.0, 400.0), 0x12, (0.0, 0.0, 400.0, 0.0)),
-            world._Record(0x20, town, "NPC_", "Arvin", (900.0, 0.0, 0.0))]
-
-    def way(*spots):
-        atlas = world.World(cells, {75: "Passwall"}, rows)
-        paths = navgrid.NavGrid(list(spots), [[] for _ in spots])
-        atlas.high_places(SimpleNamespace(near=lambda *a: [], pts=[], for_world=lambda w: paths))
-        out = atlas.search("Arvin", "02", [0.0, 0.0, 400.0], limit=1)[0]["getting_there"]["ref"]
-        return out, atlas.search("Door", "01", [900.0, 0.0, 0.0], limit=2)[0]["ref"]
-
-    below = (0.0, -80.0, 0.0), (900.0, 0.0, 0.0)
-    assert way(*below) == ("00000011", "00000010")
-    assert way(*below, (900.0, -60.0, 500.0)) == ("00000013", "00000012")  # a path goes up there
-    assert way((900.0, 0.0, 0.0))[0] == "00000013"  # no better door is known
-
-
-def _upstairs(front: bool) -> world.World:
-    """A house with a door in the air, and with `front` one on the land, far from every path."""
+def _upstairs(front: bool, down: bool = True) -> world.World:
+    """A house with a door to a balcony, and with `front` one to the street."""
     cells = {1: world._Cell("", 75, (0, 0)), 2: world._Cell("House", None, None)}
     rows = [world._Record(0x12, 1, "DOOR", "Door", (900.0, 0.0, 560.0), 0x13, (900.0, -40.0, 500.0, 0.0)),
-            world._Record(0x13, 2, "DOOR", "Door", (0.0, 0.0, 400.0), 0x12, (0.0, 0.0, 400.0, 0.0))]
+            world._Record(0x13, 2, "DOOR", "Door", (0.0, 0.0, 400.0), 0x12, (0.0, 0.0, 400.0, 0.0)),
+            world._Record(0x20, 1, "NPC_", "Arvin", (900.0, 0.0, 0.0)),
+            world._Record(0x21, 1, "CONT", "Chest", (930.0, -40.0, 505.0))]
     if front:
-        rows += [world._Record(0x10, 1, "DOOR", "Door", (0.0, 0.0, 260.0), 0x11, (0.0, -60.0, 200.0, 0.0)),
+        rows += [world._Record(0x10, 1, "DOOR", "Door", (0.0, 0.0, 60.0), 0x11, (0.0, -60.0, 0.0, 0.0)),
                  world._Record(0x11, 2, "DOOR", "Door", (0.0, 600.0, 0.0), 0x10, (0.0, 600.0, 0.0, 0.0))]
     atlas = world.World(cells, {75: "Passwall"}, rows)
-    paths = navgrid.NavGrid([(900.0, 0.0, 0.0)], [[]])
-    atlas.high_places(SimpleNamespace(near=lambda *a: [], pts=[], for_world=lambda w: paths),
-                      SimpleNamespace(height=lambda space, x, y: 0.0))
+    atlas.part([_floor(75, {0x12}, (900.0, -40.0, 500.0), down=down)])
     return atlas
 
 
-def test_a_door_in_the_air_is_no_place_to_walk_to():
+def test_a_house_is_left_by_the_door_at_the_ground():
+    """AI-917: from upstairs the door to the balcony was the nearer one, with no way down but a fall."""
     atlas = _upstairs(front=True)
-    assert atlas.overhead("00000012", [900.0, 0.0, 0.0]) == {"approach_dz": 500, "instead": ["00000010"]}
-    assert atlas.overhead("00000012", [900.0, 0.0, 490.0]) is None  # she stands up there
-    assert atlas.overhead("00000010", [900.0, 0.0, 0.0]) is None  # on the land, if by no path
-    assert atlas.overhead(None, [0.0, 0.0, 0.0]) is None
+    assert atlas.search("Arvin", "02", [0.0, 0.0, 400.0], limit=1)[0]["getting_there"]["ref"] == "00000011"
+    assert atlas.search("Door", "01", [900.0, 0.0, 0.0], limit=2)[0]["ref"] == "00000010"
+
+
+@pytest.mark.parametrize("ref", ["00000012", "00000021"])
+def test_only_a_door_leads_to_what_is_on_a_balcony(ref):
+    atlas = _upstairs(front=True)
+    assert atlas.no_walk(ref, "01", [900.0, 0.0, 0.0]) == NoWay(
+        "onto_island", 500 if ref == "00000012" else 505, "00000010")
+    assert atlas.no_walk(ref, "01", [900.0, 0.0, 490.0]) is None  # she stands up there
+    assert atlas.no_walk(ref, "02", [0.0, 0.0, 400.0]) is None  # indoors the way is by the doors anyway
+    for other in ("00000010", "00000020", "00000099", None):
+        assert atlas.no_walk(other, "01", [900.0, 0.0, 0.0]) is None
+
+
+@pytest.mark.parametrize("down", [True, False])
+def test_from_a_high_roof_the_way_to_the_street_is_the_door(down):
+    atlas, up = _upstairs(front=True, down=down), [900.0, -40.0, 500.0]
+    answer = None if down else NoWay("off_island", -500, "00000012")
+    assert atlas.no_walk("00000010", "01", up) == answer
+    assert atlas.no_walk("0000BEEF", "01", up, [900.0, 0.0, 0.0]) == answer  # a thing that lies there now
+    assert atlas.no_walk("00000021", "01", up) is None and atlas.no_walk("0000BEEF", "01", up, up) is None
+
+
+def test_whoever_walked_off_the_balcony_is_looked_for_where_he_is():
+    atlas = _upstairs(front=True)
+    street, deck = [900.0, 0.0, 0.0], [910.0, -40.0, 500.0]
+    assert atlas.no_walk("0000BEEF", "01", street, street) is None
+    assert atlas.no_walk("0000BEEF", "01", street, deck).nearest_reachable == "00000010"
+
+
+def test_what_a_balcony_costs_hangs_on_whether_one_gets_down():
+    doors = [(_upstairs(front=True, down=down), down) for down in (True, False)]
+    for atlas, down in doors:
+        out, inside, street = (atlas._by_ref[ref] for ref in (0x12, 0x13, 0x11))
+        assert atlas.drop_beyond(street) == 0.0
+        assert atlas.drop_beyond(out) == atlas.drop_beyond(inside) == (world._DROP if down else None)
 
 
 def test_the_only_door_of_a_house_can_be_reached_somehow():
     atlas = _upstairs(front=False)
-    assert atlas.overhead("00000012", [900.0, 0.0, 0.0]) is None
+    assert atlas.no_walk("00000012", "01", [900.0, 0.0, 0.0]) is None
     assert atlas.first_door("01", "02", [900.0, 0.0, 0.0])["ref"] == "00000012"
 
 
@@ -1666,12 +1673,6 @@ def test_a_castle_that_only_a_passage_leads_to_is_as_far_as_its_town():
     assert atlas.walks_to("03", [0.0, 0.0, 0.0], "05", None, ["Town"]) == (2000, {})  # she is in the ward
     here, _ = atlas.walks_to("03", [0.0, 500.0, 0.0], "01", [90000.0, 0.0, 0.0], [])
     assert here == 13500  # and out again
-
-
-@pytest.mark.parametrize("ground", [{"below": 2500.0}, {"length": world._HIGH_PART + 1}])
-def test_a_hillock_or_a_long_way_is_no_place_of_its_own(ground):
-    atlas = _bridge(**ground)
-    assert not atlas._heights and len(atlas.exits("01", ON_IT, None, 8)) == 4
 
 
 def test_the_middle_square_of_a_land_is_stored_without_its_coordinates(tmp_path):
