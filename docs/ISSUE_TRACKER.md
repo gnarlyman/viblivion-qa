@@ -490,7 +490,7 @@
 
 ---
 
-## Open AI Play Issues (124)
+## Open AI Play Issues (125)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1110,6 +1110,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-887](issues/AI-887/README.md)** | AI Play / Quests | Open, medium: happening now | Oreyn follows Elara to Arpenia, but travel for "Azani Blackheart" still goes to the Fighters Guild in Leyawiin. Twice inside Arpenia Elara was led back out. | incidents #40, #41; batch1_good_098, batch1_good_100 |
 | **[AI-888](issues/AI-888/README.md)** | AI Play / Fighting | Open, medium | The fight went over to another enemy and killed that one; the answer does not say whom. A second case: a Dremora Archer dead in one look, alive at full health later. | incidents #21, #30; batch1_good_076, batch1_knight_083 |
 | **[AI-889](issues/AI-889/README.md)** | AI Play / Fighting | Open, cause unknown | Veyra stood inside two calm Will-o-the-Wisps (21 and 6 units) and swung 172 times with a Daedric Dagger without a hit, until each fight timed out. | incidents #28, #29; batch1_neutral_089 |
+| **[AI-890](issues/AI-890/README.md)** | AI Play / Movement | Open, low | Elara was told of 23 to 37 units to a slaughterfish that was 185 units below, went back and forth between go_to and attack, and left. | incident #26; batch1_good_082 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
