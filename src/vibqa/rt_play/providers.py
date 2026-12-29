@@ -28,7 +28,9 @@ import pathlib
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -89,7 +91,7 @@ PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
             "Gemini Carbon (High)",
             "Claude Sonnet 5.5 (Medium)",
         ),
-        supports_vision=False,
+        supports_vision=True,
         description="Uses your installed & signed-in agy CLI subscription quota (structured choice adapter).",
     ),
     ProviderSpec(
@@ -437,6 +439,111 @@ def _build_choice_state_text(
     return "\n".join(parts)
 
 
+def ordered_frames(frames: Sequence[bytes], latest: bytes | None = None) -> tuple[bytes, ...]:
+    """Earlier attempts first. The legacy single-image argument is the current view."""
+    images = tuple(frames) + ((latest,) if latest else ())
+    if any(not isinstance(image, bytes) or not image for image in images):
+        raise ValueError("Expected nonempty encoded frames")
+    return images
+
+
+def _mime(image: bytes) -> str:
+    if image.startswith(b"RIFF") and image[8:12] == b"WEBP":
+        return "image/webp"
+    if image.startswith(b"\x89PNG"):
+        return "image/png"
+    return "image/jpeg"
+
+
+def image_blocks(kind: str, frames: Sequence[bytes]) -> list[dict[str, Any]]:
+    blocks = []
+    for frame in frames:
+        data = base64.b64encode(frame).decode("ascii")
+        mime = _mime(frame)
+        if kind == "gemini-decision":
+            block = {"type": "image", "mime_type": mime, "data": data}
+        elif kind == "openai-decision":
+            block = {"type": "input_image", "image_url": f"data:{mime};base64,{data}"}
+        elif kind == "gemini-api":
+            block = {"inline_data": {"mime_type": mime, "data": data}}
+        elif kind == "claude":
+            block = {"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}
+        elif kind == "acp":
+            block = {"type": "image", "mimeType": mime, "data": data}
+        elif kind == "chat":
+            block = {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}}
+        else:
+            raise ValueError("Unknown image format")
+        blocks.append(block)
+    return blocks
+
+
+def _agy_vision(exe: pathlib.Path, model: str, prompt: str, frames: Sequence[bytes]):
+    """Use native ACP image blocks. Print mode has no image attachment flag."""
+    with (
+        tempfile.TemporaryDirectory(prefix="vibqa_rt_agy_") as td,
+        subprocess.Popen(
+            [str(exe), "acp"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            cwd=td,
+            creationflags=CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY,
+        ) as proc,
+    ):
+        timeout = threading.Timer(45, proc.kill)
+        timeout.start()
+        chunks = []
+
+        def rpc(key, method, **params):
+            proc.stdin.write(json.dumps(dict(jsonrpc="2.0", method=method, id=key, params=params)) + "\n")
+            proc.stdin.flush()
+            for line in proc.stdout:
+                event = json.loads(line)
+                if "method" in event and "id" in event:
+                    raise RuntimeError("Unexpected client request during visual diagnosis")
+                if event.get("id") == key:
+                    if "error" in event:
+                        raise RuntimeError(f"ACP {method} failed")
+                    return event["result"]
+                if event.get("method") == "session/update" and key == 4:
+                    update = event["params"]["update"]
+                    if update["sessionUpdate"] == "agent_message_chunk":
+                        chunks.append(update["content"].get("text", ""))
+            raise RuntimeError("Antigravity ended before its reply")
+
+        try:
+            hello = rpc(1, "initialize", protocolVersion=1, clientCapabilities={})
+            caps = hello.get("agentCapabilities", {}).get("promptCapabilities", {})
+            session = rpc(2, "session/new", cwd=td, mcpServers=[])
+            sid = session["sessionId"]
+            if model:
+                options = (session.get("models") or {}).get("availableModels", [])
+                slug = next((m["modelId"] for m in options if m.get("name") == model), model)
+                rpc(3, "session/set_model", sessionId=sid, modelId=slug)
+            content = [{"type": "text", "text": prompt}]
+            if caps.get("image"):
+                content.extend(image_blocks("acp", frames))
+            else:
+                content.append({"type": "text", "text": "No images available. Use only the text evidence."})
+            result = rpc(4, "session/prompt", sessionId=sid, prompt=content)
+            if result.get("stopReason") != "end_turn":
+                raise RuntimeError("Incomplete Antigravity reply")
+            usage = result.get("usage") or {}
+            if not caps.get("image"):
+                usage["text_only"] = 1
+            return "".join(chunks), usage
+        finally:
+            timeout.cancel()
+            proc.stdin.close()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+
 class ProviderExecutor:
     """Executes System-1 Decision and System-2 Planner calls across HTTP/2 pools and CLI workers."""
 
@@ -457,6 +564,7 @@ class ProviderExecutor:
         candidates: list[IntentCandidate],
         blackboard_hints: dict[str, Any],
         jpeg_frame: bytes | None = None,
+        frames: Sequence[bytes] = (),
         effort: str = "low",
         session: str | None = None,
     ) -> DecisionResult:
@@ -480,22 +588,23 @@ class ProviderExecutor:
 
         state_text = _build_choice_state_text(goal_text, state_summary, candidates, blackboard_hints)
         try:
+            frames = ordered_frames(frames, jpeg_frame)
             if provider == "gemini-decision":
-                res = self._call_gemini_decision(model, state_text, candidates, jpeg_frame)
+                res = self._call_gemini_decision(model, state_text, candidates, frames)
             elif provider == "openai-decision":
-                res = self._call_openai_decision(model, state_text, candidates, jpeg_frame)
+                res = self._call_openai_decision(model, state_text, candidates, frames)
             elif provider == "jev-api":
                 res = self._call_jev_decision(model, state_text, candidates)
             elif provider in ("agy-cli", "codex-cli", "claude-cli"):
                 res = self._call_cli_structured_decision(
-                    provider, model, state_text, candidates, jpeg_frame, effort=effort
+                    provider, model, state_text, candidates, frames, effort=effort
                 )
             elif provider == "gemini-api":
-                res = self._call_gemini_generate_decision(model, state_text, candidates, jpeg_frame)
+                res = self._call_gemini_generate_decision(model, state_text, candidates, frames)
             elif provider == "anthropic-api":
-                res = self._call_anthropic_decision(model, state_text, candidates, jpeg_frame)
+                res = self._call_anthropic_decision(model, state_text, candidates, frames)
             else:
-                res = self._call_openai_compat_decision(provider, model, state_text, candidates, jpeg_frame)
+                res = self._call_openai_compat_decision(provider, model, state_text, candidates, frames)
         except Exception as exc:
             return DecisionResult(
                 chosen_id=top_prior.intent_id,
@@ -510,9 +619,17 @@ class ProviderExecutor:
         res.latency_s = time.monotonic() - t0
         res.provider = provider
         res.model = model
-        ledger.note(sessions_root(self.cfg) / ledger.NAME, provider=provider, model=model, session=session,
-                    about=ledger.SOAK if session else ledger.TEST, tokens=res.usage.get("input_tokens", 0),
-                    usd=res.cost_usd, latency_s=res.latency_s, moves=len(candidates))
+        ledger.note(
+            sessions_root(self.cfg) / ledger.NAME,
+            provider=provider,
+            model=model,
+            session=session,
+            about=ledger.SOAK if session else ledger.TEST,
+            tokens=res.usage.get("input_tokens", 0),
+            usd=res.cost_usd,
+            latency_s=res.latency_s,
+            moves=len(candidates),
+        )
         if res.chosen_id not in valid_ids:
             res.chosen_id = top_prior.intent_id
         return res
@@ -525,6 +642,7 @@ class ProviderExecutor:
         goal_text: str,
         state_summary: dict[str, Any],
         current_errand: str,
+        frames: Sequence[bytes] = (),
         effort: str = "medium",
     ) -> PlanResult:
         t0 = time.monotonic()
@@ -540,7 +658,7 @@ class ProviderExecutor:
             f"State: {json.dumps(state_summary, separators=(',', ':'))}"
         )
         try:
-            raw_text, usage = self._generate_json_text(provider, model, prompt, effort=effort)
+            raw_text, usage = self._generate_json_text(provider, model, prompt, effort=effort, frames=frames)
             doc = _extract_json_obj(raw_text)
             return PlanResult(
                 payload=doc,
@@ -565,7 +683,7 @@ class ProviderExecutor:
         model: str,
         state_text: str,
         candidates: list[IntentCandidate],
-        jpeg_frame: bytes | None,
+        frames: Sequence[bytes],
     ) -> DecisionResult:
         key = resolve_api_key(self.cfg, "GEMINI_API_KEY")
         if not key:
@@ -594,14 +712,8 @@ class ProviderExecutor:
             },
         }
         blocks: list[dict[str, Any]] = [{"type": "text", "text": state_text}]
-        if jpeg_frame:
-            blocks.append(
-                {
-                    "type": "image",
-                    "mime_type": "image/jpeg",
-                    "data": base64.b64encode(jpeg_frame).decode("ascii"),
-                }
-            )
+        if frames:
+            blocks.extend(image_blocks("gemini-decision", frames))
             questions["qa_missing_asset"] = {
                 "type": "noul",
                 "instructions": (
@@ -635,15 +747,13 @@ class ProviderExecutor:
         model: str,
         state_text: str,
         candidates: list[IntentCandidate],
-        jpeg_frame: bytes | None,
+        frames: Sequence[bytes],
     ) -> DecisionResult:
         key = resolve_api_key(self.cfg, "OPENAI_API_KEY")
         if not key:
             raise RuntimeError("Missing OPENAI_API_KEY")
         content: list[dict[str, Any]] = [{"type": "input_text", "text": state_text}]
-        if jpeg_frame:
-            b64 = base64.b64encode(jpeg_frame).decode("ascii")
-            content.append({"type": "input_image", "image_url": f"data:image/jpeg;base64,{b64}"})
+        content.extend(image_blocks("openai-decision", frames))
         questions: dict[str, Any] = {
             "chosen_intent": {
                 "type": "choice",
@@ -655,7 +765,7 @@ class ProviderExecutor:
                 "instructions": "Does the agent need multi-step quest planning?",
             },
         }
-        if jpeg_frame:
+        if frames:
             questions["qa_missing_asset"] = {
                 "type": "noul",
                 "instructions": "Is a missing purple texture or yellow '!' missing-mesh marker visible?",
@@ -696,7 +806,7 @@ class ProviderExecutor:
             model=use_model,
             state_text=state_text,
             candidates=candidates,
-            jpeg_frame=None,
+            frames=(),
         )
 
     def _parse_decisions_api_payload(
@@ -774,8 +884,7 @@ class ProviderExecutor:
             "Pick ONE intent_id from the Legal Intents list. "
             "Reply with ONLY one compact JSON object, no prose:\n"
             f'{{"intent_id": "<one of {ids[:12]}...>", '
-            f'"confidence": 0.0..1.0, "need_planner": false{vqa_hint}}}\n\n'
-            + state_text
+            f'"confidence": 0.0..1.0, "need_planner": false{vqa_hint}}}\n\n' + state_text
         )
 
     def _parse_adapter_json(
@@ -810,12 +919,12 @@ class ProviderExecutor:
         model: str,
         state_text: str,
         candidates: list[IntentCandidate],
-        jpeg_frame: bytes | None,
+        frames: Sequence[bytes],
         *,
         effort: str = "low",
     ) -> DecisionResult:
-        prompt = self._choice_prompt(state_text, candidates, with_vision=False)
-        raw, usage = self._generate_json_text(provider, model, prompt, effort=effort)
+        prompt = self._choice_prompt(state_text, candidates, with_vision=bool(frames))
+        raw, usage = self._generate_json_text(provider, model, prompt, effort=effort, frames=frames)
         return self._parse_adapter_json(raw, candidates, usage, cost_usd=0.0)
 
     def _call_gemini_generate_decision(
@@ -823,22 +932,14 @@ class ProviderExecutor:
         model: str,
         state_text: str,
         candidates: list[IntentCandidate],
-        jpeg_frame: bytes | None,
+        frames: Sequence[bytes],
     ) -> DecisionResult:
         key = resolve_api_key(self.cfg, "GEMINI_API_KEY")
         if not key:
             raise RuntimeError("Missing GEMINI_API_KEY")
-        prompt = self._choice_prompt(state_text, candidates, with_vision=jpeg_frame is not None)
+        prompt = self._choice_prompt(state_text, candidates, with_vision=bool(frames))
         parts: list[dict[str, Any]] = [{"text": prompt}]
-        if jpeg_frame:
-            parts.append(
-                {
-                    "inline_data": {
-                        "mime_type": "image/jpeg",
-                        "data": base64.b64encode(jpeg_frame).decode("ascii"),
-                    }
-                }
-            )
+        parts.extend(image_blocks("gemini-api", frames))
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         resp = self._http.post(
             url,
@@ -863,27 +964,16 @@ class ProviderExecutor:
         model: str,
         state_text: str,
         candidates: list[IntentCandidate],
-        jpeg_frame: bytes | None,
+        frames: Sequence[bytes],
     ) -> DecisionResult:
         key = resolve_api_key(self.cfg, "ANTHROPIC_API_KEY")
         if not key:
             raise RuntimeError("Missing ANTHROPIC_API_KEY")
-        content: list[dict[str, Any]] = []
-        if jpeg_frame:
-            content.append(
-                {
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "image/jpeg",
-                        "data": base64.b64encode(jpeg_frame).decode("ascii"),
-                    },
-                }
-            )
+        content = image_blocks("claude", frames)
         content.append(
             {
                 "type": "text",
-                "text": self._choice_prompt(state_text, candidates, with_vision=jpeg_frame is not None),
+                "text": self._choice_prompt(state_text, candidates, with_vision=bool(frames)),
             }
         )
         resp = self._http.post(
@@ -901,8 +991,7 @@ class ProviderExecutor:
                     {
                         "type": "text",
                         "text": (
-                            "You are a real-time game QA decision router. "
-                            "Output one strict JSON object only."
+                            "You are a real-time game QA decision router. Output one strict JSON object only."
                         ),
                         "cache_control": {"type": "ephemeral"},
                     }
@@ -927,7 +1016,7 @@ class ProviderExecutor:
         model: str,
         state_text: str,
         candidates: list[IntentCandidate],
-        jpeg_frame: bytes | None,
+        frames: Sequence[bytes],
     ) -> DecisionResult:
         spec = PROVIDERS_BY_ID[provider]
         urls = load_custom_urls(self.cfg)
@@ -946,7 +1035,7 @@ class ProviderExecutor:
             model=model,
             state_text=state_text,
             candidates=candidates,
-            jpeg_frame=jpeg_frame,
+            frames=frames,
             extra_body=extra,
         )
 
@@ -958,17 +1047,13 @@ class ProviderExecutor:
         model: str,
         state_text: str,
         candidates: list[IntentCandidate],
-        jpeg_frame: bytes | None,
+        frames: Sequence[bytes],
         extra_body: dict[str, Any] | None = None,
     ) -> DecisionResult:
-        prompt = self._choice_prompt(state_text, candidates, with_vision=jpeg_frame is not None)
+        prompt = self._choice_prompt(state_text, candidates, with_vision=bool(frames))
         user_content: str | list[dict[str, Any]] = prompt
-        if jpeg_frame:
-            b64 = base64.b64encode(jpeg_frame).decode("ascii")
-            user_content = [
-                {"type": "text", "text": prompt},
-                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
-            ]
+        if frames:
+            user_content = [{"type": "text", "text": prompt}, *image_blocks("chat", frames)]
         headers = {"Content-Type": "application/json"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
@@ -1002,11 +1087,15 @@ class ProviderExecutor:
         *,
         effort: str = "low",
         max_tokens: int = 256,
+        frames: Sequence[bytes] = (),
     ) -> tuple[str, dict[str, int]]:
+        frames = ordered_frames(frames)
         if provider == "agy-cli":
             exe = resolve_agy_exe()
             if not exe:
                 raise FileNotFoundError("agy CLI not found")
+            if frames:
+                return _agy_vision(exe, model, prompt, frames)
             cmd = [str(exe), "-p", prompt, "--output-format", "json", "--disable-slash-commands"]
             if model:
                 cmd.extend(["--model", model])
@@ -1055,9 +1144,22 @@ class ProviderExecutor:
                 "--max-turns",
                 "1",
                 "--output-format",
-                "json",
+                "stream-json" if frames else "json",
                 "--no-session-persistence",
             ]
+            if frames:
+                cmd.extend(["--input-format", "stream-json", "--verbose", "--strict-mcp-config"])
+                content = [*image_blocks("claude", frames), {"type": "text", "text": prompt}]
+                prompt = (
+                    json.dumps(
+                        {
+                            "type": "user",
+                            "message": {"role": "user", "content": content},
+                            "parent_tool_use_id": None,
+                        }
+                    )
+                    + "\n"
+                )
             if effort in ("low", "medium", "high", "max"):
                 cmd.extend(["--effort", effort])
             res = subprocess.run(
@@ -1071,7 +1173,11 @@ class ProviderExecutor:
                 timeout=45.0,
                 creationflags=CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY,
             )
-            doc = json.loads(res.stdout or "{}")
+            if frames:
+                events = (json.loads(line) for line in reversed(res.stdout.splitlines()) if line.strip())
+                doc = next((event for event in events if event.get("type") == "result"), {})
+            else:
+                doc = json.loads(res.stdout or "{}")
             u = doc.get("usage") or {}
             return str(doc.get("result") or ""), {
                 "input_tokens": int(u.get("input_tokens") or 0),
@@ -1097,6 +1203,11 @@ class ProviderExecutor:
                     str(out_file),
                     "-",
                 ]
+                for i, frame in enumerate(frames):
+                    suffix = _mime(frame).split("/")[1]
+                    path = pathlib.Path(td) / f"frame-{i}.{suffix}"
+                    path.write_bytes(frame)
+                    cmd[-1:-1] = ["--image", str(path)]
                 subprocess.run(
                     cmd,
                     input=prompt,
@@ -1117,16 +1228,21 @@ class ProviderExecutor:
                 url,
                 headers={"x-goog-api-key": key, "Content-Type": "application/json"},
                 json={
-                    "contents": [{"parts": [{"text": prompt}]}],
+                    "contents": [{"parts": [{"text": prompt}, *image_blocks("gemini-api", frames)]}],
                     "generationConfig": {"responseMimeType": "application/json"},
                 },
             )
             resp.raise_for_status()
             doc = resp.json()
-            return doc["candidates"][0]["content"]["parts"][0]["text"], {}
+            usage = doc.get("usageMetadata") or {}
+            return doc["candidates"][0]["content"]["parts"][0]["text"], {
+                "input_tokens": int(usage.get("promptTokenCount") or 0),
+                "output_tokens": int(usage.get("candidatesTokenCount") or 0),
+            }
 
         if provider == "anthropic-api":
             key = resolve_api_key(self.cfg, "ANTHROPIC_API_KEY")
+            body = [*image_blocks("claude", frames), {"type": "text", "text": prompt}] if frames else prompt
             resp = self._http.post(
                 "https://api.anthropic.com/v1/messages",
                 headers={
@@ -1137,13 +1253,13 @@ class ProviderExecutor:
                 json={
                     "model": model,
                     "max_tokens": max_tokens,
-                    "messages": [{"role": "user", "content": prompt}],
+                    "messages": [{"role": "user", "content": body}],
                 },
             )
             resp.raise_for_status()
             doc = resp.json()
             txt = "".join(b.get("text", "") for b in doc.get("content") or [] if b.get("type") == "text")
-            return txt, {}
+            return txt, doc.get("usage") or {}
 
         spec = PROVIDERS_BY_ID[provider]
         urls = load_custom_urls(self.cfg)
@@ -1153,16 +1269,25 @@ class ProviderExecutor:
         headers = {"Content-Type": "application/json"}
         if key:
             headers["Authorization"] = f"Bearer {key}"
+        body = (
+            [{"type": "text", "text": prompt}, *image_blocks("chat", frames)]
+            if frames and spec.supports_vision
+            else prompt
+        )
         resp = self._http.post(
             url,
             headers=headers,
             json={
                 "model": model,
-                "messages": [{"role": "user", "content": prompt}],
+                "messages": [{"role": "user", "content": body}],
                 "max_tokens": max_tokens,
                 "stream": False,
             },
         )
         resp.raise_for_status()
         doc = resp.json()
-        return str(doc["choices"][0]["message"]["content"] or ""), {}
+        usage = doc.get("usage") or {}
+        return str(doc["choices"][0]["message"]["content"] or ""), {
+            "input_tokens": int(usage.get("prompt_tokens") or 0),
+            "output_tokens": int(usage.get("completion_tokens") or 0),
+        }

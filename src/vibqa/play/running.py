@@ -131,6 +131,44 @@ def usage(pid: int) -> dict[str, int]:
         k32.CloseHandle(handle)
 
 
+class CellLoads:
+    """Count observed changes of the player's cell, independent of save loads.
+
+    The first valid cell following launch or adoption is a baseline. Read each
+    completed turn once, including intermediate skill steps between meter ticks.
+    """
+
+    def __init__(self) -> None:
+        self.game = None
+        self.index = 0
+        self.last = None
+
+    def sample(self, source: Any, row: dict[str, Any]) -> None:
+        game = getattr(source, "running", None)
+        if not game or any(game.get(k) != row.get(k) for k in ("pid", "born")):
+            return
+        if self.game is not game:
+            self.game, self.last = game, None
+        turns = getattr(source, "turns", ())
+        end = len(turns)
+        attempt = getattr(source, "attempt", None)
+        count = game.get("cell_loads") or 0
+        for i in range(self.index, end):
+            turn = turns[i]
+            if turn.get("attempt", attempt) != attempt:
+                continue
+            for key in ("before", "after"):
+                cell = (turn.get(key) or {}).get("cell_id")
+                if cell in (None, "", 0, "00000000"):
+                    continue
+                if self.last is not None and cell != self.last:
+                    count += 1
+                self.last = cell
+        self.index = end
+        # The career writes this same running-game record to game.json when parked.
+        game["cell_loads"] = row["cell_loads"] = count
+
+
 class Meter(threading.Thread):
     """Writes down what the game holds, once a minute, also while nothing else happens. `read` tells which
     process it is and how far it has come, or None when there is no game."""
@@ -140,11 +178,15 @@ class Meter(threading.Thread):
         super().__init__(name="game-meter", daemon=True)
         self.path, self.read, self.every_s = path, read, every_s
         self._over = threading.Event()
+        # The existing bound PlaySession callback returns a copy of the process fields.
+        self._source = getattr(read, "__self__", None)
+        self._cells = CellLoads()
 
     def sample(self) -> bool:
         row = self.read()
         if not row:
             return False
+        self._cells.sample(self._source, row)
         line = json.dumps({"at": datetime.now(UTC).isoformat(), **row, **usage(int(row["pid"]))})
         with contextlib.suppress(OSError), self.path.open("a", encoding="utf-8") as stream:
             stream.write(line + "\n")

@@ -10,24 +10,32 @@ waits for it: the character plays on with what she has, and the plan is taken ov
 
 from __future__ import annotations
 
-import base64
 import json
 import tempfile
 import time
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import httpx
 
 from vibqa.play import drivers
 from vibqa.play import v3 as V3
+from vibqa.play.brain import (
+    Approach,
+    PlannerRequest,
+    PlanStep,
+    VisualDiagnosis,
+    build_vision_prompt,
+    parse_visual_diagnosis,
+)
 from vibqa.play.codex_driver import CodexCliDriver
 from vibqa.play.drivers import ClaudeCliDriver, Decision, DecisionRequest
 from vibqa.play.session import sessions_root
 from vibqa.play.situation_v1.context import PREPARATION_PROMPT
 from vibqa.rt_play import ledger
+from vibqa.rt_play.providers import image_blocks, ordered_frames
 
 # Models that answer without writing: where, the name of the key, and how a text and a picture are sent.
 APIS = {
@@ -73,7 +81,8 @@ class DecisionMind:
         self._http = http or httpx.Client(timeout=ANSWER_S)
 
     def choose(self, text: str, moves: dict[str, str], asks: dict[str, str] | None = None,
-               image: bytes | None = None, about: Callable[[], str] | None = None) -> Choice:
+               image: bytes | None = None, about: Callable[[], str] | None = None,
+               *, frames: Sequence[bytes] = ()) -> Choice:
         """`about` tells once the answer is there what it was for."""
         if not moves:
             return Choice(None, error="nothing to choose from")
@@ -83,7 +92,7 @@ class DecisionMind:
         for attempt in range(TRIES):
             try:
                 out = (self._answered if self.provider in APIS else self._written)(
-                    text, moves, asks or {}, image, about)
+                    text, moves, asks or {}, ordered_frames(frames, image), about)
                 out.latency_s = time.monotonic() - began
                 return out
             except httpx.HTTPStatusError as exc:
@@ -97,15 +106,12 @@ class DecisionMind:
         return Choice(None, latency_s=time.monotonic() - began, error=last, cost_usd=0.0)
 
     def _answered(self, text: str, moves: dict[str, str], asks: dict[str, str],
-                  image: bytes | None, about: Callable[[], str] | None = None) -> Choice:
+                  frames: Sequence[bytes], about: Callable[[], str] | None = None) -> Choice:
         url, _ = APIS[self.provider]
         began = time.monotonic()
         google = self.provider == "gemini-decision"
         blocks: list[dict[str, Any]] = [{"type": "text" if google else "input_text", "text": text}]
-        if image:
-            data = base64.b64encode(image).decode("ascii")
-            blocks.append({"type": "image", "mime_type": "image/jpeg", "data": data} if google else
-                          {"type": "input_image", "image_url": f"data:image/jpeg;base64,{data}"})
+        blocks.extend(image_blocks(self.provider, frames))
         questions = {KEY: {"type": "choice", "instructions": CHOOSE, "criteria": moves},
                      **{k: {"type": "noul", "instructions": v} for k, v in asks.items()}}
         headers = {"x-goog-api-key": self._key} if google else {"Authorization": f"Bearer {self._key}"}
@@ -130,7 +136,8 @@ class DecisionMind:
                 if isinstance(v := (answers.get(k) or {}).get("noul"), (int, float))}
         return Choice(key, odds.get(key, 1.0), odds, says, tokens, usd)
 
-    def _written(self, text: str, moves: dict[str, str], asks: dict[str, str], *_: Any) -> Choice:
+    def _written(self, text: str, moves: dict[str, str], asks: dict[str, str],
+                 frames: Sequence[bytes], *_: Any) -> Choice:
         """A model that writes: the same questions as text, one JSON object back."""
         if self._write is None:
             raise RuntimeError(f"{self.provider} cannot be asked")
@@ -140,7 +147,8 @@ class DecisionMind:
               if asks else []),
             f'Reply with one JSON object only: {{"{KEY}": "<a move>"'
             + "".join(f', "{k}": 0.0' for k in asks) + "}"])
-        raw, usage = self._write(self.provider, self.model, prompt, effort=self.effort)
+        raw, usage = self._write(self.provider, self.model, prompt, effort=self.effort,
+                                 **({"frames": frames} if frames else {}))
         doc = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
         key = str(doc.get(KEY))
         if key not in moves:
@@ -358,6 +366,30 @@ class PlannerMind:
                         latency_s=time.monotonic() - began)
 
 
+def _visual_reply(mind: PlannerMind | DecisionMind, request: PlannerRequest):
+    """Reduce input only on an explicit model capability rejection, never on a generic API failure."""
+    try:
+        raw, usage = mind._write(mind.provider, mind.model, build_vision_prompt(request),
+                                 effort=mind.effort, max_tokens=PLAN_TOKENS, frames=request.frames)
+        return raw, usage, bool(request.frames) and not usage.get("text_only")
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code not in (400, 422) or not request.frames:
+            raise
+        message = exc.response.text[:1024].lower()
+        if len(request.frames) > 1 and any(s in message for s in (
+            "only one image", "only supports one image", "at most 1 image",
+            "multiple images are not supported"
+        )):
+            frames = request.frames[-1:]
+        elif any(s in message for s in (
+            "does not support images", "does not support image input", "image inputs are not supported"
+        )):
+            frames = ()
+        else:
+            raise
+    return _visual_reply(mind, replace(request, frames=frames))
+
+
 class RtMinds:
     """The driver of an `rt-play` session: both models, and the name they are recorded under."""
 
@@ -368,6 +400,42 @@ class RtMinds:
         self.model = f"{decision.model or decision.provider}" + (f" + {planner.model}" if planner else "")
         self.effort = planner.effort if planner else None
 
+    def diagnose_visually(
+        self, request: PlannerRequest
+    ) -> tuple[VisualDiagnosis | None, tuple[PlanStep, ...]]:
+        """Call on the planner worker. No frames, invalid answers or unavailable models yield no plan."""
+        if not request.frames:
+            return None, ()
+        mind = self.planner or self.decision
+        blocked = request.blocked
+        previous = blocked.approach if blocked else None
+        if mind.provider in APIS:
+            # Choice-only endpoints cannot generate a diagnosis. Offer navigation tactics
+            # and an explicit abstention without inventing a cause or a new destination.
+            if not blocked or blocked.action not in ("walk", "travel", "go_to"):
+                return None, ()
+            moves = {a: a.replace("_", " ") for a in get_args(Approach) if a != previous}
+            moves["unknown"] = "No safe change is visible"
+            choice = self.decision.choose(
+                f"Choose a different safe route from these views, oldest first. {request.goal}\n"
+                f"{request.failure_summary or blocked.summary()}", moves, frames=request.frames,
+                about=lambda: ledger.PICTURE)
+            if choice.key in get_args(Approach) and choice.key in moves:
+                return None, (PlanStep(blocked.action, "nav", blocked.target, approach=choice.key),)
+            return None, ()
+        if mind.provider in (OFFLINE, "jev-api") or mind.model.startswith("typesafe/jev") or not mind._write:
+            return None, ()
+        began = time.monotonic()
+        try:
+            raw, usage, visual = _visual_reply(mind, request)
+            ledger.note(self.decision.ledger_at, provider=mind.provider, model=mind.model,
+                        session=self.decision.session, about=ledger.PICTURE, usd=None,
+                        tokens=int(usage.get("input_tokens") or 0), latency_s=time.monotonic() - began)
+            diagnosis = parse_visual_diagnosis(raw, previous_approach=previous)
+        except Exception:  # Provider failures and invalid diagnoses must never issue game inputs.
+            return None, ()
+        return (diagnosis if visual else None), diagnosis.steps
+
     def told(self) -> dict[str, Any]:
         """For the manifest."""
         return {"decision_provider": self.decision.provider, "decision_model": self.decision.model,
@@ -376,6 +444,9 @@ class RtMinds:
 
     def decide(self, request: DecisionRequest) -> Decision:
         raise RuntimeError("rt-play chooses in its own loop (vibqa.rt_play.pilot)")
+
+
+Minds = RtMinds
 
 
 def make(cfg: Any, *, decision_provider: str, decision_model: str = "", planner_provider: str = "off",
