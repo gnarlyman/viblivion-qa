@@ -347,14 +347,15 @@ class _Search:
         for _ in range(5):
             # What she took can move a quest on, and the game says so when the list has closed: inv_lab_loot7
             # stood before that notice, and neither went on searching nor put on what it had found.
-            if self.s.cur.get("mode") == 2 and not self.past(_menu(self.s)):
+            if self.s.cur.get("mode") == 2 and not self.past(self.menu()):
                 if self.s.cur.get("top_menu") == 1011:
                     return False  # a message needs its own button: nat_01_b pressed Tab at one 39 times
                 self.step({"type": "press", "key": "tab"}, "loot_close")
             for _ in range(OPEN_WAITS):
                 if self.s.cur.get("mode") == 1 and not self.s.cur.get("fade_lock"):
                     return True
-                if _menu(self.s).get("kind") in ("container", "quantity", *belongings.NOTICES):
+                if self.s.cur.get("mode") == 2 and self.menu().get("kind") in (
+                        "container", "quantity", *belongings.NOTICES):
                     break
                 self.step(None, "loot_wait")
         return self.s.cur.get("mode") == 1

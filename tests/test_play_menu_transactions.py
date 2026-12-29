@@ -195,3 +195,28 @@ def test_recorded_tiles_tabs_and_delayed_load_picker():
         ("batch1_good_114/119", "after"),
     ]:
         interrupted(request.plan(inputs(key)[phase]))
+
+
+@pytest.mark.parametrize("names, allowed", [
+    (("cont_encumberance_text", "cont_icon_inv_off"), "take"),
+    (("cont_encumberance_text", "cont_icon_cont_off"), "store"),
+    (("cont_button_haggle", "cont_icon_inv_off"), "buy"),
+    (("cont_button_haggle", "cont_icon_cont_off"), "sell"),
+])
+def test_a_shop_and_a_chest_are_told_apart_as_7205_recorded_screens_show_them(names, allowed):
+    """inv_lab_m_loot took nothing from five places: her gold is told in both."""
+    tiles = [dict(n=n, v=1) for n in (*names, "cont_player_money_text")]
+    obs = dict(mode=2, top_menu=1008, menu_class=1008, menu_tiles=tiles)
+    ready = [v for v in ("take", "store", "buy", "sell")
+             if MenuTransactions(v, ITEM).open_tab(obs).kind == "ready"]
+    assert ready == [allowed]
+
+
+def test_the_open_pack_is_known_by_its_menu_class():
+    """inv_lab_m_store: `top_menu` is 1 for all four pages of her own menu, and nothing was dropped."""
+    request = MenuTransactions("drop", ITEM)
+    assert request.open_tab(dict(mode=2, top_menu=1, menu_class=1002)).kind == "ready"
+    interrupted(request.open_tab(dict(mode=2, top_menu=1, menu_class=1022)))
+    interrupted(request.open_tab(dict(mode=2, top_menu=1)))
+    scroll = dict(n="inv_item_name", v=1, s="Lighten Load")
+    assert request.open_tab(dict(mode=2, top_menu=1, menu_class=1002, menu_tiles=[scroll])).kind == "ready"
