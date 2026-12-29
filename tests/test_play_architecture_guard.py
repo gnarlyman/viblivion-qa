@@ -94,8 +94,8 @@ def violations(code: str, package: str):
                         break
 
 
-# Baseline from 7253da15. Lower these caps as legacy owners are retired.
-CAPS = {"play": {"issue": 452, "private": 290, "dict": 272}, "rt_play": {"issue": 51}}
+# Lower these caps as legacy owners are retired.
+CAPS = {"play": {"issue": 438, "private": 289, "dict": 269}, "rt_play": {"issue": 51}}
 
 
 def test_play_architecture():

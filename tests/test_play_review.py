@@ -2,7 +2,8 @@
 
 import json
 
-from vibqa.play import review, skills, trip
+from vibqa.play import review, trip
+from vibqa.play.nav import walker
 
 
 def _step(turn, kind, x, seconds=1.0, *, ref=None, target=None):
@@ -85,7 +86,7 @@ def test_every_step_of_a_walk_says_what_it_is_for():
     s = Session()
     trip.because(s, "goes to it", "00000F00")
     assert s.why == {"why": "goes to it", "ref": "00000F00"}
-    trip.because(s, skills._going_round("round"))
-    assert s.why == {"why": "blocked by a barred link, round: goes round"}
+    trip.because(s, walker.going_round("round"))
+    assert s.why == {"why": "something bars the way: takes another one"}
     trip.because(s, None)
     assert s.why is None

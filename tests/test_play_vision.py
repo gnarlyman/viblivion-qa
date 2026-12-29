@@ -7,6 +7,7 @@ import pytest
 
 from vibqa.play import protocol as P
 from vibqa.play import skills, v3, vision
+from vibqa.play.nav import near
 from vibqa.play.navgrid import NavGrid
 
 
@@ -326,8 +327,13 @@ def test_timeout_shows_grid_progress_while_direct_distance_increases(monkeypatch
     s.cur["nearby"] = [dict(ft=23, ref="81", pos=goal)]
     s.nav = SimpleNamespace(route=lambda *a, **kw: [[0, 800, 0], [1000, 800, 0], goal]) if routed else None
     monkeypatch.setattr(skills, "MAX_FRAMES", 1)
-    monkeypatch.setattr(skills, "MARKER_MAX_FRAMES", 1)
-    s.step = lambda tf, kind: dict(s.cur, pos=[0, 400, 0], frames_run=tf.frames)
+    monkeypatch.setattr(skills, "TRAVEL_MAX_FRAMES", 1)
+
+    def step(tf, kind):
+        s.cur = dict(s.cur, pos=[0, 400, 0], frames_run=tf.frames)
+        return s.cur
+
+    s.step = step
     preview = vision.preview(s, goal)
     result = skills.go_to(s, "00000081") if action == "go_to" else skills.travel(s, goal)
     assert result["outcome"] == "timeout" and result["dist"] > 1000
@@ -465,11 +471,13 @@ def test_locked_entrance_is_not_a_gate_on_a_walk_to_another_door(load_doors):
 
     def step(tf, kind):
         sent.append(kind)
-        return dict(s.cur, mode=2, stop_reason="menu_opened", frames_run=tf.frames)
+        s.cur = dict(s.cur, mode=2, stop_reason="menu_opened", frames_run=tf.frames)
+        return s.cur
 
     s.step = step
     skills.remember_gate(s, s.cur)
-    result = skills.go_to(s, "00000022")
+    before = s.cur
+    result, s.cur = skills.go_to(s, "00000022"), before
     if load_doors:
         assert sent == ["walk"]
         assert not getattr(s, "blocked_gates", {})
@@ -797,18 +805,24 @@ def test_detour_uses_aligned_corridor_gap_only_for_observed_obstacle():
     s.cur.update(target=dict(form_type=24, ref="99"), hud=["Needs a key"])
     s.cur["nearby"].append(dict(ref="99", ft=24, pos=[300, 0, 70]))
     goal = [600, 0, 0]
-    assert not skills.detour(s, grid, s.cur, goal, [])
+
+    def round_it(goal=goal, avoid=(), pos=(0, 0, 0), grid=grid):
+        obs = {**s.cur, "pos": list(pos)}
+        way = near.path(s, grid, obs, goal, avoid, skills.shut_gates(s))
+        return way.points if way.round else []
+
+    assert not round_it()
     skills.remember_gate(s, s.cur)
-    path = skills.detour(s, grid, s.cur, goal, [])
+    path = round_it()
     assert path == [list(points[i]) for i in (0, 3, 4, 5, 6, 2)]
-    assert not skills.detour(s, grid, s.cur, goal, [list(points[4])])
-    assert not skills.detour(s, grid, s.cur, [300, 0, 70], [])
-    assert not skills.detour(s, grid, {**s.cur, "pos": goal}, [0, 0, 0], [])
+    assert not round_it(avoid=[list(points[4])])
+    assert not round_it([300, 0, 70])
+    assert not round_it([0, 0, 0], pos=goal)
     assert links[4] == [3] and links[5] == [6]
     # A gap through the gate itself, across floors, or round a corner is not inferred.
     for changed in [(420, 400, 230), (420, 490, 0), (500, 400, 0)]:
         other = NavGrid(points[:5] + [changed, points[6]], links, z_tol=100)
-        assert not skills.detour(s, other, s.cur, goal, [])
+        assert not round_it(grid=other)
     assert not NavGrid(points[:3], [[1], [0, 2], [1]], z_tol=100).detour(
         [0, 0, 0], goal, [], [[300, 0, 70]]
     )
@@ -869,7 +883,7 @@ def test_elevated_activator_routes_to_nearby_floor_and_keeps_live_target():
     assert grid.route(s.cur["pos"], target)[-2:] == [[500, 400, 0], target]  # 116 above the floor (AI-563)
     floor = skills.interaction_approach(s, "00000081", "ACTI", target)
     assert floor == [500, 400, 0]
-    assert [0, 400, 0] in grid.route(s.cur["pos"], floor, off_factor=skills.OFF_GRID_LAND)
+    assert [0, 400, 0] in grid.route(s.cur["pos"], floor, off_factor=near.OFF_GRID_LAND)
     assert skills.interaction_approach(s, "00000081", "NPC_", target) is None
     assert skills.interaction_approach(s, "00000081", "ACTI", [500, 500, 300]) is None
 
@@ -931,7 +945,8 @@ def test_shelf_item_above_a_second_walkable_floor_uses_stairs_not_the_ceiling():
 
     def step(tf, kind):
         sent.append(kind)
-        return {**s.cur, "target": dict(ref="81", form_type=21), "frames_run": tf.frames}
+        s.cur = {**s.cur, "target": dict(ref="81", form_type=21), "frames_run": tf.frames}
+        return s.cur
 
     s.step = step
     assert skills.go_to(s, "00000081")["outcome"] == "arrived"
@@ -960,10 +975,10 @@ def test_tall_local_gate_uses_supported_floor_to_preview_climb():
     target = [0, 530, 496]
     start = s.cur["pos"]
 
-    assert grid.route(start, target, off_factor=skills.OFF_GRID_LAND) == [target]
+    assert grid.route(start, target, off_factor=near.OFF_GRID_LAND) == [target]
     floor = skills.interaction_approach(s, "00000081", "DOOR", target)
     assert floor == [0, 500, 248]
-    assert [0, 250, 128] in grid.route(start, floor, off_factor=skills.OFF_GRID_LAND)
+    assert [0, 250, 128] in grid.route(start, floor, off_factor=near.OFF_GRID_LAND)
 
 
 def test_tall_local_gate_requires_unambiguous_corridor_evidence():
@@ -1010,7 +1025,8 @@ def test_walking_below_another_storey_cannot_claim_door_arrival(case):
 
     def step(tf, kind):
         sent.append(kind)
-        return {**s.cur, "target": target, "frames_run": tf.frames}
+        s.cur = {**s.cur, "target": target, "frames_run": tf.frames}
+        return s.cur
 
     s.step = step
     result = skills.go_to(s, "00000081")

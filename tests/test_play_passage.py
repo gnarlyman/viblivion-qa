@@ -6,7 +6,7 @@ import pytest
 
 from vibqa.play import loot, passage, skills, vision, zones
 from vibqa.play import protocol as P
-from vibqa.play.nav import NoWay
+from vibqa.play.nav import NoWay, near
 
 EXIT, GATE = "000000A1", "000000B2"
 
@@ -70,7 +70,7 @@ def test_hazard_pause_keeps_stair_route_until_player_moves(monkeypatch, interven
         plans.append(start)
         return [[0, 220, 160], [0, 520, 230]]
 
-    monkeypatch.setattr(skills, "_route", route)
+    monkeypatch.setattr(near, "route", route)
     monkeypatch.setattr(skills.hazards, "approaching", lambda *args: {"ref": "00000011"})
     assert skills.go_to(s, EXIT)["outcome"] == "hazard_near"
     if intervening_turn:
@@ -229,7 +229,7 @@ def _arena(z, route, monkeypatch):
     s.cur.update(cflags=0, nearby=[dict(ref=EXIT, ft=18, pos=[0, 200, z])], target=None, pos=[1, 180, 0])
     s.nav = object()
     monkeypatch.setattr(skills, "nav_for", lambda *_: object())
-    monkeypatch.setattr(skills, "_route", route)
+    monkeypatch.setattr(near, "route", route)
     monkeypatch.setattr(skills, "_aim", lambda *a, **k: a[5]("arrived_no_target"))
     return s
 
@@ -575,12 +575,17 @@ def test_routes_go_round_a_gate_that_refused(monkeypatch):
     s = _refusing(monkeypatch)
     skills._GateWalk(s, EXIT).attempt(s.cur, [0, 150, 0], 3)
     asked = []
-    grid = SimpleNamespace(detour=lambda here, goal, avoid, gates: asked.append(gates) or [[1.0, 2.0, 3.0]])
+    grid = SimpleNamespace(detour=lambda here, goal, avoid, gates: asked.append(gates) or [[1.0, 2.0, 3.0]],
+                           route=lambda here, goal, **kw: [goal])
     s.new_game = True
-    assert skills.detour(s, grid, s.cur, [0, 900, 0], []) and [g[:2] for g in asked[0]] == [[0, 60]]
-    assert not skills.detour(s, grid, s.cur, [0, -900, 0], [])  # on this side of it
+
+    def goes_round(goal):
+        return near.path(s, grid, s.cur, goal, shut=skills.shut_gates(s)).round
+
+    assert goes_round([0, 900, 0]) == {GATE} and [g[:2] for g in asked[0]] == [[0, 60]]
+    assert not goes_round([0, -900, 0])  # on this side of it
     monkeypatch.setattr(loot, "_hours", lambda session: s.refused_gates[GATE][2] + skills.REFUSED_FOR)
-    assert not skills.detour(s, grid, s.cur, [0, 900, 0], [])  # she may be let in by now
+    assert not goes_round([0, 900, 0])  # she may be let in by now
 
 
 @pytest.mark.parametrize("how", [dict(answers=2), dict(opens=True)])

@@ -370,84 +370,6 @@ class NavGrid:
         """Join nearby level anchors by pathgrid edges. Return an empty path if none is found."""
         return self._search(start, goal, avoid, min(max_expand, EXTRA_EXPANSIONS), off_factor, True)
 
-    def rejoin(self, start, goal, blocked, off_factor) -> list[list[float]]:
-        """Leave a blocked approach via a different nearby start on a connected route.
-
-        A failed straight approach says nothing about reaching the same node from
-        another side. Restrict just the first leg, leaving all graph edges usable.
-        """
-        radius = 2 * (LAND_ANCHOR if self.z_tol is None else INDOOR_ANCHOR)
-        links = []
-        for distance, i in self.near(*start[:2], radius):
-            x, y, z = self.pts[i]
-            if distance <= INDOOR_ANCHOR or abs(z - start[2]) > START_Z_TOL or not self.adj[i]:
-                continue
-            # Require at least 75 degrees of separation from each failed heading.
-            if any((x - start[0]) * dx + (y - start[1]) * dy > distance * 0.25882 for dx, dy in blocked):
-                continue
-            links.append((distance, i))
-            if len(links) == START_LINKS:
-                break
-        if not links:
-            return []
-        return self._search(start, goal, None, EXTRA_EXPANSIONS, off_factor, True, links)
-
-    ISLAND_MAX = 400  # nodes: a pathgrid component this small round a target is an island, not the main grid
-    ISLAND_GAP = 1500.0  # how far from the island to look for the main grid
-
-    def island_route(
-        self, start: list[float], goal: list[float], *, avoid=None, off_factor: float = OFF_GRID_FACTOR
-    ) -> list[list[float]]:
-        """AI-329: a route into a small pathgrid island round the goal, through its entry from the rest.
-
-        Fallen Rock Cave's door sits on a 12-node island; its only join to the main grid is about 1,300
-        units south-east and 250 lower. A straight line over the rock always priced cheapest, and
-        DeepSeek f3d7/145b walked into the same rock face 13 times. Empty when the goal is on the main
-        grid or no join is found. Ends with the goal, like `route`."""
-        if self.z_tol is not None:
-            return []
-        near = self.near(goal[0], goal[1], LAND_ANCHOR)
-        if not near:
-            return []
-        home = near[0][1]
-        island, queue = {home: -1}, [home]
-        while queue:
-            i = queue.pop()
-            for j in self.adj[i]:
-                if j not in island:
-                    island[j] = i
-                    if len(island) > self.ISLAND_MAX:
-                        return []
-                    queue.append(j)
-        best = None
-        for i in island:
-            p = self.pts[i]
-            for d, j in self.near(p[0], p[1], self.ISLAND_GAP):
-                if j not in island and self.adj[j]:
-                    if best is None or d < best[0]:
-                        best = (d, i, j)
-                    break
-        if best is None:
-            return []
-        _, entry, outside = best
-        lead = self._search(start, list(self.pts[outside]), avoid, 60000, off_factor, False)
-        if not lead:
-            return []
-        # The island's own edges from its entry up to the node by the goal: a breadth-first tree from entry.
-        back, queue = {entry: -1}, [entry]
-        while queue:
-            i = queue.pop(0)
-            for j in self.adj[i]:
-                if j in island and j not in back:
-                    back[j] = i
-                    queue.append(j)
-        if home not in back:
-            return []
-        chain, i = [], home
-        while i != -1:
-            chain.append(list(self.pts[i]))
-            i = back[i]
-        return [*lead, *reversed(chain), list(goal)]
 
     def splits(self, point: list[float], toward: list[float]) -> bool:
         """AI-331: would leaving out the nodes round `point` cut the grid in two? In a cave the pathgrid is
@@ -487,26 +409,6 @@ class NavGrid:
             if way := self.anchored_route(here, list(self.pts[j]), avoid=[*(avoid or []), list(point)]):
                 return way
         return []
-
-    TAIL_MAX = 900.0  # how far past the pathgrid's end a goal may lie for a tail route
-
-    def tail_route(
-        self, start: list[float], goal: list[float], *, avoid=None, off_factor: float = OFF_GRID_FACTOR
-    ) -> list[list[float]]:
-        """AI-330: walk the grid to the node nearest a goal that lies past the grid's end, then go
-        straight. Sideways Cave's exit is 536 units from its last node; the planner could not anchor
-        it and took a 1,665-unit straight line through the rock, so Haiku stuck at one boulder slope
-        eleven times. Empty when no node is near enough or the grid gives no path there."""
-        near = min(
-            range(len(self.pts)), key=lambda i: math.dist(self.pts[i][:2], goal[:2]), default=None
-        )
-        if near is None or math.dist(self.pts[near][:2], goal[:2]) > self.TAIL_MAX:
-            return []
-        end = list(self.pts[near])
-        lead = self._search(start, end, avoid, 60000, off_factor, self.z_tol is not None)
-        if not lead or len(lead) < 2:
-            return []
-        return [*lead, list(goal)]
 
     def _search(self, start, goal, avoid, max_expand, off_factor, anchored, starts=None) -> list[list[float]]:
         gx, gy = goal[0], goal[1]

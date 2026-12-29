@@ -17,6 +17,7 @@ from vibqa.play import care, career, smalltalk
 from vibqa.play import protocol as P
 from vibqa.play.cli import add_play_parser
 from vibqa.play.drivers import PLAYED_BY_MODEL, Decision
+from vibqa.play.nav import near
 from vibqa.play.session import PlayOptions, PlaySession, driver_rules
 from vibqa.rt_play import lives, minds, pilot
 from vibqa.rt_play import moves as M
@@ -1670,14 +1671,13 @@ def test_the_goals_on_the_page_are_worked_out_once_for_a_long_walk(tmp_path, mon
 
 def test_a_route_to_a_floating_body_ends_at_the_path_below_it():
     """Vidkun rose to the surface of the well while she thought, and she swam at its wall (AI-534)."""
-    from vibqa.play import skills
 
     grid = SimpleNamespace(z_tol=100.0, pts=[(0.0, 0.0, -430.0)], near=lambda x, y, r: [(0.0, 0)])
     s = SimpleNamespace(world=SimpleNamespace(water=lambda cell: 75.0))
-    assert skills._under_goal(s, grid, {"cell_id": "1"}, [0.0, 0.0, -234.0]) == [0.0, 0.0, -430.0]
-    assert skills._under_goal(s, grid, {"cell_id": "1"}, [0.0, 0.0, -367.0]) == [0.0, 0.0, -367.0]
+    assert near.to_level(s, grid, {"cell_id": "1"}, [0.0, 0.0, -234.0]) == [0.0, 0.0, -430.0]
+    assert near.to_level(s, grid, {"cell_id": "1"}, [0.0, 0.0, -367.0]) == [0.0, 0.0, -367.0]
     s.world.water = lambda cell: None  # no water: it is on another floor, and that is no straight way
-    assert skills._under_goal(s, grid, {"cell_id": "1"}, [0.0, 0.0, -234.0]) == [0.0, 0.0, -234.0]
+    assert near.to_level(s, grid, {"cell_id": "1"}, [0.0, 0.0, -234.0]) == [0.0, 0.0, -234.0]
 
 
 def test_it_counts_as_played_by_a_model_with_the_situation_model():
@@ -2496,8 +2496,8 @@ def test_with_a_pack_on_her_she_runs_back_out_and_takes_no_small_steps(flying, m
     many, back = kinds(3)
     assert "retreat" not in many and back == [run]
     pack = _pack(3)
-    for near, said in ((300, True), (900, False)):  # one of them came along before (AI-873)
-        pack[0].update(followed_her=True, dist=near)
+    for dist, said in ((300, True), (900, False)):  # one of them came along before (AI-873)
+        pack[0].update(followed_her=True, dist=dist)
         row, = [r for r in M.no_escape([pilot.M.Move("way_back", "Run", run, "here")], {"nearby": pack})]
         assert ("Xivilai followed you" in row.text) is said and row.action == run
     others = [M.Move("engage_guarded", "Fight", {"type": "attack"}, "situation")]

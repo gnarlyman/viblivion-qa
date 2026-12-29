@@ -4,11 +4,13 @@ opening between the shaft and the tunnel."""
 import math
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
+from test_play_solid import _box
 from walk_world import SPEED, World, at, network
 
+from vibqa.play import footing, skills, solid
 from vibqa.play import protocol as P
-from vibqa.play import skills
 
 
 class Flooded(World):
@@ -55,8 +57,12 @@ def _well(**kw):
 
 
 @pytest.mark.parametrize("edge", [-400, -429, -470])
-def test_under_water_the_way_is_at_the_depth_of_the_path_or_just_below_it(edge) -> None:
+def test_under_water_the_way_is_at_the_depth_of_the_opening(edge, monkeypatch) -> None:
     s = _well(arches=[((-400, 600), (400, 600), edge, 0)])
+    # The path is 432 deep, and she fits below the arch from `edge` on.
+    floor, arch = _box(-900, -900, 900, 1500, -600, -520), _box(-900, 624, 900, 656, edge + solid.BODY, 0)
+    ground = solid.Surfaces(np.array([*floor, *arch], float), 0.0, 400.0, 900.0)
+    monkeypatch.setattr(footing, "_surfaces", lambda *_, **__: ground)
     result = skills.go_to(s, "0002E550")
     assert s.pos[1] - at(0, 0)[1] > 620 and result["outcome"] in ("arrived", "arrived_no_target"), result
     assert s.body["breath"] > 15

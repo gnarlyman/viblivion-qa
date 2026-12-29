@@ -41,6 +41,7 @@ from vibqa.play import (
 from vibqa.play import protocol as P
 from vibqa.play import reach as out_of_play
 from vibqa.play import shed as ballast
+from vibqa.play.nav import near
 
 RESUME_PROMOTION = os.environ.get("VIBQA_DUEL_RESUME_PROMOTION", "1") == "1"
 
@@ -1396,7 +1397,7 @@ def _shut_door(session: Any, obs: dict[str, Any], foe: dict[str, Any]) -> str | 
 
 def _separate_level(grid: Any, start: list[float], goal: list[float]) -> bool:
     """Reject an uphill shortcut only when the pathgrid places us on disconnected levels."""
-    from vibqa.play import floorroute, skills
+    from vibqa.play import floorroute
 
     if not hasattr(grid, "anchored_route") or goal[2] - start[2] <= 2 * floorroute.PART_DZ:
         return False
@@ -1406,7 +1407,7 @@ def _separate_level(grid: Any, start: list[float], goal: list[float]) -> bool:
         return False
     # The nearest node may belong to an isolated patch beside a usable path. Allow a route
     # that finds level anchors at both ends. Exterior route() also permits jumping up a cliff.
-    return not grid.anchored_route(start, goal, off_factor=skills.OFF_GRID_LAND)
+    return not grid.anchored_route(start, goal, off_factor=near.OFF_GRID_LAND)
 
 
 def _route_to(session: Any, obs: dict[str, Any], ppos: list[float], goal: list[float]) -> list[list[float]]:
@@ -1417,7 +1418,7 @@ def _route_to(session: Any, obs: dict[str, Any], ppos: list[float], goal: list[f
         grid = skills.nav_for(session, obs)
         if grid is None:
             return []
-        at = skills._over_path(grid, {**obs, "pos": list(ppos)})
+        at = near.from_level(grid, {**obs, "pos": list(ppos)})
         return _ahead(navguide._path_points(grid, at, [float(v) for v in goal]), at)
     except Exception:
         return []

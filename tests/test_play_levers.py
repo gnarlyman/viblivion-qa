@@ -10,7 +10,7 @@ from test_play_world import _cell, _group, _placed, _rec, _sub
 from vibqa.play import foes, levers, navgrid, navguide, skills, tracker, trip
 from vibqa.play import protocol as P
 from vibqa.play import world as W
-from vibqa.play.nav import ask
+from vibqa.play.nav import ask, near
 
 # A hall of nine points along x, 200 apart. The gate closes the fifth.
 POINTS = [(200.0 * i, 0.0, 0.0) for i in range(9)]
@@ -278,7 +278,7 @@ def test_routes_go_round_a_shut_gate_from_the_start():
     hall, grid = _long_way_round(FAR)
 
     def round_it():
-        way = grid.route(hall.cur["pos"], GOAL, off_factor=skills.OFF_GRID_LAND)
+        way = grid.route(hall.cur["pos"], GOAL, off_factor=near.OFF_GRID_LAND)
         return any(p[1] == 2200.0 for p in way)
 
     assert not round_it()

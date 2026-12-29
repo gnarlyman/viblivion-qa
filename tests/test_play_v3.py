@@ -13,6 +13,7 @@ from vibqa.play import protocol as P
 from vibqa.play import session as S
 from vibqa.play import v3 as V3
 from vibqa.play.drivers import _GoFishBot
+from vibqa.play.nav import walker
 
 # ---- navgrid ----
 
@@ -682,7 +683,7 @@ def test_outdoor_door_keeps_its_remaining_path_when_the_last_corner_is_close(mon
 
     s.step = step
     s.nav = SimpleNamespace(route=route)
-    monkeypatch.setattr(skills, "walk_step", observe)
+    monkeypatch.setattr(walker, "walk_step", observe)
     result = skills._go_to(s, ref)  # one walk of a trip
     if case == "picked":
         assert result["outcome"] == "arrived" and bearings == [0]
@@ -811,53 +812,6 @@ def test_tall_door_face_is_found_out_along_its_own_axis(monkeypatch, interrupted
     assert all(a["type"] == "look" for a in sent[:looks]) and sent[looks]["type"] == "move"
 
 
-class _GateSession(_Session):
-    """A shut gate 100 units north blocks the walk north until it is activated with the crosshair on it.
-    A load door stands next to it: it must never be the one activated."""
-
-    GATE, LOAD = "00095BF2", "00031571"
-
-    def __init__(self) -> None:
-        from types import SimpleNamespace
-
-        super().__init__(
-            _fish_obs(
-                pos=[0.0, 0.0, 0.0],
-                mode=1,
-                markers=[{"target": "0x0000A0D1", "door": "0x00000000", "pos": [0.0, 1500.0, 0.0]}],
-                nearby=[
-                    {"ref": "0x" + self.GATE, "ft": 24, "pos": [0.0, 100.0, 0.0]},
-                    {"ref": "0x" + self.LOAD, "ft": 24, "pos": [60.0, 120.0, 0.0]},
-                ],
-            )
-        )
-        self.names_index = SimpleNamespace(load_doors={self.LOAD})
-        self.open = False
-        self.activated: list[str | None] = []
-
-    def step(self, tf: P.TurnFile, kind: str) -> dict[str, Any]:
-        obs = super().step(tf, kind)
-        if kind in ("aim", "sweep"):
-            obs["target"] = {"ref": "0x" + self.GATE}
-        if kind == "open_gate":
-            self.activated.append((obs.get("target") or {}).get("ref"))
-            self.open = True
-            obs.pop("target", None)
-        if kind in ("walk", "detour") and self.open:
-            obs["pos"] = [obs["pos"][0], obs["pos"][1] + 40.0, 0.0]
-        self.cur = obs
-        return obs
-
-
-def test_go_to_marker_opens_a_blocking_gate_never_a_load_door() -> None:
-    sess = _GateSession()
-    out = skills.go_to_marker(sess, 0)
-    assert out["outcome"] == "arrived"
-    assert sess.activated == ["0x" + _GateSession.GATE]
-    assert out["gates"] == [{"ref": _GateSession.GATE, "outcome": "opened"}]
-    assert "detour" not in [k for k, _ in sess.sent]  # opened the gate before trying to go round
-
-
 def test_go_to_marker_behind_a_door_stops_at_the_door() -> None:
     # X3_bot6: the marker (Aelwin, indoors) sat on his house door; `already_here` repeated for 40 turns.
     door = "00031571"
@@ -944,13 +898,6 @@ def test_go_fish_bot_activates_the_door_after_at_door() -> None:
         "compass": [{"marker": 0, "through_door": True}],
     }
     assert bot.reply(obs)["action"] == {"type": "activate"}
-
-
-def test_no_gate_opened_without_the_door_index() -> None:
-    sess = _GateSession()
-    sess.names_index = None  # cannot tell a gate from a load door: open nothing
-    out = skills.go_to_marker(sess, 0)
-    assert out["outcome"] == "stuck" and sess.activated == [] and "gates" not in out
 
 
 # ---- go_fish control bot ----
@@ -1133,7 +1080,7 @@ def test_edge_aim_keeps_to_the_route_edge() -> None:
     assert skills.edge_aim([5.0, 5.0, 0.0], a, a) == a
 
 
-def test_go_to_marker_sees_sliding_along_a_fence_as_blocked() -> None:
+def test_sliding_along_a_fence_is_being_held_up() -> None:
     # X3_bot8: one slide ran 52 steps at 5-10 units a step, unseen by "20 units over 5 steps".
     class S(_Session):
         n = 0
@@ -1147,12 +1094,11 @@ def test_go_to_marker_sees_sliding_along_a_fence_as_blocked() -> None:
             self.cur = obs
             return obs
 
-    far = [{"target": "0x0000A0D1", "pos": [0.0, 5000.0, 0.0]}]
-    sess = S(_fish_obs(pos=[0.0, 0.0, 0.0], mode=1, markers=far))
+    sess = S(_fish_obs(pos=[0.0, 0.0, 0.0], mode=1))
     sess.names_index = SimpleNamespace(load_doors=set(), door_approach={})
-    skills.go_to_marker(sess, 0)
+    skills.travel(sess, [0.0, 5000.0, 0.0])
     kinds = [k for k, _ in sess.sent]
-    assert "detour" in kinds and kinds.index("detour") <= 6 + skills.SLOW_STEPS + 1, kinds[:15]
+    assert kinds.index("unstuck1") <= 9, kinds[:15]
 
 
 def test_route_prices_a_land_leg_off_the_graph_high() -> None:

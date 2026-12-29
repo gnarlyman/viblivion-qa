@@ -17,6 +17,8 @@ import pytest
 
 from vibqa.play import navgrid, skills
 from vibqa.play import protocol as P
+from vibqa.play.nav import near
+from vibqa.play.nav.walker import LADDER_RESET, Walker
 
 INN = 0x00031349
 CELL_HEX = "0x00031349"
@@ -161,11 +163,11 @@ def test_nearby_interior_anchors_keep_both_ends_on_the_connected_corridor() -> N
     grid = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1, 3], [2]], z_tol=navgrid.START_Z_TOL)
     start, goal = [0, 5, 0], [225, 5, 0]
     expected = [list(p) for p in pts] + [goal]
-    assert grid.route(start, goal, off_factor=skills.OFF_GRID_LAND) == expected
-    assert grid.route(goal, start, off_factor=skills.OFF_GRID_LAND) == expected[-2::-1] + [start]
+    assert grid.route(start, goal, off_factor=near.OFF_GRID_LAND) == expected
+    assert grid.route(goal, start, off_factor=near.OFF_GRID_LAND) == expected[-2::-1] + [start]
     assert grid.route(start, goal) != expected  # open water
     for options in ({"avoid": [[0, 850, 0]]}, {"max_expand": 1}):
-        fallback = grid.route(start, goal, off_factor=skills.OFF_GRID_LAND, **options)
+        fallback = grid.route(start, goal, off_factor=near.OFF_GRID_LAND, **options)
         assert fallback[-1] == goal and [0, 850, 0] not in fallback
 
 
@@ -304,29 +306,6 @@ def _bar_grid() -> navgrid.NavGrid:
     return ext
 
 
-@pytest.mark.parametrize("route", ["go_to", "travel"])
-def test_rejoin_connected_grid_when_nearest_starts_are_all_behind_obstruction(route):
-    # All six nearest nodes are on the far side of the counter. The actual
-    # path out begins in the opposite direction, past the standard search.
-    pts = [(0, 255 + 30 * i, 914) for i in range(6)]
-    pts += [(-185, 255, 914), (-185, -130, 914), (0, -130, 914), (0, 690, 914)]
-    adj = [[1, 6], [0, 2], [1, 3], [2, 4], [3, 5], [4, 9], [0, 7], [6, 8], [7], [5]]
-    for enabled in (False, True):
-        grid = navgrid.NavGrid(pts=pts, adj=adj)
-        room = _Room(grid, interior=False)
-        room.new_game = enabled
-        room.cur["pos"] = [0, 140, 914]
-        goal = room.cur["nearby"][0]["pos"] = [0, 690, 914]
-        result = skills.go_to(room, NPC) if route == "go_to" else skills.travel(room, goal)
-        if enabled:
-            assert result["outcome"] == "arrived", result
-            assert min(p[0] for p in room.path) < -120
-            assert result["rejoined"] is True
-        else:
-            assert result["outcome"] == "stuck"
-            assert "rejoined" not in result
-
-
 @pytest.mark.parametrize("blocked", [False, True])
 def test_follow_moving_actor_measures_own_progress_before_strafing(blocked):
     # A faster companion runs ahead along a corridor, then stops. The route
@@ -444,39 +423,6 @@ def test_a_sack_on_the_floor_below_is_not_reached_from_above() -> None:
     assert min(p[0] for p in room.path) < -60  # toward the stairs, not at the boards under her feet
 
 
-def test_blocked_headings_apply_across_targets_then_expire_without_masking_graph_edges():
-    points = [(0, -200, 0), (300, -200, 0), (300, 200, 0), (0, 200, 0), (0, 600, 0)]
-    grid = navgrid.NavGrid(pts=points, adj=[[1], [0, 2], [1, 3], [2, 4], [3]])
-    obs = {"cell_id": CELL_HEX, "pos": [0, 0, 0]}
-    goal = [0, 600, 0]
-    for change in ("age", "cell", "distance", "floor", "gate", "water", None):
-        session = SimpleNamespace(new_game=True, seq=4)
-        assert not skills._rejoin(session, grid, obs, [0, 100, 0], [0, 500, 0])
-        session.seq += 90 if change == "age" else 1
-        next_view = dict(obs)
-        if change == "cell":
-            next_view["cell_id"] = "other"
-        if change == "distance":
-            next_view["pos"] = [-250, 0, 0]
-        if change == "floor":
-            next_view["pos"] = [0, 0, 100]
-        if change == "gate":
-            session.blocked_gates = {"gate": True}
-        if change == "water":
-            next_view["body"] = {"swimming": 1}
-        approach = skills._rejoin(session, grid, next_view, [0, 120, 0], goal)
-        if change is None:
-            assert approach[0] == [0, -200, 0] and [0, 200, 0] in approach
-        else:
-            assert not approach
-    off_grid = [0, 2000, 0]
-    assert not grid.rejoin(obs["pos"], off_grid, [(0, 1)], 6.0)
-    # A disconnected alternative cannot route through an invented link.
-    grid.adj[0] = []
-    grid.adj[1] = []
-    assert not grid.rejoin(obs["pos"], goal, [(0, 1)], 6.0)
-
-
 @pytest.mark.parametrize("route", ["go_to", "travel"])
 def test_shallow_water_keeps_the_walking_path_only_for_confirmed_wading(route):
     goal = [0.0, 900.0, 914.0]
@@ -500,16 +446,16 @@ def test_shallow_water_keeps_the_walking_path_only_for_confirmed_wading(route):
 def test_go_to_outdoors_far_ref_routes_round_a_wall() -> None:
     """V1_sonnet_r1/r2: go_to the inn door from a Weye house walked straight and ended `stuck`. A ref on
     land beyond OUTDOOR_ROUTE_MIN now follows the worldspace graph round the wall."""
-    pts = [(0.0, 40.0, 0.0), (-170.0, 100.0, 0.0), (-170.0, 330.0, 0.0), (-70.0, 400.0, 0.0)]
+    pts = [(x, y, 914.0) for x, y in ((0.0, 40.0), (-170.0, 100.0), (-170.0, 330.0), (-70.0, 400.0))]
     ext = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1, 3], [2]])
     room = _Room(ext, interior=False)
-    room.cur["nearby"] = [{"ref": "0x" + NPC, "ft": 35, "pos": [0.0, 900.0, 0.0]}]
+    room.cur["nearby"] = [{"ref": "0x" + NPC, "ft": 35, "pos": [0.0, 900.0, 914.0]}]
     out = skills.go_to(room, NPC)
     assert out["outcome"] == "arrived" and out["unstuck"] == 0, out
     assert min(p[0] for p in room.path) < -100
     # Control: the same yard without a graph walks into the wall and ends stuck.
     blind = _Room(None, interior=False)
-    blind.cur["nearby"] = room.cur["nearby"] = [{"ref": "0x" + NPC, "ft": 35, "pos": [0.0, 900.0, 0.0]}]
+    blind.cur["nearby"] = [{"ref": "0x" + NPC, "ft": 35, "pos": [0.0, 900.0, 914.0]}]
     assert skills.go_to(blind, NPC)["outcome"] == "stuck"
 
 
@@ -550,6 +496,7 @@ def test_go_to_marker_indoors_routes_on_the_cells_graph_only() -> None:
     class In:
         route = staticmethod(int_route)
         near = staticmethod(inner.near)
+        pts = inner.pts
 
     room = _Room(Ext())
     room.cur["markers"] = [{"target": "0x" + NPC, "door": "0x00000000", "pos": [0.0, 420.0, 915.0]}]
@@ -575,7 +522,7 @@ def test_real_wawnet_inn_route_goes_round_on_its_floors() -> None:
     assert inn is not None and len(inn.pts) >= 40
     start = [-434.0, 2300.0, 978.0]  # just inside the entry door 00031383 (-434, 2242, 1052)
     nerussa = [-215.7, 2708.7, 915.0]  # ref 000BB9CC
-    route = inn.route(start, nerussa, off_factor=skills.OFF_GRID_LAND)
+    route = inn.route(start, nerussa, off_factor=near.OFF_GRID_LAND)
     nodes = route[:-1]
     assert len(nodes) > 3, route
     assert all(900.0 <= p[2] <= 990.0 for p in nodes), route  # entry and main floor only
@@ -583,7 +530,7 @@ def test_real_wawnet_inn_route_goes_round_on_its_floors() -> None:
     assert length > 1.5 * math.dist(start[:2], nerussa[:2])
     # Control: without the heights the route climbs to the gallery above her and steps off it.
     inn.z_tol = None
-    naive = inn.route(start, nerussa[:2], off_factor=skills.OFF_GRID_LAND)
+    naive = inn.route(start, nerussa[:2], off_factor=near.OFF_GRID_LAND)
     assert any(p[2] > 1050.0 for p in naive[:-1])
 
 
@@ -599,59 +546,34 @@ def test_travel_refuses_a_blind_walk_toward_a_goal_far_below():
     assert skills.travel(gentle, [0, 420, 914])["outcome"] != "no_safe_route"
 
 
-def test_a_door_on_a_pathgrid_island_is_entered_by_its_join_to_the_rest(monkeypatch):
-    # AI-329: Fallen Rock Cave's door sits on a 12-node island joined to the main grid far round the rock.
-    main = [(0.0, 0.0, 0.0), (0.0, -512.0, 0.0), (0.0, -1024.0, 0.0), (512.0, -1024.0, 0.0)]
-    island = [(900.0, -1024.0, 0.0), (900.0, -512.0, 50.0), (600.0, 100.0, 100.0)]
-    pts = main + island
-    adj = [[1], [0, 2], [1, 3], [2], [5], [4, 6], [5]]
-    grid = navgrid.NavGrid(pts=pts, adj=adj)
-    start, door = [0.0, 0.0, 0.0], [620.0, 150.0, 120.0]
-    path = grid.island_route(start, door)
-    xy = [(round(p[0]), round(p[1])) for p in path]
-    assert xy[-1] == (620, 150)
-    assert (512, -1024) in xy and xy.index((900, -1024)) < xy.index((900, -512)) < xy.index((600, 100))
-    big = navgrid.NavGrid(pts=main, adj=[[1], [0, 2], [1, 3], [2]])
-    monkeypatch.setattr(navgrid.NavGrid, "ISLAND_MAX", 2)  # the main grid itself: no island
-    assert big.island_route(start, [512.0, -1024.0, 0.0]) == []
-
-
-def test_a_goal_past_the_end_of_the_grid_is_reached_along_it_then_straight():
-    # AI-330: Sideways Cave's exit is 536 units beyond its last node; the plan was one straight line.
-    pts = [(0.0, 0.0, 0.0), (0.0, 600.0, 100.0), (600.0, 600.0, 200.0), (600.0, 1200.0, 300.0)]
-    grid = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1, 3], [2]], z_tol=navgrid.START_Z_TOL)
-    exit_door = [600.0, 1700.0, 420.0]
-    path = grid.tail_route([0.0, 0.0, 0.0], exit_door)
-    assert [(round(p[0]), round(p[1])) for p in path][-2:] == [(600, 1200), (600, 1700)]
-    assert (600, 600) in [(round(p[0]), round(p[1])) for p in path]
-    assert grid.tail_route([0.0, 0.0, 0.0], [600.0, 3000.0, 420.0]) == []  # too far past the grid
-
-
 def test_a_stuck_waypoint_the_route_cannot_do_without_is_not_avoided():
     # AI-331: avoiding node 20 of Sideways Cave's chain left no route; the walker went straight at the exit.
-    from vibqa.play import skills
-
     pts = [(0.0, 0.0, 0.0), (300.0, 0.0, 40.0), (600.0, 0.0, 80.0), (300.0, 400.0, 40.0)]
     chain = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1], []], z_tol=navgrid.START_Z_TOL)
     assert chain.splits([300.0, 0.0, 40.0], [600.0, 0.0, 80.0])
-    avoid: list = []
-    skills._avoid_waypoint(chain, avoid, [[300.0, 0.0, 40.0], [600.0, 0.0, 80.0]], [600.0, 0.0, 80.0])
-    assert avoid == []
+    way = [[300.0, 0.0, 40.0]], [600.0, 0.0, 80.0]
+
+    def left_out(grid):
+        w = Walker(SimpleNamespace(cur={"cflags": 1}), grid, None)
+        w.points, goal = [list(p) for p in way[0]], way[1]
+        w._leave_out(goal)
+        return w.avoid
+
+    assert left_out(chain) == []
     # A loop has another way round: that node can be avoided.
     loop = navgrid.NavGrid(pts=pts, adj=[[1, 3], [0, 2], [1, 3], [0, 2]], z_tol=navgrid.START_Z_TOL)
     assert not loop.splits([300.0, 0.0, 40.0], [600.0, 0.0, 80.0])
-    skills._avoid_waypoint(loop, avoid, [[300.0, 0.0, 40.0], [600.0, 0.0, 80.0]], [600.0, 0.0, 80.0])
-    assert avoid == [[300.0, 0.0, 40.0]]
+    assert left_out(loop) == [[300.0, 0.0, 40.0]]
 
 
 def test_the_unstuck_ladder_is_given_back_at_a_waypoint_well_past_its_last_use():
     # AI-333: Haiku fe33 spent the ladder on one rock lip and met the next with nothing left.
-    from vibqa.play import skills
-
-    climbed = [[1920.0, 1200.0, 6342.0]]
-    assert skills._fresh_ladder(5, [1958.0, 1223.0, 6397.0], climbed) == 5  # still at the same lip
-    assert skills._fresh_ladder(5, [2106.0, 1305.0, 6453.0], climbed) == 0 and climbed == []
-    assert skills._fresh_ladder(0, [2106.0, 1305.0, 6453.0], []) == 0
+    w = Walker(SimpleNamespace(cur={"cflags": 1}), None, None)
+    w.rung, w._freed = 5, [[1920.0, 1200.0, 6342.0]]
+    w._fresh([1958.0, 1223.0, 6397.0], LADDER_RESET)
+    assert w.rung == 5  # still at the same lip
+    w._fresh([2106.0, 1305.0, 6453.0], LADDER_RESET)
+    assert w.rung == 0 and w._freed == []
 
 
 def test_a_known_link_joins_a_platform_to_the_floor_below():

@@ -865,6 +865,11 @@ class World:
         cell = self._cells.get(parse_hex_id(cell_id) or 0)
         return None if cell is None else 0.0 if cell.water is None and cell.world is not None else cell.water
 
+    def water_at(self, space: int, square: tuple[int, int]) -> float | None:
+        """The height of the water in this square of the land."""
+        cell = self._grid_cell(space, square)
+        return None if cell is None else self.water(fmt_id(cell))
+
     def known_place(self, name: str) -> bool:
         """Exact atlas name, independent of discovery or travel permission."""
         key = _words(name)

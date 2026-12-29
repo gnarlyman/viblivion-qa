@@ -13,7 +13,7 @@ import math
 import struct
 import uuid
 from bisect import bisect_left
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -47,6 +47,7 @@ _OUT = 4  # and to where she lands off an edge
 _CARRY, _SINKS = 5.0, 6.0  # units a frame: a run takes her on as she falls, and how fast a fall is
 LEDGE, _LANDING = 90.0, 5  # a jump brings her back up from there. Columns she may slide on after a fall
 TOUCH = 40.0
+SWIMS = 14.0  # over the feet of who floats: a bottom no higher than that she touches, and swims all the same
 
 
 # The floor round the pit at the bottom of the towers of Oblivion. The pit is 328 wide and 76 below the piece,
@@ -350,10 +351,11 @@ class Surfaces:
 
     def __init__(self, faces: np.ndarray, x: float, y: float, reach: float,
                  land: tuple[np.ndarray, np.ndarray] | None = None, dry_above: float = -math.inf,
-                 swim: float | None = None, deadly: Iterable[Zone] = ()) -> None:
+                 swim: float | np.ndarray | None = None, deadly: Iterable[Zone] = ()) -> None:
         """`land`: its height and how steep it is, column by column. `swim`: how high a swimmer's feet are
-        here. Where she has room there, she can go too (AI-671). `deadly`: areas that kill whoever touches
-        them, like the column of fire in every tower of Oblivion. They count as solid (AI-788)."""
+        here, or in each column. Where she has room there, she can go too (AI-671), and nobody stands on what
+        is deeper. `deadly`: areas that kill whoever touches them, like the column of fire in every tower of
+        Oblivion. They count as solid (AI-788)."""
         self.n = n = 2 * math.ceil(reach / GRAIN)
         self.x0, self.y0 = x - GRAIN * n / 2, y - GRAIN * n / 2
         column, height, stand = _sampled(faces, self.x0, self.y0, n)
@@ -383,14 +385,18 @@ class Surfaces:
         higher = np.append(0, np.cumsum(stand))
         alone = higher[after] - higher[np.arange(len(height)) + 1] == 0
         floors: dict[int, list[float]] = {}
-        for k in np.flatnonzero(stand & (height > dry_above) & (height >= under[column]) & room & alone):
+        self._afloat = afloat = np.broadcast_to(np.ravel(-math.inf if swim is None else swim), n * n)
+        lowest = np.maximum(dry_above, afloat - SAME)
+        for k in np.flatnonzero(stand & (height > lowest[column]) & (height >= under[column]) & room & alone):
             floors.setdefault(int(column[k]), []).append(float(height[k]))
-        self.floors, self.swim = floors, swim
-        if swim is not None:
-            low = np.arange(n * n) * _APART + swim
-            k = np.searchsorted(key, low - SAME)
-            for c in np.flatnonzero(np.append(key, np.inf)[k] >= low + BODY):
-                floors.setdefault(int(c), []).insert(0, swim)
+        self.floors = floors
+        wet = np.flatnonzero(np.isfinite(afloat) & (afloat >= under))
+        low = wet * _APART + afloat[wet]
+        over = np.searchsorted(key, low - SAME)
+        # Under a rock she ducks as deep as a step.
+        feet = np.minimum(low, np.append(key, np.inf)[over] - BODY)
+        for k in np.flatnonzero((feet >= low - STEP) & (np.append(-np.inf, key)[over] <= feet)).tolist():
+            floors.setdefault(c := int(wet[k]), []).insert(0, float(feet[k] - c * _APART))
         self._free: dict[tuple[int, float], bool] = {}
         self._deadly: dict[int, list[tuple[float, float]]] = {}
         for zone in deadly:
@@ -413,6 +419,14 @@ class Surfaces:
         """All floors at a spot."""
         at = self.column(x, y)
         return self.floors.get(at[0] * self.n + at[1], []) if at else []
+
+    def gap(self, x: float, y: float, z: float) -> tuple[float, float]:
+        """From what is under this height to what is over it, at a spot."""
+        if (at := self.column(x, y)) is None:
+            return -math.inf, math.inf
+        a, b = self._first[c := at[0] * self.n + at[1]], self._first[c + 1]
+        k = bisect_left(self._all, z, a, b)
+        return self._all[k - 1] if k > a else -math.inf, self._all[k] if k < b else math.inf
 
     def _between(self, i: int, j: int, low: float, high: float) -> bool:
         """Whether anything is in this column between two heights."""
@@ -450,7 +464,7 @@ class Surfaces:
     def _leaps(self, i: int, j: int, z: float) -> list[tuple[int, int, float, int]]:
         """Ledges a jump reaches from there: the first floor each way that is too high to step on."""
         out = []
-        if self._blocked(i, j, z + 40.0) or z == self.swim:  # nobody jumps out of the water
+        if self._blocked(i, j, z + 40.0) or z < self._afloat[i * self.n + j] + SWIMS:
             return out
         for a, b in _ROUND:
             for k in range(1, _LEAP + 1):
@@ -705,8 +719,15 @@ _APART = 1e6  # more than any height, so that columns stay in order
 _ROUND = tuple((a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b)
 
 
+def middles(pos: Sequence[float], reach: float) -> tuple[np.ndarray, np.ndarray]:
+    """Where the columns of `surfaces` round there have their middle, to the east and to the north."""
+    n = 2 * math.ceil(reach / GRAIN)
+    x, y = (pos[k] - GRAIN * n / 2 + GRAIN * (np.arange(n) + 0.5) for k in (0, 1))
+    return x, y
+
+
 def surfaces(placed: Placed, ground: Ground | None, space: int | None, cell: int, pos: list[float],
-             reach: float = 1200.0, dry_above: float = -math.inf, swim: float | None = None,
+             reach: float = 1200.0, dry_above: float = -math.inf, swim: float | np.ndarray | None = None,
              deadly: Iterable[Zone] = (), deep: float = 1500.0, rest: bool = False) -> Surfaces:
     """`deep`: how far below her it looks for floors. `rest`: see `around`."""
     faces = around(placed, space, cell, pos[0], pos[1], reach, pos[2] - deep, pos[2] + 1500.0, rest)
