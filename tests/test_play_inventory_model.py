@@ -181,3 +181,71 @@ def test_armor_uses_slot_and_condition():
     rows = evaluate((helm, {"health": 25}), (helm, {"health": 95}), (shoes, {}))
     assert [r.role for r in rows] == ["sell", "best(head)", "best(feet)"]
     assert [r.to_repair for r in rows] == [False, True, False]
+
+
+def plugin(*masters):
+    header = b"".join(field(b"MAST", name.encode("ascii") + b"\0") for name in masters)
+    return struct.pack("<4sIII4x", b"TES4", len(header), 0, 0) + header
+
+
+def test_runtime_slots_and_master_overrides(tmp_path):
+    def item(fid, value):
+        return record(b"MISC", fid, struct.pack("<If", value, 1))
+
+    esm = tmp_path / "Oblivion.esm"
+    esm.write_bytes(plugin() + item(0x123, 1) + item(0x234, 2))
+    (tmp_path / "Other.esp").write_bytes(plugin())
+    (tmp_path / "Knights.esp").write_bytes(plugin(esm.name) + item(0x01000123, 20))
+    (tmp_path / "DLCOrrery.esp").write_bytes(
+        plugin("OBLIVION.esm", "Knights.esp")
+        + item(0x01000123, 22)
+        + item(0x02000123, 33)
+        + record(b"MISC", 0x234, b"", flags=0x20)
+    )
+    order = [esm.name, "Other.esp", "Knights.esp", "knights.ESP", "DLCOrrery.esp"]
+    c = ItemCatalog.load_data_dir(tmp_path, order)
+    assert {k: r.gold_value for k, r in c.records.items()} == {"00000123": 1, "02000123": 22, "03000123": 33}
+    assert ItemCatalog.load(esm).get("00000234")
+    assert len(ItemCatalog.load_data_dir(tmp_path, []).records) == 2
+    with pytest.raises(ValueError, match="master"):
+        ItemCatalog.load_data_dir(tmp_path, ["DLCOrrery.esp"])
+    with pytest.raises(ValueError, match="missing plugin"):
+        ItemCatalog.load_data_dir(tmp_path, ["missing.esp"])
+
+
+def test_active_membership_timestamp_order_and_disabled_plugin(tmp_path):
+    import os
+
+    (tmp_path / "Oblivion.esm").write_bytes(plugin())
+    for name, stamp in [("Knights", 1), ("DLCSpellTomes", 2), ("DLCMehrunesRazor", 2), ("DLCOrrery", 3)]:
+        path = tmp_path / (name + ".esp")
+        path.write_bytes(plugin("Oblivion.esm"))
+        os.utime(path, (stamp, stamp))
+    (tmp_path / "Plugins.txt").write_text("# active\nDLCMehrunesRazor.esp\nKnights.esp\nDLCSpellTomes.esp\n")
+    assert [p.name for p in ItemCatalog.load_order(tmp_path)] == [
+        "Oblivion.esm",
+        "Knights.esp",
+        "DLCSpellTomes.esp",
+        "DLCMehrunesRazor.esp",
+    ]
+
+
+def test_dynamic_type_is_per_observation_and_other_gear_stays_safe():
+    catalog = ItemCatalog({})
+
+    def view(ft):
+        state = WorldSnapshot.from_obs(
+            {
+                "possessions": {
+                    "items": [{"id": "FF000001", "count": 3, "ft": ft}],
+                    "items_complete": True,
+                }
+            }
+        )
+        return InventoryModel.view(state, catalog=catalog)[0]
+
+    potion = view(40)
+    assert potion.role == "consumable(3)" and potion.record.form_type == "ALCH"
+    for ft in (20, 22, 33, None):
+        assert view(ft).role == "quest" and view(ft).record is None
+    assert not catalog.records
