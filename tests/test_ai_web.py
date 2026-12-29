@@ -296,6 +296,56 @@ def test_equipped_durability_tracks_verified_save_and_unique_live_copies(tmp_pat
     assert eq["armor"][0]["durability_pct"] is None
 
 
+def test_enchanted_gear_uses_only_the_verified_checkpoint(tmp_path, monkeypatch):
+    import struct
+    from types import SimpleNamespace
+
+    from vibqa.compare import ess_diff
+    from vibqa.play import affiliations, records
+
+    def sub(tag, data):
+        return tag + struct.pack("<H", len(data)) + data
+
+    def parse(path):
+        name = path.parent.name.encode()
+        weapon = sub(b"FULL", name + b" dagger\0") + sub(b"DATA", struct.pack(
+            "<IffIIIfH", 0, 1.4, 0.6, 0, 10, 200, 2.0, 19))
+        helm = (sub(b"FULL", b"Helmet of Warding\0") + sub(b"BMDT", b"\x03\x00\x80\x00")
+                + sub(b"DATA", struct.pack("<HIIf", 750, 100, 100, 12.0)))
+        bodies = [("WEAP", 0xFF000001, 0, weapon), ("ARMO", 0xFF000002, 0, helm)]
+        return SimpleNamespace(pc_name="Hero", pc_location="Town", parse_complete=True,
+                               raw_extras={"created_form_bodies": bodies})
+
+    monkeypatch.setattr(ess_diff, "parse_ess", parse)
+    monkeypatch.setattr(ai_web.advancement, "snapshot", lambda _: {"level": 2})
+    monkeypatch.setattr(affiliations, "profile", lambda *_: {})
+    monkeypatch.setattr(records, "snapshot", lambda _: {})
+    monkeypatch.setattr(ai_web, "inventory_and_wear", lambda _: ({}, {"FF000001": 250, "FF000002": 90}))
+    monkeypatch.setattr(ai_web, "_apparel_catalog", lambda: None)
+    client = _client(tmp_path)
+    for sid in ("one", "two"):
+        d = _session(tmp_path, sid)
+        items = [dict(id=fid, ft=ft, count=1, equipped=True) for fid, ft in (
+            ("FF000001", 33), ("FF000002", 20), ("FF000003", 22))]
+        pos = dict(items=items, items_complete=True)
+        (d / "turns.jsonl").write_text(json.dumps(dict(turn=10, after=dict(possessions=pos))))
+        url = f"/api/ai/sessions/{sid}"
+        for turn in (2, 7):
+            node = _checkpoint(d, turn, 2)
+            result = client.get(url).json()
+            assert "_made" not in result["character"]
+            eq = result["equipment"]
+            assert eq["weapons"][0]["name"] == node["node_id"] + " dagger"
+            assert eq["weapons"][0]["durability_pct"] == 125
+            assert eq["armor"][0]["slots"] == ["head"]
+            assert eq["armor"][0]["durability_pct"] == 90
+            assert eq["heavy_count"] == 1 and eq["base_armor_total"] == 7.5
+            assert [r["id"] for r in eq["other"]] == ["FF000003"]
+        (d.parent / "_nodes" / node["node_id"] / "save.ess").write_bytes(b"wrong save")
+        eq = client.get(url).json()["equipment"]
+        assert not eq["weapons"] and not eq["armor"]
+
+
 def test_only_verified_parent_can_supply_a_resumed_character(tmp_path, monkeypatch):
     receipt = _checkpoint(_session(tmp_path, "parent"), 3, 2)
     monkeypatch.setattr(ai_web, "_read_character", lambda *_: {"level": 2})
