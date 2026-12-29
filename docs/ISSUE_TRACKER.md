@@ -490,7 +490,7 @@
 
 ---
 
-## Open AI Play Issues (134)
+## Open AI Play Issues (135)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1120,6 +1120,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-897](issues/AI-897/README.md)** | AI Play / Navigation | Fixed, live check pending | Urzara fell 5,100 units (352 to 25 health): both levers had been used 24 days before, and the harness took them for new | batch1_knight_102 t2795, AI-732 · PR #163 (6f5bf5bd) |
 | ~~**[AI-898](issues/AI-898/README.md)**~~ | AI Play / Inventory | **Fixed, seen live** | Veyra fought Mankar Camoran with an empty enchanted dagger and 7 filled soul gems in the pack | batch1_neutral_109 t5384, labchg_n1 · PR #164 · batch1_neutral_110 t14 |
 | ~~**[AI-899](issues/AI-899/README.md)**~~ | AI Play / Combat | **Fixed, seen live** | 27 heals and 44 blows in 2,000 steps; Mankar Camoran got back 910 health | batch1_neutral_109 t7834, AI-898 · PR #164 · batch1_neutral_110 (Mankar Camoran killed) |
+| **[AI-900](issues/AI-900/README.md)** | AI Play | Fix in PR | Veyra took Mankar Camoran's used-up staff (9 of 5,000 charge) for one with 263 shots, ignored the game's message, could not put it away while drawing it, and fought on with it. The save's charge now decides. | batch1_neutral_110 t2833-t3065; AI-496; AI-898 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
