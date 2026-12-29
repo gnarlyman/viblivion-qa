@@ -1136,7 +1136,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-912](issues/AI-912/README.md)** | Harness (save reader) | Fix ready | Veyra was played without journal, skills and level data since batch1_neutral_118_t14308 | batch1_neutral_118_t14308 |
 | **[AI-913](issues/AI-913/README.md)** | AI Play (fight) | Open | The choice of target does not ask who is attacking the person whose death ends the quest | batch1_good_111 |
 | **[AI-914](issues/AI-914/README.md)** | AI play / movement | Fix ready | The land map used a place's own heights; the game uses those of the world around it. Jumps also counted as having left the path. | batch1_neutral_120, PR follows |
-| **[AI-915](issues/AI-915/README.md)** | AI play / talk | Fix ready | Every Charm spell ended as cast_unconfirmed; the next step (ask) was dropped. | batch1_neutral_120 turn 47 |
+| **[AI-915](issues/AI-915/README.md)** | AI play / talk | Fixed in PR #175 (lab labcharm_6: cast, then the question) | Every Charm spell ended as cast_unconfirmed; the next step (ask) was dropped. | batch1_neutral_120 turn 47 · PR #175 |
 | **[AI-916](issues/AI-916/README.md)** | AI play / combat | Fix ready | 47 of 71 recorded escapes were in good health with no danger forecast; the Gatekeeper was called unbeatable with Jayred beside her. | batch1_neutral_120 turns 63-71 |
 | **[AI-917](issues/AI-917/README.md)** | AI play / movement | Fixed in PR #175; live confirmation due | An upper door without a way down counted like the door at the ground. 14 such doors in the game. | batch1_neutral_120 turn 49 · PR #175 |
 
