@@ -491,7 +491,7 @@
 
 ---
 
-## Open AI Play Issues (143)
+## Open AI Play Issues (144)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1130,6 +1130,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-906](issues/AI-906/README.md)** | AI Play / travel | **FIXED** (PR #170, `ededf755`), live check open | The list of map stops was the one of the Shivering Isles, so no stop seemed nearer and she walked 120,000 units. Before that, a plan written while she was inside sent her back through the door she had just left by. | batch1_neutral_117 · PR #170 |
 | **[AI-907](issues/AI-907/README.md)** | AI Play / quests | **FIXED** (PR #171, `20fae66a`), seen live in batch1_good_110: Oreyn spoke one minute after the start | Spots that a quest script ties to a companion were left out, so only the spot at the entrance of Arpenia was known, and nothing happens there. She turned back 180 units short of the real one, three times, and gave the search up. | batch1_good_108, batch1_good_109 · PR #171, batch1_good_110 |
 | **[AI-908](issues/AI-908/README.md)** | AI Play / quests | Open | Modryn Oreyn says he will lead to Atatar. She took the map there alone and killed Azani Blackheart. Oreyn stayed in Arpenia, and the talk about the ring exists only while he is in Atatar. | batch1_good_110 |
+| **[AI-909](issues/AI-909/README.md)** | AI Play / Traps | Open, fix in progress | A trigger works the plate ARFloorSMASHER01 again every ten seconds while somebody stands on it. batch1_good_101 rode it eight times and batch1_good_110 four times, for about 65 health each: the walk ends with no_safe_route, and then she waits, heals or thinks on the plate. | Related AI-908, AI-586, AI-501 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
