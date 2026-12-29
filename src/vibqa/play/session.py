@@ -156,6 +156,7 @@ from vibqa.play import protocol as P
 from vibqa.play import solid as solid_map
 from vibqa.play import v3 as V3
 from vibqa.play.brain import OnwardState, onward_state
+from vibqa.play.combat import CombatMemory, combat_memory
 from vibqa.play.drivers import (
     CHAT_DRIVERS,
     PLAYED_BY_MODEL,
@@ -692,6 +693,17 @@ class PlaySession:
         self.dispositions_seen: dict[str, int] = {}
         self.saved_journal: quest_log.SavedJournal | None = None
         self.quest_memory = QuestMemory()
+        self.combat_memory = CombatMemory()
+        # These unmigrated skill owners mutate the same collections in place.
+        self._companions = self.combat_memory.companions.known
+        self._trail = self.combat_memory.trail
+        self._doorways = self.combat_memory.doorways
+        self._duel_pulled = self.combat_memory.pulled
+        self._air_tries = self.combat_memory.air_tries
+        self._opened_bodies = self.combat_memory.opened_bodies
+        self._escapes = self.combat_memory.escapes
+        self._door_followers = self.combat_memory.door_followers
+        self.keyed_doors = self.combat_memory.keyed_doors
         self.dialogue_owner = DialogueOwner()
         self.quest_index: QuestIndex | None = None
         self.quest_updates = quest_log.Updates()
@@ -5774,7 +5786,7 @@ class PlaySession:
                 if any(ref == action["ref"] for ref, _ in companions.turned(self, self.cur)) and (
                         alignment.of(self).moral != "evil"):
                     return lambda: truce.offer(self, action["ref"])  # a friend whom her blow hit (AI-614)
-                self._strikes_at = action["ref"]
+                combat_memory(self).companions.strikes_at = action["ref"]
                 if refusal := (care.no_fight(self, action["ref"])
                                or reach.refusal(self.cur, action["ref"])
                                or immunity.refusal(self, action["ref"])

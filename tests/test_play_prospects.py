@@ -274,7 +274,7 @@ def test_no_blows_are_offered_at_what_she_cannot_kill_while_she_can_leave():
     """batch1_neutral_054 read "you cannot kill it", struck at it, and died of four Gloom Wraiths (AI-833)."""
     wraith, rat = ({"ref": ref, "type": "CREA", "name": name, "hostile": True, "dist": 80}
                    for ref, name in (("000000A1", "Gloom Wraith"), ("000000A2", "Rat")))
-    wraith["outlook"] = f"heals 4 health a second and you deal about 4: {prospects.CANNOT} it with what is in"
+    wraith.update(killable=False, outlook="regenerates")
 
     def struck(plan=(), **more):
         rows = moves.listed({"nearby": [wraith, rat], **more}, plan=plan)
@@ -285,7 +285,9 @@ def test_no_blows_are_offered_at_what_she_cannot_kill_while_she_can_leave():
     assert struck(hemmed_in="x") == {"000000A1", "000000A2"}  # there is nowhere to go
     planned = {"type": "attack", "ref": "000000A1"}
     assert struck(plan=[("plan_1", "It has 32 health left", planned)]) == {"000000A1", "000000A2"}
-    wraith["outlook"] = "takes minutes to kill at the 4 health a second you deal"
+    wraith.update(killable=True, outlook=prospects.CANNOT)  # prose is never a veto
+    assert struck() == {"000000A1", "000000A2"}
+    del wraith["killable"]
     assert struck() == {"000000A1", "000000A2"}
 
 
@@ -301,6 +303,7 @@ def test_a_long_run_is_not_offered_with_one_at_her_heels():
 def test_what_she_cannot_kill_alone_may_fall_to_two():
     """AI-916: "you cannot kill it" of the Gatekeeper, with Jayred at its side, who had come to shoot it."""
     s = _session((TROLL, 200.0, 300.0, 0.0), pace=[100.0, 100.0, 230.0, 100.0])  # 1 a second, it heals 2
+    assert _seen(s)["nearby"][0]["killable"] is False
     assert "you cannot kill it" in _seen(s)["nearby"][0]["outlook"] and prospects.too_much(s)
     jayred = {"ref": "0x00011FC4", "ft": 35, "base": "0x00011FA1", "hp": 285.0, "hp_base": 285.0,
               "pos": [0.0, 500.0, 0.0], "dead": 0, "hostile": 0}

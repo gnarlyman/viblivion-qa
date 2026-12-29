@@ -16,6 +16,7 @@ from typing import Any
 
 from vibqa.play import bestiary, combat_magic, companions, immunity, poisons
 from vibqa.play import protocol as P
+from vibqa.play.combat.memory import combat_memory
 
 DEALT, LOST, PRIOR_S = 5.0, 2.3, 30.0  # health a second, and the seconds of fighting these count as
 # What one costs her in a second against the usual one, by what the game's data gives it for a blow. Over
@@ -32,17 +33,20 @@ NEAR, FLOOR = 1500.0, 300.0  # who is in it: so far off, and so far up or down
 POTIONS, AT_ONCE = 0.5, 4
 DEAR = 0.8  # a fight that costs more than this share of her health is worth a word: potions are for need
 NO_CHOICE = "Running is no choice now"
-CANNOT = "you cannot kill"  # said of one that heals as fast as she can hurt it, see moves._no_lost_cause
+CANNOT = "you cannot kill"
 IN_THE_WAY = 170.0  # somebody nearer than this stands where she would have to walk
 
 
 def _pace(session: Any) -> list[float]:
     """[health dealt, in seconds, health lost, in seconds times foes], of late."""
     state = getattr(session, "_stash", None)
-    home = state if isinstance(state, dict) else session.__dict__
-    row = home.get("fight_pace")
+    memory = combat_memory(session)
+    row = state.get("fight_pace") if isinstance(state, dict) else memory.fight_pace
     if not isinstance(row, list) or len(row) != 4:
-        row = home["fight_pace"] = [DEALT * PRIOR_S, PRIOR_S, LOST * PRIOR_S, PRIOR_S]
+        memory.fight_pace[:] = [DEALT * PRIOR_S, PRIOR_S, LOST * PRIOR_S, PRIOR_S]
+        row = memory.fight_pace
+        if isinstance(state, dict):
+            state["fight_pace"] = row
     return row
 
 
@@ -89,7 +93,7 @@ def takes(session: Any, base: Any, hp: float, used: dict[str, int] | None = None
 
 def helped(session: Any, obs: dict[str, Any], foe: Any = None) -> bool:
     """Whether somebody fights beside her: one who goes with her, or anybody who is after this foe."""
-    friends, foe = session.__dict__.get("_companions") or {}, P.parse_hex_id(foe)
+    friends, foe = combat_memory(session).companions.known, P.parse_hex_id(foe)
     at = obs.get("pos")
     return bool(at) and any(
         not r.get("hostile") and not r.get("dead") and r.get("pos")
@@ -203,6 +207,8 @@ def annotate(session: Any, visible: dict[str, Any]) -> None:
     for row in visible.get("nearby") or ():
         if row.get("ref") in each and each[row["ref"]] is None:
             grows = bestiary.kind(foes[row["ref"]]["base"], bestiary.level_of(session)).takes_back
+            if row["ref"] in stood or grows:
+                row["killable"] = False
             row["outlook"] = (
                 f"healed as fast as you hurt it when you fought it with this weapon: {CANNOT} it with "
                 "what is in your hand. Go past it or leave"

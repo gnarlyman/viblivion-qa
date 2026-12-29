@@ -41,6 +41,7 @@ from vibqa.play import (
 from vibqa.play import protocol as P
 from vibqa.play import reach as out_of_play
 from vibqa.play import shed as ballast
+from vibqa.play.combat.memory import combat_memory
 from vibqa.play.nav import near
 
 RESUME_PROMOTION = os.environ.get("VIBQA_DUEL_RESUME_PROMOTION", "1") == "1"
@@ -1128,7 +1129,7 @@ def refusal(session: Any, ref: str) -> dict[str, Any] | None:
         return None
     if e.get("dead") == 1:  # Elara attacked three dead Dremora in a row, each "killed" once more (AI-888)
         return {"outcome": "already_dead", "steps": 0, "frames": 0, "hint": "It is dead already."}
-    if lifeless(e) and P.fmt_id(P.parse_hex_id(ref)) in session.__dict__.get("_lifeless", ()):
+    if lifeless(e) and P.fmt_id(P.parse_hex_id(ref)) in combat_memory(session).lifeless:
         return {"outcome": "no_hit", "steps": 0, "frames": 0, "hint": LIFELESS_HINT}
     return None
 
@@ -1734,9 +1735,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     # Not while a lure leads (the plan waits for `not lure_route`), but once it ends: sig_kite10b seq 671-971,
     # the lure for 2098 ended with it 1000 off, Dremora 209C (280 health) came to us, and with the kite off
     # for the whole duel we stood and fought it there, 176 -> 0.
-    kite_off = not KITE or bool(session.__dict__.get("_kite_nested"))
+    combat = combat_memory(session)
+    kite_off = not KITE or bool(combat.kite_nested)
     kite_info: dict[str, Any] = {}
-    carry = session.__dict__.pop("_kite_carry", None)
+    carry = combat.take_carry()
     if (KITE_CARRY and not kite_off and isinstance(carry, dict)
             and carry.get("cell") == str(obs.get("cell_id")) and carry.get("route")
             and _age_frames(obs, carry.get("wf")) <= KITE_CARRY_FRAMES):
@@ -1745,15 +1747,15 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         kite_info["carried"] = len(kite_route)
     # See FRONTIER: the ground walked before this duel (its own steps extend the trail as they go).
     cell0 = str(obs.get("cell_id"))
-    walked0 = [list(p[:3]) for c, p in (session.__dict__.get("_trail") or ()) if c == cell0
+    walked0 = [list(p[:3]) for c, p in combat.trail if c == cell0
                and isinstance(p, (list, tuple)) and len(p) >= 3] if FRONTIER else []
     if CORNER:
-        _footing(footing, *(p for c, p in (session.__dict__.get("_trail") or ()) if c == cell0))
+        _footing(footing, *(p for c, p in combat.trail if c == cell0))
     frontier_t = 0
     lure_still = 0  # frames pressing a move key without moving
     lure_landed = False  # the anchor has moved to where the lure ended
     door_hold: list[float] | None = None  # see DOOR_HOLD
-    hold_spot = session.__dict__.get("_door_hold")
+    hold_spot = combat.door_hold
     if (eng is not None and DOOR_HOLD and isinstance(hold_spot, dict)
             and hold_spot.get("cell") == str(obs.get("cell_id")) and len(hold_spot.get("pos") or ()) >= 3
             and hold_spot.get("held", 0) < DOOR_HOLD_FRAMES):
@@ -1774,7 +1776,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     # Foes that have cast at us or struck us this session: the leash never hands one back (sig_c18: Scamp
     # 2059 cast from 845 above, the chase up its long route reached 4463 off and the leash let it go).
     # Our own record, apart from attackers.observe's session._attackers (ref -> dict), which it also honours.
-    attackers: dict[str, str] = session.__dict__.setdefault("_duel_attackers", {})
+    attackers: dict[str, str] = combat.attackers
     if eng is not None:
         # AI-352: the planner picks the chokepoint on cleared ground; hold there when two come at us.
         planned = _eng_call(eng, "anchor", session, obs)
@@ -1936,7 +1938,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             frames += int(obs.get("frames_run", 0))
         e = _raw(obs, ref)
         if KITE_CARRY and outcome == "killed" and kite_route and kite_end == "entry":
-            session.__dict__["_kite_carry"] = {"cell": str(obs.get("cell_id")), "route": list(kite_route),
+            combat.kite_carry = {"cell": str(obs.get("cell_id")), "route": list(kite_route),
                                                "wf": obs.get("world_frame")}
         out: dict[str, Any] = {
             "outcome": outcome, "steps": steps, "frames": frames, "swings": swings,
@@ -2153,7 +2155,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             return done("no_effect")  # another weapon, or none at all: session `fight`
         if dealt_total <= 0 and len(booked) >= (DRY_LIFELESS if lifeless(e) else DRY):
             if lifeless(e):
-                session.__dict__.setdefault("_lifeless", set()).add(P.fmt_id(want))
+                combat.lifeless.add(P.fmt_id(want))
             return done("no_hit", hint=LIFELESS_HINT if lifeless(e) else DRY_HINT.format(len(booked)))
         stop = getattr(session, "_practice_over", None)
         if stop is not None and (why := stop(obs)):
@@ -2202,7 +2204,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         if (
             ESCAPE and eng is None and len(on_us) >= 2 and margin is not None and margin < ESCAPE_MARGIN
             and isinstance(hp, (int, float)) and hp >= ESCAPE_HP * max_hp and not dying
-            and session.__dict__.get("_escapes", {}).get(str(obs.get("cell_id")), 0) < ESCAPE_MAX
+            and combat.escapes.get(str(obs.get("cell_id")), 0) < ESCAPE_MAX
             and not any(_followed(session, obs, v.ref) for v in on_us)
             and (door := escape_door(session, obs)) is not None
         ):
@@ -2408,7 +2410,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         else:
             caster_run = 0
         caster_t = frames
-        if (SUMMON_SHED and eng is not None and not shed_tried and not session.__dict__.get("_kite_nested")
+        if (SUMMON_SHED and eng is not None and not shed_tried and not combat.kite_nested
                 and not (going is not None and isinstance(hp, (int, float)) and hp >= 0.5 * max_hp)):
             shed = _summon_to_shed(session, obs, views)
             if shed is not None:
@@ -2482,7 +2484,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             elif _draw_into_second(draw_route, ppos, second):
                 draw_route, draw_fail_t = [], frames  # backing off would take us toward the other one
                 draw_legs += 1
-        cell_draws = session.__dict__.setdefault("_draws", {})
+        cell_draws = combat.draws
         cell_key = str(obs.get("cell_id"))
         if (
             drawing_on and second and lead_fights and not draw_route and draw_legs < DRAW_LEGS and not dying
@@ -2580,8 +2582,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 hold_pelted = round(lost_total - hold_lost0, 1)
             if (reached or pelted or str(obs.get("cell_id")) != hold_spot.get("cell")
                     or hold_spot.get("held", 0) >= DOOR_HOLD_FRAMES):
-                if session.__dict__.get("_door_hold") is hold_spot:
-                    del session._door_hold  # spent: this spot holds no more
+                if combat.door_hold is hold_spot:
+                    combat.door_hold = None  # spent: this spot holds no more
                 if tether is door_hold:
                     tether = saved_tether
                 door_hold = None
@@ -2592,7 +2594,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                             f"{near[0] if near else '?'}+ away and cast. Walking in means fighting them "
                             "at once in their sight. Go through the door to leave them, or wait out of "
                             "their sight for one to come alone.")
-                    if (CROSS_PELTED and hold_pelted is not None and not session.__dict__.get("_kite_nested")
+                    if (CROSS_PELTED and hold_pelted is not None and not combat.kite_nested
                             and _other_cell_door(session, obs, veto_door)):
                         # See CROSS_PELTED: through it, out of their sight; fight whoever follows, alone.
                         kite_info["cross_pelted"] = hold_pelted
@@ -2714,7 +2716,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 if aside_still > CORNER_STILL:
                     aside_shut[aside], aside_still, aside = frames + CORNER_SHUT, 0, None
         hunted = any(v.ranged and v.los and v.d < 1500.0 for v in views)  # holding only gets us shot
-        hide_cycles = session.__dict__.setdefault("_hide_cycles", {})  # see HIDE_CYCLES
+        hide_cycles = combat.hide_cycles  # see HIDE_CYCLES
         if opp.d < opp.reach.theirs + 60.0 and last_kind in ("ambush", "hide"):
             hide_cycles.pop(opp.ref, None)  # it came to us: hiding works on this one
             if last_kind == "ambush":
@@ -3209,7 +3211,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                         if crossed is not None:
                             return crossed
                         obs = session.cur  # vetoed at the door: fight here
-                        spot = session.__dict__.get("_door_hold")
+                        spot = combat.door_hold
                         if (VETO_HOLD and door_hold is None and eng is not None and DOOR_HOLD
                                 and isinstance(spot, dict) and spot.get("cell") == str(obs.get("cell_id"))
                                 and len(spot.get("pos") or ()) >= 3
@@ -3843,7 +3845,7 @@ def pull_plan(session: Any, obs: dict[str, Any], ref: str) -> dict[str, Any] | N
         return engagement.plan(session, obs, ref)
     rows = P.nearby_raw(obs)
     want = P.fmt_id(P.parse_hex_id(ref))
-    if want in (getattr(session, "__dict__", {}).get("_duel_pulled") or set()):
+    if want in combat_memory(session).pulled:
         return None  # once: beyond the door there may be sleepers too, and it must not bounce back
     target = next((r for r in rows if r["ref"] == want), None)
     if target is None or target.get("hostile") != 1 or target.get("dead"):
@@ -3911,15 +3913,15 @@ def space(obs: dict[str, Any]) -> str:
 
 def leave_behind(session: Any, refs: Iterable[str], where: str) -> None:
     """She takes a door away from these, who are here with her."""
-    session.__dict__.setdefault("_left_at", {}).update(dict.fromkeys(refs, where))
+    combat_memory(session).left_at.update(dict.fromkeys(refs, where))
 
 
 def _followed(session: Any, obs: dict[str, Any], ref: str) -> bool:
     """Whether a door does not shake this one off: it is somewhere else than where she left it. All four that
     were on batch1_knight_084 counted, though one had followed. Outside again the door was 133 units away, and
     the fight went on against the other three until the end (AI-871)."""
-    followers = session.__dict__.setdefault("_door_followers", set())
-    if session.__dict__.get("_left_at", {}).get(ref, here := space(obs)) != here:
+    followers = combat_memory(session).door_followers
+    if combat_memory(session).left_at.get(ref, here := space(obs)) != here:
         followers.add(ref)
     return ref in followers
 
@@ -4072,7 +4074,7 @@ def _kite_route(session: Any, obs: dict[str, Any], ppos: list[float],
     """Our own trail back (see KITE) to the first point KITE_CLEAR from every one of `others`, never past a
     point nearer one of them than where we stand. ([], "") when it gains nothing. The end is "clear",
     "entry" (it reached where we came into this cell, short of clear) or "better"."""
-    trail = session.__dict__.get("_trail") or []
+    trail = combat_memory(session).trail
     cell = str(obs.get("cell_id"))
 
     def gap(p: list[float]) -> float:
@@ -4089,10 +4091,10 @@ def _kite_route(session: Any, obs: dict[str, Any], ppos: list[float],
         from vibqa.play import navguide
 
         hop = navguide.door_hop_at(session, cell, at, DOOR_HOP_R) if SAME_CELL_ENTRY else None
-        session.__dict__["_kite_hop"] = hop
+        combat_memory(session).kite_hop = hop
         return hop is not None
 
-    session.__dict__["_kite_hop"] = None
+    combat_memory(session).kite_hop = None
     for p in back + ([None] if entered else []):
         if walked >= KITE_WALK:
             break
@@ -4164,7 +4166,7 @@ def _shed_door(session: Any, obs: dict[str, Any], eng: Any) -> str | None:
 
 def _kite_door(session: Any, obs: dict[str, Any], eng: Any) -> str | None:
     """The door we came into this cell by, to take the pursuer through (see KITE)."""
-    hop = session.__dict__.get("_kite_hop") if SAME_CELL_ENTRY else None
+    hop = combat_memory(session).kite_hop if SAME_CELL_ENTRY else None
     if hop and hop.get("cell") == str(obs.get("cell_id")):
         return str(hop["door"])  # see SAME_CELL_ENTRY: back through the door that set us down here
     back = _eng_call(eng, "_fallback", session, obs) if eng is not None else None
@@ -4195,11 +4197,11 @@ def _kite_cross(session: Any, door: str, done: Any, counts: dict[str, int],
     info["door"] = {"ref": door, "outcome": res.get("outcome")}
     if res.get("outcome") == "pulled" and res.get("first"):
         out = done("kited")
-        session._kite_nested = True  # the follower is fought where it comes through: no kiting it back
+        combat_memory(session).kite_nested = True  # fight followers at the door
         try:
             follow = duel(session, res["first"])
         finally:
-            session._kite_nested = False
+            combat_memory(session).kite_nested = False
         follow["kited_from"] = {k: out.get(k) for k in ("kite", "exchange")}
         for key in ("steps", "frames"):
             follow[key] = int(follow.get(key, 0)) + int(out.get(key, 0))
@@ -4246,11 +4248,11 @@ def _mark_door_hold(session: Any) -> None:
     pos = list(session.cur.get("pos") or [])
     if len(pos) >= 3:
         cell = str(session.cur.get("cell_id"))
-        old = session.__dict__.get("_door_hold")
+        old = combat_memory(session).door_hold
         if (isinstance(old, dict) and old.get("cell") == cell and len(old.get("pos") or ()) >= 3
                 and math.dist(old["pos"][:2], pos[:2]) <= TETHER_R):
             return  # the same door: its frames already spent still count
-        session._door_hold = {"pos": pos, "cell": cell}
+        combat_memory(session).door_hold = {"pos": pos, "cell": cell}
 
 
 def escape(session: Any, door: str, *, ref: str | None = None, wait: int | None = None,
@@ -4262,7 +4264,7 @@ def escape(session: Any, door: str, *, ref: str | None = None, wait: int | None 
     from vibqa.play import skills
 
     start_cell = str(session.cur.get("cell_id"))
-    counts = session.__dict__.setdefault("_escapes", {})
+    counts = combat_memory(session).escapes
     counts[start_cell] = counts.get(start_cell, 0) + 1
     # Another one of the pack in sight is no reason to stop: that ended 18 of 88 escapes (AI-871).
     before = getattr(session, "_past_enemies", False)
@@ -4276,7 +4278,7 @@ def escape(session: Any, door: str, *, ref: str | None = None, wait: int | None 
     if res.get("outcome") != "arrived" or str(session.cur.get("cell_id")) != start_cell:
         return {**out, "outcome": f"escape_{res.get('outcome')}"}
     if skills.shut_to_her(session, session.cur, door):  # the prompt shows it only from here
-        session.__dict__.setdefault("keyed_doors", set()).add(door)
+        combat_memory(session).keyed_doors.add(door)
         return {**out, "outcome": "escape_locked"}
     if ref and not chased and (eng := _engagement(session)) is not None:
         steps, elapsed, ready = eng.wait_out_summon(session, ref)
@@ -4366,10 +4368,10 @@ def pull(session: Any, ref: str) -> dict[str, Any] | None:
     plan = pull_plan(session, session.cur, ref)
     if plan is None:
         return None
-    if KITE and session.__dict__.get("_trail"):
+    if KITE and combat_memory(session).trail:
         return None  # see KITE: the duel leads it back at its pace and takes it through the door itself
     start_cell = session.cur.get("cell_id")
-    pulled = session.__dict__.setdefault("_duel_pulled", set())
+    pulled = combat_memory(session).pulled
     pulled.add(P.fmt_id(P.parse_hex_id(ref)))
     pulled.update(plan["crowd"])  # never lead the same pack back through
     # The pack is already shooting: a bolt in the back is the price of the door, not a reason to stop
