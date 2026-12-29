@@ -405,7 +405,7 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (74)
+## Open Harness / QA / Oracle Issues (75)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -488,6 +488,7 @@
 | **[H-521](issues/H-521/README.md)** | Harness / QA Runner & Scripts | **OPEN**, low priority | test_live_video: a new resolution test fails now and then under load | - |
 | **[H-522](issues/H-522/README.md)** | Harness / QA Issue | **OPEN** | s_wave2_magic_vampire_shrine selects the player with a click when the view is third person, disables them and crashes the game | - |
 | **[H-523](issues/H-523/README.md)** | Harness / QA Issue | **OPEN** | tools/symbolize_dmp.py gives up on dumps whose symbols load: "Fault symbol unavailable" | - |
+| **[H-524](issues/H-524/README.md)** | Harness / Ops chat | Open | ops_events keeps the whole message text for every streamed chat_delta | - |
 
 ---
 
