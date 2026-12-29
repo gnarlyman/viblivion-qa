@@ -2413,6 +2413,34 @@ static struct ActiveEffectsLayout {
     uint32_t code = UINT32_MAX;
     uint64_t formIdFn = 0;
 } g_activeEffects;
+static struct GroundTruthLayout {
+    uint32_t edlHead = UINT32_MAX;
+    uint32_t exCount = UINT32_MAX;
+    uint32_t exHealth = UINT32_MAX;
+    uint32_t exCharge = UINT32_MAX;
+    uint32_t exSoul = UINT32_MAX;
+    uint32_t exPoison = UINT32_MAX;
+    uint32_t exLock = UINT32_MAX;
+    uint32_t lockBaseLevel = UINT32_MAX;
+    uint32_t lockKey = UINT32_MAX;
+    uint32_t lockFlags = UINT32_MAX;
+    uint32_t exTeleport = UINT32_MAX;
+    uint32_t tpLinkedDoor = UINT32_MAX;
+    uint32_t tpPos = UINT32_MAX;
+    uint32_t procCharCtrl = UINT32_MAX;
+    uint32_t ccCtxState = UINT32_MAX;
+    uint32_t ccSurfState = UINT32_MAX;
+    uint32_t ccSurfNorm = UINT32_MAX;
+    uint32_t ccFallTime = UINT32_MAX;
+    uint32_t dhQuests = UINT32_MAX;
+    uint32_t questFlags = UINT32_MAX;
+    uint32_t questStages = UINT32_MAX;
+    uint32_t qstageIdx = UINT32_MAX;
+    uint32_t qstageDone = UINT32_MAX;
+    uint64_t dataHandler = 0;
+    uint64_t lockGetLevelFn = 0;
+    uint64_t lockIsLockedFn = 0;
+} g_gt;
 static bool             g_pdbHasRvas = false;
 static HANDLE           g_stateFile = INVALID_HANDLE_VALUE;
 static CRITICAL_SECTION g_stateCs;
@@ -2668,6 +2696,32 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
     if (_stricmp(key, "ae_source") == 0) { g_activeEffects.source = (uint32_t)val; return true; }
     if (_stricmp(key, "ae_code") == 0) { g_activeEffects.code = (uint32_t)val; return true; }
     if (_stricmp(key, "ae_form_id_fn") == 0) { g_activeEffects.formIdFn = val; return true; }
+    if (_stricmp(key, "gt_edl_phead") == 0) { g_gt.edlHead = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_ex_count") == 0) { g_gt.exCount = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_ex_health") == 0) { g_gt.exHealth = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_ex_charge") == 0) { g_gt.exCharge = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_ex_soul") == 0) { g_gt.exSoul = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_ex_poison") == 0) { g_gt.exPoison = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_ex_lock") == 0) { g_gt.exLock = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_lock_base_level") == 0) { g_gt.lockBaseLevel = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_lock_key") == 0) { g_gt.lockKey = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_lock_flags") == 0) { g_gt.lockFlags = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_ex_teleport") == 0) { g_gt.exTeleport = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_tp_linked_door") == 0) { g_gt.tpLinkedDoor = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_tp_pos") == 0) { g_gt.tpPos = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_proc_char_ctrl") == 0) { g_gt.procCharCtrl = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_cc_ctx_state") == 0) { g_gt.ccCtxState = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_cc_surf_state") == 0) { g_gt.ccSurfState = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_cc_surf_norm") == 0) { g_gt.ccSurfNorm = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_cc_fall_time") == 0) { g_gt.ccFallTime = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_dh_quests") == 0) { g_gt.dhQuests = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_quest_flags") == 0) { g_gt.questFlags = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_quest_stages") == 0) { g_gt.questStages = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_qstage_idx") == 0) { g_gt.qstageIdx = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_qstage_done") == 0) { g_gt.qstageDone = (uint32_t)val; return true; }
+    if (_stricmp(key, "gt_data_handler") == 0) { g_gt.dataHandler = val; return true; }
+    if (_stricmp(key, "gt_lock_get_level_fn") == 0) { g_gt.lockGetLevelFn = val; return true; }
+    if (_stricmp(key, "gt_lock_is_locked_fn") == 0) { g_gt.lockIsLockedFn = val; return true; }
     return false;
 }
 
@@ -3061,7 +3115,7 @@ static void DoFace(uint32_t formId, LONG64 relFrame) {
 }
 
 static void InitStateTelemetry() {
-    char rvaBuf[4096] = {};
+    static char rvaBuf[16384] = {};
     DWORD rvaLen = GetEnvironmentVariableA("VIBQA_PDB_RVAS", rvaBuf, sizeof(rvaBuf));
     if (rvaLen > 0 && rvaLen < sizeof(rvaBuf)) {
         int n = ParsePdbRvas(rvaBuf);
@@ -4535,7 +4589,7 @@ static const char* TurnExitCheck() {
 }
 
 // A pack with 260 things and its list take 60 KB. The live stream passes on at most kObsCap of it.
-static char g_turnObsBuf[245760];
+static char g_turnObsBuf[524288];
 static int  g_turnObsLen = 0;
 static void TurnObsAdd(const char* fmt, ...) {
     if (g_turnObsLen < 0 || (size_t)g_turnObsLen >= sizeof(g_turnObsBuf) - 8)
@@ -4552,6 +4606,30 @@ static void TurnObsAdd(const char* fmt, ...) {
 // Read at the hold only, with every worker drained, inside an SEH guard. Lists every reference of the
 // player's cell (interior) or of the loaded exterior grid whose base form is not a static, sorted by xy
 // distance; the session decides what the model sees. Deleted (0x20) and disabled (0x800) refs are skipped.
+static bool ObsExtOn() {
+    static int s_ext = -1;
+    if (s_ext < 0) {
+        char ev[8] = {};
+        s_ext = (GetEnvironmentVariableA("VIBQA_OBS_EXT", ev, sizeof(ev)) > 0 && ev[0] == '1') ? 1 : 0;
+    }
+    return s_ext == 1;
+}
+
+static bool ObsGroundTruthOn() {
+    return g_turnVision || ObsExtOn();
+}
+
+struct NearbyFurnEnt {
+    uint32_t ref, base;
+    float pos[3];
+    float d2;
+};
+static const int kNearbyFurnCap = 64;
+static const int kNearbyFurnOut = 16;
+static const float kNearbyFurnRadius = 1500.0f;
+static NearbyFurnEnt g_nearbyFurn[kNearbyFurnCap];
+static int g_nearbyFurnN = 0;
+
 struct NearbyEnt {
     uint32_t ref, base, refType;
     int ft;
@@ -4599,6 +4677,30 @@ static void NearbyAddCell(uintptr_t cell, const float* ppos) {
         if (!IsValidUserPtr(base))
             continue;
         int ft = (int)*(volatile uint8_t*)(base + g_pdb.offFormType);
+        if (ft == 32 && ObsGroundTruthOn()) {
+            float fx = *(volatile float*)(ref + g_pdb.offPos + 0);
+            float fy = *(volatile float*)(ref + g_pdb.offPos + 4);
+            float fz = *(volatile float*)(ref + g_pdb.offPos + 8);
+            if (IsFiniteFloat(fx) && IsFiniteFloat(fy) && IsFiniteFloat(fz)) {
+                float fdx = fx - ppos[0], fdy = fy - ppos[1];
+                float fd2 = fdx * fdx + fdy * fdy;
+                if (fd2 <= kNearbyFurnRadius * kNearbyFurnRadius) {
+                    NearbyFurnEnt fe;
+                    fe.ref = *(volatile uint32_t*)(ref + g_pdb.offFormId);
+                    fe.base = *(volatile uint32_t*)(base + g_pdb.offFormId);
+                    fe.pos[0] = fx; fe.pos[1] = fy; fe.pos[2] = fz;
+                    fe.d2 = fd2;
+                    if (g_nearbyFurnN < kNearbyFurnCap) {
+                        g_nearbyFurn[g_nearbyFurnN++] = fe;
+                    } else {
+                        int farF = 0;
+                        for (int i = 1; i < g_nearbyFurnN; ++i)
+                            if (g_nearbyFurn[i].d2 > g_nearbyFurn[farF].d2) farF = i;
+                        if (fd2 < g_nearbyFurn[farF].d2) g_nearbyFurn[farF] = fe;
+                    }
+                }
+            }
+        }
         if (!NearbyWanted(ft))
             continue;
         float x = *(volatile float*)(ref + g_pdb.offPos + 0);
@@ -4666,6 +4768,7 @@ static bool ReadDrawnBound(uintptr_t ref, float out[4]) {
 // Returns false when the walk faulted (the obs then carries "nearby_ok":0 and no list).
 static bool SampleNearby(const float* ppos) {
     g_nearbyN = 0;
+    g_nearbyFurnN = 0;
     g_nearbyCells = 0;
     g_combatN = 0;
     __try {
@@ -4849,6 +4952,71 @@ static void TurnAddNearby(const TurnSample& t) {
             if (osi >= 0 && osi <= 4)
                 TurnObsAdd(",\"open_state\":%d", osi);
         }
+        if (ObsGroundTruthOn() && (e.ft == 24 || e.ft == 23) && e.any &&
+            g_possessions.extraHead != UINT32_MAX && g_possessions.extraType != UINT32_MAX &&
+            g_possessions.extraNext != UINT32_MAX) {
+            int locked = -1, lockLevel = -1;
+            uint32_t keyId = 0, linkId = 0;
+            bool hasDestPos = false;
+            float destPos[3] = {};
+            __try {
+                uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+                uintptr_t ex = *(volatile uintptr_t*)(e.any + g_possessions.extraHead);
+                for (int guard = 0; IsValidUserPtr(ex) && guard < 64; ++guard) {
+                    uint8_t et = *(volatile uint8_t*)(ex + g_possessions.extraType);
+                    if (et == 49 && g_gt.exLock != UINT32_MAX &&
+                        g_gt.lockBaseLevel != UINT32_MAX && g_gt.lockFlags != UINT32_MAX) {
+                        uintptr_t lk = *(volatile uintptr_t*)(ex + g_gt.exLock);
+                        if (IsValidUserPtr(lk)) {
+                            uint8_t cFlags = *(volatile uint8_t*)(lk + g_gt.lockFlags);
+                            locked = (cFlags & 1u) ? 1 : 0;
+                            if (g_gt.lockGetLevelFn) {
+                                typedef int32_t (*PFN_LockLevel)(void*);
+                                lockLevel = (int)((PFN_LockLevel)(exeBase + (uintptr_t)g_gt.lockGetLevelFn))((void*)lk);
+                            } else {
+                                lockLevel = (int)*(volatile uint8_t*)(lk + g_gt.lockBaseLevel);
+                            }
+                            if (g_gt.lockKey != UINT32_MAX) {
+                                uintptr_t key = *(volatile uintptr_t*)(lk + g_gt.lockKey);
+                                if (IsValidUserPtr(key))
+                                    keyId = *(volatile uint32_t*)(key + g_pdb.offFormId);
+                            }
+                        }
+                    } else if (et == 50 && e.ft == 24 && g_gt.exTeleport != UINT32_MAX &&
+                               g_gt.tpLinkedDoor != UINT32_MAX) {
+                        uintptr_t tp = *(volatile uintptr_t*)(ex + g_gt.exTeleport);
+                        if (IsValidUserPtr(tp)) {
+                            uintptr_t dst = *(volatile uintptr_t*)(tp + g_gt.tpLinkedDoor);
+                            if (IsValidUserPtr(dst))
+                                linkId = *(volatile uint32_t*)(dst + g_pdb.offFormId);
+                            if (g_gt.tpPos != UINT32_MAX) {
+                                float px = *(volatile float*)(tp + g_gt.tpPos + 0);
+                                float py = *(volatile float*)(tp + g_gt.tpPos + 4);
+                                float pz = *(volatile float*)(tp + g_gt.tpPos + 8);
+                                if (IsFiniteFloat(px) && IsFiniteFloat(py) && IsFiniteFloat(pz)) {
+                                    destPos[0] = px; destPos[1] = py; destPos[2] = pz;
+                                    hasDestPos = true;
+                                }
+                            }
+                        }
+                    }
+                    ex = *(volatile uintptr_t*)(ex + g_possessions.extraNext);
+                }
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                locked = -1; lockLevel = -1; keyId = 0; linkId = 0; hasDestPos = false;
+            }
+            if (locked >= 0) {
+                TurnObsAdd(",\"locked\":%d,\"lock_level\":%d", locked, lockLevel);
+                if (keyId)
+                    TurnObsAdd(",\"key\":\"0x%08X\"", (unsigned)keyId);
+            }
+            if (linkId) {
+                TurnObsAdd(",\"link\":\"0x%08X\"", (unsigned)linkId);
+                if (hasDestPos)
+                    TurnObsAdd(",\"dest_pos\":[%.2f,%.2f,%.2f]",
+                               (double)destPos[0], (double)destPos[1], (double)destPos[2]);
+            }
+        }
         if (e.actor && g_pdb.offActorProcess && g_pdb.offProcSitSleep && g_pdb.rvaVtMidHighProc &&
             g_pdb.rvaVtHighProc) {
             // AI-294: sit/sleep state, read only from a middle-high or high process (the byte is beyond the
@@ -4924,6 +5092,112 @@ static void TurnAddNearby(const TurnSample& t) {
         TurnObsAdd("}");
     }
     TurnObsAdd("]");
+    if (ObsGroundTruthOn()) {
+        int nf = g_nearbyFurnN < kNearbyFurnOut ? g_nearbyFurnN : kNearbyFurnOut;
+        for (int i = 0; i < nf; ++i) {
+            int m = i;
+            for (int j = i + 1; j < g_nearbyFurnN; ++j)
+                if (g_nearbyFurn[j].d2 < g_nearbyFurn[m].d2) m = j;
+            if (m != i) { NearbyFurnEnt tmp = g_nearbyFurn[i]; g_nearbyFurn[i] = g_nearbyFurn[m]; g_nearbyFurn[m] = tmp; }
+        }
+        TurnObsAdd(",\"nearby_furn\":[");
+        for (int i = 0; i < nf; ++i) {
+            const NearbyFurnEnt& fe = g_nearbyFurn[i];
+            TurnObsAdd("%s{\"ref\":\"0x%08X\",\"base\":\"0x%08X\",\"pos\":[%.2f,%.2f,%.2f]}",
+                       i ? "," : "", (unsigned)fe.ref, (unsigned)fe.base,
+                       (double)fe.pos[0], (double)fe.pos[1], (double)fe.pos[2]);
+        }
+        TurnObsAdd("]");
+    }
+}
+
+static void TurnAddActiveQuests(const TurnSample& t) {
+    if (!ObsGroundTruthOn() || !t.s.hasPlayer || !g_gt.dataHandler ||
+        g_gt.dhQuests == UINT32_MAX || g_gt.questFlags == UINT32_MAX ||
+        g_gt.questStages == UINT32_MAX || g_gt.qstageIdx == UINT32_MAX ||
+        g_gt.qstageDone == UINT32_MAX || !g_pdb.offFormId || !g_pdb.offQuestStage)
+        return;
+    struct QuestOut { uint32_t id; int stage; int completed; int nDone; uint8_t done[64]; };
+    static const int kMaxQuests = 512;
+    static QuestOut qbuf[kMaxQuests];
+    int qn = 0;
+    bool complete = true;
+    __try {
+        uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+        uintptr_t dh = *(volatile uintptr_t*)(exeBase + (uintptr_t)g_gt.dataHandler);
+        if (!IsValidUserPtr(dh))
+            return;
+        uintptr_t node = dh + g_gt.dhQuests;
+        for (int guard = 0; node && guard < 2048; ++guard) {
+            if (!IsValidUserPtr(node)) {
+                complete = false;
+                break;
+            }
+            uintptr_t q = *(volatile uintptr_t*)(node);
+            uintptr_t next = *(volatile uintptr_t*)(node + sizeof(uintptr_t));
+            node = IsValidUserPtr(next) ? next : 0;
+            if (!IsValidUserPtr(q))
+                continue;
+            uint8_t flags = *(volatile uint8_t*)(q + g_gt.questFlags);
+            if (!(flags & 1u))
+                continue;
+            uint32_t qid = *(volatile uint32_t*)(q + g_pdb.offFormId);
+            if (!qid)
+                continue;
+            int stage = (int)*(volatile uint8_t*)(q + g_pdb.offQuestStage);
+            int completed = (flags & 2u) ? 1 : 0;
+            uint8_t doneBuf[64];
+            int nDone = 0;
+            uintptr_t snode = q + g_gt.questStages;
+            for (int sg = 0; snode && sg < 128; ++sg) {
+                if (!IsValidUserPtr(snode))
+                    break;
+                uintptr_t st = *(volatile uintptr_t*)(snode);
+                uintptr_t snext = *(volatile uintptr_t*)(snode + sizeof(uintptr_t));
+                snode = IsValidUserPtr(snext) ? snext : 0;
+                if (!IsValidUserPtr(st))
+                    continue;
+                uint8_t done = *(volatile uint8_t*)(st + g_gt.qstageDone);
+                if (!done || nDone >= 64)
+                    continue;
+                uint8_t idx = *(volatile uint8_t*)(st + g_gt.qstageIdx);
+                bool seen = false;
+                for (int k = 0; k < nDone; ++k)
+                    if (doneBuf[k] == idx) { seen = true; break; }
+                if (!seen)
+                    doneBuf[nDone++] = idx;
+            }
+            if (stage == 0 && nDone == 0 && !completed)
+                continue;
+            if (qn >= kMaxQuests) {
+                complete = false;
+                break;
+            }
+            QuestOut& out = qbuf[qn++];
+            out.id = qid;
+            out.stage = stage;
+            out.completed = completed;
+            out.nDone = nDone;
+            if (nDone)
+                memcpy(out.done, doneBuf, (size_t)nDone);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return;
+    }
+    TurnObsAdd(",\"active_quests\":[");
+    for (int i = 0; i < qn; ++i) {
+        if (g_turnObsLen >= (int)sizeof(g_turnObsBuf) - 4096) {
+            complete = false;
+            break;
+        }
+        const QuestOut& q = qbuf[i];
+        TurnObsAdd("%s{\"id\":\"%08X\",\"stage\":%d,\"completed\":%d,\"done_stages\":[",
+                   i ? "," : "", (unsigned)q.id, q.stage, q.completed);
+        for (int k = 0; k < q.nDone; ++k)
+            TurnObsAdd("%s%u", k ? "," : "", (unsigned)q.done[k]);
+        TurnObsAdd("]}");
+    }
+    TurnObsAdd("],\"active_quests_complete\":%s", complete ? "true" : "false");
 }
 
 // Compass quest markers: PlayerCharacter::listQuestTargets as the HUD reads it (HUDMainMenu.cpp:724-782).
@@ -5008,6 +5282,9 @@ static void TurnAddBody(const TurnSample& t) {
         return;
     int inWater = -1, under = -1, swim = -1, weapon = -1, moveMode = -1, act = -99, sit = -1;
     float breath = -1.0f;
+    int charState = -1, supportState = -1;
+    bool hasGroundNormal = false;
+    float groundNormal[3] = {}, fallTime = -1.0f;
     __try {
         uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
         uintptr_t pl = *(volatile uintptr_t*)(exeBase + (uintptr_t)g_pdb.rvaPlayer);
@@ -5030,18 +5307,40 @@ static void TurnAddBody(const TurnSample& t) {
                 weapon = *(volatile uint8_t*)(proc + g_pdb.offProcWeaponDrawn) ? 1 : 0;
             if (g_pdb.offProcAnimAction && g_pdb.rvaVtHighProc &&
                 *(volatile uintptr_t*)proc == exeBase + (uintptr_t)g_pdb.rvaVtHighProc) {
-                static int s_ext = -1;
-                if (s_ext < 0) {
-                    char ev[8] = {};
-                    s_ext = (GetEnvironmentVariableA("VIBQA_OBS_EXT", ev, sizeof(ev)) > 0 && ev[0] == '1') ? 1 : 0;
-                }
-                if (s_ext)
+                if (ObsExtOn())
                     act = (int)*(volatile int16_t*)(proc + g_pdb.offProcAnimAction);
             }
-            // AI-384: SIT_SLEEP_STATE. A seated player leaves the chair with the use key, not by walking.
             if (g_pdb.offProcSitSleep && g_pdb.rvaVtHighProc &&
                 *(volatile uintptr_t*)proc == exeBase + (uintptr_t)g_pdb.rvaVtHighProc)
                 sit = (int)*(volatile uint8_t*)(proc + g_pdb.offProcSitSleep);
+            if (ObsGroundTruthOn() && g_gt.procCharCtrl != UINT32_MAX &&
+                ((g_pdb.rvaVtHighProc && *(volatile uintptr_t*)proc == exeBase + (uintptr_t)g_pdb.rvaVtHighProc) ||
+                 (g_pdb.rvaVtMidHighProc && *(volatile uintptr_t*)proc == exeBase + (uintptr_t)g_pdb.rvaVtMidHighProc))) {
+                uintptr_t cc = *(volatile uintptr_t*)(proc + g_gt.procCharCtrl);
+                if (IsValidUserPtr(cc)) {
+                    if (g_gt.ccCtxState != UINT32_MAX) {
+                        int cs = (int)*(volatile int32_t*)(cc + g_gt.ccCtxState);
+                        if (cs >= 0 && cs <= 8) charState = cs;
+                    }
+                    if (g_gt.ccSurfState != UINT32_MAX) {
+                        int ss = (int)*(volatile int32_t*)(cc + g_gt.ccSurfState);
+                        if (ss >= 0 && ss <= 3) supportState = ss;
+                    }
+                    if (supportState > 0 && g_gt.ccSurfNorm != UINT32_MAX) {
+                        float nx = *(volatile float*)(cc + g_gt.ccSurfNorm + 0);
+                        float ny = *(volatile float*)(cc + g_gt.ccSurfNorm + 4);
+                        float nz = *(volatile float*)(cc + g_gt.ccSurfNorm + 8);
+                        if (IsFiniteFloat(nx) && IsFiniteFloat(ny) && IsFiniteFloat(nz)) {
+                            groundNormal[0] = nx; groundNormal[1] = ny; groundNormal[2] = nz;
+                            hasGroundNormal = true;
+                        }
+                    }
+                    if (g_gt.ccFallTime != UINT32_MAX) {
+                        float ft = *(volatile float*)(cc + g_gt.ccFallTime);
+                        if (IsFiniteFloat(ft) && ft >= 0.0f) fallTime = ft;
+                    }
+                }
+            }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         TurnObsAdd(",\"body_ok\":0");
@@ -5051,13 +5350,21 @@ static void TurnAddBody(const TurnSample& t) {
                inWater, under, swim, (double)breath, weapon);
     if (moveMode >= 0)
         TurnObsAdd(",\"sneaking\":%d", (moveMode & 0x400u) ? 1 : 0);
-    // AI-553: what the sneak eye on the screen says. The game updates it only while the player sneaks.
     if (moveMode >= 0 && (moveMode & 0x400u) && g_pdb.rvaSneakLevel)
         TurnObsAdd(",\"detected\":%d", ReadSneakLevel());
     if (act >= -1 && act < 13)
         TurnObsAdd(",\"act\":%d", act);
     if (sit >= 0)
         TurnObsAdd(",\"sit\":%d", sit);
+    if (charState >= 0)
+        TurnObsAdd(",\"char_state\":%d", charState);
+    if (supportState >= 0)
+        TurnObsAdd(",\"support\":%d", supportState);
+    if (hasGroundNormal)
+        TurnObsAdd(",\"ground_normal\":[%.4f,%.4f,%.4f]",
+                   (double)groundNormal[0], (double)groundNormal[1], (double)groundNormal[2]);
+    if (fallTime >= 0.0f)
+        TurnObsAdd(",\"fall_time\":%.4f", (double)fallTime);
     TurnObsAdd("}");
 }
 
@@ -5158,10 +5465,22 @@ struct PossessionSpell {
     uint32_t id;
     bool selected;
 };
+struct PossessionStack {
+    uint32_t id;
+    uint8_t formType;
+    int32_t count;
+    bool worn;
+    bool hasHealth, hasCharge, hasSoul;
+    float health, charge;
+    int32_t soul;
+    uint32_t poisonId;
+};
 struct TurnPossessions {
     PossessionItem items[kPossessionsRows];
+    PossessionStack stacks[kPossessionsRows];
     PossessionSpell spells[kPossessionsRows];
-    int nItems, nSpells;
+    int nItems, nStacks, nSpells;
+    bool stacksComplete;
     uint32_t selectedSpell;
     float weight, capacity, maxHp, maxMp;
     bool hasWeight, hasCapacity, hasMaxHp, hasMaxMp;
@@ -5211,13 +5530,71 @@ static bool PossessionWorn(uintptr_t list, bool* worn) {
     return !list;
 }
 
+static bool SampleChangeStacks(uintptr_t list, const PossessionItem& item, TurnPossessions* out,
+                               int64_t* explicitTotal) {
+    const auto& off = g_possessions;
+    *explicitTotal = 0;
+    for (int i = 0; list && i < kPossessionsStacks; ++i) {
+        if (!IsValidUserPtr(list))
+            return false;
+        uintptr_t extra = PossessionPtr(list, off.listItem);
+        if (extra) {
+            if (!IsValidUserPtr(extra))
+                return false;
+            if (out->nStacks >= kPossessionsRows)
+                return false;
+            PossessionStack st = {};
+            st.id = item.id;
+            st.formType = item.formType;
+            st.count = 1;
+            st.worn = (*(volatile uint8_t*)(extra + off.wornFlags + 27 / 8) & kWornMask) != 0;
+            uintptr_t ex = g_gt.edlHead != UINT32_MAX ? PossessionPtr(extra, g_gt.edlHead) : 0;
+            for (int guard = 0; ex && guard < 64; ++guard) {
+                if (!IsValidUserPtr(ex))
+                    return false;
+                uint8_t et = *(volatile uint8_t*)(ex + off.extraType);
+                if (et == 42 && g_gt.exCount != UINT32_MAX) {
+                    int16_t cnt = *(volatile int16_t*)(ex + g_gt.exCount);
+                    if (cnt >= 1) st.count = cnt;
+                } else if (et == 43 && g_gt.exHealth != UINT32_MAX) {
+                    float h = *(volatile float*)(ex + g_gt.exHealth);
+                    if (IsFiniteFloat(h)) { st.health = h; st.hasHealth = true; }
+                } else if (et == 46 && g_gt.exCharge != UINT32_MAX) {
+                    float c = *(volatile float*)(ex + g_gt.exCharge);
+                    if (IsFiniteFloat(c)) { st.charge = c; st.hasCharge = true; }
+                } else if (et == 47 && g_gt.exSoul != UINT32_MAX) {
+                    st.soul = (int32_t)*(volatile uint8_t*)(ex + g_gt.exSoul);
+                    st.hasSoul = true;
+                } else if (et == 72 && g_gt.exPoison != UINT32_MAX) {
+                    uintptr_t poison = PossessionPtr(ex, g_gt.exPoison);
+                    if (IsValidUserPtr(poison))
+                        st.poisonId = *(volatile uint32_t*)(poison + g_pdb.offFormId);
+                }
+                ex = PossessionPtr(ex, off.extraNext);
+            }
+            if (*explicitTotal < item.count) {
+                int64_t avail = item.count - *explicitTotal;
+                int32_t emitCnt = (int64_t)st.count > avail ? (int32_t)avail : st.count;
+                st.count = emitCnt;
+                *explicitTotal += emitCnt;
+                out->stacks[out->nStacks++] = st;
+            }
+        }
+        list = PossessionPtr(list, off.listNext);
+    }
+    return !list;
+}
+
 static bool SamplePossessionItems(uintptr_t pl, uintptr_t npc, uintptr_t* inventory, TurnPossessions* out) {
     const auto& off = g_possessions;
+    out->stacksComplete = true;
     if (off.container == UINT32_MAX || off.listItem == UINT32_MAX || off.listNext == UINT32_MAX ||
         off.baseCount == UINT32_MAX || off.baseForm == UINT32_MAX || off.extraHead == UINT32_MAX ||
         off.extraType == UINT32_MAX || off.extraNext == UINT32_MAX || off.changes == UINT32_MAX ||
-        off.changeList == UINT32_MAX || off.delta == UINT32_MAX || off.changeForm == UINT32_MAX)
+        off.changeList == UINT32_MAX || off.delta == UINT32_MAX || off.changeForm == UINT32_MAX) {
+        out->stacksComplete = false;
         return false;
+    }
 
     bool complete = true;
     __try {
@@ -5256,9 +5633,22 @@ static bool SamplePossessionItems(uintptr_t pl, uintptr_t npc, uintptr_t* invent
                 break;
             }
         }
-        if (!*inventory)
+        if (!*inventory) {
+            if (ObsGroundTruthOn()) {
+                for (int i = 0; i < out->nItems; ++i) {
+                    const auto& item = out->items[i];
+                    if (item.count <= 0 || item.count > INT32_MAX)
+                        continue;
+                    if (out->nStacks >= kPossessionsRows) { out->stacksComplete = false; break; }
+                    PossessionStack st = {};
+                    st.id = item.id; st.formType = item.formType; st.count = (int32_t)item.count;
+                    out->stacks[out->nStacks++] = st;
+                }
+            }
             return complete && !extra;
+        }
 
+        bool wantStacks = ObsGroundTruthOn();
         node = PossessionPtr(*inventory, off.changeList);
         scanned = 0;
         while (node && scanned++ < kPossessionsScan) {
@@ -5276,15 +5666,47 @@ static bool SamplePossessionItems(uintptr_t pl, uintptr_t npc, uintptr_t* invent
                     // InventoryChanges::GetObjectCount treats a zero/zero change entry as one item.
                     item->count = !item->count && !delta ? 1 : item->count + delta;
                     item->hasChange = true;
+                    uintptr_t slist = off.stackList != UINT32_MAX ? PossessionPtr(change, off.stackList) : 0;
                     item->wornKnown = off.stackList != UINT32_MAX && off.wornFlags != UINT32_MAX &&
-                        PossessionWorn(PossessionPtr(change, off.stackList), &item->equipped);
+                        PossessionWorn(slist, &item->equipped);
                     complete &= item->wornKnown && item->count >= 0 && item->count <= INT32_MAX;
+                    if (wantStacks && item->count > 0 && item->count <= INT32_MAX) {
+                        int64_t explicitTotal = 0;
+                        bool sok = off.stackList != UINT32_MAX && off.wornFlags != UINT32_MAX &&
+                            SampleChangeStacks(slist, *item, out, &explicitTotal);
+                        out->stacksComplete &= sok;
+                        int64_t rem = item->count - explicitTotal;
+                        if (rem > 0) {
+                            if (out->nStacks >= kPossessionsRows) {
+                                out->stacksComplete = false;
+                            } else {
+                                PossessionStack st = {};
+                                st.id = item->id; st.formType = item->formType; st.count = (int32_t)rem;
+                                out->stacks[out->nStacks++] = st;
+                            }
+                        }
+                    }
                 }
             }
             node = PossessionPtr(node, off.listNext);
         }
+        if (wantStacks) {
+            for (int i = 0; i < out->nItems; ++i) {
+                const auto& item = out->items[i];
+                if (item.hasChange || item.count <= 0 || item.count > INT32_MAX)
+                    continue;
+                if (out->nStacks >= kPossessionsRows) {
+                    out->stacksComplete = false;
+                    break;
+                }
+                PossessionStack st = {};
+                st.id = item.id; st.formType = item.formType; st.count = (int32_t)item.count;
+                out->stacks[out->nStacks++] = st;
+            }
+        }
         return complete && !node;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out->stacksComplete = false;
         return false;
     }
 }
@@ -5634,7 +6056,7 @@ static void TurnAddPossessions(const TurnSample& t) {
     bool spellsComplete = false;
     bool itemsComplete = SamplePossessions(t, &sampled, &spellsComplete);
     // Preserve a closing tail for this object and the observation's delivery and validity fields.
-    constexpr int rowLimit = (int)sizeof(g_turnObsBuf) - 2048;
+    constexpr int rowLimit = (int)sizeof(g_turnObsBuf) - 4096;
     TurnObsAdd(",\"possessions\":{\"items\":[");
     int emitted = 0;
     for (int i = 0; i < sampled.nItems; ++i) {
@@ -5649,7 +6071,32 @@ static void TurnAddPossessions(const TurnSample& t) {
         TurnObsAdd("%s{\"id\":\"%08X\",\"ft\":%u,\"count\":%d,\"equipped\":%s}",
                    emitted++ ? "," : "", (unsigned)item.id, (unsigned)item.formType, (int)item.count, equipped);
     }
-    TurnObsAdd("],\"spells\":[");
+    TurnObsAdd("]");
+    if (ObsGroundTruthOn()) {
+        bool stacksComplete = sampled.stacksComplete && itemsComplete;
+        TurnObsAdd(",\"stacks\":[");
+        for (int i = 0; i < sampled.nStacks; ++i) {
+            if (g_turnObsLen >= rowLimit) {
+                stacksComplete = false;
+                break;
+            }
+            const auto& st = sampled.stacks[i];
+            TurnObsAdd("%s{\"id\":\"%08X\",\"ft\":%u,\"count\":%d,\"worn\":%s",
+                       i ? "," : "", (unsigned)st.id, (unsigned)st.formType, (int)st.count,
+                       st.worn ? "true" : "false");
+            if (st.hasHealth)
+                TurnObsAdd(",\"health\":%.3f", (double)st.health);
+            if (st.hasCharge)
+                TurnObsAdd(",\"charge\":%.3f", (double)st.charge);
+            if (st.hasSoul)
+                TurnObsAdd(",\"soul\":%d", (int)st.soul);
+            if (st.poisonId)
+                TurnObsAdd(",\"poison\":\"%08X\"", (unsigned)st.poisonId);
+            TurnObsAdd("}");
+        }
+        TurnObsAdd("],\"stacks_complete\":%s", stacksComplete ? "true" : "false");
+    }
+    TurnObsAdd(",\"spells\":[");
     for (int i = 0; i < sampled.nSpells; ++i) {
         if (g_turnObsLen >= rowLimit) {
             spellsComplete = false;
@@ -6297,6 +6744,7 @@ static void TurnWriteObs(const TurnSample& t) {
         add(",\"fatigue\":%.3f", (double)t.s.fatigue);
     TurnAddNearby(t);
     TurnAddMarkers(t);
+    TurnAddActiveQuests(t);
     TurnAddBody(t);
     TurnAddWatch(t);
     if (g_turnVision)
@@ -7212,6 +7660,7 @@ static void WriteJsonObs(const TurnSample& t, LONG64 tick, bool includePossessio
         add(",\"fatigue\":%.3f", (double)t.s.fatigue);
     TurnAddNearby(t);
     TurnAddMarkers(t);
+    TurnAddActiveQuests(t);
     TurnAddBody(t);
     TurnAddWatch(t);
     TurnAddHud(t);
