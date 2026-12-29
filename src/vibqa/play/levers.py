@@ -24,6 +24,7 @@ from vibqa.play import esm_names as E
 from vibqa.play import holes
 from vibqa.play import protocol as P
 from vibqa.play import zones as Z
+from vibqa.play.state.memory import world_memory
 
 NEAR = 250.0  # a walk that ends this close to the shut gate on its way was ended by it
 BRIDGE = 450.0  # falls this close to a drawbridge were falls off its edge
@@ -485,8 +486,9 @@ def _load(master: Path, size: int, mtime_ns: int) -> Levers:
 def _known(session: Any) -> dict[str, dict[str, Any]]:
     """Gates she found shut or opened, with the hour. Kept with the storage state, like places searched."""
     state = getattr(session, "_stash", None)
-    home = state if isinstance(state, dict) else session.__dict__
-    return home.setdefault("gates", {})
+    if not isinstance(state, dict):
+        return world_memory(session).gates
+    return state.setdefault("gates", {})
 
 
 def _note(session: Any, ref: str, is_open: bool) -> None:
@@ -556,9 +558,10 @@ def _unlocks(session: Any, ref: str, level: Any) -> bool:
 
     if (skills.lock_key(session, session.cur, ref) or {}).get("carried"):
         return True
-    kept = session.__dict__.get("_picks_and_skill")
+    memory = world_memory(session)
+    kept = memory.picks_and_skill
     if kept is None or kept[0] is not session.cur:
-        kept = session._picks_and_skill = session.cur, locks.picks_carried(session), locks.security(session)
+        kept = memory.picks_and_skill = session.cur, locks.picks_carried(session), locks.security(session)
     return locks.worth_it(level, kept[2], kept[1], door=True)
 
 
@@ -639,7 +642,7 @@ def shut_passage(session: Any, ref: str | None) -> bool:
 def _locked(session: Any) -> dict[str, Gate]:
     """The locked doors that count as walls, by ref. The path grids of their places know them too."""
     rows = {ref: row for ref, row in _known(session).items() if "lock" in row}
-    kept = session.__dict__.get("_locked_doors")
+    kept = world_memory(session).locked_doors
     if kept is not None and kept[0] == rows.keys():
         return kept[1]
     gates: dict[str, Gate] = {}
@@ -656,7 +659,7 @@ def _locked(session: Any) -> dict[str, Gate]:
                       *(gate for gate in gates.values() if gate.cell == cell))
         grid.told = getattr(nav, "told", grid.told)
     if nav is not None:
-        session._locked_doors = set(rows), gates
+        world_memory(session).locked_doors = set(rows), gates
     return gates
 
 
@@ -695,7 +698,7 @@ def _in_the_open(session: Any, levers: Levers, cell: int | None) -> tuple[Gate, 
     land = cells[cell].world if cell in cells else None
     if land is None:
         return ()
-    made = session.__dict__.setdefault("_land_gates", {})
+    made = world_memory(session).land_gates
     if land not in made:
         made[land] = tuple(gate for at, gates in levers.cells.items() if at in cells
                            and cells[at].world == land for gate in gates if gate.marked and gate.points)
@@ -746,7 +749,7 @@ def _tread(session: Any, before: dict[str, Any]) -> None:
         was = now
     middle = [(a + b) / 2 for a, b in zip(was, now, strict=True)]
     state = getattr(session, "_stash", None)
-    done = (state if isinstance(state, dict) else session.__dict__).setdefault("plates", {})
+    done = state.setdefault("plates", {}) if isinstance(state, dict) else world_memory(session).plates
     hours = None
     for gate in here(session):
         for plate, zone in itertools.zip_longest(gate.plates, gate.zones):
@@ -769,7 +772,7 @@ def _cross(session: Any) -> None:
     now, frame = session.cur.get("pos"), session.cur.get("world_frame")
     if not now or not isinstance(frame, int):
         return
-    ends = session.__dict__.setdefault("_gate_ends", {})
+    ends = world_memory(session).gate_ends
     for gate in here(session):
         if gate.hole or len(gate.points) != 2:
             continue
@@ -789,9 +792,9 @@ def _came(session: Any) -> None:
     from vibqa.play import floorroute
 
     cell, world = session.cur.get("cell_id"), getattr(session, "world", None)
-    if session.__dict__.get("_came_in") == cell or session.cur.get("mode") != 1 or not session.cur.get("pos"):
+    if world_memory(session).came_in == cell or session.cur.get("mode") != 1 or not session.cur.get("pos"):
         return
-    session._came_in = cell
+    world_memory(session).came_in = cell
     unsure = [gate for gate in here(session) if (gate.first or gate.hidden) and not gate.hole
               and is_open(session, gate) is None]
     floor = _floor(session) if unsure and hasattr(world, "_by_ref") else None
@@ -997,9 +1000,10 @@ def tell(session: Any) -> None:
     levers, told = getattr(session, "levers", None), getattr(getattr(session, "nav", None), "told", None)
     if told is None or not isinstance(levers, Levers):
         return
-    by_ref = session.__dict__.get("_gates_by_ref")
+    memory = world_memory(session)
+    by_ref = memory.gates_by_ref
     if by_ref is None or by_ref[0] is not levers:
-        by_ref = session._gates_by_ref = levers, {g.ref: g for gates in levers.cells.values() for g in gates}
+        by_ref = memory.gates_by_ref = levers, {g.ref: g for gates in levers.cells.values() for g in gates}
     gates = {**by_ref[1], **locked} if (locked := _locked(session)) else by_ref[1]
     now = {ref: is_open(session, gates[ref]) for ref in _known(session) if ref in gates}
     if now != told:
@@ -1149,7 +1153,7 @@ def _reach(session: Any, floor: _Floor) -> tuple[Any, set[Gate]]:
         return {}, set()
     state = {gate: is_open(session, gate) for gate in dict.fromkeys(floor.of.values())}
     key = session.cur.get("cell_id"), start, len(floor.drops), tuple(state.values())
-    kept = session.__dict__.get("_reached")
+    kept = world_memory(session).reached
     if kept and kept[0] == key:
         return kept[1]
     # One that a script works may stand open when nobody has met it shut since the quest moved on: no wall for
@@ -1160,7 +1164,7 @@ def _reach(session: Any, floor: _Floor) -> tuple[Any, set[Gate]]:
             _bars(session, gate) or now is None and gate.first)})
     walls = {gate for gate in shut if (opens := floor.openers(gate)) and None not in opens
              and (state[gate] is False or _starts_shut(gate) and not gate.called)}
-    session._reached = key, (free, walls)
+    world_memory(session).reached = key, (free, walls)
     return free, walls
 
 

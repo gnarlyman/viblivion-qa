@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from vibqa.play import free_gear, quest_log
+from vibqa.play.state.memory import world_memory
 
 HERE = {"quests", "finish_level"}  # goals that need no trip. Repairs too, with a hammer in the pack
 AT_ONCE = {"loot", "ask", "brew", "repair", "mend_practice_blade", "forage", "finish_level",
@@ -42,8 +43,8 @@ def note(session: Any, obs: dict[str, Any]) -> None:
     updates, city = getattr(session, "quest_updates", None), in_city(session, obs)
     if updates is None or city is None:
         return
-    book, seen = tracker.memory(session), session.__dict__.get("_quest_moves", 0)
-    session._quest_moves = updates.moves
+    book, seen = tracker.memory(session), world_memory(session).quest_moves
+    world_memory(session).quest_moves = updates.moves
     if city:
         book["afoot"] = None
     elif updates.moves != seen:

@@ -16,6 +16,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from vibqa.play.state.memory import world_memory
+
 HOME, NAME, WHO = "_characters", "creatures.jsonl", "character.txt"
 START = Path(__file__).resolve().parents[3] / "knowledge" / "duel" / "strike_ledger_seed.json"
 CAP = 8.0  # strikes of a class from before that count at most, so those of today soon weigh more
@@ -30,7 +32,7 @@ Usual = dict[str, tuple[float, float]]
 
 def who(session: Any) -> str | None:
     """The character: named after the first session that is known of it."""
-    if (known := session.__dict__.get("_character")) is not None:
+    if (known := world_memory(session).character) is not None:
         return known or None
     home, name = getattr(session, "dir", None), ""
     if home is not None:
@@ -46,7 +48,7 @@ def who(session: Any) -> str | None:
             (home / WHO).write_text(name, encoding="utf-8")
         except OSError:
             pass
-    session._character = name
+    world_memory(session).character = name
     return name or None
 
 
@@ -67,8 +69,8 @@ def _start() -> dict[str, list[dict[str, Any]]]:
 
 def _rows(session: Any) -> dict[str, list[dict[str, Any]]]:
     """The fights of everybody before this session, by kind, the oldest first."""
-    if (book := session.__dict__.get("_kinds")) is None:
-        book = session._kinds = _start()
+    if (book := world_memory(session).kinds) is None:
+        book = world_memory(session).kinds = _start()
         own, rows = path(session), []
         for at in sorted(own.parent.parent.glob(f"*/{NAME}")) if own else ():
             try:

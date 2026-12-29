@@ -10,6 +10,7 @@ from typing import Any
 
 from vibqa.play import leveling, skills
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 PICK = "0000000A"
 TUMBLERS = {"very easy": 1, "easy": 2, "average": 3, "hard": 4, "very hard": 5}
@@ -104,7 +105,7 @@ def leave(session: Any, ref: str, level: Any) -> str:
         f"{says(str(level).capitalize(), skill, picks)}. " if chance(level, skill) is not None else "") + (
         f"Its key is {key['name']}. {has_it or ''}".strip() if key else "") + (
         " Come back with more lockpicks or more Security." if TUMBLERS.get(str(level).casefold()) else "")
-    session.__dict__.setdefault("_left_locked", {})[ref] = (*_means(session), " ".join(text.split()))
+    world_memory(session).left_locked[ref] = (*_means(session), " ".join(text.split()))
     return " ".join(text.split())
 
 
@@ -112,8 +113,7 @@ def _shut(session: Any) -> dict[str, list[Any]]:
     """Chests left locked: how hard the lock is, and the picks, the Security and the key she had then. Kept
     with the storage state, so it outlives a session."""
     state = getattr(session, "_stash", None)
-    return state.setdefault("locked", {}) if isinstance(state, dict) else (
-        session.__dict__.setdefault("_locked_chests", {}))
+    return state.setdefault("locked", {}) if isinstance(state, dict) else world_memory(session).locked_chests
 
 
 def _has_key(session: Any, ref: str) -> bool:
@@ -144,7 +144,7 @@ def worth_another_look(session: Any) -> list[str]:
 def still_shut(session: Any, ref: str | None) -> str | None:
     """Why going there again would change nothing: she has no more picks or skill than last time, and no key.
     rt_life_07 walked up to Falcar's drawers six times within ten seconds (AI-589)."""
-    picks, skill, text = (getattr(session, "_left_locked", None) or {}).get(ref) or (0, 0, None)
+    picks, skill, text = world_memory(session).left_locked.get(ref) or (0, 0, None)
     now, then = _means(session), (picks, skill)
     if text is None or now[0] > then[0] or now[1] > then[1] or _has_key(session, ref):
         return None
@@ -196,7 +196,7 @@ def pick(session: Any, option: int, menu_now: Any) -> dict[str, Any]:
             break
     still = menu_now().get("kind") == "lockpick"
     if not still and (at := (session.cur.get("target") or {}).get("ref")):  # no prompt to wait for (AI-873)
-        getattr(session, "__dict__", {}).get("keyed_doors", set()).discard(P.fmt_id(P.parse_hex_id(at)))
+        getattr(session, "keyed_doors", set()).discard(P.fmt_id(P.parse_hex_id(at)))
     return {**out, "tries": tries, "opened": not still, "picks_broken": max(0, had - picks_carried(session)),
             **({"hint": "It is still shut. Close it and look for the key, or come back later."} if still
                else {})}

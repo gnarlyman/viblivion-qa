@@ -20,6 +20,7 @@ from typing import Any
 from vibqa.play import esm_names as E
 from vibqa.play import leveling
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 _BLOCK = re.compile(r"^\s*begin\s+(onadd|onactivate|onequip|gamemode)\b(.*?)^\s*end\b", re.I | re.M | re.S)
 _TAKEN = {"onadd", "gamemode"}  # Agnar's Journal marks three places as soon as she carries it
@@ -78,13 +79,13 @@ def read(session: Any) -> set[str]:
     state = getattr(session, "_stash", None)
     known = getattr(getattr(session, "progress", None), "opened_books", None) or ()
     kept = state.get("read") or () if isinstance(state, dict) else ()
-    return {*known, *kept, *(getattr(session, "_books_read", None) or ())}
+    return {*known, *kept, *world_memory(session).books_read}
 
 
 def note(session: Any, base: str | None) -> None:
     if not base:
         return
-    session.__dict__.setdefault("_books_read", set()).add(base)
+    world_memory(session).books_read.add(base)
     state = getattr(session, "_stash", None)
     if isinstance(state, dict) and base not in (done := state.setdefault("read", [])):
         done.append(base)

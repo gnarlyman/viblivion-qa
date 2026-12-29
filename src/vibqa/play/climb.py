@@ -11,6 +11,7 @@ import math
 from typing import Any
 
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 LOW = 30.0  # less than this above her feet she walks up
 HIGH = 110.0  # more is no jump: of 135 recorded ones the best rose 96, and she gets hold of a little more
@@ -42,8 +43,8 @@ def step_ahead(session: Any, obs: dict[str, Any], to: list[float]) -> bool:
     now, pos = obs.get("world_frame"), obs.get("pos")
     if not isinstance(now, int) or not pos or len(to) < 3:
         return False
-    then, was = session.__dict__.get("_paced") or (now, None)
-    session._paced = now, list(pos[:3])
+    then, was = world_memory(session).paced or (now, None)
+    world_memory(session).paced = now, list(pos[:3])
     up, far = to[2] - pos[2], math.dist(pos[:2], to[:2])
     return bool(was and 0 < now - then <= FRESH and STEP_FROM < up <= HIGH and far <= STEP_NEAR
                 and up >= STEEP * far and pos[2] - was[2] < FLAT and math.dist(pos[:2], was[:2]) < STEP_NEAR)
@@ -59,7 +60,7 @@ def onto(session: Any, top: list[float]) -> dict[str, Any] | None:
     from vibqa.play import skills
 
     spot = tuple(round(v) for v in top[:3])
-    tried = session.__dict__.setdefault("_steps_up", {})
+    tried = world_memory(session).steps_up
     if tried.get(spot, 0) >= len(TRIES) or skills._submerged(session.cur):
         return None
     out: dict[str, Any] = {"outcome": "no_hold", "steps": 0, "frames": 0}
@@ -197,7 +198,7 @@ def up(session: Any) -> dict[str, Any] | None:
     grid = skills.nav_for(session, obs)
     if (top := ledge(grid, pos)) is None:
         return None
-    tried = session.__dict__.setdefault("_climbs", [])
+    tried = world_memory(session).climbs
     if sum(cell == obs.get("cell_id") and math.dist(p, pos[:3]) < 150.0 for cell, p in tried) >= SERIES:
         return None
     tried.append((obs.get("cell_id"), [float(v) for v in pos[:3]]))

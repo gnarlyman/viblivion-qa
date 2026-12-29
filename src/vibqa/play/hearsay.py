@@ -22,6 +22,7 @@ from typing import Any, NamedTuple
 
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 _STAGE, _DONE, _RACE, _FACTION, _IS, _CELL = 58, 59, 69, 71, 72, 67  # functions of a condition
 _LIKES, _GOLD, _DEAD, _SEX = 76, 48, 84, 70
@@ -189,7 +190,9 @@ def _terms(asks: list[tuple[int, float, int, int]]) -> dict[str, Any] | None:
 def _asked(session: Any) -> dict[str, list[str]]:
     """{quest and stage: who was asked then}, kept with the storage state."""
     state = getattr(session, "_stash", None)
-    return (state if isinstance(state, dict) else session.__dict__).setdefault("hearsay_asked", {})
+    if isinstance(state, dict):
+        return state.setdefault("hearsay_asked", {})
+    return world_memory(session).hearsay_asked
 
 
 def waiting(session: Any) -> list[tuple[str, Word, tuple[tuple[str, str], ...]]]:

@@ -17,6 +17,7 @@ from typing import Any
 
 from vibqa.play import drivers
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 RACES = ("Argonian", "Breton", "Dark Elf", "High Elf", "Imperial", "Khajiit", "Nord", "Orc", "Redguard",
          "Wood Elf")
@@ -155,9 +156,9 @@ class Making:
 
 
 def of(session: Any) -> Making:
-    if (making := session.__dict__.get("_making")) is None:
+    if (making := world_memory(session).making) is None:
         kept = (getattr(session, "node", None) or {}).get("character_sheet")
-        making = session.__dict__["_making"] = Making(tidy(kept))
+        making = world_memory(session).making = Making(tidy(kept))
     return making
 
 

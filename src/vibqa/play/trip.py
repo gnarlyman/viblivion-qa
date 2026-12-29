@@ -28,6 +28,7 @@ from vibqa.play import breath, companions, foes, hazards, heels, hurting, levers
 from vibqa.play import protocol as P
 from vibqa.play.combat.movement import WalkResult
 from vibqa.play.nav import ask
+from vibqa.play.state.memory import world_memory
 
 ON = os.environ.get("VIBQA_TRIP", "1") != "0"
 STOPS = os.environ.get("VIBQA_WAYSIDE", "1") != "0"
@@ -134,7 +135,7 @@ class _Trip:
         self.looked: int | None = None
         self.beside: dict[str, Any] = {}
         self.took: dict[str, int] = {}
-        self.tried: set[str] = session.__dict__.setdefault("_wayside_tried", set())
+        self.tried: set[str] = world_memory(session).wayside_tried
 
     def square(self) -> tuple | None:
         pos = self.session.cur.get("pos")

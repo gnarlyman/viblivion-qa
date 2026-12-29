@@ -29,6 +29,7 @@ from typing import Any, NamedTuple
 
 from vibqa.compare import ess_diff
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 _ACTORS = (50, 51)  # people and creatures in a save
 _CREATED, _MOVED, _OTHER_CELL = 0x2, 0xC, 0x80000000
@@ -97,11 +98,12 @@ def read(path: Path | None) -> Callable[[int], Place | None] | None:
 
 def saved(session: Any, path: Path) -> None:
     """The session has a new save, or begins from this one. It knows better than an older sight."""
-    session._last_save = (path, _hours(session))
-    session._missed = {}
-    if left := getattr(session, "_left", None):
+    memory = world_memory(session)
+    memory.last_save = (path, _hours(session))
+    memory.missed = {}
+    if left := memory.left:
         ask = read(path)
-        session._left = {ref: at for ref, at in left.items() if not ask or ask(P.parse_hex_id(ref)) is None}
+        memory.left = {ref: at for ref, at in left.items() if not ask or ask(P.parse_hex_id(ref)) is None}
 
 
 def observe(session: Any, before: dict[str, Any], after: dict[str, Any]) -> None:
@@ -113,7 +115,7 @@ def observe(session: Any, before: dict[str, Any], after: dict[str, Any]) -> None
     was, now = ({e.get("ref") for e in o.get("nearby") or () if P.FORM_TYPES.get(e.get("ft")) == "NPC_"}
                 for o in (before, after))
     _meet(session, after)
-    left = session.__dict__.setdefault("_left", {})
+    left = world_memory(session).left
     for ref in now if left else ():
         left.pop(P.fmt_id(P.parse_hex_id(ref)), None)
     if not was - now or math.dist(before["pos"][:2], after["pos"][:2]) > _JUMP or not (
@@ -134,7 +136,7 @@ def observe(session: Any, before: dict[str, Any], after: dict[str, Any]) -> None
 
 def left(session: Any, ref: str) -> Place | None:
     """Where this person went before her eyes."""
-    return (getattr(session, "_left", None) or {}).get(ref)
+    return world_memory(session).left.get(ref)
 
 
 def not_here(session: Any, hit: dict[str, Any]) -> bool:
@@ -147,7 +149,8 @@ def not_here(session: Any, hit: dict[str, Any]) -> bool:
 
 def _meet(session: Any, obs: dict[str, Any]) -> None:
     """Where she sees everybody, and when."""
-    met, missed = (session.__dict__.setdefault(name, {}) for name in ("_met", "_missed"))
+    memory = world_memory(session)
+    met, missed = memory.met, memory.missed
     here, hours = P.parse_hex_id(obs.get("cell_id")), _hours(session)
     for e in obs.get("nearby") or ():
         if P.FORM_TYPES.get(e.get("ft")) == "NPC_" and not e.get("dead") and e.get("pos") and here:
@@ -158,7 +161,7 @@ def _meet(session: Any, obs: dict[str, Any]) -> None:
 
 def missed(session: Any, hits: list[dict[str, Any]]) -> bool:
     """Take note of everybody who is not where the news has them. Whether there was anybody new."""
-    book, new = session.__dict__.setdefault("_missed", {}), False
+    book, new = world_memory(session).missed, False
     for hit in hits:
         if not hit.get("dead") and not_here(session, hit):
             _, spots = book.get(ref := P.parse_hex_id(hit["at_save"]), (0.0, ()))
@@ -177,7 +180,7 @@ def _searched(session: Any, place: Place, spots: tuple) -> bool:
 
 def _elsewhere(session: Any, ref: int, spots: tuple) -> Place | None:
     """Where else one may be who was not there."""
-    met = (getattr(session, "_met", None) or {}).get(ref)
+    met = world_memory(session).met.get(ref)
     day = getattr(session.world, "routine", lambda *_: ())
     routine = day(ref, session.cur.get("game_hour"), stages(session))
     for place in (*([met[1]] if met else ()),
@@ -214,8 +217,8 @@ def _hours(session: Any) -> float:
 
 
 def of(session: Any) -> Callable[[int], Place | None] | None:
-    last, seen, met, book = (getattr(session, name, None) or {} for name in (
-        "_last_save", "_left", "_met", "_missed"))
+    memory = world_memory(session)
+    last, seen, met, book = memory.last_save, memory.left, memory.met, memory.missed
     ask = read(last[0]) if last else None
 
     def tell(ref: int) -> Place | None:
@@ -239,7 +242,7 @@ def of(session: Any) -> Callable[[int], Place | None] | None:
 def label(session: Any, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Say how old the news is, and put people outdoors on the ground: the game keeps no height for them
     while they walk far away from her."""
-    last = getattr(session, "_last_save", None)
+    last = world_memory(session).last_save
     for hit in hits:
         if news := hit.pop("news", None):
             hit["seen"] = news

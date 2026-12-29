@@ -14,6 +14,7 @@ from typing import Any
 
 from vibqa.play import companions
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 NEAR = 140.0  # units from which the crosshair can use somebody
 STEPS = 60
@@ -27,7 +28,7 @@ HINT = ("This is somebody who was on her side, and whom her own blow hit. She do
 
 def due(session: Any, obs: dict[str, Any]) -> str | None:
     """The friend to make peace with now."""
-    tried = session.__dict__.setdefault("_truces", {})
+    tried = world_memory(session).truces
     return next((ref for ref, dist in companions.turned(session, obs)
                  if dist <= FAR and tried.get(ref, 0) < TRIES), None)
 
@@ -36,7 +37,7 @@ def offer(session: Any, ref: str) -> dict[str, Any]:
     """Walk up behind the shield and yield. Ends `accepted`, `refused_peace`, `lost` or `menu_opened`."""
     from vibqa.play import skills
 
-    tried = session.__dict__.setdefault("_truces", {})
+    tried = world_memory(session).truces
     tried[ref] = tried.get(ref, 0) + 1
     steps = frames = asked = 0
 

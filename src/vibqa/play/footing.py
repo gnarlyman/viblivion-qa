@@ -19,6 +19,7 @@ import numpy as np
 from vibqa.play import climb, floorroute, lava, navgrid, solid, trip
 from vibqa.play import protocol as P
 from vibqa.play.nav import motor
+from vibqa.play.state.memory import UNREAD, world_memory
 
 REACH = (1000.0, 2000.0)  # units to each side: first the near surroundings
 CLOSE = 20.0  # she stands at a point
@@ -82,13 +83,14 @@ def feet(session: Any, obs: dict[str, Any]) -> list[float]:
         return pos
     space = P.parse_hex_id(session.world.worldspace(P.fmt_id(P.parse_hex_id(obs["cell_id"]))))
     floor = land.height(space, pos[0], pos[1]) if space else None
+    memory = world_memory(session)
     if floor is None or pos[2] - floor <= ON_GROUND:
-        session.__dict__["_aloft"] = None
+        memory.aloft = None
         return pos
-    since, asked = session.__dict__.get("_aloft") or (now, now)
+    since, asked = memory.aloft or (now, now)
     if not 0 <= now - asked <= A_JUMP / 2:  # not asked for a while: that was another jump
         since = now
-    session.__dict__["_aloft"] = since, now
+    memory.aloft = since, now
     return [pos[0], pos[1], floor] if now - since <= A_JUMP else pos
 
 
@@ -99,13 +101,14 @@ def off(session: Any, obs: dict[str, Any], to: list[float]) -> bool:
 
 def _placed(session: Any) -> solid.Placed | None:
     """Read when it is needed first: most walks never ask."""
-    if "_solid" not in session.__dict__:
-        master, cache = session.__dict__.get("master"), session.__dict__.get("cache")
+    memory = world_memory(session)
+    if memory.solid is UNREAD:
+        master, cache = getattr(session, "master", None), getattr(session, "cache", None)
         try:
-            session._solid = solid.load(master, cache) if master and cache else None
+            memory.solid = solid.load(master, cache) if master and cache else None
         except (OSError, ValueError, KeyError):
-            session._solid = None
-    return session._solid
+            memory.solid = None
+    return memory.solid
 
 
 def _afloat(world: Any, space: int | None, cell: int, pos: list[float], reach: float) -> Any:
@@ -133,7 +136,7 @@ def _surfaces(session: Any, obs: dict[str, Any], reach: float, keep: bool = True
         world.worldspace(P.fmt_id(P.parse_hex_id(obs["cell_id"]))))
     hot = lava.level(session, obs)
     place, pos = (space or obs["cell_id"], reach, hot), obs["pos"]
-    kept = session.__dict__.get("_ground_map")
+    kept = world_memory(session).ground_map
     if keep and kept and kept[0] == place and math.dist(kept[1][:2], pos[:2]) < reach / 4 and abs(
             kept[1][2] - pos[2]) < 500.0:
         return kept[2]
@@ -145,7 +148,7 @@ def _surfaces(session: Any, obs: dict[str, Any], reach: float, keep: bool = True
                                 P.fmt_id(P.parse_hex_id(obs["cell_id"])), ()),
                                 *(() if space else solid.pits(placed, P.parse_hex_id(obs["cell_id"])))])
     if keep:
-        session._ground_map = place, [float(v) for v in pos[:3]], ground
+        world_memory(session).ground_map = place, [float(v) for v in pos[:3]], ground
     return ground
 
 
@@ -179,11 +182,12 @@ def ahead(session: Any, obs: dict[str, Any], wps: list[list[float]]) -> list[lis
         return []
     at, to = [float(v) for v in pos[:3]], [float(v) for v in wps[0][:3]]
     far = math.dist(at[:2], to[:2])
-    kept = session.__dict__.get("_stretch")
+    memory = world_memory(session)
+    kept = memory.stretch
     same = kept and kept[0] == (obs["cell_id"], to)
     if far < SHORT or same and (kept[2] or math.dist(kept[1], at[:2]) < LEG - ROOM):
         return []
-    session._stretch = (obs["cell_id"], to), at[:2], far <= LEG
+    memory.stretch = (obs["cell_id"], to), at[:2], far <= LEG
     share = min(1.0, LEG / far)
     middle = [at[k] + (to[k] - at[k]) * share / 2 for k in range(3)]
     ground = _surfaces(session, {**obs, "pos": middle}, far * share / 2 + ROOM, keep=False)
@@ -194,7 +198,7 @@ def ahead(session: Any, obs: dict[str, Any], wps: list[list[float]]) -> list[lis
         to[2] = min(ground.heights(*to[:2]), key=lambda h: abs(h - to[2]), default=math.inf)
     if ground.clear(at, to) is not False:
         return []
-    looks = session.__dict__.setdefault("_looks", {})
+    looks = memory.looks
     first, n = looks.get((obs["cell_id"], *to), (session.seq, 0))
     if session.seq - first > WITHIN:
         first, n = session.seq, 0
@@ -207,9 +211,9 @@ def ahead(session: Any, obs: dict[str, Any], wps: list[list[float]]) -> list[lis
     long = sum(math.dist(a[:2], b[:2]) for a, b in zip([at, *way], [*way, to], strict=True))
     if not way or long > ASIDE * far * share + MORE:
         return []
-    cell, points = session.__dict__.get("_round") or (None, ())
-    session._round = obs["cell_id"], {*(points if cell == obs["cell_id"] else ()), *map(tuple, way)}
-    session._stretch = (obs["cell_id"], way[0]), at[:2], True
+    cell, points = memory.round or (None, ())
+    memory.round = obs["cell_id"], {*(points if cell == obs["cell_id"] else ()), *map(tuple, way)}
+    memory.stretch = (obs["cell_id"], way[0]), at[:2], True
     trip.because(session, "goes round what stands in the way")
     return way
 
@@ -256,7 +260,7 @@ def opening(session: Any, obs: dict[str, Any], to: list[float]) -> float | None:
 
 def exact(session: Any, wps: list[list[float]]) -> bool:
     """The next point leads round something: she has to come near it."""
-    points = (session.__dict__.get("_round") or (None, ()))[1]
+    points = (world_memory(session).round or (None, ()))[1]
     return bool(wps) and tuple(wps[0]) in points
 
 
@@ -274,7 +278,7 @@ def astray(session: Any, grid: Any, obs: dict[str, Any], wps: list[list[float]],
     pos, to = obs.get("pos"), wps[0] if wps else goal
     if not pos or not obs.get("cell_id") or len(to) < 3 or grid is None or not hasattr(grid, "near"):
         return False
-    seen = session.__dict__.setdefault("_strayed", [])
+    seen = world_memory(session).strayed
     if any(cell == obs["cell_id"] and math.dist(p, pos[:3]) < SAME for cell, p in seen):
         return False
     if math.dist(pos[:2], to[:2]) < FIRST_LEG or not _under_way(session, obs) or any(
@@ -438,11 +442,11 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
     if not obs.get("pos") or not obs.get("cell_id") or _over(session, obs, obs):
         return None
     first = at = [float(v) for v in obs["pos"][:3]]
-    tried = session.__dict__.setdefault("_footings", [])
+    tried = world_memory(session).footings
     if sum(cell == obs["cell_id"] and math.dist(p, at) < SAME for cell, p in tried) >= SERIES:
         return None
     out: dict[str, Any] = {"outcome": "no_way", "steps": 0, "frames": 0}
-    kept = session.__dict__.setdefault("_held_up", [])  # what held her up a while ago still does
+    kept = world_memory(session).held_up  # what held her up a while ago still does
     kept[:] = [row for row in kept if session.seq - row[0] <= WITHIN]
     held = [spot for _, cell, spot in kept if cell == obs["cell_id"]]
     for look in range(LOOKS):

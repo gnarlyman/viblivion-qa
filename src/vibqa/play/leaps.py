@@ -14,6 +14,7 @@ from typing import Any
 
 from vibqa.play import leveling, swings
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 APART = 100  # frames from one jump to the next: in the air for half of that
 FRESH = 0.75  # share of full stamina. One jump costs 30, and a fight may come
@@ -54,11 +55,11 @@ def _free(session: Any, obs: dict[str, Any], way: list[list[float]]) -> bool:
 
 def along(session: Any, obs: dict[str, Any], turn: P.TurnFile, way: list[list[float]]) -> P.TurnFile:
     """This pace of a walk, with a jump in it where one does no harm."""
-    now, last = obs.get("world_frame"), session.__dict__.get("_leapt")
+    now, last = obs.get("world_frame"), world_memory(session).leapt
     if (not isinstance(now, int) or last is not None and 0 <= now - last < APART
             or not _free(session, obs, way) or not wanted(session)):
         return turn
-    session._leapt = now
+    world_memory(session).leapt = now
     key = P.KEY_DIK["jump"]
     lines = [*turn.lines, f"0 key_down 0x{key:02X}", f"{min(4, turn.frames - 1)} key_up 0x{key:02X}"]
     lines.sort(key=lambda text: int(text.split()[0]))

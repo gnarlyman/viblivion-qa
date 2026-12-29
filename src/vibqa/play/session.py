@@ -172,6 +172,7 @@ from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_atte
 from vibqa.play.quests import DialogueOwner, QuestIndex
 from vibqa.play.quests.memory import QuestMemory
 from vibqa.play.soak.chapters import ChapterWriter, SessionCounters, TurnHistory, TurnRing
+from vibqa.play.state.memory import WorldMemory
 from vibqa.play.symbols import SymbolCheckError, SymbolManifest, check_symbols
 from vibqa.play.viewer import bmp_to_png, bmp_to_webp, on_disk, render_timeline
 from vibqa.play.walkthrough import Walkthrough, load_plan
@@ -692,6 +693,12 @@ class PlaySession:
         self.dialogue_gates: dialogue_gates.Gates | None = None
         self.dispositions_seen: dict[str, int] = {}
         self.saved_journal: quest_log.SavedJournal | None = None
+        self.world_memory = WorldMemory()
+        # Shared with the UI, planning and quest owners that still read session attributes.
+        self.gathered_plants = self.world_memory.gathered_plants
+        self._wayside_tried = self.world_memory.wayside_tried
+        self._goal_focus = self.world_memory.goal_focus
+        self._left_locked = self.world_memory.left_locked
         self.quest_memory = QuestMemory()
         self.combat_memory = CombatMemory()
         # These unmigrated skill owners mutate the same collections in place.

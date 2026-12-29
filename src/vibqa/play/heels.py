@@ -18,6 +18,7 @@ from typing import Any
 
 from vibqa.play import immunity, prospects
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 PACK, AROUND = 3, 600.0  # so many this near are a pack
 HEELS = 250.0  # somebody this near when it hurts has struck her
@@ -72,7 +73,7 @@ class Heels:
         if now - then < HELD or math.dist(there[:2], pos[:2]) >= SLOW * (now - then) or (
                 had - hp < COSTS * full):
             return None
-        session._hemmed_in = now
+        world_memory(session).hemmed_in = now
         return near
 
     def feel(self, session: Any, obs: dict[str, Any], far: float) -> dict[str, Any] | None:
@@ -92,10 +93,10 @@ class Heels:
                                         (self.bites, MANY, math.inf)):
                 if len(bites) >= least:
                     took = max(1, now - bites[0][1])
-                    session.__dict__.setdefault("_at_her_heels", {})[ahead] = {
+                    world_memory(session).at_her_heels[ahead] = {
                         "ref": near["ref"], "frame": now, "rate": sum(b[2] for b in bites[1:]) / took,
                         "speed": max(SLOWEST, math.dist(bites[0][3][:2], pos[:2]) / took)}
-        for kept in (getattr(session, "_at_her_heels", None) or {}).values():
+        for kept in world_memory(session).at_her_heels.values():
             kept["far"] = far
         return chaser(session, far, obs)
 
@@ -108,7 +109,7 @@ def chaser(session: Any, far: float | None = None,
     now, hp = obs.get("world_frame"), obs.get("hp")
     if not isinstance(now, int) or not isinstance(hp, (int, float)):
         return None
-    for ahead, kept in (getattr(session, "_at_her_heels", None) or {}).items():
+    for ahead, kept in world_memory(session).at_her_heels.items():
         way = kept.get("far", math.inf) if far is None else far
         if not 0 <= now - kept["frame"] <= KEPT or kept["rate"] * min(way / kept["speed"], ahead) < hp:
             continue
@@ -120,7 +121,7 @@ def chaser(session: Any, far: float | None = None,
 
 def hemmed_in(session: Any) -> bool:
     """A run past them has just failed, and somebody is still beside her."""
-    then, obs = getattr(session, "_hemmed_in", None), getattr(session, "cur", None) or {}
+    then, obs = world_memory(session).hemmed_in, getattr(session, "cur", None) or {}
     now = obs.get("world_frame")
     return isinstance(then, int) and isinstance(now, int) and 0 <= now - then <= KEPT and any(
         r["dist"] <= HEELS for r in prospects._foes(obs).values())
