@@ -63,6 +63,7 @@ from vibqa.web.ai import register_ai_routes
 from vibqa.web.ai_start import register_start_routes
 from vibqa.web.ai_video import register_video_routes
 from vibqa.web.comparison_history import ComparisonHistory
+from vibqa.web.disks import disk_usage
 from vibqa.web.mods import register_mods_routes
 from vibqa.web.motion import register_motion_routes
 from vibqa.web.ops import register_ops_routes
@@ -399,6 +400,8 @@ def create_app(cfg: AppConfig) -> FastAPI:
         summary["triage_comparisons"] = [c for c in latest_cmps if c["needs_triage_count"] > 0]
         summary["latest_ledger_counts"] = latest_counts
         return _json(summary)
+
+    app.get("/api/doctor/disks")(disk_usage)
 
     @app.get("/api/doctor")
     def api_doctor() -> dict[str, Any]:
