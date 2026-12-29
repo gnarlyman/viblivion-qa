@@ -25,6 +25,57 @@ function humanCheckName(name) {
   return s.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function diskSize(bytes) {
+  if (bytes == null) return "Unknown size";
+  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+  let i = 0;
+  while (bytes >= 1000 && i < units.length - 1) { bytes /= 1000; i++; }
+  return bytes.toLocaleString("en-US", {maximumFractionDigits: i >= 4 ? 2 : 1}) + " " + units[i];
+}
+
+function volumeUsage({label, free, total}) {
+  if (!total) return `<div><strong>${esc(label)}</strong> · Usage unavailable</div>`;
+  const used = total - free;
+  const pct = 100 * used / total;
+  const tone = pct >= 95 ? "coral" : pct >= 85 ? "amber" : "accent";
+  return `<div class="disk-volume">
+    <div><strong>${esc(label)}</strong><span>${pct.toFixed(1)}% used</span></div>
+    <meter min="0" max="${total}" value="${used}" aria-label="${esc(label)} space used"
+      style="--disk-color:var(--${tone})"></meter>
+    <div class="card-meta"><span>${diskSize(used)} of ${diskSize(total)} used</span>
+      <span>${diskSize(free)} free</span></div>
+  </div>`;
+}
+
+function diskCard(disk) {
+  const info = [`Disk ${disk.number}`, disk.model, disk.bus].filter(Boolean).join(" · ");
+  const empty = disk.offline ? "Offline" : "No data volumes";
+  return `<article class="disk-device">
+    <div class="card-meta">${esc(info)}</div>
+    ${disk.volumes.length ? disk.volumes.map(volumeUsage).join("") : `<div>${empty} · ${diskSize(disk.size)}</div>`}
+  </article>`;
+}
+
+async function refreshDisks(panel) {
+  if (!panel.isConnected) return;
+  const status = panel.querySelector(".card-meta");
+  const grid = panel.querySelector(".disk-grid");
+  try {
+    if (document.hidden) return;
+    const data = await apiGet("/api/doctor/disks");
+    if (data.error) {
+      status.textContent = data.error;
+      return;
+    }
+    status.textContent = "Updated " + new Date(data.sampled_at * 1000).toLocaleTimeString();
+    grid.innerHTML = data.disks.map(diskCard).join("") || "No physical disks detected.";
+  } catch {
+    status.textContent = "Disk usage unavailable. Retrying automatically.";
+  } finally {
+    if (panel.isConnected) setTimeout(() => refreshDisks(panel), 30000);
+  }
+}
+
 export async function renderDoctor(root) {
   const rep = await apiGet("/api/doctor");
   const checks = rep.checks || [];
@@ -46,11 +97,19 @@ export async function renderDoctor(root) {
       actions: `<button id="doc-refresh" class="btn btn-sm btn-primary">Re-run checks</button>`,
     })}
 
-    <section class="stat-row">
+    <section class="stat-row system-stats">
       ${statTile("Overall", rep.ok ? "Healthy" : "Action needed", "", { color: rep.ok ? "var(--emerald)" : "var(--coral)" })}
       ${statTile("Passing", String(byTone("success")), `of ${checks.length} checks`)}
       ${statTile("Warnings", String(warns), "", { color: warns ? "var(--amber)" : "" })}
       ${statTile("Failing", String(failing), "", { color: failing ? "var(--coral)" : "" })}
+    </section>
+
+    <section class="card system-disks" aria-label="Physical disks">
+      <div class="card-head">
+        <h2 class="card-title">Physical disks</h2>
+        <span class="card-meta">Reading disk usage…</span>
+      </div>
+      <div class="disk-grid"></div>
     </section>
 
     <section class="card">
@@ -71,7 +130,8 @@ export async function renderDoctor(root) {
     </section>
   `;
 
-  document.getElementById("doc-refresh")?.addEventListener("click", async (e) => {
+  refreshDisks(root.querySelector(".system-disks"));
+  root.querySelector("#doc-refresh")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
     btn.textContent = "Checking…";
