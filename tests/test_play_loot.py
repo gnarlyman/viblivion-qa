@@ -708,3 +708,16 @@ def test_a_body_in_the_column_of_fire_is_left_there():
     s.world = SimpleNamespace(deadly={"00051890": [
         zones.Zone((0.0, 0.0, 0.0), (279.3, 273.1, 1017.9), 0.0, True)]})
     assert [r["ref"] for r in loot.places(s)] == ["000000D2"]
+
+
+def test_of_two_with_one_name_the_worse_is_let_go_and_the_better_put_on(monkeypatch):
+    """inv_lab_drop2 dropped an Ebony Cuirass at 101 percent and kept the one at 58."""
+    s = _session()
+    rows = [dict(i=n, label="Ebony Cuirass", equipped=on, stats={"condition": c})
+            for n, (c, on) in enumerate(((101, False), (58, False), (12, True)))]
+    monkeypatch.setattr(loot, "_menu", lambda session: {
+        "kind": "inventory", "options": rows, "_rows": [(n, "Ebony Cuirass") for n in range(3)]})
+    run = loot._Search(s)
+    found = [run.show("Ebony Cuirass", "Armor and clothing tab", **how)["i"]
+             for how in ({}, {"worst": True}, {"worn": True})]
+    assert found == [0, 1, 2]

@@ -236,7 +236,7 @@ def _let_fall(session: Any, run: Any, todo: list[tuple[int, str, str, str]], dow
         before, had = loot.belongings_counts(session).get(fid, 0), down.get(name, 0)
         gone = vain = 0
         for _ in range(count):  # a click drops one, or asks how many
-            row = run.show(name, tab, onward=True, stack=before - gone)
+            row = run.show(name, tab, onward=True, stack=before - gone, worst=True)
             if row is None or row.get("equipped"):
                 break
             out = skills.menu_select(session, row["i"], drop=True)
@@ -299,7 +299,7 @@ def _drop(session: Any, todo: list[tuple[bool, float, str, str, str]], keep: boo
     run, down = loot._Search(session), []
     run.step({"type": "press", "key": "inventory"}, "shed_open")
     for _, _, name, tab, fid in todo:
-        row = run.show(name, tab)
+        row = run.show(name, tab, worst=True)
         if row is None or row.get("equipped"):
             continue
         before = loot.belongings_counts(session).get(fid, 0)

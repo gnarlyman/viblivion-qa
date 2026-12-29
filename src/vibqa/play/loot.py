@@ -495,11 +495,12 @@ class _Search:
         return on
 
     def show(self, name: str, tab: str, worn: bool = False, onward: bool = False,
-             stack: int = 0) -> dict[str, Any] | None:
+             stack: int = 0, worst: bool = False) -> dict[str, Any] | None:
         """The row of `name` in the open inventory: its tab first, then the list up and down. Of several, the
-        one in the best condition, or the `worn` one. `onward`: down first, for things asked for in the order
-        of the list. Up first for each of twenty things was 135 clicks (AI-538). `stack`: how many there are
-        of the one that is meant, for two brews can have one name (AI-875).
+        one in the best condition, or the `worn` one, or the `worst` one that is not worn: to let go of.
+        `onward`: down first, for things asked for in the order of the list. Up first for each of twenty
+        things was 135 clicks. `stack`: how many there are of the one that is meant, for two brews can have
+        one name.
 
         The tab that is open has no button. nat_01_u took five pieces of steel and put none on: the armor tab
         was open, its button was looked for in vain, and that was the end of it."""
@@ -516,8 +517,9 @@ class _Search:
                 continue
             if alike:
                 return max(alike, key=lambda o: (stack == ((o.get("stats") or {}).get("count") or 1),
-                                                 worn and bool(o.get("equipped")),
-                                                 (o.get("stats") or {}).get("condition") or 0))
+                                                 (worn or worst) and bool(o.get("equipped")) is not worst,
+                                                 ((o.get("stats") or {}).get("condition") or 0)
+                                                 * (-1 if worst else 1)))
             there = self.bring_up(name)
             if there == "shown":
                 continue
