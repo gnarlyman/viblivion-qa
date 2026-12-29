@@ -491,7 +491,7 @@
 
 ---
 
-## Open AI Play Issues (146)
+## Open AI Play Issues (147)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1133,6 +1133,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-909](issues/AI-909/README.md)** | AI Play / Traps | **FIXED**, seen in the game lab | A trigger works the plate ARFloorSMASHER01 again every ten seconds while somebody stands on it. batch1_good_101 rode it eight times and batch1_good_110 four times, for about 65 health each: the walk ends with no_safe_route, and then she waits, heals or thinks on the plate. | Related AI-908, AI-586, AI-501 · PR #172 · labguide_3 |
 | **[AI-910](issues/AI-910/README.md)** | AI Play / Quests | **FIXED**, seen in the game lab (seat); plan step in tests | batch1_neutral_118: the step 'travel Strange Door' stayed open after the map had taken them there, and led back out of the door. Haskill's only answer, an offer to sit, was passed on as a bare greeting twice. | Related AI-384, AI-905, AI-906 · PR #172 · labseat_4 |
 | **[AI-911](issues/AI-911/README.md)** | AI Play (inventory) | Fix ready, seen in a lab | Buys filled soul gems by price when a weapon is empty, advises the way to Azura's Star, and tells her to give Martin another artifact | labgem_2 |
+| **[AI-912](issues/AI-912/README.md)** | Harness (save reader) | Fix ready | Veyra was played without journal, skills and level data since batch1_neutral_118_t14308 | batch1_neutral_118_t14308 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
