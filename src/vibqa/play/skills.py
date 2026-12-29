@@ -37,6 +37,7 @@ from vibqa.play import (
     passage,
     plates,
     smalltalk,
+    smashers,
     swings,
     trip,
 )
@@ -1957,6 +1958,11 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
     previous = obs
     last_seen = initial.get("pos")
     while True:
+        if carried := smashers.ride(session):
+            steps, frames = steps + carried["steps"], frames + carried["frames"]
+            obs = previous = session.cur
+            planned_for, seg_from, wps = None, None, []
+            hist.clear()
         gates.observe(obs)
         if getattr(session, "new_game", False):
             if steps and (hazard := danger.travel_hazard(previous, obs)) and not (
@@ -2062,6 +2068,13 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             if level and leader["dist"] < BEHIND and (beside >= STAND_BESIDE or still >= 2 * LEADER_WAITS):
                 return done("stationary")
             if level and leader["dist"] < (BEHIND if still < GUIDE_LOOKS_BACK else BESIDE):
+                if off := smashers.aside(session):  # no place to wait for anybody
+                    steps, frames = steps + off["steps"], frames + max(1, off["frames"])
+                    obs = previous = session.cur
+                    planned_for, seg_from, wps = None, None, []
+                    hist.clear()
+                    if off["off_plate"]:
+                        continue
                 obs = session.step(P.TurnFile(session.seq, min(30, remaining), False), "watch")
                 steps += 1
                 frames += int(obs.get("frames_run", 0))
@@ -3488,6 +3501,11 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
     # Locked doors under the crosshair at any step of this walk, and where she stood (AI-288).
     locks_met: dict[str, list[float]] = {}
     while True:
+        if carried := smashers.ride(session):
+            steps, frames = steps + carried["steps"], frames + carried["frames"]
+            obs = previous = session.cur
+            hp0, need_plan = obs.get("hp"), True
+            history.clear()
         gates.observe(obs)
         if (met := locked_target(obs)) and met != door and obs.get("pos"):
             locks_met[met] = list(obs["pos"])

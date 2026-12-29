@@ -38,6 +38,7 @@ from vibqa.play import (
     floorroute,
     free_gear,
     gather,
+    guides,
     heels,
     hurting,
     lava,
@@ -50,6 +51,7 @@ from vibqa.play import (
     quest_spots,
     quest_uses,
     skills,
+    smashers,
     sought,
     talk,
     told,
@@ -185,7 +187,7 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if out := (_scene(session, seen) or creation.first_room(session, seen) or _air(session, seen)
                or _make_peace(session, seen)
                or _off_it(session, seen) or _arm(session, seen) or _rest(session, seen)
-               or _mend(session, seen) or _leave_it(session, seen)
+               or _guided(session, seen) or _mend(session, seen) or _leave_it(session, seen)
                or _level_up(session, seen)
                or _persuade(session, seen) or _hear_out(session, seen) or _only_answer(session, seen)
                or _charm_them(session, seen) or _win_over(seen) or _trusted(session, seen)
@@ -241,11 +243,26 @@ def _off_it(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
             tries := getattr(session, "_lava_tries", 0)) < lava.TRIES:
         session._onward, session._lava_tries = None, tries + 1
         return {"action": {"type": "rejoin_path"}, "why": "she is in lava: up, and to a shore"}
+    if smashers.on(session) and session.__dict__.setdefault("_off_plate", 0) < smashers.TRIES and not (
+            seen.get("mode") != "game" or skills._hostiles(session.cur, skills.HOSTILE_NEAR)):
+        session._off_plate += 1
+        return {"action": {"type": "rejoin_path"}, "why": smashers.WHY}
+    if not smashers.on(session):
+        session._off_plate = 0
     if not getattr(session, "cur", None) or not (
             hurting.turn_back(session) or ended not in THERE and hurting.burning(session)):
         return None
     session._onward = None  # what she asked for lies beyond it
     return {"action": {"type": "rejoin_path"}, "why": hurting.WHY}
+
+
+def _guided(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """Somebody leads her for a quest (see `guides`). Out of sight, `_goes_on` looks for them."""
+    if out := guides.step(session, seen):
+        said = session._onward_told
+        asked(session, out["action"], session.cur)
+        session._onward_told = said
+    return out
 
 
 def _mend(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:

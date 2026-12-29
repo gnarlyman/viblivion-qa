@@ -83,6 +83,7 @@ from vibqa.play import (
     free_gear,
     gather,
     ground,
+    guides,
     hazards,
     hearsay,
     heels,
@@ -133,6 +134,7 @@ from vibqa.play import (
     sigil,
     skills,
     smalltalk,
+    smashers,
     sought,
     staffs,
     stash,
@@ -1631,6 +1633,7 @@ class PlaySession:
                         self.shelves = shelves.load(esm, getattr(self.world, "chests", ()))
                         self.quest_catalog = quest_log.catalog(esm)
                         self.quest_spots = quest_spots.load(esm)
+                        self.guides = guides.load(esm)
                         self.quest_aims = quest_spots.aims(esm)
                         self.quest_targets = quest_targets.load(esm)
                         self.quest_things = quest_things.load(esm)
@@ -4868,6 +4871,9 @@ class PlaySession:
             if (action["type"] in PlaySession._ON_FOOT and not hasty and skills.seated(self.cur)
                     and not self.cur.get("controls_off")):
                 skills.get_up(self)
+            if action["type"] in smashers.STAYS and self.new_game and not skills._hostiles(
+                    self.cur, skills.HOSTILE_NEAR):
+                smashers.aside(self)
             if action["type"] == "activate" and self.new_game:
                 told.put_on_for_it(self)
             skill = (lambda refusal=hasty: refusal) if hasty else self._skill_for(action)

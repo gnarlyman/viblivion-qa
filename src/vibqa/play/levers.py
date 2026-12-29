@@ -114,6 +114,14 @@ class Lift(NamedTuple):
     calls: tuple[Switch, ...]
 
 
+class Smasher(NamedTuple):
+    """A plate that carries whoever steps on it into the spikes above (see smashers.py)."""
+
+    ref: str
+    pos: tuple[float, float, float]
+    zone: Z.Zone  # where it feels somebody
+
+
 class Levers(NamedTuple):
     cells: dict[int, tuple[Gate, ...]]
     works: dict[str, tuple[Gate, ...]]  # by switch
@@ -121,6 +129,7 @@ class Levers(NamedTuple):
     lifts: dict[int, tuple[Lift, ...]] = {}  # noqa: RUF012 - by place
     walls: tuple[Gate, ...] = ()  # the gates of open lands, which are in `cells` too, by land
     holes: dict[int, tuple[holes.Hole, ...]] = {}  # noqa: RUF012 - in a floor, by place (see holes.py)
+    smashers: dict[int, tuple[Smasher, ...]] = {}  # noqa: RUF012 - by place
 
 
 def load(master: Path) -> Levers:
@@ -240,6 +249,16 @@ def _lifts(placed: dict[int, Any], rooms: dict[int, int], name: Callable[[int], 
                           if name(kid) and _block(script(kid), "onactivate"))
             out.setdefault(rooms[ref], []).append(Lift(
                 P.fmt_id(ref), name(ref), rooms[ref], pos, (*pos[:2], pos[2] + zones[1] - zones[0]), calls))
+    return {cell: tuple(rows) for cell, rows in out.items()}
+
+
+def _smashers(placed: dict[int, Any], rooms: dict[int, int], models: dict[int, str],
+              boxes: dict[int, Z.Zone]) -> dict[int, tuple[Smasher, ...]]:
+    zones = {parent: boxes[ref] for ref, (_, _, parent) in placed.items() if ref in boxes}
+    out: dict[int, list[Smasher]] = {}
+    for ref, (base, pos, _) in sorted(placed.items()):
+        if "arfloorsmasher" in models.get(base, "") and rooms[ref] and ref in zones:  # else nothing works it
+            out.setdefault(rooms[ref], []).append(Smasher(P.fmt_id(ref), pos, zones[ref]))
     return {cell: tuple(rows) for cell, rows in out.items()}
 
 
@@ -457,7 +476,8 @@ def _load(master: Path, size: int, mtime_ns: int) -> Levers:
     return Levers({cell: tuple(rows) for cell, rows in cells.items()},
                   {ref: tuple(rows) for ref, rows in works.items()}, drops,
                   _lifts(placed, rooms, lambda ref: things[placed[ref][0]][0], script), walls,
-                  {cell: tuple(rows) for cell, rows in open_floors.items()})
+                  {cell: tuple(rows) for cell, rows in open_floors.items()},
+                  _smashers(placed, rooms, models, boxes))
 
 
 # --- What she knows of the gates here ---
