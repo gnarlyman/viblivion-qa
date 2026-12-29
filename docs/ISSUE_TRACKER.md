@@ -491,7 +491,7 @@
 
 ---
 
-## Open AI Play Issues (148)
+## Open AI Play Issues (149)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1135,6 +1135,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-911](issues/AI-911/README.md)** | AI Play (inventory) | Fix ready, seen in a lab | Buys filled soul gems by price when a weapon is empty, advises the way to Azura's Star, and tells her to give Martin another artifact | labgem_2 |
 | **[AI-912](issues/AI-912/README.md)** | Harness (save reader) | Fix ready | Veyra was played without journal, skills and level data since batch1_neutral_118_t14308 | batch1_neutral_118_t14308 |
 | **[AI-913](issues/AI-913/README.md)** | AI Play (fight) | Open | The choice of target does not ask who is attacking the person whose death ends the quest | batch1_good_111 |
+| **[AI-914](issues/AI-914/README.md)** | AI play / movement | Fix ready | The land map used a place's own heights; the game uses those of the world around it. Jumps also counted as having left the path. | batch1_neutral_120, PR follows |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
