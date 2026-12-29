@@ -18,6 +18,7 @@ from typing import Any, NamedTuple
 
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
+from vibqa.play.quests.memory import quest_memory
 
 GET_STAGE, STAGE_DONE, VARIABLE = 58, 59, 79  # functions of a condition
 _IS = (operator.eq, operator.ne, operator.gt, operator.ge, operator.lt, operator.le)
@@ -90,11 +91,15 @@ def _all_met(asks: tuple[Ask, ...], progress: dict[int, Any]) -> bool | None:
 
 def _progress(session: Any, form: int) -> dict[int, Any] | None:
     """What the save says of the quests. Nothing when this one has moved on since."""
-    saved = getattr(getattr(session, "saved_journal", None), "progress", None)
+    from vibqa.play import quest_log
+
+    saved = quest_log.progress_now(session)
     quest = (getattr(session, "quest_catalog", None) or {}).get(form)
     updates = getattr(session, "quest_updates", None)
     if not saved or form not in saved or quest is None:
         return None
+    if form in (getattr(updates, "quests", None) or {}):
+        return saved
     moved = {*(getattr(updates, "pending", None) or ()), *(getattr(updates, "live", None) or ())}
     return None if quest.title.casefold() in moved else saved
 
@@ -103,7 +108,9 @@ def finished_with(session: Any, form: int, ref: int) -> bool:
     """Whether a stage that is done has settled this target, whatever else its conditions say. It stays done
     when the quest moves on: rt_shara_59 had just heard Kvatch's promise, and for the next plan nobody was
     known to have promised (AI-738)."""
-    saved = getattr(getattr(session, "saved_journal", None), "progress", None) or {}
+    from vibqa.play import quest_log
+
+    saved = quest_log.progress_now(session)
     saved = saved if form in saved else {}
     rows = (getattr(session, "quest_targets", None) or {}).get(form, ()) if saved else ()
     asks = [a for target, a in rows if target == ref]
@@ -149,12 +156,12 @@ def settled(session: Any) -> dict[str, str]:
     if not hasattr(world, "person"):
         return {}
     updates = getattr(session, "quest_updates", None)
-    key_ = (id(getattr(session, "saved_journal", None)), *(tuple(sorted(getattr(updates, k, None) or ()))
-                                                           for k in ("pending", "live")))
-    if (kept := session.__dict__.get("_settled")) and kept[0] == key_:
+    key_ = (id(getattr(session, "saved_journal", None)), getattr(updates, "revision", 0),
+            *(tuple(sorted(getattr(updates, k, None) or ())) for k in ("pending", "live")))
+    if (kept := quest_memory(session).settled) and kept[0] == key_:
         return kept[1]
     entries = getattr(getattr(session, "saved_journal", None), "entries", None) or ()
-    still = {form for form, *_ in entries} - quest_log.over(session)
+    still = ({form for form, *_ in entries} | set(quest_log.stages_now(session))) - quest_log.over(session)
     out: dict[str, str] = {}
     wanted: set[str] = set()
     for form, quest in catalog.items():
@@ -165,7 +172,7 @@ def settled(session: Any) -> dict[str, str]:
             if finished_with(session, form, ref) and (who := world.person(ref)):
                 out[who[0]] = quest.title
     out = {name: title for name, title in out.items() if name not in wanted}
-    session._settled = key_, out
+    quest_memory(session).settled = key_, out
     return out
 
 

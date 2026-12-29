@@ -1,0 +1,193 @@
+"""Integration at the observation, journal reader and menu input boundaries."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from vibqa.play import quest_log as log
+from vibqa.play import quest_spots, talk, world_map
+from vibqa.play.quests import QuestIndex, QuestRecord, QuestStage
+from vibqa.play.quests.memory import QuestMemory, quest_memory
+from vibqa.play.session import PlaySession
+
+MAIN, DLC = 42, 0x01002D41
+
+
+def session():
+    index = QuestIndex(
+        {
+            "0000002A": QuestRecord(
+                "0000002A",
+                "MQ16",
+                "Light",
+                (
+                    QuestStage(20, ("Approach.",), False),
+                    QuestStage(50, ("Talk.", "Wait."), False),
+                    QuestStage(100, (), True),
+                ),
+            ),
+            "01002D41": QuestRecord(
+                "01002D41",
+                "NDPilgrim",
+                "Pilgrimage",
+                (
+                    QuestStage(5, (), False),
+                    QuestStage(6, ("Visit the shrine.",), False),
+                ),
+            ),
+        }
+    )
+    updates = log.Updates(index)
+    return SimpleNamespace(
+        quest_index=index,
+        quest_updates=updates,
+        cur={},
+        quest_catalog=log.SessionCatalog(
+            {
+                MAIN: log.Quest("Light", ((10, "Go."), (50, "Wait."))),
+                DLC: log.Quest("Pilgrimage", ()),
+            },
+            updates,
+        ),
+        saved_journal=log.SavedJournal(((MAIN, 10, 0),), MAIN, progress={MAIN: (frozenset({10}), {1: 2.0})}),
+    )
+
+
+def quest(form, stage, *done, completed=0):
+    return dict(id=f"{form:08X}", stage=stage, done_stages=list(done), completed=completed)
+
+
+def test_live_journal_silent_completion_and_branch_progress_without_f4(monkeypatch):
+    s = session()
+    u = s.quest_updates
+    monkeypatch.setattr(world_map, "read_quests", lambda _: pytest.fail("opened F4"))
+    u.unread.add("light")
+    s.cur = dict(active_quest="0x01002D41", active_quests=[quest(MAIN, 20, 10, 20), quest(DLC, 6, 5, 6)])
+    PlaySession._read_moved_quests(s)
+    assert not u.unread and not u.moves and u.newest == "pilgrimage"
+    assert log.stages_now(s) == {MAIN: 20, DLC: 6}
+    assert log.current(s) == {"Light": "Approach.", "Pilgrimage": "Visit the shrine."}
+    assert log.standing(s.quest_catalog, None, u.newest, u)["entry"] == "Visit the shrine."
+    assert log.query(s.quest_catalog, None, updates=u)["active_quest"] == "Pilgrimage"
+    s.cur["active_quests"][0] = quest(MAIN, 20, 10, 15, 20)
+    u.observe(s.cur)
+    assert u.moves == 1 and log.progress_now(s)[MAIN] == (frozenset({10, 15, 20}), {})
+    s.cur["active_quests"][0] = quest(MAIN, 100, 10, 15, 20, 100, completed=1)
+    u.observe(s.cur)
+    PlaySession._read_moved_quests(s)
+    assert (u.moves, u.moved, u.newest) == (2, "light", "light")
+    assert log.finished(s.quest_catalog, s.saved_journal, "Light")
+    assert log.over(s) == {MAIN} and "Light" not in log.current(s)
+    assert log.standing(s.quest_catalog, s.saved_journal, "Light", u) == {}
+    assert quest_spots.open_stages(s) == [(DLC, "Pilgrimage", 6)]
+    u.saved()
+    assert log.over(s) == {MAIN} and log.stages_now(s)[MAIN] == 100
+
+
+def test_partial_and_empty_scans_are_distinct_from_missing_telemetry():
+    s = session()
+    u = s.quest_updates
+    u.observe(dict(active_quests=[quest(DLC, 6, 6)], active_quests_complete=False))
+    assert log.stages_now(s) == {MAIN: 10, DLC: 6}
+    u.observe(dict(active_quests=[], active_quests_complete=False))
+    assert log.stages_now(s)[DLC] == 6
+    u.observe(dict(active_quests=[]))
+    assert log.stages_now(s) == {} and not log.current(s)
+    u.observe({})
+    assert log.stages_now(s) == {MAIN: 10} and log.current(s) == {"Light": "Go."}
+    u.observe({"hud_since": ["Quest updated: Light"]})
+    assert "light" in u.unread and MAIN not in log.stages_now(s)
+
+
+def test_unproved_conditional_log_is_not_a_new_instruction():
+    s = session()
+    u = s.quest_updates
+    u.observe(dict(active_quests=[quest(MAIN, 50, 10, 50)]))
+    assert not log.current(s)
+    s.saved_journal = log.SavedJournal(((MAIN, 50, 1),), MAIN)
+    assert log.current(s) == {"Light": "Wait."}
+    u.observe(dict(active_quests=[quest(MAIN, 100, 50, 100)]))
+    assert not log.finished(s.quest_catalog, s.saved_journal, "Light")  # no live completion flag set
+
+
+@pytest.mark.parametrize(
+    "hijack",
+    [
+        {"top_menu": 1002},
+        {"top_menu": 1034, "free_round": False},
+        {"load_confirm": True},
+        {"modal": True},
+        {"menu_tiles": [{"n": "LoadMenu"}]},
+    ],
+)
+def test_talk_cancels_hijack_before_any_click(hijack):
+    turns = []
+    s = SimpleNamespace(
+        cur={"mode": 2, "top_menu": 1009, **hijack},
+        seq=3,
+        step=lambda turn, tag: turns.append((turn.lines, tag)) or {"frames_run": 6},
+    )
+    out = talk.ask(s)
+    assert (out["outcome"], out["cause"], out["retry"]) == ("interrupted", "menu", "now")
+    assert turns == [(["0 key_down 0x01", "3 key_up 0x01"], "talk_cancel")]
+
+
+def test_memory_on_slotted_session():
+    class Stub:
+        __slots__ = ("quest_memory",)
+
+    s = Stub()
+    assert isinstance(quest_memory(s), QuestMemory)
+    talk.spoken(s, "abc")
+    assert s.quest_memory.asked_moves == {"abc": 0}
+
+
+def test_unambiguous_popup_disambiguates_only_its_own_stage():
+    s = session()
+    o = dict(
+        active_quests=[quest(MAIN, 50, 50)],
+        top_menu=1011,
+        menu_tiles=[
+            {"n": "qadd_quest_name", "s": "Light", "v": True},
+            {"n": "map_item_body", "s": "Talk.", "v": True},
+        ],
+    )
+    s.quest_updates.observe(o)
+    assert log.current(s) == {"Light": "Talk."}
+    s.quest_updates.observe(dict(active_quests=[quest(MAIN, 20, 20)]))
+    assert log.current(s) == {"Light": "Approach."}
+
+
+def test_after_topic_hijack_never_confirms_a_one_button_load(monkeypatch):
+    from vibqa.play import loot, skills
+
+    s = session()
+    s.cur = {"top_menu": 1009, "mode": 2}
+    s.seq = 10
+    sent = []
+    s.step = lambda turn, tag: sent.append(tag) or {}
+    monkeypatch.setattr(skills, "waiting_for_dialogue", lambda _: False)
+    monkeypatch.setattr(
+        loot,
+        "_menu",
+        lambda _: {"kind": "message", "text": ["Load game?"], "options": [{"label": "OK", "i": 0}]},
+    )
+    monkeypatch.setattr(skills, "menu_select", lambda *_: pytest.fail("confirmed load"))
+    assert talk.ask(s)["outcome"] == "interrupted"
+    assert sent == ["talk_cancel"]
+
+
+def test_live_persuasion_only_offers_free_rounds(monkeypatch):
+    from vibqa.play.quests import DialogueOwner
+
+    s = session()
+    s.dialogue_owner = DialogueOwner()
+    s.cur = {}
+    last = dict(free_round=False, bribe_gold=1, disposition=52, offered_bonus=4)
+    s.progress = SimpleNamespace(curiosity=SimpleNamespace(contacts={"7": {"previous_persuasion": last}}))
+    monkeypatch.setattr(talk.liking, "charm", lambda *_: None)
+    held = [{"topic": "News", "needs_disposition": 55}]
+    menu = {"options": [{"label": "Persuasion"}]}
+    assert talk._winnable(s, menu, "7", held) == []
+    s.cur["free_round"] = True
+    assert talk._winnable(s, menu, "7", held) == held

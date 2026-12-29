@@ -28,6 +28,8 @@ from vibqa.play import (
     whereabouts,
 )
 from vibqa.play import protocol as P
+from vibqa.play.quests import DialogueOwner
+from vibqa.play.quests.memory import quest_memory
 
 MOST = 10  # topics per action
 SERVICES = ("Barter", "Repair", "Training", "Spells", "Buy spells")
@@ -39,7 +41,7 @@ RULES = 2  # raised when `ask` learns to ask more: whoever was asked by older ru
 # What is done with a service, not asked about. Whole names: for the word "house" the "Guard House Key" was
 # taken for one, and shara_after_023 left Berich Inian twice without the key to the castle of Kvatch.
 _SERVICE = re.compile(
-    r"^(goodbye|persuasion|training|barter|repair|spells|buy spells|recharge|directions|services"
+    r"^(goodbye|persuasion|bribe|training|barter|repair|spells|buy spells|recharge|directions|services"
     r"|serve sentence|pay fine|go to jail|resist arrest|bed|drink|buy a horse|buy a house in town)$", re.I)
 # What people say who tell nothing until she sits: "Please, have a seat", "Sit down. Don't say anything."
 _SEAT = re.compile(r"\b(?:(?:have|take) a seat|(?:please,?|do|just) sit|sit down)\b", re.IGNORECASE)
@@ -91,20 +93,20 @@ def opened(session: Any, menu: dict[str, Any], ref: str | None) -> set[str]:
     So does what they tell only to whoever carries a thing, once she does (AI-456)."""
     gates = getattr(session, "dialogue_gates", None)
     answers = getattr(_memory(session), "_answers", None) or {}
-    if not gates or not answers and not session.__dict__.get("_put_off"):
+    if not gates or not answers and not quest_memory(session).put_off:
         return set()
     who = (dialogue_gates._speaker(menu, gates) or "").casefold()
     now = _standing(session, who)
     carries = {topic for topic, (held, _) in _to_show(session, menu, ref).items() if held}
     # A persuasion that changed anything sets the count of every answer back.
-    waits = session.__dict__.get("_put_off", ())
+    waits = quest_memory(session).put_off
     needed = {**gates.gated(who, now["stages"], now["score"]),
               **{t: needs for t, (needs, _) in gates.leads(who, now["stages"]).items()}}
     asked = {t.casefold(): answers[who, t].count for who, t in answers if who == ref}
     # After a Charm nobody knows the score. batch1_neutral_041 charmed Phintias for "Seridur" and then left it
     # out as already heard (AI-808). What would end the talk waits for a look at the score.
     anew = set()
-    if now["score"] is None and ref in session.__dict__.get("_ask_anew", ()):
+    if now["score"] is None and ref in quest_memory(session).ask_anew:
         anew = {t.casefold() for t in gates.gated(who, now["stages"], None)} - {
             row["topic"].casefold() for row in put_off(session, menu)}
     return {key for key, needs in ((t.casefold(), n) for t, n in needed.items())
@@ -171,7 +173,7 @@ def _moves(session: Any) -> int:
 def spoken(session: Any, ref: str | None) -> None:
     """She has just spoken to them, and what that brought to the journal is in it."""
     if ref:
-        session.__dict__.setdefault("_asked_moves", {})[ref] = _moves(session)
+        quest_memory(session).asked_moves[ref] = _moves(session)
 
 
 def has_news(session: Any, ref: str | None) -> bool:
@@ -181,11 +183,11 @@ def has_news(session: Any, ref: str | None) -> bool:
     Or whether she carries what they asked to see. batch1_good_043 brought Carius the journal and stood before
     him three times without a word: taking it had moved no quest (AI-820)."""
     now = _moves(session)
-    return session.__dict__.get("_asked_moves", {}).get(ref, now) != now or _brings(session, ref)
+    return quest_memory(session).asked_moves.get(ref, now) != now or _brings(session, ref)
 
 
 def _brings(session: Any, ref: str | None) -> bool:
-    wanted = session.__dict__.get("_they_want", {}).get(ref)
+    wanted = quest_memory(session).they_want.get(ref)
     if not wanted:
         return False
     held = dialogue_gates.carried((getattr(session, "cur", None) or {}).get("possessions"))
@@ -202,7 +204,7 @@ def _wants(session: Any, menu: dict[str, Any], ref: str | None) -> None:
         found = gates.shows(who, " ".join(str(row.get("label") or "").split()), **now)
         if found and not found[0]:
             out.append(tuple(found[1]))  # (item, how many in all)
-    session.__dict__.setdefault("_they_want", {})[ref] = out
+    quest_memory(session).they_want[ref] = out
 
 
 def _stirs(session: Any, menu: dict[str, Any], label: str) -> bool:
@@ -227,7 +229,7 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
     had gossiped about her, and it was the guild's quest. So is work after a while: Deetsan would say more
     about the "Recommendation" once Falcar was gone, and onward_try_003 had to ask her by hand. So is what
     can move an open quest, when anything has moved on since (AI-663)."""
-    own, at, now = _heard(session, ref), session.__dict__.get("_asked_at", {}), loot._hours(session)
+    own, at, now = _heard(session, ref), quest_memory(session).asked_at, loot._hours(session)
     free = opened(session, menu, ref)
     own -= free
     moved = has_news(session, ref)
@@ -279,11 +281,29 @@ def _pending(session: Any) -> set[str]:
     return set(getattr(getattr(session, "quest_updates", None), "pending", None) or ())
 
 
+class _DialogueInterrupted(Exception):
+    """Unwind the entire ask, including any follow-up trade or goodbye."""
+
+
+def _guard(run: Any, menu: dict | None = None) -> None:
+    s = run.s
+    if menu is None and s.cur.get("top_menu") in (1001, 1011):
+        menu = loot._menu(s)
+    owner = getattr(s, "dialogue_owner", DialogueOwner)
+    if cancel := owner.guard(s.cur, menu):
+        # DIK_ESCAPE. Never activate, click a default, or reuse a stale topic index.
+        obs = s.step(P.TurnFile(s.seq, 6, False, ["0 key_down 0x01", "3 key_up 0x01"]), "talk_cancel")
+        run.steps += 1
+        run.frames += obs.get("frames_run", 0)
+        raise _DialogueInterrupted(cancel.result)
+
+
 def _settle(run: Any) -> tuple[list[str], bool]:
     """Hear the lines out and close quest notices. (lines, whether the topic list or the world is back)."""
     lines: list[str] = []
     s = run.s
     for _ in range(loot.OPEN_WAITS):
+        _guard(run)
         if s.cur.get("mode") == 1:
             return lines, True
         if s.cur.get("top_menu") == 1009 and skills.waiting_for_dialogue(s):
@@ -292,9 +312,10 @@ def _settle(run: Any) -> tuple[list[str], bool]:
             lines += [x for x in heard["lines"] if x not in lines]
             continue
         menu = loot._menu(s)
+        _guard(run, menu)
         if menu.get("kind") == "dialogue" and menu.get("options"):
             return lines, True
-        # A quest notice has one button. Two are a question for the player.
+        # Only a notice approved by DialogueOwner can reach this click.
         if menu and len(menu.get("options") or ()) == 1 and menu.get("kind") != "dialogue":
             run.pick(menu["options"][0]["i"])
             continue
@@ -359,8 +380,15 @@ def _winnable(session: Any, menu: dict[str, Any], ref: str | None,
     memory = _memory(session)
     if not any(o.get("label") == "Persuasion" for o in menu.get("options") or ()):
         return []
-    # Once persuasion has done what it can, only gold is left.
+    # Free rounds only. A historical offer in a legacy journal can still explain
+    # a blocked answer to the player, but is never a menu selection.
     last = ((getattr(memory, "contacts", None) or {}).get(ref) or {}).get("previous_persuasion") or {}
+    current = menu.get("persuasion") or session.cur.get("persuasion") or session.cur
+    if "free_round" in current or getattr(session, "dialogue_owner", None) is not None:
+        offer = current if "free_round" in current else last
+        if offer and not DialogueOwner.free_round(offer) and not liking.charm(session, ref):
+            return []
+        return held
     who = (dialogue_gates._speaker(menu, session.dialogue_gates) or "").casefold() if held else ""
     if held and last.get("free_round") is False and _standing(session, who)["score"] is not None and (
             not liking.charm(session, ref)):
@@ -401,12 +429,22 @@ def _stood_before(session: Any, ref: str | None, shown: str | None) -> str | Non
 def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     """Ask the speaker in an open conversation, or walk up to `ref`, ask and leave."""
     run = loot._Search(session)
+    try:
+        return _ask(session, ref, run)
+    except _DialogueInterrupted as stop:
+        result = stop.args[0]
+        return {"outcome": result.status.value, "cause": result.cause.value, "retry": result.retry.value,
+                "steps": run.steps, "frames": run.frames, "rules": RULES}
+
+
+def _ask(session: Any, ref: str | None, run: Any) -> dict[str, Any]:
+    _guard(run)
     heard: list[str] = []
     cut, session._asking = getattr(session, "_asking", None), None
     to_charm, session._charm_next = getattr(session, "_charm_next", None), None
     charmed: dict[str, Any] = {}
     if to_charm:  # nobody casts in the middle of a talk
-        session.__dict__.setdefault("_charmed", {})[to_charm] = loot._hours(session)
+        quest_memory(session).charmed[to_charm] = loot._hours(session)
         bye = next((o for o in loot._menu(session).get("options") or () if o.get("label") == "Goodbye"), None)
         if bye is not None:
             run.pick(bye["i"])
@@ -501,20 +539,22 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     before, asked, seen = _pending(session), [], set()
     outcome, choice = "done", []
     while len(asked) < MOST:
+        _guard(run)
         rows = topics(session, menu, ref, seen)
         if not rows:
             break
         label = " ".join(rows[0]["label"].split())
         seen.add(label.casefold())
-        session.__dict__.setdefault("_put_off", set()).discard((ref, label.casefold()))
+        quest_memory(session).put_off.discard((ref, label.casefold()))
         had = _pending(session)
         if run.pick(rows[0]["i"]) != "clicked":
             # The list may have moved, and its numbers with it: "Rumors" had become the barter button.
+            _guard(run)
             menu = loot._menu(session)
             if not _is_list(menu):
                 break
             continue
-        session.__dict__.setdefault("_asked_at", {})[ref, label.casefold()] = loot._hours(session)
+        quest_memory(session).asked_at[ref, label.casefold()] = loot._hours(session)
         reply, listed = _settle(run)
         news = sorted(_pending(session) - had)
         asked.append({"topic": label, "reply": " ".join(reply)[:400],
@@ -527,12 +567,13 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             outcome, choice = "choice", [o["label"] for o in menu.get("options") or ()]
             session._asking = ref  # see `on_with_it`
             break
-    session.__dict__.get("_ask_anew", set()).discard(ref)
+    quest_memory(session).ask_anew.discard(ref)
     trade: dict[str, Any] = {}
     held: list[dict[str, Any]] = []
     shy: list[dict[str, Any]] = []
     labels = [str(o.get("label")) for o in menu.get("options") or ()] if outcome == "done" else []
     if outcome == "done" and opened:
+        _guard(run)
         trade = _business(session, menu, ref)
         run.steps += trade.pop("steps", 0)
         run.frames += trade.pop("frames", 0)
@@ -541,11 +582,12 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             menu = loot._menu(session)
         held = _held_back(session, menu, ref, asked)
         shy = put_off(session, menu)
-        session.__dict__.setdefault("_put_off", set()).update(
+        quest_memory(session).put_off.update(
             (ref, what.casefold()) for row in (*shy, *held) if row in shy or "answer" in row
             for what in {row["topic"], _wanted(row)})
         bye = next((o for o in menu.get("options") or () if o.get("label") == "Goodbye"), None)
         if bye is not None and not held:
+            _guard(run)
             run.pick(bye["i"])
             _settle(run)
     news = sorted(_pending(session) - before)

@@ -280,7 +280,7 @@ def test_scenes_come_in_order_and_after_what_moves_the_quest():
     quest_spots._been(s)[two.ref] = 42
     assert quest_spots.waiting(s) == []
     s.quest_spots = {7: (one, real := Spot("0000000C", near, HILL, 90.0, 50, (("==", 40),)))}
-    del s.__dict__["quest_spots_seen"]
+    s.quest_memory.spots_seen.clear()
     assert quest_spots.waiting(s) == [("Anvil", real)]
 
 

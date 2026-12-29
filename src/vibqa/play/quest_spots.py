@@ -22,6 +22,7 @@ from typing import Any, NamedTuple
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play import quest_targets
+from vibqa.play.quests.memory import quest_memory
 
 CLOSE = 6000.0  # units from which on she is told of a spot
 KIND = "SPOT"  # of a row in a survey
@@ -367,6 +368,8 @@ def _stages(session: Any) -> dict[int, int]:
     """Where each quest stands: on the screen for the active one, in the last save for the rest."""
     from vibqa.play import quest_log
 
+    if getattr(getattr(session, "quest_updates", None), "quests", None) is not None:
+        return quest_log.stages_now(session)
     obs, out = getattr(session, "cur", None) or {}, quest_log.stages(getattr(session, "saved_journal", None))
     active = P.parse_hex_id(obs.get("active_quest"))
     if active is not None and isinstance(obs.get("active_quest_stage"), int):
@@ -377,15 +380,18 @@ def _stages(session: Any) -> dict[int, int]:
 def _been(session: Any) -> dict[str, int]:
     """Spots she has come to, with the stage that waited for it. Kept with the storage state."""
     state = getattr(session, "_stash", None)
-    home = state if isinstance(state, dict) else session.__dict__
-    return home.setdefault("quest_spots_seen", {})
+    if isinstance(state, dict):
+        return state.setdefault("quest_spots_seen", {})
+    return quest_memory(session).spots_seen
 
 
 def open_stages(session: Any) -> list[tuple[int, str, int]]:
     """(quest, its title, where it stands) for those that have begun and are not over."""
+    from vibqa.play import quest_log
+
     master = getattr(session, "quest_catalog", None)
     done = {str(t).casefold() for t in getattr(session, "completed_quests", None) or ()}
-    over, stages = getattr(getattr(session, "saved_journal", None), "done", ()), _stages(session)
+    over, stages = quest_log.over(session), _stages(session)
     return [(form, quest.title, stages[form])
             for form, quest in (master if isinstance(master, dict) else {}).items()
             if form in stages and form not in over and quest.title.casefold() not in done]

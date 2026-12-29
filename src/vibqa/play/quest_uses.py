@@ -18,6 +18,7 @@ from typing import Any, NamedTuple
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play import quest_spots
+from vibqa.play.quests.memory import quest_memory
 
 USED = {b"ACTI", b"CONT"}
 SAID = 4  # of them that `how` names
@@ -169,8 +170,9 @@ def _known(session: Any) -> Uses | None:
 def _been(session: Any) -> dict[str, Any]:
     """What she has used, with the stage it was to set. Kept with the storage state."""
     state = getattr(session, "_stash", None)
-    home = state if isinstance(state, dict) else session.__dict__
-    return home.setdefault("quest_things_used", {})
+    if isinstance(state, dict):
+        return state.setdefault("quest_things_used", {})
+    return quest_memory(session).things_used
 
 
 def _mark(use: Use) -> int:
