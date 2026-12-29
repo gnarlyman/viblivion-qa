@@ -1114,7 +1114,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-891](issues/AI-891/README.md)**~~ | AI Play / Gear | Done (PR #161): Veyra used six stones by themselves in batch1_neutral_108 | Urzara carries 6 and Elara 8 sigil stones, and no code knows how to use them. Wanted: one action that enchants worthwhile gear with them, and gear made that way stays known. | PR #161 |
 | **[AI-892](issues/AI-892/README.md)** | AI Play / Quest | Fixed (PR #161), live since batch1_neutral_108; not yet seen at work in a career | The notice and the plan said to enter the Great Gate at once. The decision model broke contact toward the town instead, Martin was slain, and the main quest was lost with Veyra alive. | PR #161 |
 | **[AI-893](issues/AI-893/README.md)** | AI Play / Gathering | Fixed (PR #161), live since batch1_knight_101; not yet seen at work in a career | The room stands in the open land, so gather went for plants behind its wall: 2,100 frames for nothing. A walk to a plant now gives up early, and what is behind the same wall is left alone. | PR #161 |
-| **[AI-894](issues/AI-894/README.md)** | AI Play / Fighting | Open | Indoors nothing keeps a fighter off a slope above lava, and the last dry place was one in mid-fall | batch1_neutral_105 t09383 |
+| **[AI-894](issues/AI-894/README.md)** | AI Play / Fighting | Fixed (PR #162): steep sides of rocks and falls into lava; not yet seen at work in a career | Indoors nothing keeps a fighter off a slope above lava, and the last dry place was one in mid-fall | batch1_neutral_105 t09383 · PR #162 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
