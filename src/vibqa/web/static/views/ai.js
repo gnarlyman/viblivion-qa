@@ -3,6 +3,7 @@
  *   #ai            watch the session watched last, or the first live one; without a live one, all sessions
  *   #ai?s=<id>     watch one session (ai_watch.js)
  *   #ai?all=1      all sessions: every live game side by side, and the finished ones
+ *   #ai?recordings=1  browse saved videos, optionally selecting one with &clip=<filename>
  *   #ai?start=1    start a run (ai_start.js)
  *
  * Slower metadata polls are conditional (ETag / 304), and one stream carries the vitals between them. Images are
@@ -10,7 +11,7 @@
 
 import { emptyState, esc, parseHash } from "../api.js";
 
-import { ACTIVE_URL, PURPOSES, RECENT_URL, ago, characterHtml, chipHtml, compassHtml, count, duration, getIfChanged, lastBodies, liveWords, money, pace, playingWords, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals } from "./ai_shared.js";
+import { ACTIVE_URL, PURPOSES, RECENT_URL, ago, characterHtml, chipHtml, compassHtml, count, duration, getIfChanged, lastBodies, liveWords, money, pace, playingWords, poll, sessionPages, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals } from "./ai_shared.js";
 import { liveView, prepareVideo } from "./ai_video.js";
 import { WATCHED_KEY, menuButton, renderWatch } from "./ai_watch.js";
 import { actionWords, didWords, outcomeWords, placeWords, plain, resultWords } from "./ai_words.js";
@@ -183,7 +184,7 @@ function headline(data) {
 
 async function renderAll(root, first) {
   root.innerHTML = `<div class="ai-all">
-    <header>${menuButton()}<h1 class="page-title">AI Sessions</h1><span class="ai-all-sub"></span><nav class="ai-pages"><a href="#ai">Live sessions</a><a aria-current="page" href="#ai?all=1">All sessions</a><a href="#ai?hall=1">Hall of Fame</a><a href="#ai?soak=1">Engine stability</a></nav><a class="btn btn-primary" href="#ai?start=1">Start run</a></header>
+    <header>${menuButton()}<h1 class="page-title">AI Sessions</h1><span class="ai-all-sub"></span>${sessionPages("all")}<a class="btn btn-primary" href="#ai?start=1">Start run</a></header>
     <section aria-label="Playing now"><div class="ai-grid"></div><div class="ai-none"></div></section>
     <section aria-label="Decision model"><h2>Decision model</h2><div class="ai-usage-box"></div></section>
     <section aria-label="Finished"><div class="ai-find"><h2>Finished</h2><input class="input" type="search" maxlength="96" placeholder="Find any session by name" aria-label="Find a session by name" autocomplete="off"><span class="ai-found muted" role="status"></span></div><div class="ai-recent"></div></section>
@@ -253,6 +254,10 @@ export async function renderAi(root) {
   if (params.get("soak")) {
     const { renderSoak } = await import("./ai_soak.js");
     return renderSoak(root, params);
+  }
+  if (params.get("recordings")) {
+    const { renderRecordings } = await import("./ai_recordings.js");
+    return renderRecordings(root, params);
   }
   if (params.get("hall")) {
     const { renderHall } = await import("./ai_hall.js");

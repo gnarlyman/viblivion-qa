@@ -116,6 +116,15 @@ export const count = (n) => Number(n || 0).toLocaleString();
 export const money = (usd) => (usd ? `$${usd < 0.1 ? usd.toFixed(3) : usd.toFixed(2)}` : "$0");
 export const pace = (c) => (c?.per_minute == null ? "" : `${c.per_minute < 10 ? c.per_minute : Math.round(c.per_minute)} a minute`);
 
+export function sessionPages(current) {
+  const pages = [["", "Live sessions"], ["all", "All sessions"], ["recordings", "Recordings"], ["hall", "Hall of Fame"], ["soak", "Engine stability"]];
+  return `<nav class="ai-pages" aria-label="AI sessions">${pages.map(([key, label]) =>
+    `<a href="#ai${key ? `?${key}=1` : ""}"${key === current ? ' aria-current="page"' : ""}>${label}</a>`
+  ).join("")}</nav>`;
+}
+
+export const recordingHref = name => `#ai?recordings=1&clip=${encodeURIComponent(name)}`;
+
 export const sessionHref = (sid) => `#ai?s=${encodeURIComponent(sid)}`;
 /** Which way of playing it is: with a character, `rt-play` looks like the other modes. */
 export const playingWords = (s) => (s.soak ? "60 Hz Live" : s.decision_mode === "rt-play" ? "Playing in rt-play" : "Playing");
