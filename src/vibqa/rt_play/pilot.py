@@ -153,7 +153,7 @@ DONE = frozenset({
     "opened", "sold", "bought", "deposited", "withdrawn", "completed", "found", "loaded", "mp_full",
     "hp_full", "nothing_to_heal", "already_on_path", "planned", "looted", "pulled", "searched", "complete",
     "lightened", "drunk", "level_earned", "travelled", "quiet", "repeated_line", "instruction_changed",
-    "surfaced", "not_underwater"})
+    "surfaced", "not_underwater", "seated"})
 # There is nothing of this to do. That settles a step, and once is enough: she checked her sound armor for
 # twenty seconds, again and again (AI-535).
 SETTLED = frozenset({
@@ -317,6 +317,7 @@ class RtPilot(SituationController):
         self._sought: str | None = None  # what she looked for last, in this plan
         self._were_open: list[Step] = []  # steps, when the plan that is being written was asked for
         self._last: list[Step] = []  # the steps under way then, when it is for what comes after them
+        self._asked_in: Any = None  # the cell she was in then
         self._in_a_talk = False  # and whether somebody was speaking to her then
         self._before: Any = None  # what `_news` said when her move began
         self._kept_from = ""  # the one she could not talk to for an enemy
@@ -1064,6 +1065,9 @@ class RtPilot(SituationController):
 
     def _hear(self, mobs: dict[str, Any]) -> None:
         last = mobs.get("last") or {}
+        sat = last.get("action") == "sit" and bool((last.get("result") or {}).get("speaker"))
+        if sat:  # and spoke with them from her seat (see `seats._talk`)
+            last = {**last, "action": "ask"}
         if last.get("action") == "ask":
             end = last.get("result") or {}
             self._kept_from = str(end.get("whom") or "").casefold() if (
@@ -1078,7 +1082,8 @@ class RtPilot(SituationController):
                 self._told[ref] = self._news(), self._clock()
         # `onward` may wait a little afterwards. That is not how her move ended.
         if self._doing is not None and (last.get("action") != "wait" or self._doing[1] == "wait"):
-            self._ends.append(ended(last.get("action") or self._doing[1], result := last.get("result") or {}))
+            result = last.get("result") or {}
+            self._ends.append("seated" if sat else ended(last.get("action") or self._doing[1], result))
             if last.get("action") == "loot" and not result.get("took") and (why := result.get("hint")):
                 self._words = str(why)[:SAID]
             if last.get("action") == "attack" and result.get("outcome") in ("other_killed", "no_hit") and (
@@ -1177,7 +1182,7 @@ class RtPilot(SituationController):
             step.state = "done"
             self.plan.went_on = turn
             follows = next(iter(self.plan.open), None) if self.plan else None
-            if self._spoke and kind in GOES and follows and follows.action["type"] == "ask" and (
+            if self._spoke and kind in {*GOES, "sit"} and follows and follows.action["type"] == "ask" and (
                     follows.action.get("ref") in (None, self._spoke)):
                 follows.state = "done"  # `onward` asked them on arrival
         elif end in CUT or kind == "heal" and end in BROKEN_OFF:
@@ -1239,6 +1244,7 @@ class RtPilot(SituationController):
         goal = str(s.goal["goal_text"])
         strategy, self._asked = self.plan.strategy if self.plan else "", (turn, why, self._journal())
         self._were_open = self.plan.open if self.plan else []
+        self._asked_in = s.cur.get("cell_id")
         self._in_a_talk = (seen.get("menu") or {}).get("kind") == "dialogue"
         recent = [_without_counts(row) for row in past]
         self.planning = Later(lambda: self.minds.planner.plan(goal, recent, strategy, about, turn))
@@ -1390,6 +1396,9 @@ class RtPilot(SituationController):
         if self._in_a_talk and not in_menu and plan.steps and plan.steps[0].action["type"] == "ask" and not (
                 plan.steps[0].action.keys() & {"ref", "query"}):
             plan.steps[0].state, behind = "done", 1  # "ask" on: that talk is over
+        elif not in_menu and plan.steps and self._was_the_way_out(plan.steps[0].action):
+            plan.steps[0].state, behind = "done", 1
+            left.append(f"{said(plan.steps[0].action)} -> done: she had already gone through it")
         for n, x in enumerate(plan.steps[behind:], behind):
             if (key := _same_step(x)) in did and (n == behind or key == flown):
                 did.remove(key)
@@ -1409,6 +1418,19 @@ class RtPilot(SituationController):
                                     f"{x.action['query']}")
                 behind = n + 1
         return left
+
+    def _was_the_way_out(self, action: dict[str, Any]) -> bool:
+        """The step is a door that she has come through since the plan was asked for. batch1_neutral_117 went
+        out for herbs meanwhile. "Leave by the Door to The Heartlands" then took her back in, and out again
+        (AI-906)."""
+        s, here = self.session, self.session.cur.get("cell_id")
+        world = getattr(s, "world", None)
+        if action["type"] not in {*GOES, "go_to"} or not self._asked_in or not here or not hasattr(
+                world, "doors_between"):
+            return False
+        want = " ".join(str(action.get("query") or "").casefold().split())
+        return any(action.get("ref") == ref or want and want == str(s.name_of(ref, None) or "").casefold()
+                   for ref in world.doors_between(self._asked_in, here))
 
     def _trade_first(self, plan: Plan, seen: dict[str, Any]) -> None:
         """The business of the shop she stands in comes before a step that leads out of it. rt_life_50 had

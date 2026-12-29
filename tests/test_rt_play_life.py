@@ -582,6 +582,25 @@ def test_a_walk_that_got_stuck_after_he_was_found_is_a_failed_step(flying):
     assert p.plan.steps[0].state == "open" and p.plan.steps[0].tries == 1 and "stuck" in p._wish
 
 
+@pytest.mark.parametrize("step,now,state", [
+    ({"type": "travel", "query": "Door to The Heartlands"}, "00006622", "done"),
+    ({"type": "go_to", "ref": "00078C6C"}, "00006622", "done"),
+    ({"type": "travel", "query": "Door to The Heartlands"}, "00019A52", "open"),  # still inside
+    ({"type": "travel", "query": "Jensine"}, "00006622", "open"),
+])
+def test_a_door_she_has_come_through_meanwhile_is_no_step_any_more(flying, step, now, state):
+    """batch1_neutral_117 left The Fringe for herbs while the plan to leave it was written. She went back in,
+    and out again (AI-906)."""
+    s, p = flying(_Mind())
+    s.world = SimpleNamespace(doors_between=lambda a, b: ["00078C6C"] if (a, b) == ("00019A52", "00006622")
+                              else [])
+    s.name_of = lambda ref, base: "Door to The Heartlands"
+    p._asked_in, s.cur = "00019A52", {**s.cur, "cell_id": now}
+    plan = pilot.Plan("Leave.", [pilot.Step(step, ""), _travel("Thoronir")], journal=p._journal())
+    behind = p._catch_up(plan)
+    assert [x.state for x in plan.steps] == [state, "open"] and bool(behind) is (state == "done")
+
+
 def test_a_step_waits_at_its_place(flying):
     """She looted "the body in the well" in the shop (AI-533)."""
     s, p = flying(_Mind())
@@ -1145,6 +1164,22 @@ def test_a_step_with_one_of_two_namesakes_is_not_done_with_the_other(flying):
         p._hear({"last": {"action": "ask", "result": {"outcome": "done", "speaker": {"ref": ref}}}})
         p._judge()
         assert ask.state == state
+
+
+@pytest.mark.parametrize("result", [
+    {"outcome": "seated"},
+    {"outcome": "choice", "speaker": {"ref": "000133D4", "name": "Haskill"}, "greeting": ["Yes?"]},
+])
+def test_she_has_sat_down_once_she_sits(flying, result):
+    """It counted as a try that failed, and batch1_neutral_117 took three chairs in a row (AI-905)."""
+    s, p = flying(_Mind())
+    sit = pilot.Step({"type": "sit", "ref": "000133D4"}, "He offers a seat.")
+    p.plan = pilot.Plan("Hear Haskill.", [sit, _travel("Adrienne")], journal=p._journal())
+    p._doing = ("sit 000133D4", "sit", sit)
+    p._hear({"last": {"action": "sit", "result": result}})
+    p._judge()
+    assert sit.state == "done" and "a step failed" not in (p._wish or "")
+    assert bool(p._talk) is ("speaker" in result)
 
 
 def test_whoever_is_somewhere_else_has_a_name_by_the_reference_alone():

@@ -1125,7 +1125,7 @@ def _gathering_grounds(session: Any, ingredients: dict, term: str, slots: int, *
     """Where in the world the plants for this effect grow thickest (AI-274), or those of `only`, or for the
     ingredients `among`. With a batch of one ingredient in her pack any other will do: life_01_016 carried 22
     Cairn Bolete Caps."""
-    from vibqa.play import preparation  # it imports this module
+    from vibqa.play import preparation, world_map  # they import this module
 
     world, cur = getattr(session, "world", None), session.cur or {}
     if not hasattr(world, "plant_grounds") or not cur.get("cell_id") or not cur.get("pos"):
@@ -1140,7 +1140,7 @@ def _gathering_grounds(session: Any, ingredients: dict, term: str, slots: int, *
     return world.plant_grounds(
         wanted, cur["cell_id"], cur["pos"], kinds=1 if only or among or held else 2, skip=skip,
         picked={P.fmt_id(P.parse_hex_id(ref)) for ref in getattr(session, "gathered_plants", None) or ()},
-        stops=getattr(session, "map_stops", None) or ())
+        stops=world_map.stops_here(session) or ())
 
 
 # About six exterior cells. Farther plants are a journey, not a free errand.

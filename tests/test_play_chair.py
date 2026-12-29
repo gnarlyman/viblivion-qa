@@ -122,6 +122,35 @@ def test_she_takes_the_free_seat_nearest_to_whoever_asked(monkeypatch):
     assert seats.sit(s)["steps"] == 0  # she sits already
 
 
+HASKILL = "000133D4"
+
+
+@pytest.mark.parametrize("says,at,asked", [
+    ((), [130, 100, 0], True),  # batch1_neutral_117: he waits to be spoken to
+    (("Good. Now listen.",), [130, 100, 0], False),  # Baurus goes on by himself
+    ((), [130, 900, 0], False),  # the sponsor has yet to come: a walk to them would get her up
+])
+def test_who_offered_the_seat_is_spoken_to_from_it(monkeypatch, says, at, asked):
+    s, _ = _bar(monkeypatch, near=[(HASKILL, at)])
+    s.heard, talks = [], []
+
+    def listen(session, silence):
+        session.heard.extend(says)
+        return {"outcome": "quiet", "steps": 3, "frames": 300}
+
+    def ask(session, ref):
+        talks.append((ref, skills.seated(session.cur)))
+        return {"outcome": "choice", "steps": 2, "frames": 40, "speaker": {"ref": ref, "name": "Haskill"}}
+
+    monkeypatch.setattr(skills, "listen", listen)
+    monkeypatch.setattr(seats.talk, "ask", ask)
+    for _ in range(2):  # sitting down, and when she sits already
+        out = seats.sit(s, HASKILL)
+        assert out["outcome"] == ("choice" if asked else "seated") and skills.seated(s.cur)
+        assert (out.get("speaker") or {}).get("ref") == (HASKILL if asked else None)
+    assert talks == ([(HASKILL, True)] * 2 if asked else [])
+
+
 def test_a_seat_that_cannot_be_used_is_followed_by_the_next(monkeypatch):
     s, tried = _bar(monkeypatch, works=("00000B02",))
     assert seats.sit(s)["outcome"] == "seated" and tried == ["00000B03", "00000B04", "00000B02"]

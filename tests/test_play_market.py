@@ -1,10 +1,11 @@
 """AI-364: what will never be used is sold in one action; what is worn or needed never is."""
 
+import struct
 from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import apparel, loot, market, preparation, skills, world
+from vibqa.play import apparel, lands, loot, market, preparation, skills, world, world_map
 
 NAMES = {"0000000F": "Gold", "0000000C": "Repair Hammer", "00000001": "Iron Arrow", "00000002": "Fur Boots",
          "00000003": "Steel Boots", "00000004": "Iron Mace", "00000005": "Club", "00000006": "Shirt",
@@ -259,6 +260,45 @@ def test_every_stack_of_one_name_is_sold(monkeypatch):
     monkeypatch.setattr(skills, "menu_select", menu_select)
     out = market.sell(s)
     assert not stacks and out["gold_gained"] == 28 + 35 + 40 + 15 + 2 and "not_bought_here" not in out
+
+
+
+def test_the_stops_of_another_land_do_not_count(monkeypatch):
+    """In The Fringe the map has one stop, the door home. batch1_neutral_117 came out of it and set out on
+    foot for the Imperial City, 120,000 units away (AI-906)."""
+    ways = {"Door to Cyrodiil": 120969.0, "Imperial City Market District": 2417.0}
+    world = SimpleNamespace(
+        worldspace=lambda cell: {"1": "0000003C", "2": "0002C108", "3": "00011F7B"}.get(cell),
+        walks_to=lambda here, pos, place, spot, stops: (120896.0, {n: ways[n] for n in stops}))
+    s = SimpleNamespace(world=world, lands={"0002C108": "0000003C", "00011F7B": "00009F18"},
+                        cur={"cell_id": "1", "pos": [0, 0, 0]}, map_stops=["Door to Cyrodiil"])
+    shop = {"cell": "9", "pos": [1, 1, 0]}
+    s.map_stops_of = "00009F18"
+    assert world_map.stops_here(s) is None and world_map.spares(s, shop, 12000.0)  # so she looks again
+    s.map_stops_of = "0000003C"
+    assert not world_map.spares(s, shop, 12000.0)  # looked at here, and nothing is nearer
+    s.map_stops = list(ways)
+    for cell in ("1", "2", "4"):  # a walled city shares the map, and a house is in no land
+        s.cur["cell_id"] = cell
+        assert world_map.stops_here(s) == list(ways)
+    s.cur["cell_id"] = "3"
+    assert world_map.stops_here(s) is None
+
+
+def test_the_land_whose_map_a_place_uses_comes_from_its_record(tmp_path):
+    def rec(kind, ref, *subs):
+        body = b"".join(tag + struct.pack("<H", len(d)) + d for tag, d in subs)
+        return kind + struct.pack("<IIII", len(body), 0, ref, 0) + body
+
+    def group(label, body):
+        return b"GRUP" + struct.pack("<I", 20 + len(body)) + label + struct.pack("<II", 0, 0) + body
+
+    esm = tmp_path / "Oblivion.esm"
+    esm.write_bytes(
+        rec(b"TES4", 0) + group(b"CELL", b"x" * 7) + group(
+            b"WRLD", rec(b"WRLD", 0x3C, (b"EDID", b"Tamriel\0")) + group(b"\x3c\0\0\0", b"y" * 31)
+            + rec(b"WRLD", 0x3633E, (b"EDID", b"ChorrolWorld\0"), (b"WNAM", struct.pack("<I", 0x3C)))))
+    assert lands.load(esm) == {"0003633E": "0000003C"}
 
 
 def test_a_far_place_is_reached_on_the_map(monkeypatch):

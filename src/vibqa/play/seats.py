@@ -8,13 +8,15 @@ import math
 from typing import Any
 
 from vibqa.play import protocol as P
-from vibqa.play import skills, vision
+from vibqa.play import skills, talk, vision
 
 SEAT_RANGE = 1200.0
 SEAT_TAKEN = 50.0  # somebody this near its middle is on it
 SEAT_FLOOR = 90.0
 SEATS_TRIED = 3
 SETTLE_STEPS = 12  # half seconds until the game has her seated
+AT_THE_TABLE = 220.0  # as far as someone hears her from her chair: Haskill sits 169 units away
+THEIR_TURN_S = 6.0  # so long whoever asked her to sit may take to begin
 NEXT_SEAT = ("arrived_no_target", "stuck", "same_blocked_route", "no_safe_route", "wrong_floor")
 
 
@@ -40,9 +42,27 @@ def free(session: Any, ref: str | None = None) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda s: math.dist(s["pos"], whom))
 
 
+def _talk(session: Any, ref: str | None, sat: dict[str, Any]) -> dict[str, Any]:
+    """She sits because `ref` wants it, so hear them, and speak to them if they say nothing. Haskill offers a
+    seat and then waits to be asked. In four sessions she only listened from the chair, got up and began
+    again. Asking from the chair opened his talk both times it was tried (AI-905)."""
+    if not any(r["ref"] == ref and r["type"] in ("NPC_", "CREA") and not r["dead"]
+               and r["dist"] <= AT_THE_TABLE for r in P.nearby_raw(session.cur)):
+        return sat
+    known = len(session.heard)
+    out = skills.listen(session, THEIR_TURN_S)
+    sat = {**sat, "steps": sat["steps"] + out["steps"], "frames": sat["frames"] + out["frames"]}
+    if out["outcome"] != "quiet" or len(session.heard) > known or not skills.seated(session.cur):
+        return sat
+    out = talk.ask(session, ref)
+    return {**out, "seat": sat.get("seat"), "steps": sat["steps"] + out["steps"],
+            "frames": sat["frames"] + out["frames"]}
+
+
 def sit(session: Any, ref: str | None = None) -> dict[str, Any]:
     if skills.seated(session.cur):
-        return {"outcome": "seated", "steps": 0, "frames": 0, "hint": "You are sitting already."}
+        return _talk(session, ref, {
+            "outcome": "seated", "steps": 0, "frames": 0, "hint": "You are sitting already."})
     steps = frames = 0
     rows = free(session, ref)
     if not rows:
@@ -65,8 +85,9 @@ def sit(session: Any, ref: str | None = None) -> dict[str, Any]:
         if obs.get("mode") != 1:
             return {"outcome": "menu_opened", "steps": steps, "frames": frames}
         if skills.seated(obs):
-            return {"outcome": "seated", "steps": steps, "frames": frames, "seat": seat["name"],
-                    "hint": "You sit. Use listen until they have done or said it. "
-                            "Anything done on foot gets you up."}
+            return _talk(session, ref, {
+                "outcome": "seated", "steps": steps, "frames": frames, "seat": seat["name"],
+                "hint": "You sit. Use listen until they have done or said it. If nothing comes, ask them "
+                        "from your seat. Anything done on foot gets you up."})
     return {"outcome": "no_free_seat", "steps": steps, "frames": frames,
             "hint": f"Tried {min(len(rows), SEATS_TRIED)} seats and could not use one."}

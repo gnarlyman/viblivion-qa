@@ -820,6 +820,15 @@ class World:
         other = self._by_ref.get(door.link) if door else None
         return fmt_id(other.cell) if other else None
 
+    def doors_between(self, before: str, after: str) -> list[str]:
+        """The doors that lead from the one house or land straight into the other."""
+        a, b = parse_hex_id(before), parse_hex_id(after)
+        if a not in self._cells or b not in self._cells or self._space(a) == self._space(b):
+            return []
+        return [fmt_id(d.ref) for d in self._by_ref.values()
+                if d.link and d.cell in self._cells and self._space(d.cell) == self._space(a)
+                and (other := self._by_ref.get(d.link)) and self._space(other.cell) == self._space(b)]
+
     def entered_by(self, before: str, cell_id: str, pos: list[float]) -> str | None:
         """The door of this cell she has just come through from the cell before: the one she stands at."""
         doors = [d for d in self._by_ref.values() if d.cell == parse_hex_id(cell_id) and (

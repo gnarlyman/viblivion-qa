@@ -6,7 +6,7 @@ import math
 from collections import Counter
 from typing import Any
 
-from vibqa.play import foes, protocol, skills, v3
+from vibqa.play import foes, lands, protocol, skills, v3
 
 _PAGE = 10
 _OPEN = {"outcome": "open_world_map", "hint": "Press map and select the World map tab."}
@@ -212,9 +212,17 @@ def _near(session: Any, hit: dict[str, Any], stops: list[str], saves: float) -> 
     return sorted((n for n in left if here - left[n] >= saves), key=left.get)
 
 
+def stops_here(session: Any) -> list[str] | None:
+    """The visited places on the map as she last saw it. None if she has not looked, or only in another land.
+    batch1_neutral_117 looked in The Fringe, where the one stop is the door home. Back in Cyrodiil no stop
+    of that list spared her anything, so she set out on foot for the Imperial City, 120,000 units (AI-906)."""
+    of, here = getattr(session, "map_stops_of", None), lands.of(session)
+    return None if of and here and of != here else getattr(session, "map_stops", None)
+
+
 def spares(session: Any, hit: dict[str, Any], saves: float) -> bool:
     """Whether a look at the map can pay for this walk. The stops of the last look decide, if any."""
-    stops = getattr(session, "map_stops", None)
+    stops = stops_here(session)
     if stops is None:
         return saves <= _walks(session, hit, [])[0] < math.inf  # behind a gate to Oblivion no stop is near
     return bool(_near(session, hit, stops, saves))
@@ -294,6 +302,7 @@ def travel(session: Any, query: str, to: dict[str, Any] | None = None, saves: fl
         return leave("map_unavailable")
     counts = Counter(n.casefold() for n, _ in state[1])
     session.map_stops = [n for n, t in state[1] if _access(t) == "fast_travel" and counts[n.casefold()] == 1]
+    session.map_stops_of = lands.of(session)
     names = _near(session, to, session.map_stops, saves) if to else _names(state[1], query)
     if to and not names:
         return leave("no_stop_nearer")

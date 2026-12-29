@@ -91,6 +91,7 @@ from vibqa.play import (
     immunity,
     journal,
     keeper,
+    lands,
     lava,
     ledges,
     levers,
@@ -1612,6 +1613,7 @@ class PlaySession:
                     if self.new_game:
                         self.world = world.load(esm, sessions_root(self.cfg) / "_cache")
                         self.world.evil = affiliations.evil(esm)
+                        self.lands = lands.load(esm)
                         self.world.ranks = lambda: (self.saved_stats or {}).get("faction_ranks") or {}
                         if risk := falls.apply_retry(self, sessions_root(self.cfg)):
                             self.manifest["prior_fall"] = risk
