@@ -237,6 +237,38 @@ SLEEP_SYMBOLS: dict[str, tuple[str, ...]] = {
     "vt_vk_device": ("rhi::vk::VulkanDevice::`vftable'",),
 }
 
+# Optional read-only runtime ground-truth fields for inventory stacks, physics, locks, teleports, and quests.
+GROUND_TRUTH_OFFSET_SPECS: tuple[tuple[str, str, str], ...] = (
+    ("gt_edl_phead", "ExtraDataList", "^BaseExtraList.pHead"),
+    ("gt_ex_count", "ExtraCount", "iCount"),
+    ("gt_ex_health", "ExtraHealth", "fHealth"),
+    ("gt_ex_charge", "ExtraCharge", "fCharge"),
+    ("gt_ex_soul", "ExtraSoul", "cSoul"),
+    ("gt_ex_poison", "ExtraPoison", "pPoison"),
+    ("gt_ex_lock", "ExtraLock", "pLock"),
+    ("gt_lock_base_level", "REFR_LOCK", "cBaseLevel"),
+    ("gt_lock_key", "REFR_LOCK", "pKey"),
+    ("gt_lock_flags", "REFR_LOCK", "cFlags"),
+    ("gt_ex_teleport", "ExtraTeleport", "pTeleportData"),
+    ("gt_tp_linked_door", "DoorTeleportData", "pLinkedDoor"),
+    ("gt_tp_pos", "DoorTeleportData", "position"),
+    ("gt_proc_char_ctrl", "MiddleHighProcess", "spCharController.m_pObject"),
+    ("gt_cc_ctx_state", "bhkCharacterController", "^hkCharacterContext.m_currentState"),
+    ("gt_cc_surf_state", "bhkCharacterController", "^hkSurfaceInfo.m_supportedState"),
+    ("gt_cc_surf_norm", "bhkCharacterController", "^hkSurfaceInfo.m_surfaceNormal"),
+    ("gt_cc_fall_time", "bhkCharacterController", "fFallTime"),
+    ("gt_dh_quests", "TESDataHandler", "listQuests"),
+    ("gt_quest_flags", "TESQuest", "data.ucFlags"),
+    ("gt_quest_stages", "TESQuest", "m_listStages"),
+    ("gt_qstage_idx", "TESQuestStage", "m_Data.ucIndex"),
+    ("gt_qstage_done", "TESQuestStage", "m_Data.bIsDone"),
+)
+GROUND_TRUTH_SYMBOLS: dict[str, tuple[str, ...]] = {
+    "gt_data_handler": ("pDataHandler", "TESDataHandler::pDataHandler"),
+    "gt_lock_get_level_fn": ("REFR_LOCK::GetLevel",),
+    "gt_lock_is_locked_fn": ("REFR_LOCK::IsLocked",),
+}
+
 
 class SymbolCheckError(RuntimeError):
     """Preflight refused to start; `reason` is a short machine-readable tag."""
@@ -706,12 +738,16 @@ def check_symbols(exe_path: Path, *, pdb_path: Path | None = None, senses: int =
                 *PERSUASION_OFFSET_SPECS,
                 ("off_im_reticle", "InterfaceManager", "pTargetReticle"),
                 *SLEEP_OFFSET_SPECS,
+                *GROUND_TRUTH_OFFSET_SPECS,
             )
             if senses >= 3 else ()
         )
         extra_off = resolve_member_offsets(pdb_p, off_specs + optional_off)
         missing_off = [k for k, _, _ in off_specs if k not in extra_off]
-        optional_symbols = {**POSSESSIONS_SYMBOLS, **SLEEP_SYMBOLS} if senses >= 3 else {}
+        optional_symbols = (
+            {**POSSESSIONS_SYMBOLS, **SLEEP_SYMBOLS, **GROUND_TRUTH_SYMBOLS}
+            if senses >= 3 else {}
+        )
         extra_rva = resolve_symbol_rvas(pdb_p, {**sym_specs, **optional_symbols, **VITALS_SYMBOLS})
         missing_rva = [k for k in sym_specs if k not in extra_rva]
         if missing_off or missing_rva:
