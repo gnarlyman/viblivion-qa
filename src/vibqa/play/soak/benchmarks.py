@@ -175,3 +175,277 @@ def combat_gate(attacks: Iterable[Attack], predict: Callable[[dict, str], Predic
         monotonic=monotonic,
         invalid=invalid,
     )
+
+
+def legacy_prediction(before, ref):
+    """Rehydrate rounded pre-action beliefs with the same priors as the frozen replay gate."""
+    from dataclasses import asdict, fields
+
+    from vibqa.play.replay_gate import situation
+    from vibqa.play.situation_v1 import belief, dynamics
+
+    registry = dynamics.PriorRegistry()
+    hostiles = [
+        dict(foe, prior=asdict(registry.lookup(None, foe["threat"]["archetype"])))
+        for foe in before["hostiles"]
+    ]
+    player = {
+        f.name: before["player"][f.name] for f in fields(belief.PlayerState) if f.name in before["player"]
+    }
+    state = situation(dict(before, player=player, hostiles=hostiles, cover=[]))
+    f = dynamics.predict_exchange(state, player_base_dps=14.0)
+    return Prediction(f.ttk_p50_s, f.p_win_before_reserve)
+
+
+def legacy_combat(records):
+    """Count exclusions explicitly. A missing forecast is never a recorded loss."""
+    from collections import Counter
+
+    excluded = Counter()
+    attacks = []
+    recorded = []
+    for case in records:
+        before = case.get("belief")
+        if not case.get("ref") or not case.get("outcome"):
+            excluded["missing_target_or_outcome"] += 1
+            continue
+        if not before or not before.get("player"):
+            excluded["missing_belief"] += 1
+            continue
+        if not any(
+            h.get("hostile") and h.get("visible") and not h.get("dead") for h in before.get("hostiles") or ()
+        ):
+            excluded["no_live_hostiles"] += 1
+            continue
+        killed = case["outcome"] == "killed"
+        frames = case.get("frames")
+        seconds = frames / SHIM_FPS if killed and _finite(frames) and frames > 0 else None
+        attacks.append(Attack(before, case["ref"], killed, seconds))
+        f = case.get("forecast") or {}
+        if f.get("ttk_p50_s") and "p_win_before_reserve" in f:
+            recorded.append(Attack(f, case["ref"], killed, seconds))
+    scores = combat_gate(attacks, legacy_prediction)
+    historical = combat_gate(recorded, lambda f, ref: Prediction(f["ttk_p50_s"], f["p_win_before_reserve"]))
+    return dict(
+        scores,
+        player_dps=14,
+        total_attacks=len(attacks) + sum(excluded.values()),
+        excluded=dict(excluded),
+        recorded_forecasts=historical,
+        method=(
+            "Replay dynamics.predict_exchange from rounded pre-action beliefs with archetype priors. "
+            "Only timed kills can score a hit. All scored attacks count toward the 50% target. "
+            "Win-rate buckets use p < 0.2, 0.2 through 0.8, and p > 0.8."
+        ),
+    )
+
+
+def _catalog(esm, cache):
+    from vibqa.play import apparel, commerce, esm_names, staffs
+
+    names = esm_names.load_index(esm, cache).names
+    return dict(
+        apparel=apparel.load(esm),
+        weights=commerce.weights(esm),
+        quest_names=commerce.quest_names(esm),
+        staffs=staffs.load(esm),
+        name_of=lambda ref, fid: names.get(fid),
+    )
+
+
+def legacy_roles(observation, catalog):
+    """Run the two form-based selectors on an isolated view. Never execute their actions."""
+    from types import SimpleNamespace
+
+    from vibqa.play import market, shed
+
+    proxy = SimpleNamespace(
+        **catalog, cur={"possessions": observation["pack"]}, saved_stats=observation.get("stats")
+    )
+    drop = {row[-1] for row in shed.spare(proxy, proxy.cur)}
+    return drop, market.kept(proxy)
+
+
+def legacy_inventory(sessions, catalog):
+    from collections import Counter
+
+    counts = Counter()
+    conflicts = Counter()
+    examples = []
+    for data in sessions:
+        counts["nodes"] += data["nodes"]
+        for obs in data["inventories"]:
+            counts["node_observations" if obs.get("node") else "session_observations"] += 1
+            if obs["pack"].get("items_complete") is not True:
+                counts["incomplete"] += 1
+                continue
+            drop, keep = legacy_roles(obs, catalog)
+            overlap = drop & keep
+            counts["observations"] += 1
+            counts["drop_candidates"] += len(drop)
+            counts["kept"] += len(keep)
+            conflicts.update(overlap)
+            if overlap:
+                counts["conflicting_observations"] += 1
+                if len(examples) < 8:
+                    examples.append(dict(session=data["session"], turn=obs["turn"], forms=sorted(overlap)))
+    return dict(
+        passed=counts["observations"] > 0 and not conflicts,
+        saved_nodes=counts["nodes"],
+        missing_node_observations=counts["nodes"] - counts["node_observations"],
+        session_observations=counts["session_observations"],
+        node_observations=counts["node_observations"],
+        incomplete=counts["incomplete"],
+        observations=counts["observations"],
+        kept=counts["kept"],
+        drop_candidates=counts["drop_candidates"],
+        conflicting_observations=counts["conflicting_observations"],
+        keep_drop_conflicts=sum(conflicts.values()),
+        distinct_conflicting_forms=len(conflicts),
+        examples=examples,
+        method=(
+            "Compare shed.spare and market.kept once per form per complete pack at saved nodes and "
+            "the first complete observation per session, excluding duplicate turns. Use master gear "
+            "and available checkpoint skills. Live errands and dynamic gear history are unavailable. "
+            "Overlap describes conflicting recommendations, not actions taken."
+        ),
+    )
+
+
+def _version(esm):
+    """Invalidate cached scores if a selector, the forecast, or the master changes."""
+    import hashlib
+
+    play = Path(__file__).resolve().parents[1]
+    sha = hashlib.sha256()
+    for module in (
+        "soak/benchmarks",
+        "soak/corpus",
+        "replay_gate",
+        "situation_v1/dynamics",
+        "situation_v1/belief",
+        "market",
+        "shed",
+        "staffs",
+        "errands",
+        "kit",
+        "apparel",
+        "made_gear",
+        "recharge",
+        "protocol",
+        "loot",
+        "commerce",
+        "esm_names",
+    ):
+        sha.update((play / (module + ".py")).read_bytes().replace(b"\r\n", b"\n"))
+    if esm.is_file():
+        stat = esm.stat()
+        sha.update(str((esm.name, stat.st_size, stat.st_mtime_ns)).encode())
+    return sha.hexdigest()
+
+
+def baseline(root: Path, esm: Path, suite="all", recent=None):
+    """Return a reproducible scorecard. A failing legacy score is a measurement, not a CLI error."""
+    import hashlib
+
+    from . import corpus
+
+    if recent is not None and recent < 1:
+        raise ValueError("--recent must be positive")
+    entries = list(corpus.sources(root, recent))
+    if not entries:
+        raise ValueError("no completed sessions with recorded turns")
+    digest = hashlib.sha256()
+    for _, sid, key, _ in entries:
+        digest.update(sid.encode())
+        digest.update(key.encode())
+    identity = digest.hexdigest()
+    version = _version(esm)
+    cache = root / "_cache" / corpus.CACHE
+    report = dict(
+        schema="play-baseline/1",
+        selection="Completed sessions with turn journals, newest result.json modification time first.",
+        sources_sha256=identity,
+        scorer_sha256=version,
+        sessions=len(entries),
+        recent=recent,
+        newest=entries[0][1],
+        oldest=entries[-1][1],
+    )
+    selected = ("combat", "inventory") if suite == "all" else (suite,)
+    missing = []
+    for name in selected:
+        path = cache / f"{name}-{recent or 'all'}.json"
+        if path.is_file():
+            try:
+                result = json.loads(path.read_bytes())
+                if result["sources_sha256"] == identity and result["scorer_sha256"] == version:
+                    report[name] = result[name]
+                    continue
+            except (KeyError, ValueError, TypeError):
+                pass
+        missing.append((name, path))
+    if not missing:
+        return report, True
+
+    corpus.populate(entries)
+
+    def sessions():
+        for source in entries:
+            data = corpus.read(source)
+            if data is None:
+                raise ValueError(f"Missing or stale corpus entry for {source[1]}")
+            yield data
+
+    for name, path in missing:
+        if name == "combat":
+            report[name] = legacy_combat(a for data in sessions() for a in data["attacks"])
+        else:
+            report[name] = legacy_inventory(sessions(), _catalog(esm, root / "_cache"))
+        summary = {"sources_sha256": identity, "scorer_sha256": version, name: report[name]}
+        corpus.atomic(path, json.dumps(summary, allow_nan=False).encode())
+    return report, False
+
+
+def main(cfg, args):
+    import lzma
+    import sys
+    import time
+
+    from vibqa.play.session import sessions_root
+
+    from . import corpus
+
+    start = time.perf_counter()
+    root = sessions_root(cfg)
+    try:
+        path = args.json_out
+        if path and (
+            path.resolve().is_relative_to(root.resolve())
+            or (path.exists() and path.suffix.lower() != ".json")
+        ):
+            raise ValueError("Choose a new report or JSON file outside the session archive")
+        report, cached = baseline(root, cfg.game_dir / "Data" / "Oblivion.esm", args.suite, args.recent)
+        if path:
+            corpus.atomic(path, (json.dumps(report, indent=2, allow_nan=False) + "\n").encode())
+    except (OSError, ValueError, EOFError, lzma.LZMAError) as exc:
+        print(f"Cannot benchmark recordings: {exc}", file=sys.stderr)
+        return 1
+    if "inventory" in report:
+        inv = report["inventory"]
+        print(
+            f"Inventory: {inv['keep_drop_conflicts']} keep/drop conflicts across "
+            f"{inv['conflicting_observations']}/{inv['observations']} complete observations"
+        )
+    if "combat" in report:
+        combat = report["combat"]
+        rates = ", ".join("-" if r is None else f"{r:.1%}" for r in combat["win_rates"])
+        print(
+            f"Combat: {combat['within_factor']}/{combat['attacks']} within 1.5x TTK, "
+            f"low/mid/high win rates {rates}, monotonic={combat['monotonic']}"
+        )
+    print(
+        f"{report['sessions']} sessions, {'cached' if cached else 'computed'}, "
+        f"{time.perf_counter() - start:.3f}s"
+    )
+    return 0
