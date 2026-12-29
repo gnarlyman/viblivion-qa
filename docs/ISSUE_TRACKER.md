@@ -27,7 +27,7 @@
 
 ---
 
-## Open Game Issues (73)
+## Open Game Issues (74)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -120,6 +120,7 @@
 | ~~**[G-209](issues/G-209/README.md)**~~ | Game Issue (`viblivion`) / Shutdown, audio | Fixed in fork PRs #93 & #111 (stack:threading-render); certified in Build #399 (qa-live-rc5) | OpenAL aborts on quit (`0x40000015`, `OpenAL32.dll+0x27714b`): one of its threads was still waiting when the library was cleaned up. | AI session `lion_lab_new3` · gnarlyman/viblivion#93, Build #395, V#15433 · gnarlyman/viblivion#111, Build #399, V#15444, V#15445 |
 | **[G-210](issues/G-210/README.md)** | Game / Exit teardown | Fixed in fork PR #112 (soaking in qa-live-rc6 Build #404) | Build 399, once: NiGeometry destructor enters a deleted critical section at CRT exit, because TESPathGridPoint::iGridPointCount was 1 and the static marker shapes were never released | ticket #14; related G-154, fork PR #40 · gnarlyman/viblivion#112,qa-live-rc6#404 |
 | **[G-211](issues/G-211/README.md)** | Game Issue (viblivion) / Rendering & ImageSpace MSAA | Fixed in fork PR #113 (soaking in qa-live-rc6 Build #404; upstream-ready for new-coke/viblivion#177) | Night-Eye and scaled-scene image-space passes lose anti-aliasing (#177) | https://github.com/new-coke/viblivion/issues/177 · gnarlyman/viblivion#113,qa-live-rc6#404 |
+| **[G-212](issues/G-212/README.md)** | Game / Rendering / Shader | Open, seen once on Build #404 | Access violation in Lighting30Shader::SetupTransformations (Lighting30Shader.cpp:1315): pLighting is null and its flags are read. In a fight with a Storm Atronach. | batch1_knight_106; Oblivion64.exe+0x6cfb6c; Build #404 |
 
 ---
 
