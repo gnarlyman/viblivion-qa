@@ -24,7 +24,6 @@ from typing import Any
 
 import numpy as np
 
-from vibqa.play import protocol as P
 from vibqa.play.esm_names import _GRP, _REC, _record_data, _subrecords, grid_of
 
 ON = os.environ.get("VIBQA_GROUND", "1") == "1"
@@ -332,52 +331,3 @@ def _corners(x: float, y: float, reach: int) -> list[tuple[int, int]]:
     i, j = math.floor(x / STEP), math.floor(y / STEP)
     return [(a, b) for a in range(i - reach + 1, i + reach + 1) for b in range(j - reach + 1, j + reach + 1)]
 
-
-def _leaves(land: Ground, space: int, points: list[list[float]]) -> list[tuple[list[float], float]]:
-    """The points of a way over the network that stand on the land, each with what it costs to be there. The
-    network goes round what the land does not know of, so its units count for less.
-
-    rt_life_16 ran to its end nearest to Farwil Indarys, a ledge high over the lava, and the way over land led
-    all the way back. Stuck on that, it began with the ledge again: two minutes in circles."""
-    out, far = [], 0.0
-    for k, p in enumerate(points):
-        far += PATHS * math.dist(p[:2], points[k - 1][:2]) if k else 0.0
-        h = land.height(space, *p[:2])
-        if h is not None and abs(p[2] - h) < ON_LAND:
-            out.append((p, far))
-    return out
-
-
-def round_cliffs(session: Any, obs: dict[str, Any], way: list[list[float]], goal: list[float],
-                 avoid: list[list[float]] | None = None) -> list[list[float]]:
-    """The points she walks by, with more of them where the straight line to the network, from its end to the
-    goal, or all the way without it, leads over a cliff. Unchanged where the land knows no way either."""
-    land, world, pos = getattr(session, "ground", None), getattr(session, "world", None), obs.get("pos")
-    if not (ON and pos and isinstance(land, Ground) and hasattr(world, "worldspace")) or P.is_interior(obs):
-        return way
-    space = P.parse_hex_id(world.worldspace(P.fmt_id(P.parse_hex_id(obs.get("cell_id")))))
-    dry = hasattr(world, "lava") and world.lava(obs["cell_id"]) is not None
-    if space != WORLD and not dry:
-        return way
-    points = [list(pos[:3]), *way, list(goal[:3])]
-    legs = [(points[0], points[1])] if len(points) == 2 else [points[:2], points[-2:]]
-    rows = []
-    for a, b in legs:
-        floors = [land.height(space, *p[:2]) for p in (a, b)]
-        on_it = None not in floors and all(
-            abs(p[2] - h) < ON_LAND for p, h in zip((a, b), floors, strict=True))
-        if not on_it or land.clear(space, a, b, dry):
-            rows.append([])
-        elif not rows or len(way) < 2:
-            more = land.way(space, [(a, 0.0)], b, avoid, dry)
-            rows.append(more[1][:-1] if more else [])
-        elif more := land.way(space, (starts := _leaves(land, space, points[:-1])), b, avoid, dry):
-            # Off the network where that is best, and not always at its end: that may be a dead end.
-            at = next(k for k, p in enumerate(points) if p is starts[more[0]][0])
-            if at == 0:
-                return more[1][:-1]
-            way = way[:at]
-            rows.append(more[1][:-1])
-        else:
-            rows.append([])
-    return [*rows[0], *way, *(rows[1] if len(rows) > 1 else [])]

@@ -14,6 +14,7 @@ from typing import Any
 
 from vibqa.play import bestiary, climb, hurting, lava, skills, smashers
 from vibqa.play import protocol as P
+from vibqa.play.nav import near
 
 ON_PATH_DISTANCE = 40.0
 ON_PATH_DZ = 50.0
@@ -180,7 +181,7 @@ def nearest_where(grid: Any, pos: list[float], fits: Any, most: float) -> list[f
 
 def _path_points(grid: Any, start: list[float], goal: list[float]) -> list[list[float]]:
     try:
-        path = grid.route(list(start), list(goal), off_factor=skills.OFF_GRID_LAND)
+        path = grid.route(list(start), list(goal), off_factor=near.OFF_GRID_LAND)
     except Exception:
         return []
     if not path:

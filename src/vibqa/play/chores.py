@@ -28,6 +28,7 @@ from vibqa.play import (
     skills,
     staffs,
 )
+from vibqa.play.nav import near
 
 NO_BREWING = "when enemies are nearby"  # "You cannot create potions when enemies are nearby."
 MOST_POTIONS = 40  # per action, so the player regains control
@@ -1303,7 +1304,7 @@ def charge(session: Any, ref: str) -> dict[str, Any]:
         grid = skills.nav_for(session, obs)
         # A new way at every step begins at the nearest node, and that may lie behind. rt_shara_20 ran to and
         # fro for 11 s beside one while two Dremora beat her friends (AI-619).
-        route = duel._ahead([*skills._route(grid, list(pos), foe["pos"], []), list(foe["pos"])],
+        route = duel._ahead([*near.route(grid, list(pos), foe["pos"], []), list(foe["pos"])],
                             list(pos)) if grid is not None else []
         while route and math.dist(route[0][:2], pos[:2]) < 60.0:
             route.pop(0)

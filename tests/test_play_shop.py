@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import care, chores, loot, market, preparation, protocol, skills, v3
+from vibqa.play.nav import walker
 from vibqa.play.session import PlaySession
 
 
@@ -242,14 +243,14 @@ def test_buy_needs_an_open_shop():
 
 
 def test_running_to_and_fro_past_a_point_is_noticed():
-    bounce, a, b = skills._Bounce(), [160.0, 149.0, 0.0], [105.0, 151.0, 0.0]
+    bounce, a, b = walker.Bounce(), [160.0, 149.0, 0.0], [105.0, 151.0, 0.0]
     seen = [bounce.seen(n, a if n % 4 else b, 155.0 if n % 2 == 0 else 8.0) for n in range(16)]
     assert seen.count(1) == 1 and seen.index(1) == 6
     assert 2 in seen
-    other = skills._Bounce()  # turning round at places far apart is a walk, not a bounce
+    other = walker.Bounce()  # turning round at places far apart is a walk, not a bounce
     assert not any(other.seen(n, [n * 200.0, 0.0, 0.0], 170.0) for n in range(20))
     # life_01_040 sank down a flooded shaft, turning with every step, and lost the point at its foot (AI-494).
-    shaft = skills._Bounce()
+    shaft = walker.Bounce()
     assert not any(shaft.seen(n, [30.0 * (n % 2), 0.0, -130.0 * n], 170.0) for n in range(20))
 
 

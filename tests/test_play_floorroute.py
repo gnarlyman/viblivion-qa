@@ -9,7 +9,7 @@ from test_play_nav_plan import doors
 
 from vibqa.play import floorroute, navgrid, session, skills, vision
 from vibqa.play import world as atlas
-from vibqa.play.nav import ask, outside, rooms
+from vibqa.play.nav import ask, near, outside, rooms
 
 
 def _Grid(pts, edges):
@@ -262,13 +262,15 @@ def test_a_drop_off_a_ledge_comes_after_every_way_through_doors():
     nav.cells[TOWER].drops = {3: 1}  # from the upper floor down to the ground
     down = [0, 0, 1000], TOWER, (500, 0, 0)
     assert [s["ref"] for s in doors(nav, world, TOWER, *down)] == ["000000A2", "000000B1"]
-    game = SimpleNamespace(new_game=True, nav=nav, world=world, cur={"cell_id": "00000010"})
-    grid = SimpleNamespace(drops={3: 1}, descent=lambda *_: [], off_ledge=lambda *_: ["over it"])
-    assert skills._descent(game, grid, down[0], down[2], []) == []
+    game = SimpleNamespace(new_game=True, nav=nav, world=world, cur={
+        "cell_id": "00000010", "pos": down[0], "cflags": 1})
+    grid = SimpleNamespace(drops={3: 1}, descent=lambda *_: [], off_ledge=lambda *_: ["over it"],
+                           route=lambda *_, **__: [["paths"], down[2]])
+    assert near.path(game, grid, game.cur, down[2]) == ([["paths"]], frozenset(), False)
     names = {TOWER: "Tower", HALLS: "Halls", 0x30: "Top"}
     world = game.world = _world([d for d in world._by_ref.values() if d.ref != 0xA2], names)
     assert doors(nav, world, TOWER, *down) == []  # the walk itself leads there
-    assert skills._descent(game, grid, down[0], down[2], []) == ["over it"]
+    assert near.path(game, grid, game.cur, down[2]) == (["over it"], frozenset(), True)
     assert doors(nav, world, TOWER, [0, 0, 0], TOWER, (500, 0, 1000)) is None  # and not back up
 
 

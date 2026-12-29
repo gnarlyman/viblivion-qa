@@ -11,6 +11,7 @@ from collections import deque
 from typing import Any, NamedTuple
 
 from vibqa.play import protocol as P
+from vibqa.play.nav import near as paths
 
 FEW = 6  # plates that make a floor of them
 APART = 1.5  # times the distance between two neighbors: farther off it is another floor
@@ -130,7 +131,7 @@ def on_the_way(session: Any, goal: Any) -> list[tuple[float, float]] | None:
     if not rows or not goal or not getattr(session, "new_game", False):
         return None
     grid = skills.nav_for(session, obs)
-    way = skills._route(grid, list(obs["pos"]), list(goal), []) if grid is not None else []
+    way = paths.route(grid, list(obs["pos"]), list(goal), []) if grid is not None else []
     over = crossing([list(obs["pos"]), *way, list(goal)], rows)
     if over and hasattr(grid, "near"):
         # On to a node of the paths that no plate is near: else the next route begins with one on the floor.

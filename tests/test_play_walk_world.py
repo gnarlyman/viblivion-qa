@@ -7,6 +7,8 @@ import pytest
 from tests.walk_world import World, at, door, network
 from vibqa.play import protocol as P
 from vibqa.play import skills, vision
+from vibqa.play.nav import near
+from vibqa.play.nav.walker import Walker
 
 CHEST = "00000001"
 BOTH = pytest.mark.parametrize("walker", ["go_to", "travel"])
@@ -268,7 +270,7 @@ def test_a_roof_over_the_door_is_not_the_way_to_it():
     ground = [(0, 0, 0), (0, 300, 0), (0, 600, 0), (300, 900, 0), (600, 900, 0), (600, 700, 0)]
     grid = network(ground, [(0, 300, 0), (300, 300, 140), (600, 480, 290)])
     grid.z_tol = None  # outdoors
-    way = grid.route(at(0, 0), at(600, 520), off_factor=skills.OFF_GRID_LAND)
+    way = grid.route(at(0, 0), at(600, 520), off_factor=near.OFF_GRID_LAND)
     assert {p[2] for p in way} == {0.0} and way[-2] == at(600, 700)
 
 
@@ -378,7 +380,9 @@ def test_somebody_in_the_way_does_not_bar_a_link():
     world, grid = _plank_wall()
     world.refs.append(_row("000000F1", (0, 60), 35, dead=0, hostile=0))
     world.cur = world.obs(0)
-    assert skills._barred(world, grid, world.cur, [], [at(0, 300)], at(0, 0), at(0, 900)) == "unknown"
+    w = Walker(world, grid, None)
+    w.points, w.left_from = [at(0, 300)], at(0, 0)
+    assert w._bar(world.cur, at(0, 900)) == "unknown"
     assert not grid.risk
 
 

@@ -10,6 +10,7 @@ from tests.walk_world import Rocks, network
 from vibqa.play import ground as G
 from vibqa.play import lava, navguide, onward, skills, solid
 from vibqa.play import protocol as P
+from vibqa.play.nav import near
 
 PLANE = 0x2C4F8
 N = G.SIDE
@@ -153,7 +154,7 @@ def test_a_walk_over_land_goes_round_it():
     s = _session([2000, 1900, 60])
     s.ground = _land(lambda x, y: -300.0 if 1500 < y < 2500 and x < 5000 else 100.0)
     s.cur["pos"] = [2000.0, 1000.0, 100.0]
-    way = G.round_cliffs(s, s.cur, [], [2000.0, 3500.0, 100.0])
+    way = near._over_land(s, s.cur, [], [2000.0, 3500.0, 100.0], [])[0]
     assert way and max(p[0] for p in way) > 4900
 
 

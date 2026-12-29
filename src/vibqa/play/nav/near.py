@@ -1,0 +1,181 @@
+"""The path to a spot that one walks to without a door: the points to go by.
+
+One answer for every walk and for what the survey says of it. Along the paths, round a gate that is known to
+be shut, down a ledge where only that leads there, and over open land where the paths have an end. None where
+the way would be a fall.
+
+What stands in the way within a few steps no path tells. `footing` looks for that on the floor itself."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from typing import Any, NamedTuple
+
+from vibqa.play import ground
+from vibqa.play import protocol as P
+from vibqa.play.nav import Way, ask
+from vibqa.play.nav.motor import WAYPOINT_ARRIVE, body_of, can_walk_path, dist_xy, swimming
+
+LAND_GOAL_NODE = 300.0  # a goal this close to a path is on land among paths: price legs off them high
+OFF_GRID_LAND = 6.0
+FLOATS = 60.0  # what lies this far above the water at most is afloat, or on its floor
+GOAL_NODE = 260.0  # path points this near a goal are where its route can end
+BLIND_DROP_MAX = 300.0  # without a path, a goal this far below...
+BLIND_DROP_SLOPE = 0.5  # ...and steeper than this drop per unit of ground distance is not walked
+BESIDE_GATE = 150.0  # who wants something this near a gate wants the gate
+UNSAFE = "No connected path down. Stay on this level and survey for a door across the walkway."
+
+
+class Near(NamedTuple):
+    points: list[list[float]]  # without the goal itself
+    round: frozenset[str] = frozenset()  # the shut gates it goes round
+    drops: bool = False  # it goes down a ledge, and there may be no way back up
+
+
+def path(session: Any, grid: Any, obs: dict[str, Any], goal: Sequence[float],
+         avoid: list[list[float]] | tuple = (), shut: Mapping[str, Any] | None = None) -> Near | None:
+    """The points to go by from where she is. None when that would be a fall. No points: straight there.
+
+    `shut`: gates that do not open for her, each with its spot and the side she met it from."""
+    avoid, goal, indoors = list(avoid), [float(v) for v in goal[:3]], P.is_interior(obs)
+    if grid is None or not (indoors or can_walk_path(obs)):  # who swims in a lake swims straight on
+        return None if _falls(obs["pos"], goal, BLIND_DROP_SLOPE) and not swimming(obs) else Near([])
+    to = to_level(session, grid, obs, goal)
+    way = _round_gates(grid, obs["pos"], to, avoid, shut or {}) or _down(session, grid, obs, to, avoid)
+    if way is None:
+        among = indoors or not hasattr(grid, "near") or grid.near(to[0], to[1], LAND_GOAL_NODE)
+        way = Near(route(grid, from_level(grid, obs), to, avoid, **(
+            {"off_factor": OFF_GRID_LAND} if among else {})))
+    if indoors:
+        if hasattr(grid, "over_pit") and grid.over_pit(way.points[-1] if way.points else obs["pos"], to):
+            return None
+        return None if not way.points and _falls(obs["pos"], goal, 0.0) and not swimming(obs) else way
+    points, sure = _over_land(session, obs, way.points, goal, avoid)
+    if not (sure or swimming(obs)):
+        # No path vouches for the first leg and the last one.
+        steep = ground.STEEP if points else BLIND_DROP_SLOPE
+        ends = [(obs["pos"], points[0]), (points[-1], goal)] if points else [(obs["pos"], goal)]
+        if any(_falls(*leg, steep) for leg in ends):
+            return None
+    return way._replace(points=points)
+
+
+def route(grid: Any, start: Sequence[float], goal: Sequence[float], avoid: list[list[float]] | tuple = (),
+          **kw: Any) -> list[list[float]]:
+    """The points of the paths from here to there, without the goal itself."""
+    try:
+        return grid.route(start, goal, avoid=list(avoid), **kw)[:-1]
+    except TypeError:  # a route() without off_factor
+        return grid.route(start, goal, avoid=list(avoid))[:-1]
+
+
+def _falls(here: Sequence[float], there: Sequence[float], slope: float) -> bool:
+    """Straight there would be a fall. A lake of lava lies 640 below a ledge with the door beyond it."""
+    drop = here[2] - there[2]
+    return drop > BLIND_DROP_MAX and drop > slope * dist_xy(here, there)
+
+
+def _round_gates(grid: Any, here: list[float], goal: list[float], avoid: list[list[float]],
+                 shut: Mapping[str, Any]) -> Near | None:
+    """Round the gates that are between here and there. The gate itself stays a goal like any other."""
+    def side(p: Sequence[float], point: Sequence[float], normal: Sequence[float]) -> float:
+        return sum((p[i] - point[i]) * normal[i] for i in range(2))
+
+    gates = {ref: point for ref, (point, normal) in shut.items()
+             if side(here, point, normal) > 0 > side(goal, point, normal)
+             and dist_xy(goal, point) > BESIDE_GATE}
+    points = grid.detour(here, goal, avoid, list(gates.values())) if gates and hasattr(grid, "detour") else []
+    return Near(points, frozenset(gates)) if points else None
+
+
+def _down(session: Any, grid: Any, obs: dict[str, Any], goal: list[float], avoid: list[list[float]]
+          ) -> Near | None:
+    """Down from one part of a room to another that no path joins to it. Doors come first."""
+    if not hasattr(grid, "descent"):
+        return None
+    if points := grid.descent(obs["pos"], goal, avoid):
+        return Near(points, drops=True)
+    if not getattr(grid, "drops", None):
+        return None
+    way = ask.way(session, obs, P.parse_hex_id(obs.get("cell_id")), goal)
+    if not isinstance(way, Way) or way.steps:
+        return None
+    points = grid.off_ledge(obs["pos"], goal, avoid)
+    return Near(points, drops=True) if points else None
+
+
+def to_level(session: Any, grid: Any, obs: dict[str, Any], goal: list[float]) -> list[float]:
+    """Where to plan to. A body in a flooded room rises to the surface, 200 above the paths, and no point of
+    them counts as near it any more."""
+    level = getattr(getattr(session, "world", None), "water", lambda cell: None)(obs.get("cell_id"))
+    if level is None or getattr(grid, "z_tol", None) is None or goal[2] > level + FLOATS:
+        return goal
+    near = [grid.pts[i][2] for _, i in grid.near(*goal[:2], GOAL_NODE)]
+    if not near or any(abs(z - goal[2]) <= grid.z_tol for z in near):
+        return goal
+    return [*goal[:2], max((z for z in near if z < goal[2]), default=goal[2])]
+
+
+def from_level(grid: Any, obs: dict[str, Any]) -> list[float]:
+    """Where to plan from. A swimmer in a flooded room is above the paths, too far for them to count as near:
+    each new plan would begin with the point behind."""
+    pos = list(obs["pos"])
+    if body_of(obs).get("swimming") != 1 or getattr(grid, "z_tol", None) is None:
+        return pos
+    below = [p for _, i in grid.near(*pos[:2], WAYPOINT_ARRIVE * 2.5) if (p := grid.pts[i])[2] <= pos[2]]
+    return [*pos[:2], min(below, key=lambda p: math.dist(p, pos))[2]] if below else pos
+
+
+# Over open land
+
+
+def _over_land(session: Any, obs: dict[str, Any], way: list[list[float]], goal: list[float],
+               avoid: list[list[float]]) -> tuple[list[list[float]], bool]:
+    """The points she goes by, with more of them where the straight line to the paths, from their end to the
+    goal, or all the way without them, leads over a cliff. Unchanged where the land knows no way either. And
+    whether the land is known to bear her on those legs."""
+    land, world, pos = getattr(session, "ground", None), getattr(session, "world", None), obs["pos"]
+    if not (ground.ON and isinstance(land, ground.Ground) and hasattr(world, "worldspace")):
+        return way, False
+    space = P.parse_hex_id(world.worldspace(P.fmt_id(P.parse_hex_id(obs.get("cell_id")))))
+    dry = hasattr(world, "lava") and world.lava(obs["cell_id"]) is not None
+    if space != ground.WORLD and not dry:
+        return way, False
+    points = [list(pos[:3]), *way, goal]
+    legs = [(points[0], points[1])] if len(points) == 2 else [points[:2], points[-2:]]
+    rows, sure = [], True
+    for a, b in legs:
+        floors = [land.height(space, *p[:2]) for p in (a, b)]
+        on_it = None not in floors and all(
+            abs(p[2] - h) < ground.ON_LAND for p, h in zip((a, b), floors, strict=True))
+        if not on_it or land.clear(space, a, b, dry):
+            sure &= on_it
+            rows.append([])
+        elif not rows or len(way) < 2:
+            more = land.way(space, [(a, 0.0)], b, avoid, dry)
+            sure &= bool(more)
+            rows.append(more[1][:-1] if more else [])
+        elif more := land.way(space, (starts := _leaves(land, space, points[:-1])), b, avoid, dry):
+            # Off the paths where that is best, and not always at their end: that may be a dead end.
+            at = next(k for k, p in enumerate(points) if p is starts[more[0]][0])
+            if at == 0:
+                return more[1][:-1], True
+            way = way[:at]
+            rows.append(more[1][:-1])
+        else:
+            sure = False
+            rows.append([])
+    return [*rows[0], *way, *(rows[1] if len(rows) > 1 else [])], sure
+
+
+def _leaves(land: ground.Ground, space: int, points: list[list[float]]) -> list[tuple[list[float], float]]:
+    """The points of a way along the paths that stand on the land, each with what it costs to be there. The
+    paths go round what the land does not know of, so their units count for less."""
+    out, far = [], 0.0
+    for k, p in enumerate(points):
+        far += ground.PATHS * dist_xy(p, points[k - 1]) if k else 0.0
+        h = land.height(space, *p[:2])
+        if h is not None and abs(p[2] - h) < ground.ON_LAND:
+            out.append((p, far))
+    return out

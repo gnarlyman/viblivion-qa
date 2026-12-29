@@ -45,6 +45,7 @@ RUN_UPS: tuple[tuple[tuple[int, str | None], ...], ...] = (
 # Down from a place with no other way: the ring halfway up a tower of Oblivion lies 547 over the floor. One
 # fall of 633 took 27 health (batch1_good_080, AI-867).
 FARTHER, HEALTHY = 590.0, 100.0
+UNDER, SPACE = 250.0, 40.0  # so far ahead a swimmer looks for the opening, and keeps so far from its edges
 KIND = "footing"
 
 
@@ -177,6 +178,28 @@ def around(session: Any, obs: dict[str, Any], goal: list[float], most: float = A
         return []
     found = ground.ways(at, [to], most, fall=BACK_UP, leaps=False)
     return [p for p, _ in found[0][1] if math.dist(p[:2], at[:2]) > CLOSE] if found else []
+
+
+def opening(session: Any, obs: dict[str, Any], to: list[float]) -> float | None:
+    """How high a swimmer's feet have to be to get on towards that point of her path. None when nothing over
+    or under her is in the way.
+
+    At Fort Magia the path runs through a flooded tunnel, 40 units below one who floats before it. In a well
+    at Cheydinhal it begins 440 deep, just under an arch."""
+    pos, far = obs["pos"], math.dist(obs["pos"][:2], to[:2])
+    ground, low, high = _surfaces(session, obs, REACH[0]), -math.inf, math.inf
+    if ground is None:
+        return to[2] if to[2] < pos[2] - HOP else None
+    look = min(far, UNDER) / far if far else 0.0
+    for n in range(math.ceil(min(far, UNDER) / solid.GRAIN) + 1):
+        x, y = (pos[k] + (to[k] - pos[k]) * min(look, n * solid.GRAIN / (far or 1.0)) for k in (0, 1))
+        floor, roof = ground.gap(x, y, to[2] + solid.STEP)
+        low, high = max(low, floor), min(high, roof)
+    if low <= pos[2] and pos[2] + solid.BODY <= high or low >= high:
+        return None
+    room = high - low - solid.BODY
+    edge = min(SPACE, max(0.0, room / 2))
+    return max(low + edge, min(to[2], high - solid.BODY - edge))
 
 
 def exact(session: Any, wps: list[list[float]]) -> bool:

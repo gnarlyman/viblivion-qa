@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from vibqa.play import ground as G
+from vibqa.play.nav import near
 
 N = G.SIDE
 
@@ -83,15 +84,15 @@ def _session(land, *, inside=False):
 
 def test_points_are_added_only_where_the_line_leads_over_a_cliff():
     session, obs = _session(_land(_cliff))
-    added = G.round_cliffs(session, obs, [], FOOT)
+    added = near._over_land(session, obs, [], FOOT, [])[0]
     assert added and max(p[1] for p in added) > 4000 and added[-1] != FOOT
     # The network ends on the terrace, and the goal lies below it.
     node = [1600.0, 2500.0, 1000.0]
-    way = G.round_cliffs(session, obs, [node], FOOT)
+    way = near._over_land(session, obs, [node], FOOT, [])[0]
     assert way[0] == node and len(way) > 1
     level = [500.0, 3000.0, 1000.0]
-    assert G.round_cliffs(session, obs, [], level) == []
-    assert G.round_cliffs(session, obs, [node], level) == [node]
+    assert near._over_land(session, obs, [], level, [])[0] == []
+    assert near._over_land(session, obs, [node], level, [])[0] == [node]
 
 
 def test_she_leaves_the_network_before_its_dead_end():
@@ -100,28 +101,28 @@ def test_she_leaves_the_network_before_its_dead_end():
     session, obs = _session(_land(_cliff))
     obs["pos"] = [1500.0, 3000.0, 1000.0]
     ledge = [[1500.0, 2200.0, 1000.0], [1600.0, 1400.0, 1000.0], [1700.0, 1000.0, 1000.0]]
-    way = G.round_cliffs(session, obs, ledge, FOOT)
+    way = near._over_land(session, obs, ledge, FOOT, [])[0]
     assert way and ledge[-1] not in way and all(p[1] >= 2900 for p in way[:2])  # north, to the ramp
     # From the ledge the way is the same one, so being stuck on it leads her nowhere else.
     obs["pos"] = list(ledge[-1])
-    assert max(p[1] for p in G.round_cliffs(session, obs, [], FOOT)) > 4000
+    assert max(p[1] for p in near._over_land(session, obs, [], FOOT, [])[0]) > 4000
     # A network that leads to the ramp is walked to the end.
     obs["pos"] = [1500.0, 1000.0, 1000.0]
     north = [[1500.0, 2200.0, 1000.0], [1500.0, 3600.0, 1000.0], [1600.0, 5200.0, 960.0]]
-    way = G.round_cliffs(session, obs, north, FOOT)
+    way = near._over_land(session, obs, north, FOOT, [])[0]
     assert way[:2] == north[:2]
 
 
 def test_the_network_keeps_its_word_about_bridges_rooms_and_cities():
     session, obs = _session(_land(_cliff))
     obs["pos"] = [1500.0, 1000.0, 1400.0]  # on a wall
-    assert G.round_cliffs(session, obs, [], FOOT) == []
+    assert near._over_land(session, obs, [], FOOT, [])[0] == []
     session, obs = _session(_land(_cliff), inside=True)
-    assert G.round_cliffs(session, obs, [], FOOT) == []
+    assert near.path(session, None, {**obs, "pos": [1500.0, 1000.0, 10.0]}, FOOT).points == []
     session, obs = _session(_land(_cliff))
     session.world.worldspace = lambda cell: "0001C31A"
-    assert G.round_cliffs(session, obs, [], FOOT) == []
-    assert G.round_cliffs(SimpleNamespace(), obs, [], FOOT) == []
+    assert near._over_land(session, obs, [], FOOT, [])[0] == []
+    assert near._over_land(SimpleNamespace(), obs, [], FOOT, [])[0] == []
 
 
 def test_the_cache_is_read_back(tmp_path):

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import duel, navgrid
+from vibqa.play.nav import near
 from vibqa.play.session import PlaySession
 
 REF = "FF002057"
@@ -3020,9 +3021,8 @@ def test_a_swimmer_does_not_turn_back_for_the_point_that_is_less_deep():
     obs = dict(pos=at, cell_id="000352A9", body={"swimming": 1})
     s = SimpleNamespace(cur=obs, nav=grid)
     assert duel._route_to(s, obs, at, [900.0, 0.0, -118.0])[0][:2] == [300.0, 0.0]
-    from vibqa.play import skills
-    assert skills._over_path(grid, obs) == [200.0, 0.0, -118.0]
-    assert skills._over_path(grid, {**obs, "body": {"swimming": 0}}) == at
+    assert near.from_level(grid, obs) == [200.0, 0.0, -118.0]
+    assert near.from_level(grid, {**obs, "body": {"swimming": 0}}) == at
 
 
 @pytest.mark.parametrize("gives", [True, False])

@@ -22,7 +22,7 @@ from vibqa.play import (
     whereabouts,
 )
 from vibqa.play import protocol as P
-from vibqa.play.nav import NoWay, ask
+from vibqa.play.nav import NoWay, ask, near
 from vibqa.play.world import is_road_sign, service_info
 
 _LIMIT = 8
@@ -196,10 +196,10 @@ def preview(session: Any, point: list[float]) -> dict[str, Any]:
         return {"path": "unknown"}
     hazards.prepare(session, session.cur, grid)
     origin = session.cur["pos"]
-    detour = skills.detour(session, grid, session.cur, point, [])
-    descent = [] if detour else skills._descent(session, grid, origin, point, [])
-    path = detour or descent or skills._route(grid, origin, point, [], off_factor=skills.OFF_GRID_LAND)
-    if not path:
+    way = near.path(session, grid, session.cur, point, shut=skills.shut_gates(session))
+    if way is None:
+        return {"path": near.UNSAFE}
+    if not (path := way.points):
         return {"path": "no grid route confirmed"}
     drops = [round(a[2] - b[2]) for a, b in zip(path, path[1:], strict=False) if a[2] - b[2] >= 100]
     sample = [
@@ -208,8 +208,8 @@ def preview(session: Any, point: list[float]) -> dict[str, Any]:
     return {
         "path": [[round(v) for v in p] for p in sample],
         "route_length": skills.route_length(origin, path, point),
-        **({"possible_one_way_drops": drops} if descent else {}),
-        **({"possible_detour": True} if detour else {}),
+        **({"possible_one_way_drops": drops} if way.drops else {}),
+        **({"possible_detour": True} if way.round else {}),
     }
 
 
@@ -1188,9 +1188,6 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         elif row["can_approach"] and ask.cut_off(session, obs, point):
             row["no_way"] = NO_WAY
         if leg["type"] == "DOOR":
-            if row["can_approach"] and skills.steep_route(session, obs, point[:3]) == []:
-                row["can_approach"] = False
-                row["_unsafe_descent"] = True
             memory = getattr(getattr(session, "progress", None), "curiosity", None)
             history = getattr(session, "area_history", [])
             row.update(door_context(world, history, leg.get("ref"), memory=memory,
@@ -1206,8 +1203,6 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
             row["leg_dist"] = round(math.dist(pos[:2], point[:2]))
             row["leg_bearing"] = round(P.bearing_deg(pos, P.yaw_deg_of(obs) or 0, point))
         results.append(row)
-    if any(r.get("_unsafe_descent") for r in results):
-        results.sort(key=lambda r: bool(r.get("_unsafe_descent")))
     if other := _not_back(obs, results):
         results.remove(other)
         results.insert(0, other)

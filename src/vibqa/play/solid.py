@@ -414,6 +414,14 @@ class Surfaces:
         at = self.column(x, y)
         return self.floors.get(at[0] * self.n + at[1], []) if at else []
 
+    def gap(self, x: float, y: float, z: float) -> tuple[float, float]:
+        """From what is under this height to what is over it, at a spot."""
+        if (at := self.column(x, y)) is None:
+            return -math.inf, math.inf
+        a, b = self._first[c := at[0] * self.n + at[1]], self._first[c + 1]
+        k = bisect_left(self._all, z, a, b)
+        return self._all[k - 1] if k > a else -math.inf, self._all[k] if k < b else math.inf
+
     def _between(self, i: int, j: int, low: float, high: float) -> bool:
         """Whether anything is in this column between two heights."""
         if not (0 <= i < self.n and 0 <= j < self.n):

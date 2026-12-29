@@ -1002,7 +1002,7 @@ def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None,
                     hit.get("type") == "PLACE" and (hit.get("dist") or 0.0) <= MARKER_NEAR
                     and not hit.get("getting_there"))]
         # There are two houses called Weatherleah. No way leads to the one a quest will bring later.
-        fits = [i for i in fits if hits[i].get("can_approach") or hits[i].get("_unsafe_descent")] or fits
+        fits = [i for i in fits if hits[i].get("can_approach")] or fits
         fits = [i for i in fits if not hits[i].get("no_way")] or fits  # (AI-573)
         # What is in this land, before its namesakes behind an Oblivion Gate (AI-561).
         fits = [i for i in fits if not hits[i].get("beyond_gate")] or fits

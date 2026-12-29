@@ -285,8 +285,6 @@ def test_a_ledge_walked_off_once_stays_out_of_later_routes(monkeypatch):
     monkeypatch.setattr(skills, "nav_for", lambda *_: Grid())
     monkeypatch.setattr(skills.hazards, "prepare", lambda *_: None)
     monkeypatch.setattr(skills.hazards, "approaching", lambda *_: None)
-    monkeypatch.setattr(skills, "detour", lambda *_, **__: [])
-    monkeypatch.setattr(skills, "_descent", lambda *_, **__: [])
     zs = iter([0.0, -8.0, -120.0, -300.0, -310.0])  # the walk ends in the air, and she waits until she lands
 
     def step(turn, kind):
@@ -307,13 +305,11 @@ def test_a_ledge_walked_off_once_stays_out_of_later_routes(monkeypatch):
 
 def test_a_drop_the_way_leads_over_is_no_fall(monkeypatch):
     # From the balcony in Scales of the Serpent to the hall below it: 221 units, and nothing to be hurt by.
-    grid = SimpleNamespace(drops_here=lambda before, after: after[2] >= -230.0)
+    grid = SimpleNamespace(drops_here=lambda before, after: after[2] >= -230.0,
+                           descent=lambda *_: [[100.0, 0.0, 0.0], [300.0, 0.0, -221.0]])
     monkeypatch.setattr(skills, "nav_for", lambda *_: grid)
     monkeypatch.setattr(skills.hazards, "prepare", lambda *_: None)
     monkeypatch.setattr(skills.hazards, "approaching", lambda *_: None)
-    monkeypatch.setattr(skills, "steep_route", lambda *_, **__: None)
-    monkeypatch.setattr(skills, "detour", lambda *_, **__: [])
-    monkeypatch.setattr(skills, "_descent", lambda *_, **__: [[100.0, 0.0, 0.0], [300.0, 0.0, -221.0]])
     grid.near = lambda *_: []
 
     def walk(*heights):

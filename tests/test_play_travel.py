@@ -10,6 +10,8 @@ import pytest
 
 from vibqa.play import navguide, skills
 from vibqa.play import protocol as P
+from vibqa.play.nav import near
+from vibqa.play.navgrid import NavGrid
 from vibqa.play.session import PlaySession
 from vibqa.play.situation_v1.runner import SituationController
 
@@ -140,27 +142,22 @@ def test_travel_routes_using_position_without_compass() -> None:
     assert min(p[0] for p in room.path) < -100
 
 
-def test_steep_door_below_bridge_needs_a_connected_descent(monkeypatch):
+def test_steep_door_below_bridge_needs_a_connected_descent():
     # sig_c09 went off the bridge at a live portal far below. A plain route
     # may jump between path components even when both have nearby nodes.
-    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
-    low = [0, 3315, -2068]
-    high = [0, 3139, 3]
-    grid = SimpleNamespace(anchored_route=lambda a, b, **kw: [b] if b == high else [],
-                           route=lambda a, b, **kw: [[0, 500, -700], b])
+    low, high = [0, 3315, -2068], [0, 3139, 3]
+    ways = {"jump": [[0, 500, -700]], "ramp": [[0, 700, -200], [0, 1500, -900], [0, 3000, -2068]]}
+    grid = SimpleNamespace(route=lambda a, b, **kw: [*ways["jump"], b])
     s = Room(grid)
     s.cur.update(cflags=16, nearby=[dict(ref="000220A0", ft=24, pos=[0, 3315, -1845])])
-    s.goal = {"finish_targets": ["Sigil Stone"]}
     s.names_index = SimpleNamespace(door_approach={"000220A0": low})
     assert skills.go_to(s, "000220A0")["outcome"] == "no_safe_route"
     assert skills.travel(s, low)["outcome"] == "no_safe_route"
     assert not s.kinds
-    assert skills.steep_route(s, s.cur, high) is None
-    grid.anchored_route = lambda a, b, **kw: [[0, 1500, -900], b]
-    assert skills.steep_route(s, s.cur, low) == [[0, 1500, -900], low]
-    grid.anchored_route = lambda a, b, **kw: []
-    s.cur["cflags"] = 1
-    assert skills.steep_route(s, s.cur, low) is None
+    ways["jump"] = ways["ramp"]
+    assert near.path(s, grid, s.cur, low).points == ways["ramp"]
+    ways["jump"] = []
+    assert near.path(s, grid, s.cur, high).points == [] and near.path(s, grid, s.cur, low) is None
 
 
 def test_travel_never_walks_straight_across_the_blood_feast_shaft():
@@ -176,22 +173,18 @@ def test_travel_never_walks_straight_across_the_blood_feast_shaft():
 
 
 def test_disconnected_lower_tower_door_requires_the_portal(monkeypatch):
-    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
     top, low = [-395, -605, 4272], [160, 860, 2356]
     ref = "0001D4F0"
-    grid = SimpleNamespace(pts=[top, low], adj=[[], []])
+    grid = NavGrid([top, low], [[], []], z_tol=100)
     s = Room(SimpleNamespace(for_cell=lambda cell: grid))
     s.cur.update(pos=top, nearby=[dict(ref=ref, ft=24, pos=[176, 915, 2466])])
-    s.goal = {"finish_targets": ["Sigil Stone"]}
     s.names_index = SimpleNamespace(door_approach={ref: low})
     monkeypatch.setattr(skills.ask, "by_doors", lambda *_: {"via_ref": "000C6C2F"})
     for result in (skills.go_to(s, ref), skills.travel(s, low, door=ref)):
         assert result["outcome"] == "wrong_floor" and result["via_ref"] == "000C6C2F"
     assert not s.kinds
     # A connected staircase still goes through the ordinary interior planner.
-    linked = SimpleNamespace(pts=[top, low], adj=[[1], [0]])
-    s.nav = SimpleNamespace(for_cell=lambda cell: linked)
-    assert skills.steep_route(s, s.cur, low) is None
+    assert near.path(s, NavGrid([top, low], [[1], [0]], z_tol=100), s.cur, low).points
 
 
 def test_travel_stops_at_door_approach_without_activating() -> None:

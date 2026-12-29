@@ -1,0 +1,396 @@
+"""One walk on her own feet, whoever asked for it: to a thing, a door, a spot, or behind somebody.
+
+The caller says where to and when to end: at an enemy, a menu, the thing itself. The walker keeps to the path
+(`near`), sees when she is held up, and gets her on: through a gate, round or over what the floor shows
+(`footing`), under water, by another link of the paths. Blind jumps and steps aside come last.
+
+    while True:
+        ...                                # the caller's own reasons to end
+        walker.advance(obs)
+        if end := walker.go_on(obs, walker.aim(obs, spot), spot):
+            return end                     # she cannot get on, and why
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from typing import Any
+
+from vibqa.play import climb, footing, leaps, levers, lifts, swings, trip
+from vibqa.play import protocol as P
+from vibqa.play.nav import near
+from vibqa.play.nav.motor import (
+    STUCK_MIN_PROGRESS,
+    SWIM_EYE,
+    UNSTUCK,
+    WALK_MAX_BEARING,
+    WAYPOINT_ARRIVE,
+    body_of,
+    dist_xy,
+    edge_aim,
+    route_length,
+    submerged,
+    swim_pitch,
+    unstuck_step,
+    walk_step,
+    waypoint_passed,
+)
+from vibqa.play.results import ActionResult
+
+LADDER_RESET = 150.0  # so far from wherever she last got loose blindly, that has helped
+LADDER_RESET_OPEN = 450.0  # ...where no point of a path shows that she got on
+GRIND = 32.0  # less than this in two steps is sliding along a wall
+IN_THE_WAY = 130.0  # a person this near as we get stuck is likely what stopped us
+ROUND_MAX = 900.0  # so far she goes to come at a point from another side
+LOCK_NEAR = 700.0  # a locked door met this near to where she is stuck may be the reason
+BOUNCE_TURN, BOUNCES = 120.0, 4  # turns right round, this many of them in one spot
+BOUNCE_STEPS, BOUNCE_AREA = 16, 80.0
+WORD = "walk"  # the kind of an ordinary step
+
+
+class Bounce:
+    """Running past a turning point and back, for ever. A step covers 48 units, so a point that must be met
+    within 45 can lie beside every step. Each step moves her, so it never counts as stuck."""
+
+    def __init__(self) -> None:
+        self.turns: list[tuple[int, list[float]]] = []
+        self.times = 0
+
+    def seen(self, step: int, pos: list[float], bearing: float) -> int:
+        """How often it was caught bouncing, at the moment it is caught again. Else 0."""
+        if abs(bearing) < BOUNCE_TURN:
+            return 0
+        self.turns.append((step, list(pos)))
+        # In height too: who sinks down a flooded shaft turns at every step.
+        close = [t for t in self.turns if step - t[0] <= BOUNCE_STEPS and math.dist(t[1], pos) <= BOUNCE_AREA]
+        if len(close) < BOUNCES:
+            return 0
+        self.turns.clear()
+        self.times += 1
+        return self.times
+
+
+class Walker:
+    def __init__(self, session: Any, grid: Any, gates: Any, ref: str | None = None,
+                 avoid: list[list[float]] | None = None) -> None:
+        self.session, self.grid, self.gates, self.ref = session, grid, gates, ref
+        self.indoors = P.is_interior(session.cur)
+        self.steps = self.frames = self.rung = self.replans = 0
+        self.points: list[list[float]] = []  # what is left of the path, without the goal
+        self.left_from: list[float] | None = None  # the last point she passed
+        self.goal: list[float] | None = None  # what the path was planned for. None: plan again
+        self.long: int | None = None  # how long the first path was
+        self.exact = False  # the path leads round something: pass every point of it
+        self.strict = False  # ...and the last one too
+        self.gate_at = 0  # when she last used a gate, in frames of this walk
+        self.round: set[str] = set()  # the shut gates it goes round
+        self.avoid = avoid if avoid is not None else []
+        self.locks: dict[str, list[float]] = {}  # locked doors met on this walk, and where she stood
+        self.gains: list[float] = []  # how much nearer the last steps brought her
+        self.depth: float | None = None  # how high her feet have to be under water to get through
+        self._freed: list[list[float]] = []
+        self._turned: set[tuple[float, ...]] = set()
+        self._bounce = Bounce()
+
+    # The path
+
+    def plan(self, obs: dict[str, Any], goal: list[float], shut: Mapping[str, Any] | None = None) -> bool:
+        """Lay the path to that spot. False when there is no safe one."""
+        self.goal, self.left_from, self.exact = list(goal), list(obs["pos"]), False
+        self.replans += 1
+        way = near.path(self.session, self.grid, obs, goal, self.avoid, shut)
+        self.points = list(way.points) if way else []
+        self.round |= way.round if way else set()
+        if self.points and self.replans == 1:
+            self.long = route_length(obs["pos"], self.points, goal)
+        self.gains.clear()
+        return way is not None
+
+    def lay(self, obs: dict[str, Any], points: list[list[float]], goal: list[float]) -> None:
+        """Go by these points, and pass each of them."""
+        self.points, self.goal, self.left_from, self.exact = points, list(goal), list(obs["pos"]), True
+        self.replans += 1
+        self.gains.clear()
+
+    def again(self) -> None:
+        """Something has moved her: lay the path anew."""
+        self.points, self.left_from, self.goal = [], None, None
+        self.gains.clear()
+
+    def left(self, obs: dict[str, Any]) -> int | None:
+        """How far it is yet, along the path."""
+        return route_length(obs["pos"], self.points, self.goal) if self.points and self.goal else None
+
+    def carried(self) -> ActionResult | bool:
+        """Be taken up or down by a lift on the path. True when she was."""
+        if not (ride := lifts.ride(self.session, self.points)):
+            return False
+        self.spent(ride)
+        if ride["outcome"] == lifts.AWAY:
+            return self._end(lifts.AWAY, lift=ride["lift"], hint=ride["hint"])
+        self.points, self.left_from = self.points[ride["points"]:], list(self.session.cur["pos"])
+        self.gains.clear()
+        return True
+
+    def advance(self, obs: dict[str, Any]) -> None:
+        """Drop the points she has passed, and look at the floor on the way to the next one."""
+        pos = obs["pos"]
+        afloat = self.indoors and self.depth is None and body_of(obs).get("swimming") == 1 and not submerged(
+            obs)
+        while self.points and waypoint_passed(
+                [*pos[:2], self.points[0][2]] if afloat else pos, self.points, interior=self.indoors,
+                rejoined=self.strict, detouring=self.exact or footing.exact(self.session, self.points)):
+            self.left_from = self.points.pop(0)
+            self.depth = None
+            self._fresh(pos, LADDER_RESET)
+        if not afloat and (more := footing.ahead(self.session, obs, self.points)):
+            self.points[:0], self.left_from = more, list(pos)
+
+    def aim(self, obs: dict[str, Any], goal: list[float]) -> list[float]:
+        """What to walk at now. She keeps to the edge of the path between two points."""
+        if not self.points:
+            return goal
+        if self.left_from is None:
+            return self.points[0]
+        return edge_aim(obs["pos"], self.left_from, self.points[0])
+
+    def _fresh(self, pos: list[float], far: float) -> None:
+        """Well past where she got loose blindly she has all the tries again. The step to the side alone is
+        270 units long: at a fence across the way she would go to and fro there and never jump."""
+        if self.rung and self._freed and min(dist_xy(pos, spot) for spot in self._freed) > far:
+            self._freed.clear()
+            self.rung = 0
+
+    # A step
+
+    def spent(self, part: Mapping[str, Any]) -> None:
+        self.steps += int(part.get("steps") or 0)
+        self.frames += int(part.get("frames") or 0)
+
+    def step(self, turn: P.TurnFile, kind: str) -> dict[str, Any]:
+        obs = self.session.step(turn, kind)
+        self.steps += 1
+        self.frames += int(obs.get("frames_run") or 0)
+        return obs
+
+    def go_on(self, obs: dict[str, Any], aim: list[float], goal: list[float]) -> ActionResult | None:
+        """One step on the way, or whatever it takes to get her loose. The result when she cannot get on."""
+        if not self.points:
+            self._fresh(obs["pos"], LADDER_RESET_OPEN)
+        aim = self.gates.steer(obs["pos"], aim, self.steps, self.gains)
+        turn = P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0.0, aim)
+        if again := self._bounce.seen(self.steps, obs["pos"], turn):
+            if again > 2 or not self.points:
+                return self._end("stuck")
+            self.left_from = self.points.pop(0)  # near enough: go on to the next one
+            self.gains.clear()
+            return None
+        ahead = abs(turn) <= WALK_MAX_BEARING
+        held = ahead and self._held()
+        if held and self.dives(obs, goal):
+            return None
+        if held and self.at_it(obs):
+            return None
+        if held or ahead and self.gates.in_front(obs, aim):
+            if (after := self.gates.attempt(obs, aim, self.steps, blocked=held)) is not None:
+                self.steps += 1 + self.gates.waited[0]
+                self.frames += int(after.get("frames_run") or 0) + self.gates.waited[1]
+                self.gains.clear()
+                self.rung, self.gate_at = 0, self.frames
+                last = self.gates.events[-1]
+                return self._end("gate_refused", blocked_by=last["ref"]) if (
+                    last["outcome"] == "refused") else None
+        if held and levers.stops(self.session):
+            return self._end("stuck")
+        if self._on_the_floor(obs, goal, held):
+            return None
+        if held:
+            return self._get_loose(obs, goal)
+        self._pace(obs, aim, turn)
+        return None
+
+    def _held(self) -> bool:
+        """She walks and gets no nearer to what she walks at."""
+        return len(self.gains) >= 2 and sum(self.gains[-2:]) < GRIND
+
+    def _pace(self, obs: dict[str, Any], aim: list[float], turn: float) -> None:
+        before = obs["pos"]
+        if hold := swings.pause(self.session, obs, [aim, *self.points]):
+            self._before_the_blade(obs, hold)
+            return
+        if self.points and climb.step_ahead(self.session, obs, self.points[0]) and (
+                hop := climb.onto(self.session, self.points[0])):
+            trip.because(self.session, "jumped up a step in the path", self.ref)
+            self.spent(hop)
+            self.gains.clear()
+            return
+        paced = walk_step(self.session.seq, turn, self.pitch(obs, aim, turn))
+        after = self.step(leaps.along(self.session, obs, paced, [aim, *self.points]), WORD)
+        if not after.get("pos") or abs(turn) > WALK_MAX_BEARING or (
+                submerged(obs) and abs(after["pos"][2] - before[2]) >= STUCK_MIN_PROGRESS):
+            self.gains.clear()  # turning is no failed step, and going down is getting on
+        else:
+            self.gains.append(dist_xy(before, aim) - dist_xy(after["pos"], aim))
+
+    def pitch(self, obs: dict[str, Any], aim: list[float], turn: float) -> float:
+        """How far to turn the view down: who swims goes where she looks."""
+        if self.depth is not None:
+            aim = [*aim[:2], self.depth]
+        elif self.points and not submerged(obs):
+            aim = [*aim[:2], obs["pos"][2]]  # with her head in the air as long as nothing is in the way
+        return swim_pitch(obs, aim, dist_xy(obs["pos"], aim), SWIM_EYE)
+
+    def _before_the_blade(self, obs: dict[str, Any], hold: int) -> None:
+        """Stand still until it has swung past."""
+        since = obs.get("world_frame")
+        if back := getattr(self.session, "_swing_back", None):
+            trip.because(self.session, "rocks come down over her: back the way she came", self.ref)
+            turn = P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0.0, back)
+            self.step(walk_step(self.session.seq, turn), "swing_back")
+            trip.waited(self.session, since)
+        else:
+            trip.because(self.session, "a trap moves across the way: waits for it to pass", self.ref)
+            self.step(P.TurnFile(self.session.seq, hold, False), "swing_wait")
+            trip.waited(self.session, since)
+            trip.because(self.session, "runs through behind it", self.ref)
+        self.gains.clear()
+
+    # Held up
+
+    def at_it(self, obs: dict[str, Any]) -> bool:
+        """For whoever walks to a thing: whether it is the thing itself that holds her up."""
+        return False
+
+    def other_way(self, obs: dict[str, Any], goal: list[float]) -> bool:
+        """For whoever knows other spots to go to instead. True when a path to one is laid."""
+        return False
+
+    def last_way(self, obs: dict[str, Any]) -> ActionResult | bool:
+        """For whoever may open doors that are not on the path. True when it is worth going on."""
+        return False
+
+    def dives(self, obs: dict[str, Any], goal: list[float]) -> bool:
+        """What holds her up in the water has an opening under it, or she is not at its height yet."""
+        if not self.indoors or not (submerged(obs) or body_of(obs).get("swimming") == 1):
+            return False
+        depth = footing.opening(self.session, obs, self.points[0] if self.points else goal)
+        if depth is None or abs(depth - (obs["pos"][2] if self.depth is None else self.depth)) < (
+                STUCK_MIN_PROGRESS):
+            return False
+        trip.because(self.session, "the way on is under water: dives", self.ref)
+        self.depth = depth
+        self.gains.clear()
+        return True
+
+    def _on_the_floor(self, obs: dict[str, Any], goal: list[float], held: bool) -> bool:
+        """What the paths do not tell: a rock too steep to walk up, a block across the way, a fall from it."""
+        if self.indoors and body_of(obs).get("swimming") == 1:
+            return False  # her feet are on no floor
+        lost = self.points and not self.indoors and footing.off(self.session, obs, self.points[0])
+        if not (held or lost or footing.astray(self.session, self.grid, obs, self.points, goal)):
+            return False
+        way = footing.past(self.session, self.grid, self.points, goal, self.ref, blocked=held)
+        if way is None:
+            return False
+        self.spent(way)
+        self.gains.clear()
+        if way["outcome"] == "past":
+            self.rung, self.goal = 0, None
+        return way["outcome"] == "past" or bool(way.get("over"))
+
+    def _get_loose(self, obs: dict[str, Any], goal: list[float]) -> ActionResult | None:
+        trip.another_way(self.session)
+        link = self._bar(obs, goal)
+        trip.because(self.session, going_round(link), self.ref)
+        if link == "round":
+            self.goal = None
+            self.gains.clear()
+            return None
+        if self.other_way(obs, goal) or self._other_side(obs, goal):
+            return None
+        # The next plan goes round where this one got stuck: the point ahead, or on the leg off the paths the
+        # point it left from. A link has its price already.
+        if link != "through":
+            self._leave_out(goal)
+        light = bool(getattr(self.session, "_light_walk", False))  # not worth more than that
+        if self.rung >= len(UNSTUCK) and not light and (hop := climb.up(self.session)) is not None:
+            self.spent(hop)
+            self.gains.clear()
+            if hop["outcome"] == "climbed":
+                trip.because(self.session, "jumped up onto the walkway above her", self.ref)
+                self.rung, self.goal = 0, None
+                return None
+            obs = self.session.cur
+        if self.rung >= len(UNSTUCK):
+            if (end := self.last_way(obs)) is not False:
+                return None if end is True else end
+            if block := self.lock_met(obs):
+                return self._end("locked_door", blocked_by=block)
+            return self._end("stuck")
+        self.goal = None
+        trip.because(self.session, "stuck: jumps and steps aside, then plans the way again", self.ref)
+        self._freed[-1:] = [list(obs["pos"])]
+        self.gains.clear()
+        after = self.step(unstuck_step(self.session.seq, self.rung), f"unstuck{self.rung + 1}")
+        self.rung += 1
+        self._freed.append(list(after.get("pos") or self._freed[-1]))
+        return None
+
+    def lock_met(self, obs: dict[str, Any]) -> str | None:
+        """The locked door met on this walk that may be why she is stuck here, not one far back on the way."""
+        close = sorted((dist_xy(obs["pos"], at), ref) for ref, at in self.locks.items())
+        return close[0][1] if close and close[0][0] <= LOCK_NEAR else None
+
+    def _bar(self, obs: dict[str, Any], goal: list[float]) -> str:
+        """Between two linked points of the paths the link gets a price, for this walk and the later ones:
+        "round" when the plan now leads another way, "through" when it still leads over this link and has to
+        be freed. "unknown" when it is no such link.
+
+        Not with somebody standing there: they move on."""
+        grid, points = self.grid, self.points
+        if not points or self.left_from is None or not hasattr(grid, "block") or any(
+                r["type"] in ("NPC_", "CREA") and not r["dead"] and r["dist"] <= IN_THE_WAY
+                for r in P.nearby_raw(obs)):
+            return "unknown"
+        ahead = list(points[0])
+        if not grid.block(list(self.left_from), ahead) and not grid.block(list(obs["pos"]), ahead):
+            return "unknown"
+        way = near.route(grid, obs["pos"], goal, self.avoid, off_factor=near.OFF_GRID_LAND)
+        first = way[:2] if len(way) > 1 and dist_xy(way[0], obs["pos"]) <= WAYPOINT_ARRIVE else way[:1]
+        return "through" if not way or ahead in [list(p) for p in first] else "round"
+
+    def _other_side(self, obs: dict[str, Any], goal: list[float]) -> bool:
+        """Come at the next point from another side, when no way does without it. Once for each point."""
+        points = self.points
+        if not self.indoors or not points or tuple(points[0]) in self._turned or not hasattr(
+                self.grid, "other_side") or not self._splits(goal):
+            return False
+        self._turned.add(tuple(points[0]))
+        way = self.grid.other_side(obs["pos"], points[0], self.avoid)
+        if not way or route_length(obs["pos"], way, points[0]) > ROUND_MAX:
+            return False
+        self.lay(obs, [*way, *points], goal)
+        return True
+
+    def _splits(self, goal: list[float]) -> bool:
+        """Whether the paths fall in two without the next point."""
+        points = self.points
+        return hasattr(self.grid, "splits") and self.grid.splits(
+            points[0], points[1] if len(points) > 1 else goal)
+
+    def _leave_out(self, goal: list[float]) -> None:
+        if self.points:
+            if not self._splits(goal):
+                self.avoid.append(list(self.points[0]))
+        elif self.left_from is not None:
+            self.avoid.append(list(self.left_from))
+
+    def _end(self, outcome: str, **more: Any) -> ActionResult:
+        return ActionResult.from_legacy(WORD, {"outcome": outcome, **more})
+
+
+def going_round(link: str) -> str:
+    return {"round": "something bars the way: takes another one",
+            "through": "something bars the only way: tries to get past it"}.get(
+                link, "something is in the way: looks for a way round it")
