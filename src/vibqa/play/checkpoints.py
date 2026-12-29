@@ -612,19 +612,28 @@ def _legacy_match_count(steps: list[dict[str, Any]], row: dict[str, Any], matche
 # What the check below runs. A change in one of these makes every remembered result void.
 _CHECKED_BY = ("compare/ess_diff.py", "probe_saves.py", *(f"play/{name}.py" for name in (
     "advancement", "agenda", "belongings", "checkpoints", "curiosity", "danger", "judge", "journal",
-    "practice", "progress", "protocol", "v3", "walkthrough")))
-# Of this one it runs so much only. Healing is worked on often, and each change cost 164 seconds at the next
-# start of every character (AI-670).
-_CHECKED_PART = {"play/care.py": ("_number", "restores_health", "self_restoration")}
+    "practice", "progress", "protocol", "walkthrough")))
+# Of these it uses so much only. Healing is worked on often, and each change cost 164 seconds at the next
+# start of every character (AI-670). A new action in v3.py cost eight minutes each (AI-891).
+_CHECKED_PART = {"play/care.py": ("_number", "restores_health", "self_restoration"),
+                 "play/v3.py": ("CHARACTER_CREATION_MENU", "MENU_NAMES", "_shown", "quest_notice",
+                                "quest_popup")}
 REMEMBERED = 48  # results
+
+
+def _names(node: ast.stmt) -> set[str]:
+    """What this statement at the top of a file defines."""
+    targets = getattr(node, "targets", None) or [getattr(node, "target", None)]
+    return {name for name in (getattr(node, "name", None), *(getattr(t, "id", None) for t in targets))
+            if name}
 
 
 @lru_cache(maxsize=64)
 def _code(path: Path, stamp: int, only: tuple[str, ...] = ()) -> str:
-    """What this file does, without its comments and docstrings. `only`: these functions of it."""
+    """What this file does, without its comments and docstrings. `only`: this much of it."""
     tree = ast.parse(path.read_bytes())
     if only:
-        tree.body = [n for n in tree.body if getattr(n, "name", None) in only]
+        tree.body = [n for n in tree.body if _names(n) & set(only)]
     for node in ast.walk(tree):
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and (
                 ast.get_docstring(node, clean=False) is not None):

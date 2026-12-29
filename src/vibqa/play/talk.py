@@ -326,8 +326,8 @@ def _business(session: Any, menu: dict[str, Any], ref: str | None = None) -> dic
                **{k: {**out.get(k, {}), **more.get(k, {})} for k in ("bought", "errand")}}
     if not out:
         return {}
-    keep = ("repairs", "sold", "gold_gained", "bought", "errand", "put_on", "better_than_yours", "your_gold",
-            "not_mended")
+    keep = ("repairs", "sold", "gold_gained", "bought", "errand", "put_on", "enchanted",
+            "better_than_yours", "your_gold", "not_mended")
     return {"steps": out["steps"], "frames": out["frames"], **{k: out[k] for k in keep if out.get(k)}}
 
 
@@ -577,6 +577,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     return end(outcome, speaker={"ref": ref, "name": name}, asked=asked,
                **({"greeting": lines} if lines else {}), **({"quest_news": news} if news else {}),
                **({"put_on": worn} if worn else {}),
+               **({"enchanted": run.enchanted} if run.enchanted else {}),
                **({"charm": charmed["spell"]} if charmed.get("spell") else {}),
                **({"services": offers} if offers else {}), **trade,
                **({"no_business_now": shut} if shut else {}),

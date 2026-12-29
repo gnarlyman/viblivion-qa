@@ -88,31 +88,32 @@ def _weapon(subs: dict, label: str) -> Weapon | None:
     )
 
 
+def read(kind: bytes, subs: dict[bytes, bytes]) -> Piece | Weapon | None:
+    """One record of a weapon, a piece of armor or of clothing."""
+    label = E._zstr(subs.get(b"FULL", b""))
+    if kind == b"WEAP":
+        return _weapon(subs, label)
+    raw, biped = subs.get(b"DATA", b""), subs.get(b"BMDT", b"")
+    if not label or len(biped) < 2 or len(raw) != (14 if kind == b"ARMO" else 8):
+        return None
+    slots = int.from_bytes(biped[:2], "little")
+    rating = int.from_bytes(raw[:2], "little") / 100 if kind == b"ARMO" else 0
+    weight = struct.unpack_from("<f", raw, len(raw) - 4)[0]
+    if not slots or not 0 <= weight < 1e5:
+        return None
+    heavy = kind == b"ARMO" and len(biped) > 2 and bool(biped[2] & 0x80)
+    return Piece(label, slots, rating, round(weight, 2), b"ENAM" in subs, heavy,
+                 int.from_bytes(raw[6:10], "little") if kind == b"ARMO" else 0)
+
+
 def load(path: Path) -> Catalog:
     by_id = {}
     weapons = {}
     with path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
         with memoryview(mapping) as buf:
             for kind, fid, data in E.group_records({b"ARMO", b"CLOT", b"WEAP"}, buf, 0, len(buf)):
-                subs = dict(E._subrecords(data))
-                label = E._zstr(subs.get(b"FULL", b""))
-                if kind == b"WEAP":
-                    if weapon := _weapon(subs, label):
-                        weapons[f"{fid:08X}"] = weapon
-                    continue
-                raw = subs.get(b"DATA", b"")
-                biped = subs.get(b"BMDT", b"")
-                if not label or len(biped) < 2 or len(raw) != (14 if kind == b"ARMO" else 8):
-                    continue
-                slots = int.from_bytes(biped[:2], "little")
-                rating = int.from_bytes(raw[:2], "little") / 100 if kind == b"ARMO" else 0
-                weight = struct.unpack_from("<f", raw, len(raw) - 4)[0]
-                if slots and 0 <= weight < 1e5:
-                    heavy = kind == b"ARMO" and len(biped) > 2 and bool(biped[2] & 0x80)
-                    by_id[f"{fid:08X}"] = Piece(
-                        label, slots, rating, round(weight, 2), b"ENAM" in subs, heavy,
-                        int.from_bytes(raw[6:10], "little") if kind == b"ARMO" else 0,
-                    )
+                if gear := read(kind, dict(E._subrecords(data))):
+                    (weapons if kind == b"WEAP" else by_id)[f"{fid:08X}"] = gear
     return Catalog(by_id, weapons)
 
 

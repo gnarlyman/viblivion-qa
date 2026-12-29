@@ -22,6 +22,7 @@ from vibqa.play import (
     kit,
     leveling,
     loot,
+    made_gear,
     protocol,
     readiness,
     skills,
@@ -307,10 +308,11 @@ def better_carried(session: Any) -> list[str]:
         if piece is None or not piece.base:
             continue
         if item.get("equipped") is True:
-            worn[piece.mask] = piece.base * field_repair.shape(session, item) if (
-                kit.suits(session, piece)) else 0.0
+            worn[piece.mask] = piece.base * field_repair.shape(session, item) + made_gear.bonus(
+                session, fid) if kit.suits(session, piece) else 0.0
         elif kit.suits(session, piece) and fid not in gone and "Ceremonial" not in piece.name:
-            spare.append((piece.base * field_repair.shape(session, item), piece))
+            spare.append((piece.base * field_repair.shape(session, item) + made_gear.bonus(session, fid),
+                          piece))
     out, filled = [], 0
     for worth, piece in sorted(spare, key=lambda row: -row[0]):
         under = [w for w in worn if w & piece.mask]

@@ -2415,7 +2415,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 elif seg_from is not None:
                     avoid.append(list(seg_from))
                 planned_for = None
-            if rung >= len(UNSTUCK) and (hop := climb.up(session)) is not None:
+            light = bool(session.__dict__.get("_light_walk"))  # not worth more than that (gather.py)
+            if rung >= len(UNSTUCK) and not light and (hop := climb.up(session)) is not None:
                 obs = session.cur
                 steps += hop["steps"]
                 frames += hop["frames"]
@@ -2424,7 +2425,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                     trip.because(session, "jumped up onto the walkway above her", ref)
                     rung, planned_for = 0, None
                     continue
-            if rung >= len(UNSTUCK) and not following and (way := aside.past(session, aim)) is not None:
+            if rung >= len(UNSTUCK) and not following and not light and (
+                    way := aside.past(session, aim)) is not None:
                 obs = session.cur
                 steps += way["steps"]
                 frames += way["frames"]

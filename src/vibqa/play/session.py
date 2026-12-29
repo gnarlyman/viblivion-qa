@@ -97,6 +97,7 @@ from vibqa.play import (
     liking,
     locks,
     loot,
+    made_gear,
     magic,
     market,
     navgrid,
@@ -127,6 +128,7 @@ from vibqa.play import (
     seats,
     shed,
     shelves,
+    sigil,
     skills,
     smalltalk,
     sought,
@@ -1027,6 +1029,8 @@ class PlaySession:
                 return self.names[key]
         if self.names_index is not None and (name := self.names_index.name_of(ref, base)):
             return name
+        if name := made_gear.name(self, base):
+            return name
         magic = self.__dict__.get("magic")
         if base and base.startswith("FF") and magic is not None:  # her own brew: the save names it
             return (magic.describe(base) or {}).get("name")
@@ -1663,6 +1667,10 @@ class PlaySession:
                         self.world.hanging(self.nav, self.ground)
                         self.free_gear = free_gear.load(esm)
                         self.bonus_gear = bonuses.load(esm)
+                        self.sigil_stones = sigil.load(esm)
+                        if self.node:
+                            made_gear.adopt(self, made_gear.from_save(
+                                Path(self.node["save"]), self.magic._bases))
             self.manifest["names_index"] = self.names_index.source if self.names_index else None
 
     def _eyes(self, save: Path) -> float | None:
@@ -1831,6 +1839,10 @@ class PlaySession:
             ):
                 save = checkpoints.nodes_root(sessions_root(self.cfg)) / self._ck_parent / "save.ess"
                 self.magic = self.magic.with_saved_potions(save)
+            if self.new_game and self.magic and made_gear.unknown(self):
+                made_gear.adopt(self, made_gear.from_save(
+                    checkpoints.nodes_root(sessions_root(self.cfg)) / self._ck_parent / "save.ess",
+                    self.magic._bases))
             if self.new_game and not self.eyes:  # a character made in this session
                 self.eyes = self._eyes(
                     checkpoints.nodes_root(sessions_root(self.cfg)) / self._ck_parent / "save.ess")
@@ -5198,6 +5210,8 @@ class PlaySession:
             return lambda: seats.sit(self, action.get("ref"))
         if typ == "repair":
             return lambda: self._chore(chores.repair(self))
+        if typ == "enchant":
+            return lambda: self._chore(sigil.enchant(self))
         if typ == "practice":
             return lambda: chores.practice(self)
         if typ == "stash":

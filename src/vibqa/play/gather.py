@@ -27,6 +27,7 @@ GATHER_MAX = 12  # plants per action, so the model regains control regularly
 # Frames walked in a row for things never reached before a sweep ends. In Leyawiin the plants behind a garden
 # wall cost life_01_007 about 370 each, six times.
 LOST_WALK = 600
+BESIDE_IT = 300.0  # another plant this near to one she could not get to is behind the same thing
 PICK_FRAMES = 30  # the game hands it over at once. The usual 180 had her stand there for three seconds
 PICK_LOOK = 8  # so look after these, and give the rest only to a plant that has given nothing yet (AI-847)
 
@@ -185,6 +186,30 @@ def pick(session: Any, ref: str) -> dict[str, Any]:
     return _sweep(session, ref=ref)
 
 
+def _walled(session: Any, plants: list[tuple]) -> list[tuple]:
+    """Without those behind what stopped her on the way to another. Haskill's room has walls, and stands in
+    the same open land as the plants around it. Urzara ran and jumped at one of them for a minute, and then
+    at the next plant behind it (AI-893). With no paths on the map everything beyond counts as behind it."""
+    cell, nav = session.cur.get("cell_id"), getattr(session, "nav", None)
+    stops = [s for s in session.__dict__.get("_plant_stops") or () if s[0] == cell]
+    if not stops:
+        return plants
+    known = P.parse_hex_id(str(cell or ""))
+    blind = hasattr(nav, "for_cell") and nav.for_cell(known) is None
+
+    def behind(at: list[float]) -> bool:
+        for _, spot, plant in stops:
+            if math.dist(at[:2], plant[:2]) < BESIDE_IT:
+                return True
+            a, b = ([p[i] - spot[i] for i in (0, 1)] for p in (plant, at))
+            if blind and math.hypot(*b) >= math.hypot(*a) and (
+                    a[0] * b[0] + a[1] * b[1] > math.sqrt(0.5) * math.hypot(*a) * math.hypot(*b)):
+                return True
+        return False
+
+    return [plant for plant in plants if not behind(plant[3]["pos"])]
+
+
 def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dict[str, Any]:
     one = _key(ref) if ref else None
     obs = session.cur
@@ -226,7 +251,7 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
                 plants.append((dist, row["ref"], name, row))
         if plants and not one:
             behind = hazards.trapped(session, obs, [row for *_, row in plants])
-            plants = [plant for plant in plants if plant[1] not in behind]
+            plants = _walled(session, [plant for plant in plants if plant[1] not in behind])
         if not plants:
             outcome = "none_left" if visited else "no_plants"
             break
@@ -234,7 +259,11 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
         first = skills.next_at_hand(obs, [plant[3] for plant in plants])[0]
         _, ref, name, _ = next(plant for plant in plants if plant[3] is first)
         picked.add(_key(ref))
-        walk = skills.go_to(session, P.fmt_id(P.parse_hex_id(ref)) or ref)
+        session.__dict__["_light_walk"] = True
+        try:
+            walk = skills.go_to(session, P.fmt_id(P.parse_hex_id(ref)) or ref)
+        finally:
+            session.__dict__.pop("_light_walk", None)
         steps += walk.get("steps", 0)
         frames += walk.get("frames", 0)
         obs = session.cur
@@ -246,6 +275,9 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
                 if outcome == "hostile_near":
                     picked.discard(_key(ref))  # return to this plant after the fight
                 break
+            if walk.get("outcome") == "stuck":
+                session.__dict__.setdefault("_plant_stops", []).append(
+                    (obs.get("cell_id"), list(obs["pos"]), list(first["pos"])))
             lost += walk.get("frames", 0)
             continue
         lost = 0

@@ -240,7 +240,7 @@ def test_a_sweep_ends_when_the_plants_are_out_of_reach(monkeypatch):
     monkeypatch.setattr(skills, "go_to", lambda session, ref: {"outcome": "stuck", "steps": 9, "frames": 370})
     monkeypatch.setattr(skills, "_hostiles", lambda obs, reach: [])
     monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: None)
-    assert [gather.gather(s)["plants_visited"] for _ in range(3)] == [2, 2, 2]  # and never the same again
+    assert [gather.gather(s)["plants_visited"] for _ in range(3)] == [2, 0, 0]  # behind the same wall
 
 
 @pytest.mark.parametrize("interruption", ["walk", "before_pick", "stuck"])
@@ -387,3 +387,34 @@ def test_plants_beyond_a_door_are_told_as_such(monkeypatch):
     out = gather.gather(s)
     assert out["outcome"] == gather.OUTSIDE and "Near Fort Wariel" in out["hint"]
     assert s.gather_ground is ground
+
+
+@pytest.mark.parametrize("grid, tried", [(None, ["101", "103"]), (object(), ["101", "102", "103"])])
+def test_what_stands_behind_the_same_wall_is_left_alone(monkeypatch, grid, tried):
+    """Haskill's room stands in the open land, with the plants of that land around it (AI-893). There the map
+    has no paths. Where it has some, only what stands beside the plant is behind the same thing."""
+    def plant(ref, x, y):
+        return {"ref": ref, "base": "0x00000001", "type": "FLOR", "ft": 31, "pos": [x, y, 0.0],
+                "dist": 999.0}
+
+    plants = [plant("101", 180.0, 0.0), plant("104", 190.0, 100.0), plant("102", 1800.0, 500.0),
+              plant("103", 0.0, 1900.0)]
+    monkeypatch.setattr(gather.P, "nearby_raw", lambda obs: plants)
+    s = SimpleNamespace(
+        cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "cell_id": "0x00019A52", "possessions": {}},
+        magic=SimpleNamespace(harvests={"0x00000001": ("00000002", "Withering Moon")}, ingredients={}),
+        nav=SimpleNamespace(for_cell=lambda cell: grid), goal={}, weights={})
+    walks = []
+
+    def go_to(session, ref):
+        assert session._light_walk
+        walks.append(ref.lstrip("0"))
+        return {"outcome": "stuck", "steps": 1, "frames": 9}
+
+    monkeypatch.setattr(gather.skills, "go_to", go_to)
+    monkeypatch.setattr(gather.hazards, "trapped", lambda *a: set())
+    monkeypatch.setattr(gather, "_next_ground", lambda *a: None)
+    gather._sweep(s)
+    assert walks == tried and "_light_walk" not in s.__dict__
+    gather._sweep(s)  # asked again: nothing new to try
+    assert walks == tried

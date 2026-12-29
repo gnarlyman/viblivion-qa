@@ -233,6 +233,7 @@ class _Search:
         self.needed = False  # what a quest waits for lies in here: worth every pick she has
         self.notices: list[str] = []
         self.heavy: dict[str, dict[str, int]] = {}  # quest things left for their weight
+        self.enchanted: list[dict[str, Any]] = []
 
     def step(self, action: dict[str, Any] | None, kind: str, frames: int = 6) -> None:
         turn = P.compile_action(action, self.s.seq) if action else P.TurnFile(self.s.seq, frames, False)
@@ -519,13 +520,19 @@ class _Search:
 
     def dress(self, gear: list[str] = ()) -> list[str]:
         """`wear` what was found, a ring or an amulet for an empty place, better armor from the pack, and a
-        weapon for an empty hand."""
-        from vibqa.play import chores  # it imports this module
+        weapon for an empty hand. Then her sigil stones go on what she wears (`enchanted`)."""
+        from vibqa.play import chores, sigil  # they import this module
 
         names = [n for n in (*gear, *bonuses.to_put_on(self.s), *chores.better_carried(self.s))
                  if not _not_listed(self.s, n)]
         arm = chores.empty_hand(self.s)
-        return self.wear(names, arm=None if arm and _not_listed(self.s, arm) else arm) if names or arm else []
+        on = self.wear(names, arm=None if arm and _not_listed(self.s, arm) else arm) if names or arm else []
+        if sigil.ready(self.s):
+            made = sigil.enchant(self.s)
+            self.steps += made["steps"]
+            self.frames += made["frames"]
+            self.enchanted = made.get("enchanted") or []
+        return on
 
     def show(self, name: str, tab: str, worn: bool = False, onward: bool = False,
              stack: int = 0) -> dict[str, Any] | None:
@@ -1121,6 +1128,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             **stopped, **hint,
             **({"too_heavy": run.heavy, "hint": TOO_HEAVY} if run.heavy else {}),
             **({"read": opened} if opened else {}), **({"put_on": worn} if worn else {}),
+            **({"enchanted": run.enchanted} if run.enchanted else {}),
             **({"left_behind": dropped} if dropped else {}),
             **({"skipped": skipped} if skipped else {}),
             **({"not_reached": unseen} if unseen else {}),
