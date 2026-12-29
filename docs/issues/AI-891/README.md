@@ -19,3 +19,9 @@ Every closed Oblivion Gate gives a sigil stone. Used on a weapon or a piece of a
 
 ## Wanted
 One action of the harness for every character and driver: choose stone and piece from the game's data, enchant, put the piece on again. What is made must stay known as armor or weapon: worn, repaired, never sold.
+
+## Done (PR #161)
+Action `enchant`, by itself after a loot or a talk, or when the planner asks. Each stone goes where it does the most, the piece gets a name and is put on again. Enchanted armor and weapons only from Armorer 50 on.
+
+- Game labs on build 404: Urzara 6 of 6 stones, Veyra 6, with 2 of no use left over. The save gives the new pieces back with their effects.
+- Live in `batch1_neutral_108`, decision 9, without being asked: Dwarven Helmet (Resist Fire 35), Daedric Cuirass (Shield 20%), Daedric Dagger (Frost Damage 25), Daedric Boots and Ebony Gauntlets (Fortify Magicka 50 each), Daedric Greaves (Fire Shield 25%).
