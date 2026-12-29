@@ -490,7 +490,7 @@
 
 ---
 
-## Open AI Play Issues (118)
+## Open AI Play Issues (119)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1104,6 +1104,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-881](issues/AI-881/README.md)** | AI Play | Fixed (PR #156), storing confirmed in a career; selling check pending | 0 of 5 stores worked since 2026-12-28; the shim's row list (AI-846) misses the chest screen, whose rows all have the id 51 | batch1_neutral_100 turns 425-426; AI-846 · PR #156 |
 | **[AI-882](issues/AI-882/README.md)** | AI Play / Potions | Fixed (PR #157), first drink confirmed in a career; healing in a fight still to be seen | 11% of all attempts to drink in a fight opened the pack, scrolled 12 times and closed it without a potion; after three misses no more drinking in that fight | batch1_neutral_101 · PR #157 |
 | **[AI-883](issues/AI-883/README.md)** | AI play / Repair | Fixed, confirmed live | Work order #10. From Armorer 75 own repairs may bring gear to 125 percent (+12.5 percent weapon damage, +25 percent armor rating, longer life). The harness could not read values above 100 and stopped there; all three careers qualify. | work order #10 · PR #159 · batch1_neutral_103_t00115 |
+| **[AI-884](issues/AI-884/README.md)** | AI Play / Menus (shim) | Open, high | The shim reads at most 256 children of a list and still calls it complete. Urzara (260 to 264 stacks) could not draw Defiler against wisps; it was not in the list. | incidents #44, #45; batch1_knight_098, batch1_knight_099 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
