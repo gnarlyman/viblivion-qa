@@ -21,6 +21,7 @@ replaced:
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import math
@@ -29,7 +30,8 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Container
-from dataclasses import dataclass
+from copy import copy
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from statistics import median
 from typing import Any
@@ -59,6 +61,7 @@ from vibqa.play import (
     quest_targets,
     quest_things,
     quest_uses,
+    results,
     shed,
     skills,
     stash,
@@ -69,8 +72,12 @@ from vibqa.play import (
 )
 from vibqa.play import protocol as P
 from vibqa.play import v3 as V3
+from vibqa.play.brain import Failure, PlannerRequest, PlanStep, build_vision_prompt
 from vibqa.play.drivers import Decision
+from vibqa.play.results import ActionCause, ActionResult, ActionStatus, StateDelta
 from vibqa.play.situation_v1.runner import SituationController
+from vibqa.play.soak import QuarantineLedger
+from vibqa.play.state import WorldSnapshot
 from vibqa.play.viewer import on_disk
 from vibqa.rt_play import ledger
 from vibqa.rt_play import moves as M
@@ -144,36 +151,44 @@ SAME_TALK = 3.0  # hours in which somebody has nothing new to say, unless the jo
 COUNTER = {"repair": "Repair", "sell": "Barter", "buy": "Barter"}  # what a merchant's talk calls it
 OFFER = "this shop has better armor than hers: say now what to buy, before she leaves"
 
-# How an action ended, as the skills call it. Everything else counts as a try that failed. "Practice" that
-# gained a point and a talk that brought quest news did, and each cost a new plan (AI-580).
-DONE = frozenset({
-    "accepted", "gained", "restored", "effect_active", "closed", "retreated", "foe_gone", "menu_closed",
-    "scrolled", "set", "time_limit",
-    "arrived", "at_door", "already_here", "done", "killed", "read", "waited", "rested", "healed", "clicked",
-    "opened", "sold", "bought", "deposited", "withdrawn", "completed", "found", "loaded", "mp_full",
-    "hp_full", "nothing_to_heal", "already_on_path", "planned", "looted", "pulled", "searched", "complete",
-    "lightened", "drunk", "level_earned", "travelled", "quiet", "repeated_line", "instruction_changed",
-    "surfaced", "not_underwater", "seated", "cast"})
-# There is nothing of this to do. That settles a step, and once is enough: she checked her sound armor for
-# twenty seconds, again and again (AI-535).
-SETTLED = frozenset({
-    "no_eligible_gear", "already_searched", "no_batch", "not_over_encumbered", "nothing_to_store",
-    "already_dead", "nothing_to_enchant",
-    "nothing_here", "none_left", "level_full", "too_slow", "nothing_to_sell", "nothing_new", "level_over",
-    "hammers_depleted", "not_carried", "not_needed"})
-# She did not get there. Two such walks from one place are enough while the journal says the same: rt_life_04
-# ran into the same two gates again and again, because each new plan named what lay behind them (AI-584).
-NO_WAY = frozenset({
-    "stuck", "timeout", "same_blocked_route", "target_given_up", "no_safe_route", "no_route", "out_of_reach",
-    "gate_refused",
-    levers.SHUT})
-BROKEN_OFF = frozenset({"partial", "cast_limit", "unsafe"})  # a heal that helped, or that an enemy ended
-NOTHING = frozenset({"locked", "found_nothing", "not_reached", "nothing_here"})  # of a search
 FROM_HERE = 800.0
-CUT = frozenset({
-    "hostile_near", "hp_drop", "hp_low", "low_hp", "menu_opened", "cell_changed", "quest_moved_on",
-    "companion_attacked", "friend_hit", "in_lava",
-    "choice", "invalid_sample", "hazard_near", "interrupted", "attacked", "danger"})
+
+
+def __getattr__(name: str):
+    """Compatibility for callers of the old membership API. No second outcome vocabulary."""
+    status = {"DONE": ActionStatus.DONE, "SETTLED": ActionStatus.NOTHING_TO_DO,
+              "CUT": ActionStatus.INTERRUPTED}.get(name)
+    if status is not None:
+        return tuple(word for word in results.words() if results.meaning("", {"outcome": word})[0] is status)
+    if name == "NO_WAY":
+        return tuple(word for word in results.words() if _route_failure(_receipt("go_to", word)))
+    raise AttributeError(name)
+
+
+def _route_failure(result: ActionResult) -> bool:
+    return _failed(result) and result.cause in (
+        ActionCause.NO_ROUTE, ActionCause.OUT_OF_REACH, ActionCause.SHUT, ActionCause.TIME)
+
+
+def _receipt(kind: str, value: ActionResult | str) -> ActionResult:
+    if isinstance(value, ActionResult):
+        return value
+    return ActionResult.from_legacy(kind, {"outcome": value})
+
+
+def _label(result: ActionResult) -> str:
+    return str(result.detail.get("outcome") or result.status.value)
+
+
+def _settled(result: ActionResult) -> bool:
+    return result.status is ActionStatus.NOTHING_TO_DO and result.goal_met is not False
+
+
+def _failed(result: ActionResult) -> bool:
+    if result.goal_met is True or result.status is ActionStatus.INTERRUPTED:
+        return False
+    return result.goal_met is False or result.status in (ActionStatus.FAILED, ActionStatus.IMPOSSIBLE)
+
 
 SKIP = frozenset({  # read elsewhere in the brief, or of no use for one choice
     "v", "turn", "stop_reason", "t_ms", "mode", "cell", "pos", "yaw_deg", "looking_down_deg", "nearby",
@@ -279,6 +294,79 @@ def _worth_telling(seen: dict[str, Any], recent: list[dict[str, Any]]) -> dict[s
     return out
 
 
+@dataclass(slots=True)
+class Strike:
+    what: str
+    route_failure: bool
+    count: int
+    cell: str | None
+    pos: tuple[float, ...]
+    path: str | None
+    approach: str | None = None
+
+    def local(self, obs: dict) -> bool:
+        pos = obs.get("pos")
+        return self.cell == obs.get("cell_id") and (
+            not self.pos or not pos or math.dist(self.pos, pos) <= FROM_HERE)
+
+
+@dataclass(slots=True)
+class Diagnosis:
+    key: tuple[str, str, str]
+    strike: Strike
+    request: PlannerRequest
+    paths: tuple[str, ...]
+    decision: Decision
+    steps: tuple[PlanStep, ...] = ()
+
+    def run(self, minds: Any, folder: Any) -> None:
+        # Frame conversion runs asynchronously in rt-play. Never sleep on the controller thread.
+        pictures = []
+        for path in self.paths:
+            for _ in range(12):
+                actual = on_disk(folder, path)
+                if image := small_jpeg(folder / actual):
+                    pictures.append((actual, image))
+                    break
+                time.sleep(0.025)
+        self.paths = tuple(path for path, _ in pictures)
+        if not pictures:
+            self.decision.error = "No readable screenshot"
+            return
+        self.request = replace(self.request, frames=tuple(frame for _, frame in pictures))
+        self.decision.prompt = build_vision_prompt(self.request)
+        # RtMinds returns only the diagnosis and steps. Capture usage at its provider
+        # boundary on an isolated copy so concurrent planner and QA calls are untouched.
+        driver = copy(minds)
+        mind = copy(driver.planner or driver.decision)
+        if driver.planner:
+            driver.planner = mind
+        else:
+            driver.decision = mind
+        self.decision.model_id = getattr(mind, "model", None)
+        if writer := getattr(mind, "_write", None):
+            def measured(*args, **kwargs):
+                raw, usage = writer(*args, **kwargs)
+                self.decision.raw, self.decision.usage = raw, usage
+                return raw, usage
+            mind._write = measured
+        if chooser := getattr(mind, "choose", None):
+            def selected(*args, **kwargs):
+                choice = chooser(*args, **kwargs)
+                self.decision.usage = {"input_tokens": choice.tokens}
+                self.decision.cost_usd = choice.cost_usd
+                self.decision.error = choice.error
+                return choice
+            mind.choose = selected
+        diagnosis, steps = driver.diagnose_visually(self.request)
+        self.steps = tuple(steps)
+        self.decision.reply = asdict(diagnosis) if diagnosis else {"steps": [asdict(x) for x in steps]}
+        if not self.decision.raw and steps:
+            self.decision.raw = json.dumps(self.decision.reply)
+        if not steps and not self.decision.error:
+            self.decision.error = "No usable visual replan"
+
+
 class RtPilot(SituationController):
     """The controller of a session with `decision_mode == "rt-play"`."""
 
@@ -291,14 +379,19 @@ class RtPilot(SituationController):
         self._asked: tuple[int, str, Any] = (0, "", None)  # the turn it was ordered, why, the journal then
         self.looked_up: list[dict[str, Any]] = []
         self._read_at: list[Any] = []  # the journal when each of them was read
-        self.lately: deque[tuple[str, str]] = deque(maxlen=LATELY)  # (what, how it ended)
-        self._stuck: dict[str, tuple[Any, int, Any, Any]] = {}  # walks: (journal, times, cell, place)
+        self.lately: deque[tuple[str, ActionResult]] = deque(maxlen=LATELY)
         self.since_plan: list[str] = []
         self._news_from = 0  # how much of that the planner has been told
         self._listened = 0  # up to when the planner knows what people said around her
         self._words = ""  # what the person said whom she has just talked to
         self._doing: tuple[str, str, Step | None] | None = None  # what, the kind of action, the step
-        self._ends: list[str] = []  # how that and what followed from it ended
+        self._ends: list[ActionResult] = []
+        self._origin: dict[str, Any] | None = None
+        self._key: tuple[str, str, str] | None = None
+        self.quarantine = QuarantineLedger()
+        self._strikes: dict[tuple[str, str, str], Strike] = {}
+        self._diagnosing: Later | None = None
+        self._detour: deque[PlanStep] = deque()
         self._place = ""  # where the map has taken her with it
         self._spoke: str | None = None  # whom `onward` asked on the way of this move
         self._patience = PATIENCE[0]
@@ -330,6 +423,9 @@ class RtPilot(SituationController):
 
     def decide(self, mobs: dict[str, Any], model_turn: int, note: str, **kw: Any) -> tuple[dict, dict]:
         self._hear(mobs)
+        last = mobs.get("last") or {}
+        if isinstance(native := last.get("result"), ActionResult):
+            mobs = {**mobs, "last": {**last, "result": dict(native.detail, outcome=_label(native))}}
         reply, dec = super().decide(mobs, model_turn, note, **kw)
         self._overtaken = 0
         return reply, dec
@@ -339,6 +435,7 @@ class RtPilot(SituationController):
         """In place of the question to Sonnet, with the game running."""
         s = self.session
         self._judge(turn)
+        self._take_vision()
         # Only between two moves: a walk that is under way belongs to the plan before.
         self._take_plan(turn, seen)
         self._keep_place()
@@ -346,9 +443,17 @@ class RtPilot(SituationController):
             self.plan.open if self.plan else ()) if x.action["type"] == "buy" and x.action.get("item")}
         if not seen.get("menu"):
             self._settle(seen)
-        self._wake_planner(seen, turn)
-        rows = self._moves(seen, self._allowed(seen, nearby_refs, n_markers, n_options))
-        self._look(seen, turn)
+        if not self._diagnosing and not self._detour:
+            self._wake_planner(seen, turn)
+        allowed = self._allowed(seen, nearby_refs, n_markers, n_options)
+        rows = self._moves(seen, allowed)
+        self._take_vision()
+        if move := self._visual_move(seen, rows, allowed):
+            choice = Choice(move.key, sure=1.0)
+            self._note(turn, rows, move, choice, "", "obvious", 0.0)
+            return self._go(seen, turn, note, move, choice, "vision")
+        if not self._diagnosing:
+            self._look(seen, turn)
         if move := self._obvious(seen, rows):
             if self._too_soon(move):
                 move = self._idle()
@@ -395,6 +500,8 @@ class RtPilot(SituationController):
         step = self._stands_for.get(move.same) or next(
             (x for x in self.plan.open if M.same(x.action) == move.same), None) if self.plan else None
         self._doing = None if move.source == "idle" else (self._what(move, seen), move.action["type"], step)
+        self._origin = {**s.cur, "pos": tuple(s.cur.get("pos") or ())}
+        self._key = self._move_key(move, seen, self._stage()) if self._doing else None
         self._ends, self._spoke, self._before = [], None, self._news()
         self._sought = move.action.get("query") or self._sought
         last = self.plan.open[self.plan.open.index(step):] if step and step.state == "open" else []
@@ -591,7 +698,14 @@ class RtPilot(SituationController):
 
     def _moves(self, seen: dict[str, Any], allowed: M.Allowed) -> list[M.Move]:
         s = self.session
-        in_world, s = not seen.get("menu"), self.session
+        in_world = not seen.get("menu")
+        stage = self._stage()
+        # Old frequency limits must not extend an expired or out-of-scope quarantine.
+        released = {hit.what for key, hit in self._strikes.items() if key[2] != stage
+                    or not hit.local(s.cur) or (hit.count >= TRIES and not self.quarantine.remaining(*key))}
+        if released:
+            self.lately = deque(((what, r) for what, r in self.lately if what not in released
+                                 or not _failed(_receipt("", r))), maxlen=LATELY)
         dealer = self._settle(seen) if in_world else None
         urged = self._sent_on() if in_world else None
         steps, self._stands_for, self._trades = [], {}, set()
@@ -622,7 +736,7 @@ class RtPilot(SituationController):
             elif in_world and action["type"] not in ALWAYS:
                 over, ends = self._used_up(self._what(M.Move("", "", action, "plan"), seen),
                                            goes=action["type"] in GOES)
-                if SETTLED & set(ends):
+                if any(map(_settled, ends)):
                     x.state = "done"
                     self.since_plan.append(f"{said(x.action)} -> nothing to do there")
                 if over:
@@ -659,6 +773,8 @@ class RtPilot(SituationController):
         wanted = " ".join([self.plan.strategy, *(x[1] for x in steps)]) if self.plan else ""
         kind = (seen.get("menu") or {}).get("kind")
         result = (seen.get("last") or {}).get("result") or {}
+        if isinstance(result, ActionResult):
+            result = result.detail
         self._pages = self._pages + 1 if kind in M.PAGES and not result.get("inventory_change") else 0
         rows = M.listed(seen, plan=steps, quests=quests, unasked=unasked, allowed=allowed, wanted=wanted,
                         lost=self._pages > PAGES, emptied=loot.emptied(s))
@@ -698,7 +814,7 @@ class RtPilot(SituationController):
                     row.action["type"] in ALWAYS or row.same in self._trades):
                 continue
             fresh.append(row if not ends else M.Move(
-                row.key, f"{row.text} [done {len(ends)}x lately, last: {ends[-1] or 'no result'}]",
+                row.key, f"{row.text} [done {len(ends)}x lately, last: {_label(ends[-1])}]",
                 row.action, row.source))
         rows = fresh or rows
         idle = self._idle() if in_world else None
@@ -707,7 +823,13 @@ class RtPilot(SituationController):
         elif not rows:
             rows.append(M.Move("wait", "Wait a second: there is nothing you can do right now",
                                {"type": "wait", "ms": 1000.0}, "here"))
-        return rows
+
+        def blocked(move: M.Move) -> bool:
+            key = self._move_key(move, seen, stage)
+            strike = self._strikes.get(key)
+            return bool(self.quarantine.remaining(*key) and (not strike or strike.local(s.cur)))
+
+        return M.available(rows, blocked)
 
     def _news_to_come(self, seen: dict[str, Any]) -> bool:
         """Whether the quest has just moved on and the plan for that is seconds away, with health to wait for
@@ -784,22 +906,26 @@ class RtPilot(SituationController):
         return n is None or n > 0 and self._patience > 0 and steps[n - 1].state == "failed" and (
             steps[n - 1].action["type"] in RESTS_ON)
 
-    def _used_up(self, what: str, most: int = AGAIN, goes: bool = False) -> tuple[bool, list[str]]:
+    def _used_up(self, what: str, most: int = AGAIN, goes: bool = False) -> tuple[bool, list[ActionResult]]:
         """Whether she has done this often enough lately, or found nothing in it. And how it ended.
 
         `goes`: a way there that something broke off does not count, for she has not been there. Three enemies
         stopped rt_shara_53 on the way to a Sigil Stone. The step left the list, the one behind it was "after
         the gate is closed, ask the count for soldiers", and she walked out of the tower (AI-711)."""
-        ends = [end for done, end in self.lately if done == what and not (goes and end in CUT)]
-        failed = sum(1 for end in ends if end and end not in DONE | CUT)
-        return len(ends) >= most or failed >= TRIES or bool(SETTLED & set(ends)) or self._no_way(what), ends
+        ends = [_receipt("", end) for done, end in self.lately if done == what]
+        if goes:
+            ends = [r for r in ends if r.status is not ActionStatus.INTERRUPTED]
+        failed = sum(map(_failed, ends))
+        return len(ends) >= most or failed >= TRIES or any(map(_settled, ends)) or self._no_way(what), ends
 
     def _no_way(self, what: str) -> bool:
         """Whether she has set out for this from here and got stuck, twice, with nothing new since."""
-        journal, times, cell, at = self._stuck.get(what) or (None, 0, None, None)
-        now = self.session.cur
-        return times >= TRIES and journal == self._journal() and cell == now.get("cell_id") and bool(
-            at and now.get("pos")) and math.dist(at, now["pos"]) <= FROM_HERE
+        if not self._strikes or not any(hit.what == what for hit in self._strikes.values()):
+            return False
+        stage = self._stage()
+        return any(hit.what == what and key[2] == stage and hit.local(self.session.cur)
+                   and hit.route_failure and self.quarantine.remaining(*key)
+                   for key, hit in self._strikes.items())
 
     def _meant(self, x: Step, seen: dict[str, Any]) -> tuple[dict[str, Any], str]:
         """What a step asks for that says "ask" and not by which reference: the planner cannot know it while
@@ -1066,6 +1192,9 @@ class RtPilot(SituationController):
 
     def _hear(self, mobs: dict[str, Any]) -> None:
         last = mobs.get("last") or {}
+        native = last.get("result")
+        if isinstance(native, ActionResult):
+            last = {**last, "result": native.detail}
         sat = last.get("action") == "sit" and bool((last.get("result") or {}).get("speaker"))
         if sat:  # and spoke with them from her seat (see `seats._talk`)
             last = {**last, "action": "ask"}
@@ -1085,7 +1214,21 @@ class RtPilot(SituationController):
         if self._doing is not None and (last.get("action") != "wait" or self._doing[1] == "wait"):
             result = last.get("result") or {}
             self._place = str(result.get("place") or "") if last.get("action") == "travel" else ""
-            self._ends.append("seated" if sat else ended(last.get("action") or self._doing[1], result))
+            kind = last.get("action") or self._doing[1]
+            if isinstance(native, ActionResult):
+                receipt = native
+                if self._origin and not receipt.effect and receipt.effect.moved is None:
+                    receipt = replace(native, effect=StateDelta.between(self._origin, self.session.cur))
+            else:
+                word = "seated" if sat else ended(kind, result)
+                receipt = ActionResult.from_legacy(kind, dict(result, outcome=word),
+                                                   self._origin, self.session.cur)
+                if isinstance(result.get("goal_met"), bool):
+                    receipt = replace(receipt, goal_met=result["goal_met"])
+                # A search can be exhausted while the quest item is still missing.
+                if kind == "loot" and word == "found_nothing" and self._doing[1] in GOES:
+                    receipt = replace(receipt, goal_met=False)
+            self._ends.append(receipt)
             if last.get("action") == "loot" and not result.get("took") and (why := result.get("hint")):
                 self._words = str(why)[:SAID]
             if last.get("action") == "attack" and result.get("outcome") in ("other_killed", "no_hit") and (
@@ -1129,29 +1272,190 @@ class RtPilot(SituationController):
         self.since_plan.append(f"{said(step.action)} -> {why}")
         self._wish = f"{FAILED}{said(step.action)} ({why})"
 
+    def _stage(self) -> str:
+        obs = self.session.cur
+        stage = obs.get("active_quest"), obs.get("active_quest_stage"), self._journal()
+        return hashlib.sha256(json.dumps(stage, default=str).encode()).hexdigest()[:16]
+
+    def _move_key(self, move: M.Move, seen: dict, stage: str) -> tuple[str, str, str]:
+        action = move.action
+        kind = action["type"]
+        target = next((action[k] for k in ("ref", "query", "item", "marker", "dir") if k in action), None)
+        if kind == "activate":
+            target = (seen.get("target") or {}).get("ref") or target
+        if kind == "travel" and "option" in action:
+            match = next((r for r in seen.get("survey") or () if r.get("i") == action["option"]), {})
+            target = match.get("ref") or match.get("name") or seen.get("survey_query")
+        target = self._what(move, seen) if target is None else str(target)
+        return kind, target.casefold(), stage
+
+    def _observe_result(self, what: str, kind: str, result: ActionResult, turn: int) -> ActionResult:
+        s, obs = self.session, self.session.cur
+        key, self._key = self._key, None
+        self._origin = None
+        if key is None:
+            try:
+                action = json.loads(what)
+            except ValueError:
+                action = None
+            key = (self._move_key(M.Move("", "", action, ""), {}, self._stage())
+                   if isinstance(action, dict) and "type" in action else (kind, what, self._stage()))
+        delta = result.effect
+        walking = kind in ("move", "walk", "go_to", "travel", "fast_travel")
+        progress = bool(delta.quest or delta.cell or delta.items or delta.gold or delta.menu or
+                        (walking and (delta.moved or 0) >= 8))
+        if (walking and not self._spoke and not progress and result.goal_met is None
+                and result.status is ActionStatus.DONE
+                and delta.moved is not None and _label(result) in ("done", "completed")):
+            result = replace(result, goal_met=False, cause=ActionCause.UNCONFIRMED)
+        old = self._strikes.get(key)
+        if result.goal_met or progress or (
+                not _failed(result) and result.status is not ActionStatus.INTERRUPTED):
+            if old:
+                self._strikes.pop(key)
+                self.lately = deque(((name, r) for name, r in self.lately if name != old.what
+                                     or not _failed(_receipt("", r))), maxlen=LATELY)
+                self.quarantine.success(*key)
+                if old.count >= TRIES:
+                    self._publish()
+            return result
+        if not _failed(result) or key[2] != self._stage():
+            return result
+        if old and not old.local(obs):
+            self.quarantine.success(*key)
+            if old.count >= TRIES:
+                self._publish()
+            old = None
+        images = getattr(s.opt, "driver_images", False)
+        path = s._latest_frame() if images else None
+        strike = Strike(what, _route_failure(result), old.count + 1 if old else 1, obs.get("cell_id"),
+                        tuple(obs.get("pos") or ()),
+                        path, old.approach if old else None)
+        self._strikes.pop(key, None)
+        self._strikes[key] = strike
+        if len(self._strikes) > 64:
+            self._strikes.pop(next(iter(self._strikes)))
+        if strike.count < TRIES or self.quarantine.remaining(*key):
+            return result
+        self.quarantine.fail(*key, reason=_label(result))
+        self._publish()
+        if not images or self._diagnosing or not hasattr(self.minds, "diagnose_visually"):
+            return result
+        paths = tuple(dict.fromkeys(p for p in (old.path if old else None, path) if p))
+        if not paths:
+            return result
+        failed = Failure(kind, key[1], strike.cell, strike.count, result.status, result.cause,
+                         strike.approach)
+        summary = (f"{failed.summary()}. Last result {_label(result)}. "
+                   "For a physical detour use action walk, owner nav and the intended target.")
+        request = PlannerRequest(turn, WorldSnapshot.from_obs(obs), str(s.goal["goal_text"]),
+                                 failure_summary=summary, blocked=failed)
+        job = Diagnosis(key, strike, request, paths, Decision(None, cost_usd=None))
+        self._vision = job
+        self._detour.clear()
+        self._diagnosing = Later(lambda: job.run(self.minds, s.dir))
+        return result
+
+    def _publish(self) -> None:
+        try:
+            self.quarantine.publish(self.session.dir)
+        except OSError:
+            self.errors += 1
+
+    def _take_vision(self) -> None:
+        pending = self._diagnosing
+        if not pending or not pending.done.is_set():
+            return
+        self._diagnosing = None
+        job, s = self._vision, self.session
+        d = job.decision
+        d.latency_s = time.monotonic() - pending.began
+        d.error = pending.error or d.error
+        valid = bool(job.steps and not d.error and self._current(job))
+        if job.paths:
+            s._account(d)
+        s._append("driver_io.jsonl", {
+            "turn": job.request.epoch, "call": 0, "at": _now(), "source": "vision",
+            "driver": getattr(self.minds.planner or self.minds.decision, "provider", ""),
+            "model_id": d.model_id, "prompt": d.prompt, "raw": d.raw, "diagnosis": d.reply,
+            "screenshot": job.paths[-1] if job.paths else None, "screenshots": list(job.paths),
+            "usage": d.usage, "cost_usd": d.cost_usd, "latency_s": round(d.latency_s, 3),
+            "error": d.error, "valid": valid})
+        job.request = replace(job.request, frames=())
+        if valid:
+            self._detour.extend(job.steps)
+            self.since_plan.append(f"Visual diagnosis for {job.key[1]}: {d.reply}")
+
+    def _current(self, job: Diagnosis) -> bool:
+        return (self._strikes.get(job.key) is job.strike and job.key[2] == self._stage()
+                and job.strike.local(self.session.cur))
+
+    def _visual_move(self, seen: dict, rows: list[M.Move], allowed: M.Allowed) -> M.Move | None:
+        if not self._detour and not self._diagnosing:
+            return None
+        s, obs = self.session, self.session.cur
+        if not self._current(self._vision) or not getattr(s.opt, "driver_images", False):
+            self._detour.clear()
+            return None
+        if (seen.get("menu") or obs.get("mode") != 1 or obs.get("top_menu") or self._foes()
+                or seen.get("over_encumbered") or (seen.get("situation") or {}).get("hostiles")
+                or breath.held(obs) or lava.inside(s, obs) or obs.get("in_lava") or obs.get("long_fall")
+                or ((obs.get("body") or {}).get("fall_time") or 0) > 0.5
+                or (seen.get("hp") or 0) < WELL * (seen.get("max_hp") or 0)):
+            return None
+        if self._diagnosing:
+            # Give a fast reply a chance before leaving the area. Each wait is a
+            # normal interruptible turn, and a slow provider never holds up play.
+            if time.monotonic() - self._diagnosing.began < 2.0:
+                return M.Move("observe", "Watch for changes at the obstacle",
+                              {"type": "wait", "ms": 400.0}, "idle")
+            return None
+        while self._detour:
+            step = self._detour.popleft()
+            if step.approach and step.action in ("move", "walk", "go_to", "travel", "flank", "reposition"):
+                if step.approach == self._vision.strike.approach or not obs.get("pos"):
+                    continue
+                yaw = P.yaw_deg_of(obs)
+                if yaw is None:
+                    yaw = seen.get("yaw_deg") or 0
+                move = M.detour(step.approach, step.avoid, obs["pos"], yaw, allowed)
+                if move and not self.quarantine.remaining(*self._move_key(move, seen, self._stage())):
+                    self._vision.strike.approach = step.approach
+                    return move
+            # Only already offered, validated local actions may follow a detour.
+            for row in rows:
+                if row.action["type"] != step.action or step.action not in ("go_to", "survey", "travel"):
+                    continue
+                key = self._move_key(row, seen, self._stage())
+                if key != self._vision.key and step.target and key[1] == step.target.casefold():
+                    return replace(row, source="vision")
+        return None
+
     def _judge(self, turn: int = 0) -> None:
         """How the last choice ended, with what `onward` made of it. "Travel Vidkun" was done when he was
         found in the data, and nobody noticed that the walk to him got stuck (AI-533)."""
         if self._doing is None or not self._ends:
             return
         (what, kind, step), self._doing = self._doing, None
-        end = self._ends[-1 if kind in FOLLOWED else 0]
-        if kind in GOES and end == "arrived" and skills.locked_target(self.session.cur):
-            end = "locked_door"  # what she came for is behind it (AI-609)
-        elif kind == "attack" and end == lava.NAME:
-            # Nothing broke this off: the way to it leads through the lava. Elara set out for a Daedroth on
-            # the other shore again and again, and climbed back out each time (AI-806).
-            end = "across_lava"
-        self.lately.append((what, end))
-        if kind in ("go_to", "travel") and '"option":' not in what:
-            if end in NO_WAY:
-                before, now = self._stuck.get(what), self.session.cur
-                times = before[1] if before and before[0] == self._journal() else 0
-                self._stuck[what] = self._journal(), times + 1, now.get("cell_id"), now.get("pos")
-            else:
-                self._stuck.pop(what, None)
-        self.since_plan.append(f"{what[:110]} -> {end or 'done'}" + (
-            f"{', and said' if self._ends[-1] not in NOTHING else ''}: {self._words}" if self._words else ""))
+        receipt = _receipt(kind, self._ends[-1 if kind in FOLLOWED else 0])
+        last = _receipt(kind, self._ends[-1])
+        self._ends.clear()
+        end = _label(receipt)
+        if receipt.goal_met is None and kind in GOES and end == "arrived" and skills.locked_target(
+                self.session.cur):
+            receipt = _receipt(kind, "locked_door")
+        elif receipt.goal_met is None and kind == "attack" and end == lava.NAME:
+            # A pursuit across lava cannot resume safely from this shore.
+            receipt = ActionResult(ActionStatus.IMPOSSIBLE, ActionCause.HAZARD,
+                                   effect=receipt.effect, detail=receipt.detail)
+        receipt = self._observe_result(what, kind, receipt, turn)
+        end = _label(receipt)
+        self.lately.append((what, receipt))
+        success = receipt.goal_met is True or (receipt.goal_met is None and (
+            receipt.status is ActionStatus.DONE or _settled(receipt)))
+        spoken = last.cause not in (ActionCause.MISSING, ActionCause.LOCKED, ActionCause.OUT_OF_REACH)
+        self.since_plan.append(f"{what[:110]} -> {end}" + (
+            f"{', and said' if spoken else ''}: {self._words}" if self._words else ""))
         self._words = ""
         if kind == "drop" and end in ("not_enough", "still_over_encumbered"):
             self._wish = "she carries too much to walk, and dropping her spare things was not enough"
@@ -1160,11 +1464,12 @@ class RtPilot(SituationController):
             self.lately = deque((x for x in self.lately if x[0] != work), maxlen=LATELY)
         if step is None or step.state != "open":
             return
-        if kind in ("travel", "go_to") and step.action["type"] != kind and end in ("arrived", "at_door", ""):
+        if kind in ("travel", "go_to") and step.action["type"] != kind and (
+                success and end in ("arrived", "at_door", "done") and not self._spoke):
             # She has come to the person or the chest, or through the last door before them, and not done yet
             # what for. rt_shara_16 stood in her guild tower twice, and left again with all of it (AI-604).
             step.cut += 1
-        elif kind == "ask" and step.action["type"] == "buy" and (end in DONE | SETTLED or not end):
+        elif kind == "ask" and step.action["type"] == "buy" and success:
             self._fails(step, "they did not trade")  # `_on_the_way` has seen to it otherwise
         elif kind == "listen" and step.action["type"] in GOES:
             step.cut += 1  # she waits for what the quest is to bring there
@@ -1175,19 +1480,19 @@ class RtPilot(SituationController):
             step.tries += 1  # found on the map, and the walk there did not begin: she has not been there yet
         elif kind == "travel" and end == "travelled" and not self._at_the_mark(step):
             step.cut += 1  # the map took her near it, and something stopped her there
-        elif step.action["type"] in GOES and (end in DONE or not end) and (
+        elif step.action["type"] in GOES and success and (
                 getattr(self.session, "_onward_told", {}).get("not_there_yet")):
             step.cut += 1  # through a door or two on the way there, and stopped behind it (AI-731)
         elif step.action["type"] == "ask" and self._spoke not in (None, step.action.get("ref", self._spoke)):
             step.cut += 1  # she has asked somebody else on the way there (AI-839)
-        elif end in DONE | SETTLED or not end:
+        elif success:
             step.state = "done"
             self.plan.went_on = turn
             follows = next(iter(self.plan.open), None) if self.plan else None
             if self._spoke and kind in {*GOES, "sit"} and follows and follows.action["type"] == "ask" and (
                     follows.action.get("ref") in (None, self._spoke)):
                 follows.state = "done"  # `onward` asked them on arrival
-        elif end in CUT or kind == "heal" and end in BROKEN_OFF:
+        elif receipt.status is ActionStatus.INTERRUPTED:
             step.cut += 1
         else:
             step.tries += 1
@@ -1223,7 +1528,7 @@ class RtPilot(SituationController):
 
     def _wake_planner(self, seen: dict[str, Any], turn: int) -> None:
         """Start a new plan when there is a reason, and never two at once."""
-        if self.minds.planner is None or self.planning is not None:
+        if self.minds.planner is None or self.planning is not None or self._diagnosing:
             return
         # What the journal says now is worth a plan at once, unless the last call failed.
         if time.monotonic() < self._plan_after and (

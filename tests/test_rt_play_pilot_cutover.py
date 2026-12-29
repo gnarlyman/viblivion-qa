@@ -1,0 +1,202 @@
+import io
+import json
+import threading
+
+import pytest
+from PIL import Image
+
+from tests import test_rt_play_life as life
+from tests.test_rt_play_life import DOOR, _Mind
+from vibqa.play.results import ActionCause, ActionResult, ActionStatus, StateDelta
+from vibqa.play.soak import QuarantineLedger
+from vibqa.rt_play import minds, moves, pilot
+
+pilot_factory = life.flying
+WALK = {"type": "go_to", "ref": DOOR["ref"]}
+STUCK = {"outcome": "motion_blocked"}
+
+
+def attempt(p, result=STUCK, action=WALK, turn=1):
+    move = moves.Move("plan_1", "Approach", action, "plan")
+    p._go({}, turn, "", move, minds.Choice("plan_1"), "obvious")
+    p._hear({"last": {"action": action["type"], "result": result}})
+    p._judge(turn)
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"outcome": "landed"},
+        {"outcome": "crossed"},
+        {"outcome": "trusted"},
+        {"outcome": "worn"},
+        {"outcome": "already_active"},
+        ActionResult(ActionStatus.DONE),
+        ActionResult(ActionStatus.FAILED, goal_met=True),
+    ],
+)
+def test_receipts_reach_plan_and_history(pilot_factory, result):
+    s, p = pilot_factory(_Mind())
+    action = {"type": "practice"}
+    p.plan = pilot.Plan("Train", [pilot.Step(action, "")], journal=p._journal())
+    attempt(p, result, action)
+    assert p.plan.steps[0].state == "done"
+    assert isinstance(p.lately[-1][1], ActionResult)
+    assert not p._strikes
+
+
+def test_attack_timeout_is_an_interruption_and_unknowns_still_fail(pilot_factory):
+    s, p = pilot_factory(_Mind())
+    action = {"type": "attack", "ref": "00001234"}
+    p.plan = pilot.Plan("Fight", [pilot.Step(action, "")], journal=p._journal())
+    attempt(p, {"outcome": "timeout"}, action)
+    assert p.plan.steps[0].cut == 1 and not p._strikes
+    attempt(p, {"outcome": "unregistered_result"}, action)
+    assert p.plan.steps[0].tries == 1 and p.lately[-1][1].cause is ActionCause.UNKNOWN
+
+
+def test_cooldown_keys_reset_and_live_snapshot(pilot_factory):
+    s, p = pilot_factory(_Mind())
+    now = 0
+    p.quarantine = QuarantineLedger(clock=lambda: now)
+    s.cur.update(active_quest="DEAD", active_quest_stage=4)
+    attempt(p)
+    attempt(p, action=dict(WALK, ref="0000EEEE"))
+    assert not p.quarantine.snapshot()["cooldowns"]
+    attempt(p, ActionResult(ActionStatus.FAILED, effect=StateDelta(moved=80)))
+    attempt(p)
+    assert not p.quarantine.snapshot()["cooldowns"]
+    attempt(p, ActionResult(ActionStatus.IMPOSSIBLE, ActionCause.NO_ROUTE))
+    path = s.dir / "quarantine.jsonl"
+
+    def last():
+        return json.loads(path.read_bytes().splitlines()[-1])
+
+    (entry,) = last()["cooldowns"]
+    assert entry["verb"] == "go_to" and entry["target_id"] == DOOR["ref"].lower()
+    seen = {"nearby": [DOOR]}
+
+    def offered():
+        return any(m.action.get("ref") == DOOR["ref"] for m in p._moves(seen, lambda a: a))
+
+    assert not offered()
+    s.cur["active_quest_stage"] = 5
+    assert offered()
+    s.cur["active_quest_stage"] = 4
+    now += 11
+    assert offered()
+    attempt(p)
+    assert p.quarantine.remaining("go_to", entry["target_id"], entry["quest_stage_hash"]) == 20
+    attempt(p, ActionResult(ActionStatus.DONE, goal_met=True))
+    assert not last()["cooldowns"]
+
+
+def test_quarantine_never_restores_last_blocked_move():
+    (row,) = moves.available([moves.Move("only", "walk", WALK, "plan")], lambda move: True)
+    assert row.action["type"] == "wait" and row.source == "idle"
+
+
+def setup_vision(pilot_factory, monkeypatch):
+    s, p = pilot_factory(_Mind())
+    s.cur.update(cell_id="0000ABCD", rot=[0, 0, 0], pos=[0, 0, 0])
+    s.opt.driver_images = True
+    frames = s.dir / "frames"
+    frames.mkdir()
+    for i, color in enumerate(("red", "blue")):
+        Image.new("RGB", (16, 16), color).save(frames / f"t{i}.webp")
+    calls = []
+
+    def writer(provider, model, prompt, **kw):
+        calls.append((prompt, kw["frames"]))
+        return json.dumps(
+            dict(
+                obstacle="cliff",
+                tactic="shore_side",
+                avoid_spot=[-10, 0, 0],
+                steps=[dict(action="walk", owner="nav", target=DOOR["ref"])],
+            )
+        ), dict(input_tokens=921, output_tokens=47)
+
+    s.driver.decision.ledger_at = None
+    s.driver = p.minds = minds.RtMinds(
+        s.driver.decision, minds.PlannerMind("gemini-api", "vision", write=writer)
+    )
+    monkeypatch.setattr(s, "_latest_frame", lambda: f"frames/t{s.turn_index}.png")
+    monkeypatch.setattr(p, "_wake_planner", lambda *a: None)
+    monkeypatch.setattr(p, "_look", lambda *a: None)
+    return s, p, calls
+
+
+def test_live_consult_takes_new_direction_avoids_spot_and_accounts_once(pilot_factory, monkeypatch):
+    s, p, calls = setup_vision(pilot_factory, monkeypatch)
+    accounted = []
+    s._account = accounted.append
+    attempt(p, {"outcome": "completed"})
+    assert p._diagnosing is None and not calls
+    s.turn_index = 1
+    attempt(p, ActionResult(ActionStatus.DONE, goal_met=False), turn=2)
+    assert p._diagnosing.done.wait(3)
+    reply, dec = p.consult({"nearby": [DOOR]}, 3, "", nearby_refs={DOOR["ref"]})
+    assert dec["source"] == "vision"
+    assert reply["action"]["type"] == "move" and reply["action"]["dir"] == "right"
+    ((prompt, images),) = calls
+    assert "2 unsuccessful" in prompt and len(images) == 2
+    a, b = [Image.open(io.BytesIO(image)) for image in images]
+    assert a.format == b.format == "JPEG" and a.getpixel((0, 0))[0] > 230 and b.getpixel((0, 0))[2] > 230
+    ((name, row),) = s.rows
+    assert name == "driver_io.jsonl" and row["source"] == "vision" and row["valid"]
+    assert row["screenshots"] == ["frames/t0.webp", "frames/t1.webp"]
+    assert (s.dir / row["screenshot"]).is_file() and row["diagnosis"]["obstacle"] == "cliff"
+    assert row["usage"] == accounted[0].usage == dict(input_tokens=921, output_tokens=47)
+    p._take_vision()
+    assert len(accounted) == len(calls) == 1
+
+
+@pytest.mark.parametrize("disable", ["off", "unreadable"])
+def test_no_images_no_inference(pilot_factory, monkeypatch, disable):
+    s, p, calls = setup_vision(pilot_factory, monkeypatch)
+    if disable == "off":
+        s.opt.driver_images = False
+        s._latest_frame = lambda: pytest.fail("should not read frames")
+    else:
+        s._latest_frame = lambda: "frames/missing.png"
+    attempt(p)
+    attempt(p)
+    if p._diagnosing:
+        assert p._diagnosing.done.wait(3)
+        p._take_vision()
+    assert not calls and not p._detour and not s.costs
+
+
+def test_slow_diagnosis_cannot_steer_a_new_quest(pilot_factory, monkeypatch):
+    s, p, calls = setup_vision(pilot_factory, monkeypatch)
+    release = threading.Event()
+    original = s.driver.planner._write
+
+    def slow(*args, **kw):
+        assert release.wait(3)
+        return original(*args, **kw)
+
+    s.driver.planner._write = slow
+    try:
+        attempt(p)
+        attempt(p)
+        assert not p._diagnosing.done.is_set()
+        s.cur["active_quest_stage"] = 42
+    finally:
+        release.set()
+    assert p._diagnosing.done.wait(3)
+    p._take_vision()
+    assert len(calls) == 1 and not p._detour and not s.rows[0][1]["valid"]
+
+
+def test_no_visual_step_during_menu_or_fight(pilot_factory, monkeypatch):
+    s, p, calls = setup_vision(pilot_factory, monkeypatch)
+    attempt(p)
+    attempt(p)
+    assert p._diagnosing.done.wait(3)
+    p._take_vision()
+    assert p._detour, (s.rows, p._vision.decision.error)
+    assert not p._visual_move({"menu": {"kind": "load_menu"}}, [], lambda a: a)
+    assert not p._visual_move({"situation": {"hostiles": True}}, [], lambda a: a)
+    assert not p._visual_move({}, [], lambda a: None)
