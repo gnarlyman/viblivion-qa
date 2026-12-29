@@ -73,7 +73,7 @@ class DoorLockView:
     base: str | None
     is_door: bool
     pos: Vec3 | None
-    locked: bool | None = None  # None: the game has no lock on it, or this shim does not tell
+    locked: bool | None = None  # False: unlocked; True: locked; None: shim did not tell or read failed
     lock_level: int | None = None
     key: str | None = None
     link: str | None = None  # the door on the other side
