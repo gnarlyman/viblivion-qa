@@ -490,7 +490,7 @@
 
 ---
 
-## Open AI Play Issues (126)
+## Open AI Play Issues (127)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1112,6 +1112,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-889](issues/AI-889/README.md)** | AI Play / Fighting | Open, cause unknown | Veyra stood inside two calm Will-o-the-Wisps (21 and 6 units) and swung 172 times with a Daedric Dagger without a hit, until each fight timed out. | incidents #28, #29; batch1_neutral_089 |
 | **[AI-890](issues/AI-890/README.md)** | AI Play / Movement | Open, low | Elara was told of 23 to 37 units to a slaughterfish that was 185 units below, went back and forth between go_to and attack, and left. | incident #26; batch1_good_082 |
 | **[AI-891](issues/AI-891/README.md)** | AI Play / Gear | Open: being built | Urzara carries 6 and Elara 8 sigil stones, and no code knows how to use them. Wanted: one action that enchants worthwhile gear with them, and gear made that way stays known. | - |
+| **[AI-892](issues/AI-892/README.md)** | AI Play / Quest | Open | The notice and the plan said to enter the Great Gate at once. The decision model broke contact toward the town instead, Martin was slain, and the main quest was lost with Veyra alive. | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
