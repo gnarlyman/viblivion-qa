@@ -319,8 +319,13 @@ def travel(session: Any, query: str, to: dict[str, Any] | None = None, saves: fl
             break
     if any("cannot fast travel from this location" in str(line).casefold()
            for line in session.cur.get("hud") or ()):
-        return leave("refused_by_game", hint="Fast travel works outdoors only. Survey \"exit\", go through "
-                                             "the door outside, then use fast_travel again.")
+        # Outdoors only Fort Grief and the bailey of Vitharn are marked so. batch1_neutral_118 stood on the
+        # walls of the fort, was told to go outside, and took four minutes to leave the island.
+        return leave("refused_by_game", hint=(
+            "Fast travel works outdoors only. Survey \"exit\", go through the door outside, then use "
+            "fast_travel again.") if protocol.is_interior(session.cur) else (
+            "The game allows no fast travel from this very ground. Leave it on foot, or by a boat if there "
+            "is one, and use fast_travel from beyond it."))
     # The refusal waits behind "Autosaving...". life_01_019 read none, and set out on foot for a place 170,000
     # units off. In 67 clicks the map stayed as it was six times, each time for an enemy.
     if chosen["outcome"] == "travel_unconfirmed" or any(

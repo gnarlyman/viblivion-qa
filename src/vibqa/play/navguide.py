@@ -12,7 +12,7 @@ import heapq
 import math
 from typing import Any
 
-from vibqa.play import bestiary, climb, hurting, lava, skills
+from vibqa.play import bestiary, climb, hurting, lava, skills, smashers
 from vibqa.play import protocol as P
 
 ON_PATH_DISTANCE = 40.0
@@ -623,6 +623,8 @@ def rejoin_path(session: Any) -> dict[str, Any]:
         return {"outcome": "menu_opened", "steps": 0, "frames": 0}
     if lava.inside(session, obs):
         return lava.leave(session)
+    if off := smashers.aside(session):
+        return off
     if burn := hurting.burning(session):
         return hurting.back(session, burn)
     info = path_status(session, obs)

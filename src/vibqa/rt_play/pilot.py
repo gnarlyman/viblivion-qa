@@ -299,6 +299,7 @@ class RtPilot(SituationController):
         self._words = ""  # what the person said whom she has just talked to
         self._doing: tuple[str, str, Step | None] | None = None  # what, the kind of action, the step
         self._ends: list[str] = []  # how that and what followed from it ended
+        self._place = ""  # where the map has taken her with it
         self._spoke: str | None = None  # whom `onward` asked on the way of this move
         self._patience = PATIENCE[0]
         self._took: list[float] = []  # seconds for each of the last plans
@@ -1083,6 +1084,7 @@ class RtPilot(SituationController):
         # `onward` may wait a little afterwards. That is not how her move ended.
         if self._doing is not None and (last.get("action") != "wait" or self._doing[1] == "wait"):
             result = last.get("result") or {}
+            self._place = str(result.get("place") or "") if last.get("action") == "travel" else ""
             self._ends.append("seated" if sat else ended(last.get("action") or self._doing[1], result))
             if last.get("action") == "loot" and not result.get("took") and (why := result.get("hint")):
                 self._words = str(why)[:SAID]
@@ -1171,7 +1173,7 @@ class RtPilot(SituationController):
             step.cut += 1  # the counter is open. Now for the thing itself
         elif kind in GOES and end == "searched":
             step.tries += 1  # found on the map, and the walk there did not begin: she has not been there yet
-        elif kind == "travel" and end == "travelled":
+        elif kind == "travel" and end == "travelled" and not self._at_the_mark(step):
             step.cut += 1  # the map took her near it, and something stopped her there
         elif step.action["type"] in GOES and (end in DONE or not end) and (
                 getattr(self.session, "_onward_told", {}).get("not_there_yet")):
@@ -1193,6 +1195,12 @@ class RtPilot(SituationController):
         if step.tries >= TRIES or step.cut >= CUT_SHORT:
             step.state = "failed"
             self._wish = f"{FAILED}{said(step.action)} ({end})"
+
+    def _at_the_mark(self, step: Step) -> bool:
+        """The map took her to the very place that the step names. For batch1_neutral_118 "travel Strange
+        Door" stayed open there. It went in, and the step led it back out (AI-910)."""
+        want = set(re.findall(r"\w+", str(step.action.get("query") or "").casefold()))
+        return bool(want) and want <= set(re.findall(r"\w+", self._place.casefold()))
 
     def _keep_place(self) -> None:
         """She has gone away from where the next step waits: the way there is the next step again. "Loot" was

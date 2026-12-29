@@ -224,3 +224,18 @@ def test_a_click_that_opens_nothing_is_an_enemy_nearby(monkeypatch, hud):
                         step=lambda turn, kind: steps.append(kind) or s.cur)
     out = world_map.travel(s, "Weynon Priory")
     assert out["outcome"] == "refused_by_game" and out["enemies_near"] and steps == ["map_close"]
+
+
+@pytest.mark.parametrize("cflags, says", [(0, "from this very ground"), (1, "works outdoors only")])
+def test_ground_without_fast_travel_is_told_from_a_room(monkeypatch, cflags, says):
+    # batch1_neutral_118 stood on the walls of Fort Grief, and was told to go outside (AI-908).
+    monkeypatch.setattr(world_map._Pages, "open", lambda self: True)
+    monkeypatch.setattr(world_map._Pages, "menu", lambda self: {"kind": "map"})
+    monkeypatch.setattr(world_map, "_destinations", lambda obs: ({}, []))
+    monkeypatch.setattr(world_map, "_names", lambda places, query: ["Bravil"])
+    monkeypatch.setattr(world_map, "select", lambda *a: {
+        "outcome": "travel_unconfirmed", "steps": 1, "frames": 9})
+    s = SimpleNamespace(seq=1, cur={"mode": 2, "cell_id": "0x000065C8", "cflags": cflags, "hud": [
+        "You cannot fast travel from this location."]}, step=lambda turn, kind: s.cur)
+    out = world_map.travel(s, "Bravil")
+    assert out["outcome"] == "refused_by_game" and says in out["hint"]
