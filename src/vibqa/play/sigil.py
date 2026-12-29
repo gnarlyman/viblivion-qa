@@ -140,14 +140,14 @@ def _pieces(session: Any) -> tuple[list[str], list[str]]:
     return arm, [f for _, f in sorted(out, key=lambda row: -row[0])]
 
 
-def uses(session: Any) -> list[Use]:
-    """What each stone is best for. The weapon first, for there is one of it."""
+def uses(session: Any, but: Any = ()) -> list[Use]:
+    """What each stone is best for. The weapon first, for there is one of it. `but`: not on these pieces."""
     stones = getattr(session, "sigil_stones", None) or {}
     source = (getattr(session, "cur", None) or {}).get("possessions") or {}
     if getattr(session, "apparel", None) is None or source.get("items_complete") is not True or not (
             mine := held(session)):
         return []
-    arm, wear = _pieces(session)
+    arm, wear = ([f for f in kind if f not in but] for kind in _pieces(session))
     left = [(f, *_worths(session, stones[f])) for f in mine]
     pairs: list[tuple[float, str, str, list[dict[str, Any]]]] = []
     if arm and (best := max(left, key=lambda s: (s[1], -s[2])))[1] >= LEAST:
@@ -323,8 +323,12 @@ def _why_not(session: Any) -> str:
 
 
 def work(run: _Work) -> tuple[list[dict[str, Any]], str | None]:
-    """The stones one after another. ([{name, was, does}], why it ended early)"""
+    """The stones one after another. ([{name, was, does}], why it ended early)
+
+    One stone for each kind of piece: of several alike the game takes one from the pack, and the plain one
+    stays on until the end. Elara had four pairs of boots, and three stones went into boots (AI-896)."""
     s, done, wear, tried, why = run.s, [], [], set(), None
+    given: set[str] = set()
     on = {f for f, i in _carried(s) if i.get("equipped") is True}
     if any(u.piece in s.apparel.weapons for u in uses(s)):
         run.finish_blow()
@@ -332,7 +336,7 @@ def work(run: _Work) -> tuple[list[dict[str, Any]], str | None]:
         run.close()
         return done, "pack_not_opened"
     for _ in range(3 * MOST):
-        plan = uses(s) if len(done) < MOST else []
+        plan = uses(s, given) if len(done) < MOST else []
         names = list(dict.fromkeys(s.sigil_stones[u.stone].name for u in plan))
         if not names:
             break
@@ -350,6 +354,7 @@ def work(run: _Work) -> tuple[list[dict[str, Any]], str | None]:
             break
         why = None
         tried.clear()
+        given.add(use.piece)
         done.append({"name": use.called, "was": use.name, "does": use.does})
         if use.piece in on or use.piece not in s.apparel.weapons:
             wear.append(use.called)

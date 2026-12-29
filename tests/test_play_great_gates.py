@@ -227,6 +227,31 @@ def test_a_drawn_back_bridge_wants_both_levers_and_is_no_way_until_then():
     assert _way(s) == [KEEP_DOOR]
 
 
+def test_a_lever_of_a_bridge_stays_used():
+    """Weeks later the plane was the same: the first lever took the bridge between them away (AI-897)."""
+    s = _bridged()
+    _use(s, CONTROL)
+    _use(s, SECOND)
+    for row in levers._known(s).values():
+        row["at"] -= 20 * levers.HOURS
+    assert levers.needless(s, CONTROL.ref) and levers.needless(s, SECOND.ref)
+    assert levers.is_open(s, DECK) and levers.is_open(s, SPAN) is False
+    assert levers.stand_open(s) == {CONTROL.ref, SECOND.ref, DECK.ref}
+    _use(s, CONTROL)
+    assert not levers.is_open(s, SPAN)
+
+
+def test_the_game_says_that_both_levers_were_used():
+    s = _bridged()
+    s.cur["hud_since"] = ["Lock one of two has been released"]
+    _use(s, CONTROL)
+    assert levers.is_open(s, SPAN)
+    s = _bridged()
+    s.cur["hud_since"] = ["Bridges have been extended."]
+    _use(s, CONTROL)
+    assert levers.is_open(s, DECK) and not levers.is_open(s, SPAN) and levers.needless(s, SECOND.ref)
+
+
 def test_the_bridge_at_the_door_is_waited_for_once():
     s = _bridged()
     levers._let_down(s)

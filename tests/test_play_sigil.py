@@ -176,6 +176,30 @@ def test_the_blinking_cursor_is_no_part_of_the_name(monkeypatch, cursor):
     assert run.type("Ebony Shield of Warding") and not run.type("Ebony Shield")
 
 
+def test_one_of_several_alike_gets_a_stone(monkeypatch):
+    """Four pairs of boots lay in the pack as one row, and three stones went into boots."""
+    s, put = _her([WARD, FEATHER, BLADE], worn=(BOOTS, CUIRASS), pack=()), []
+    s.cur["possessions"]["items"][0]["count"] = 4
+    run = sigil._Work(s)
+
+    def put_on(use):
+        """The game takes a spare pair, so the plain one is still on."""
+        put.append(use.piece)
+        items = s.cur["possessions"]["items"]
+        items.remove(next(i for i in items if i["id"] == use.stone))
+        return "done"
+
+    monkeypatch.setattr(sigil, "opened", lambda session: sigil.uses(s, put)[0].stone)
+    for name, does in (("open_pack", lambda: True), ("another", lambda name, tried: True), ("put_on", put_on),
+                       ("back", lambda: False), ("leave", lambda: True),
+                       ("wear", lambda names, blunt, arm: worn.extend(names))):
+        monkeypatch.setattr(run, name, does)
+    worn = []
+    done, why = sigil.work(run)
+    assert why is None and put == [CUIRASS, BOOTS] and len(done) == len(worn) == 2
+    assert len(sigil.held(s)) == 1  # kept for the next new piece
+
+
 def test_behind_a_stone_of_no_use_the_next_of_that_name_is_opened(monkeypatch):
     """All stones of a rank are called the same. The game was asked for the first one again."""
     s, opened = _her([LIGHT, WARD]), []
