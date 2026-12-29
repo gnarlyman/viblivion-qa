@@ -64,6 +64,44 @@ def _tree(path):
     return all(p.name.casefold() != "_nodes" and _ordinary(p, True) for p in (*reversed(path.parents), path))
 
 
+def iter_records(folder: Path, stream: str = "turns", *, at: int | None = None):
+    """Stream a session or a single chapter. Published chapters follow any legacy prefix.
+
+    Old plain or packed journals may have a torn final line. New chapters must be
+    sealed before inspection, so an active or interrupted shard cannot masquerade
+    as a verified one.
+    """
+    from vibqa.play.soak.chapters import SEAL, STREAMS, read_chapter
+
+    if stream not in STREAMS:
+        raise ValueError("unknown play journal")
+    folder = Path(folder)
+    if folder.name == SEAL and folder.is_file():
+        folder = folder.parent
+    if (folder / SEAL).is_file():
+        yield from read_chapter(folder, stream, at=at)
+        return
+    if folder.parent.name == "chapters":
+        raise ValueError(f"Chapter is not sealed yet in {folder}")
+    path = folder / f"{stream}.jsonl"
+    if journal.kept(path):
+        with journal.open_lines(path) as fp:
+            for line in fp:
+                if not line.endswith(b"\n"):
+                    break
+                row = json.loads(line)
+                if at is None or row.get("turn") == at:
+                    yield row
+    chapters = folder / "chapters"
+    if chapters.is_dir():
+        folders = (p for p in chapters.iterdir() if p.name.isdecimal())
+        for chapter in sorted(folders, key=lambda p: int(p.name)):
+            if (chapter / SEAL).is_file():
+                yield from read_chapter(chapter, stream, at=at)
+    elif not journal.kept(path):
+        raise FileNotFoundError(f"No {stream} journal in {folder}")
+
+
 def resolve_frame(folder: Path, frame: str | None) -> str | None:
     """Return an evidence link for an audit without changing the source journal."""
     if isinstance(frame, str) and (match := _LOGICAL.fullmatch(frame)):

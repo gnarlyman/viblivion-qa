@@ -28,6 +28,9 @@ ALIGNMENT_HELP = ("The character's moral compass, for life: lawful_good, neutral
 def add_play_parser(sub: Any) -> None:
     play = sub.add_parser("play", help="AI play proof of concept: one model-driven headless session")
     psub = play.add_subparsers(dest="play_cmd", required=True)
+    inspect_turn = psub.add_parser("explain", help="Explain one recorded journal or chapter turn")
+    inspect_turn.add_argument("session_or_chapter", help="Session ID, chapter directory or seal.json path")
+    inspect_turn.add_argument("--at", type=int, required=True, help="Journal turn number")
     gate = psub.add_parser("replay-gate", help="Check recorded play contracts offline")
     gate.add_argument("--manifest", type=Path, help="Use an explicit play-replay/1 manifest")
     gate.add_argument("--suite", choices=("all", "walk", "combat", "menu", "post"), default="all")
@@ -729,6 +732,11 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
 
 def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
     cmd = args.play_cmd
+    if cmd == "explain":
+        from vibqa.play.session import sessions_root
+        from vibqa.play.soak import explain
+
+        return explain.main(sessions_root(cfg), args)
     if cmd == "replay-gate":
         from . import replay_gate
 
