@@ -1,11 +1,13 @@
 """AI-850: she wears one of two copies. The save says which, and how each of them is."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
 from vibqa import probe_saves
 from vibqa.play import apparel, belongings, chores, field_repair, market, preparation
+from vibqa.play.ui import holdings, menus
 
 CUIRASS, BOOTS = "0003635B", "00036359"
 NAMES = {CUIRASS: "Daedric Cuirass", BOOTS: "Daedric Boots"}
@@ -69,6 +71,8 @@ def test_only_the_worse_copies_are_for_sale(monkeypatch):
     assert market.unused(wearer(None, 0.0, 3))["Daedric Cuirass"]["count"] == 2
     assert market.unused(wearer(0.0, None)) == {}  # the one in the pack goes on
     assert market.unused(wearer(None, None))["Daedric Cuirass"]["count"] == 1  # as good, and 60 to carry
-    rows = [{"label": "Daedric Cuirass", "stats": {"condition": c}} for c in (100, 5)]
-    assert not market._worse({"options": rows}, rows[0]) and market._worse({"options": rows}, rows[1])
-    assert not market._worse({"options": rows[1:]}, rows[1])  # the better one is out of view
+    s = wearer(None, 0.0, 3)
+    row = next(r for r, _, _ in holdings.leaving(holdings.Pack(s)))
+    shown = [{"i": i, "label": "Daedric Cuirass", "stats": {"condition": c}} for i, c in enumerate((100, 0))]
+    assert row.stack.health == 0 and menus.which(
+        shown, "sell", row.stack, replace(row.record, max_health=1000))["i"] == 1

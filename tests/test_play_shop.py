@@ -21,8 +21,10 @@ PIECES = {IRON: _piece("Iron Shield", 7.0), FUR: _piece("Fur Shield", 4.0, heavy
 def _session(*items, broken=()):
     return SimpleNamespace(
         apparel=apparel.Catalog(PIECES),
-        broken_items=set(broken), name_of=lambda ref, fid: PIECES[fid].name if fid in PIECES else fid,
-        cur={"mode": 2, "possessions": {"items": [dict(id=i, count=1, equipped=e) for i, e in items]}})
+        opt=SimpleNamespace(width=640, height=480), broken_items=set(broken),
+        name_of=lambda ref, fid: PIECES[fid].name if fid in PIECES else fid,
+        cur={"mode": 2, "top_menu": 1008, "possessions": {"items_complete": True, "items": [
+            dict(id=i, count=1, equipped=e) for i, e in items]}})
 
 
 def test_a_mended_shield_in_the_pack_is_put_on_and_none_is_wanted():

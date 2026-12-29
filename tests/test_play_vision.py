@@ -560,7 +560,7 @@ def test_retreat_only_casts_an_affordable_verified_self_heal_while_moving(monkey
             magicka_cost=21 if condition == "unaffordable" else 10,
         ))
 
-    monkeypatch.setattr(care._Recovery, "pick", pick)
+    monkeypatch.setattr(care._Recovery, "choose", pick)
     turns = []
 
     def step(tf, kind):
@@ -594,7 +594,7 @@ def test_a_retreat_heal_that_spends_magicka_is_not_pressed_again(monkeypatch):
     s.cur.update(mp=20, hp=60, possessions=dict(
         max_hp=100, spells_complete=True, spells=[dict(id="0000000A")], selected_spell="0000000A",
     ))
-    monkeypatch.setattr(care._Recovery, "pick", lambda self, potion, **kw: dict(
+    monkeypatch.setattr(care._Recovery, "choose", lambda self, potion, **kw: dict(
         label="Recovery", effects=[effect], stats=dict(magicka_cost=10)))
     turns = []
 

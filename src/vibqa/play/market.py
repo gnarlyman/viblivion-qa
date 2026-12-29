@@ -19,10 +19,9 @@ from vibqa.play import (
     loot,
     preparation,
     readiness,
-    skills,
 )
 from vibqa.play import protocol as P
-from vibqa.play.ui import holdings
+from vibqa.play.ui import holdings, menus
 
 CLICKS = 160
 TRIES = 2  # a row at the edge of the list may not take the first click
@@ -211,39 +210,27 @@ def advice(session: Any) -> str:
                if heap.get("refused_by") else ""))
 
 
-def _their_side(run: Any, tab: str) -> dict[str, Any] | None:
-    """The merchant's goods at the top of one tab."""
-    for _ in range(4):
-        menu = loot._menu(run.s)
-        if menu.get("kind") != "container" or not menu.get("barter"):
-            return None
-        back = _option(menu, "show container contents")
-        if menu.get("showing") == "inventory" and back is not None:
-            run.pick(back)
-            continue
-        if (i := _option(menu, tab)) is not None:
-            run.pick(i)
-        break
-    for _ in range(12):
-        menu = loot._menu(run.s)
-        up = _option(menu, "scroll up")
-        if up is None or run.pick(up) not in ("clicked", "scrolled"):
-            break
-    return loot._menu(run.s)
+def _side(run: Any, showing: str) -> bool:
+    """Turn a shop to her goods ("inventory") or theirs ("container")."""
+    menu = loot._menu(run.s)
+    if menu.get("kind") != "container" or not menu.get("barter"):
+        return False
+    if (menu.get("showing") == "inventory") is not (showing == "inventory"):
+        label = "show your inventory" if showing == "inventory" else "show container contents"
+        if (at := menus.option(menu, label)) is not None:
+            return run.pick(at) in menus.MOVED
+        return showing != "inventory"
+    return True
 
 
 def _pages(run: Any, tab: str) -> Any:
-    """Each page of a tab in turn, to the end of the list."""
-    menu = _their_side(run, tab)
-    for _ in range(16):
-        if not menu or menu.get("kind") != "container":
-            return
-        yield menu
-        menu = loot._menu(run.s)
-        down = _option(menu, "scroll down")
-        if down is None or run.pick(down) not in ("clicked", "scrolled"):
-            return
-        menu = loot._menu(run.s)
+    """Each page of a tab of the merchant's goods in turn, to the end of the list."""
+    if not _side(run, "container"):
+        return
+    if (at := menus.option(loot._menu(run.s), tab)) is not None:
+        run.pick(at)
+    menus.to_top(run, "container")
+    yield from menus.pages(run, "container")
 
 
 def _upgrades(session: Any, goods: dict[str, float]) -> list[dict[str, Any]]:
@@ -281,36 +268,15 @@ def _purchase(run: Any, label: str, count: int, price: float | None = None) -> s
     A row at the edge of the list only scrolls at the first click. Rice and Wheat Grain, six each, were left
     in the shop for that (nat_01_zzo)."""
     session = run.s
-    before = loot.belongings_counts(session)
-    for _ in range(3):
+    for _ in range(TRIES):
         row = next((o for o in loot._menu(session).get("options") or ()
                     if o.get("label") == label and _in_view(o) and (price is None or _costs(o, price))), None)
         if row is None:
             return "gone"
-        run.pick(row["i"])
-        for _ in range(4):
-            asked = loot._menu(session)
-            if asked.get("kind") == "quantity":
-                most = next((int(t) for t in asked.get("text") or () if str(t).isdigit()), count)
-                set_to = skills.set_quantity(session, min(count, most))
-                run.steps += set_to["steps"]
-                run.frames += set_to["frames"]
-                ok = _option(loot._menu(session), "ok")
-                if set_to["outcome"] != "set" or ok is None:
-                    return "stuck"
-                run.pick(ok)
-            elif asked.get("kind") == "message":
-                text = " ".join(asked.get("text") or ())
-                ours = text.startswith("Buy ") and label in text
-                answer = _option(asked, "yes") if ours else _option(asked, "no", "ok")
-                if answer is None:
-                    return "stuck"
-                run.pick(answer)
-            elif not run.past(asked):
-                break
-        after = loot.belongings_counts(session)
-        if any(n > before.get(f, 0) for f, n in after.items()):
+        if menus.obtain(run, "buy", row, count).effect.items:
             return "bought"
+        if loot._menu(session).get("kind") in ("quantity", "message"):
+            return "stuck"
     return "gone"
 
 
@@ -356,12 +322,8 @@ def buy(session: Any, item: str | None = None, count: int = 1, *, stay: bool = F
                    "soon.")
     want = item.strip().casefold()
     before = loot.belongings_counts(session)
-    for tab in TABS:
-        for menu in _pages(run, tab):
-            row = next((o for o in menu["options"]
-                        if str(o.get("label")).casefold() == want and _in_view(o)), None)
-            if row is None:
-                continue
+    for tab in TABS if _side(run, "container") else ():
+        for row in menus.rows(run, "container", lambda name: name.casefold() == want, tab=tab)[:1]:
             price = row["stats"].get("value")
             purse = (loot._menu(session).get("barter") or {}).get("your_gold")
             if share is not None and None not in (price, purse) and price > share * purse:
@@ -669,7 +631,7 @@ def _learn(run: Any, said: str, most: float | None = None) -> dict[str, Any]:
             asked = loot._menu(session)
             if asked.get("kind") == "message":
                 ours = f"buy {name} for" in " ".join(asked.get("text") or ())
-                answer = _option(asked, "yes") if ours else _option(asked, "no", "ok")
+                answer = menus.option(asked, "yes") if ours else menus.option(asked, "no", "ok")
                 if answer is None:
                     return {"outcome": "stuck", "item": name}
                 run.pick(answer)
@@ -688,7 +650,7 @@ def learn(session: Any, names: list[str], most: dict[str, float] | None = None) 
     she asked him about everything, saw "Buy spells" and said goodbye, until the run stalled (AI-777)."""
     run = loot._Search(session)
     out: dict[str, Any] = {"outcome": "no_shop"}
-    if (at := _option(loot._menu(session), SPELLS.casefold())) is not None and run.pick(at) == "clicked":
+    if (at := menus.option(loot._menu(session), SPELLS.casefold())) is not None and run.pick(at) == "clicked":
         for _ in range(loot.OPEN_WAITS):
             if loot._menu(session).get("kind") == "spell_shop":
                 out["outcome"] = "done"
@@ -703,7 +665,7 @@ def learn(session: Any, names: list[str], most: dict[str, float] | None = None) 
         if got["outcome"] == "bought":
             out.setdefault("bought", {})[said] = 1
             out["your_gold"] = got["your_gold"]
-    if out["outcome"] == "done" and (leave := _option(loot._menu(session), "exit")) is not None:
+    if out["outcome"] == "done" and (leave := menus.option(loot._menu(session), "exit")) is not None:
         run.pick(leave)
     return {**out, "steps": run.steps, "frames": run.frames}
 
@@ -861,7 +823,7 @@ def visit(session: Any, option: int) -> dict[str, Any]:
             out.setdefault("bought", {}).update(got["bought"])
             out["your_gold"] = got["your_gold"]
     if out["outcome"] == "done" and not out.get("better_than_yours"):
-        leave = _option(loot._menu(session), "exit")
+        leave = menus.option(loot._menu(session), "exit")
         if leave is not None:
             run.pick(leave)
     if any(r.get("put_on_later") for r in parts) and _leave(run):
@@ -892,74 +854,20 @@ def sell(session: Any) -> dict[str, Any]:
         return {"outcome": "nothing_to_sell", "steps": 0, "frames": 0, "sold": {},
                 "hint": "You carry nothing you would sell to them." if not rows else
                         "They do not buy what you have to sell. Another kind of merchant may."}
-    # Several stacks can share one name: eight brews of Restore Fatigue. Counting tries by name left 22
-    # potions unsold and four merchants down as refusing them (nat_01_zy).
-    tried: dict[tuple, int] = {}
-
-    def still(name: str) -> int:
-        """How many of them are left to sell: the last one of what she keeps stays."""
-        after = loot.belongings_counts(session)
-        gone = sum(n - after.get(f, 0) for f, n in before.items() if session.name_of(None, f) == name)
-        return rows[name]["count"] - gone
-
-    def stack(o: dict[str, Any]) -> tuple:
-        stats = o.get("stats") or {}
-        return str(o["label"]), stats.get("value"), stats.get("count"), stats.get("weight")
-
-    tabs = list(TABS)  # one kind at a time keeps the lists short
-    scrolled, outcome, picked = 99, "done", ""
-    for _ in range(CLICKS):
-        menu = loot._menu(session)
-        kind = menu.get("kind")
-        if kind == "quantity":
-            shown = next((int(t) for t in menu.get("text") or () if str(t).isdigit()), 0)
-            fits = True
-            if picked and 0 < (most := still(picked)) < shown:
-                fits = skills.set_quantity(session, most)["outcome"] == "set"
-                menu = loot._menu(session)
-            ok = _option(menu, "ok" if fits else "cancel")
-            if ok is None or run.pick(ok) != "clicked":
-                outcome = "stuck"
-                break
-        elif kind == "message":
-            text = " ".join(menu.get("text") or ())
-            ours = text.startswith("Sell ") and any(t[0] in text for t in tried)
-            yes = _option(menu, "yes") if ours else None
-            answer = yes if yes is not None else _option(menu, "no", "ok")
-            if answer is None or run.pick(answer) != "clicked":
-                outcome = "stuck"
-                break
-        elif kind == "container" and menu.get("barter"):
-            if menu.get("showing") != "inventory":
-                switch = _option(menu, "show your inventory")
-                if switch is None or run.pick(switch) != "clicked":
-                    outcome = "stuck"
-                    break
-                continue
-            row = next((o for o in menu["options"] if o.get("label") in rows and scrolled < 99
-                        and (not rows[o["label"]].get("second") or _worse(menu, o))
-                        and tried.get(stack(o), 0) < TRIES and still(o["label"]) > 0
-                        and not o.get("equipped") and (o.get("category") or o.get("stats"))), None)
-            if row is not None:
-                tried[stack(row)] = tried.get(stack(row), 0) + 1
-                picked = row["label"]
-                run.pick(row["i"])
-                continue
-            there = "absent" if scrolled >= 99 else run.bring_up(
-                lambda name: name in rows and still(name) > 0, below=True)
-            if there == "shown":
-                continue
-            down = _option(menu, "scroll down") if there == "unknown" else None
-            if down is not None and scrolled < 12 and run.pick(down) in ("clicked", "scrolled"):
-                scrolled += 1
-                continue
-            tab = next((t for t in iter(lambda: tabs.pop(0) if tabs else None, None)
-                        if _option(menu, t) is not None), None)
-            if tab is None or run.pick(_option(menu, tab)) not in ("clicked", "scrolled"):
-                break
-            scrolled = 0
-        elif not run.past(menu):
-            outcome = "menu_changed"
+    outcome = "done" if _side(run, "inventory") else "stuck"
+    tried: set[tuple] = set()
+    for _ in range(CLICKS if outcome == "done" else 0):
+        # One stack after another, in the order of the tabs, for each sale can change what the rest is for.
+        found = [(TABS.index(holdings.tab(r).casefold()), name, r) for r, name, _ in holdings.leaving(
+            holdings.Pack(session)) if name in rows and (r.form_id, repr(r.stack.health), r.stack.charge,
+                                                         r.stack.count) not in tried]
+        if not found:
+            break
+        tab, name, row = min(found, key=lambda f: f[:2])
+        tried.add((row.form_id, repr(row.stack.health), row.stack.charge, row.stack.count))
+        done = menus.transact(run, "sell", row.stack, name, row.leaving, record=row.record, tab=TABS[tab])
+        if loot._menu(session).get("kind") != "container":
+            outcome = "menu_changed" if done.cause.value == "menu" else "stuck"
             break
     after = loot.belongings_counts(session)
     sold = {session.name_of(None, f) or f: n - after.get(f, 0) for f, n in before.items()
@@ -972,17 +880,3 @@ def sell(session: Any) -> dict[str, Any]:
     return {"outcome": outcome, "steps": run.steps, "frames": run.frames, "sold": sold,
             **({"gold_gained": now - gold} if type(now) is int and type(gold) is int else {}),
             **({"not_bought_here": left[:8]} if left else {})}
-
-
-def _worse(menu: dict[str, Any], row: dict[str, Any]) -> bool:
-    """Whether a better copy of it is in view too. The best one is on her."""
-    state = [(o.get("stats") or {}).get("condition") for o in (row, *(
-        o for o in menu["options"] if o is not row and o.get("label") == row["label"]))]
-    return len(state) > 1 and None not in state and state[0] < max(state[1:]) and state[0] == min(state)
-
-
-def _option(menu: dict[str, Any], *labels: str) -> int | None:
-    return next((o["i"] for label in labels for o in menu.get("options") or ()
-                 if str(o.get("label", "")).casefold() == label), None)
-
-

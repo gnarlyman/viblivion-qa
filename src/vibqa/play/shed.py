@@ -13,14 +13,13 @@ from collections import Counter
 from typing import Any
 
 from vibqa.play import protocol as P
-from vibqa.play.ui import holdings
+from vibqa.play.ui import holdings, menus
 
 MOST = 3  # things put down at once
 NEAR = 1500.0  # she goes back for them this far
 WAIT_S = 45.0  # for the Burden to wear off before she takes them back: it lasts half a minute
 LIGHTEST = 1.0  # not worth a click in a fight
 KEEP_HAMMERS = 3  # for the field
-IN_VAIN = 2  # clicks on one thing that let nothing fall: the first may only move the list
 BALLAST = 30.0  # weight from which a thing nobody pays for does not wait for a shop
 
 
@@ -227,35 +226,22 @@ def lay_down(session: Any, what: str) -> dict[str, Any]:
 
 
 def _let_fall(session: Any, run: Any, todo: list[tuple[int, str, str, str]], down: dict[str, int]) -> None:
-    """Two brews can have one name, so the row is found by the size of its stack too. batch1_knight_090 wanted
-    to let go of some of 87 potions of Restore Fatigue in a fight, clicked the other 7 of that name, could not
-    set the number, cancelled and began again, once for each potion (AI-875)."""
-    from vibqa.play import loot, market, skills
-
+    """Of each so many, stack by stack, the least useful first. Two stacks can have one name: of 87 potions of
+    Restore Fatigue the other 7 were clicked, and of two cuirasses the better one went."""
     for count, name, tab, fid in sorted(todo, key=lambda row: (row[2], row[1])):  # as the pack lists them
-        before, had = loot.belongings_counts(session).get(fid, 0), down.get(name, 0)
-        gone = vain = 0
-        for _ in range(count):  # a click drops one, or asks how many
-            row = run.show(name, tab, onward=True, stack=before - gone, worst=True)
-            if row is None or row.get("equipped"):
+        left = count
+        for _ in range(count):  # each round lets one stack fall, or it is over
+            alike = [r for r in holdings.Pack(session).rows if r.form_id == fid and not r.stack.worn]
+            if left <= 0 or not alike:
                 break
-            out = skills.menu_select(session, row["i"], drop=True)
-            run.steps, run.frames = run.steps + out["steps"], run.frames + out["frames"]
-            asked = loot._menu(session)
-            if asked.get("kind") == "quantity":
-                most = next((int(t) for t in asked.get("text") or () if str(t).isdigit()), count)
-                out = skills.set_quantity(session, min(count - gone, most))
-                run.steps, run.frames = run.steps + out["steps"], run.frames + out["frames"]
-                answer = market._option(loot._menu(session), "ok" if out["outcome"] == "set" else "cancel")
-                if answer is not None:
-                    run.pick(answer)
-            already, gone = gone, before - loot.belongings_counts(session).get(fid, 0)
-            if gone > 0:
-                down[name] = had + gone
-            vain = 0 if gone > already else vain + 1
-            if (gone >= count or vain >= IN_VAIN
-                    or out["outcome"] in ("no_option", "no_cursor", "menu_closed")):
+            row = min(alike, key=lambda r: (not r.leaving, r.value))
+            done = menus.transact(run, "drop", row.stack, name, min(left, row.stack.count),
+                                  record=row.record, tab=tab)
+            gone = -done.effect.items.get(fid, 0)
+            if gone <= 0:
                 break
+            left -= gone
+            down[name] = down.get(name, 0) + gone
 
 
 def let_go(session: Any, names: list[str]) -> list[str]:
@@ -292,20 +278,16 @@ def put_down(session: Any) -> tuple[list[str], int, int]:
 def _drop(session: Any, todo: list[tuple[bool, float, str, str, str]], keep: bool = True,
           ) -> tuple[list[str], int, int]:
     """`keep`: she means to come back for it."""
-    from vibqa.play import loot, skills
+    from vibqa.play import loot
 
     if not todo or session.cur.get("mode") != 1:
         return [], 0, 0
     run, down = loot._Search(session), []
     run.step({"type": "press", "key": "inventory"}, "shed_open")
     for _, _, name, tab, fid in todo:
-        row = run.show(name, tab, worst=True)
-        if row is None or row.get("equipped"):
-            continue
-        before = loot.belongings_counts(session).get(fid, 0)
-        out = skills.menu_select(session, row["i"], drop=True)
-        run.steps, run.frames = run.steps + out["steps"], run.frames + out["frames"]
-        if loot.belongings_counts(session).get(fid, 0) < before:
+        gone: dict[str, int] = {}
+        _let_fall(session, run, [(1, name, tab, fid)], gone)
+        if gone:
             down.append(name)
             if keep:
                 session.__dict__.setdefault("_put_down", []).append(

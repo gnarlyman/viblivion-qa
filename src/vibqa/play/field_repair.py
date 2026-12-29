@@ -6,8 +6,8 @@ from collections import Counter
 from typing import Any
 
 from vibqa.play import belongings, duel_notice, protocol, skills, v3
+from vibqa.play.ui import menus
 
-_NAVIGATION_LIMIT = 60  # only against a list that never ends
 _REPAIR_LIMIT = 6
 WORN_DOWN = 90  # percent. The one limit for repairs in the field, whoever asks for them: see `worn_down`
 EXPERT = 75  # base Armorer from which the game lets the hammers go above full health (AI-883)
@@ -260,47 +260,27 @@ class _Visit:
             self.result[key] += picked[key]
         return picked["outcome"]
 
+    def pick(self, i: int) -> str:
+        return self.select({"i": i})
+
+    def bring_up(self, test: Any) -> str:
+        there = skills.bring_up(self.session, test)
+        for key in ("steps", "frames"):
+            self.result[key] += there[key]
+        return there["outcome"]
+
     def open_hammer(self) -> str:
-        """Scroll until the list ends, not a number of times: shara_after_025 had sixteen hammers behind four
-        volumes and a dozen keys, and closed the pack at the moment they came into view."""
         self.press("inventory")
-        ways, seen = ["Scroll down", "Scroll up"], set()
-        for _ in range(_NAVIGATION_LIMIT):
+        for _ in range(2):  # a click at the edge of the list can move it instead
+            found = [r for r in menus.rows(self, "inventory", "Repair Hammer", tab="Miscellaneous tab")
+                     if r.get("category") == "Misc"]
+            picked = self.select(found[0]) if found else ""
             menu = self.menu()
+            if _personal(menu):
+                return "opened"
             if menu.get("kind") != "inventory":
                 return "interrupted"
-            tab = _row(menu, "Miscellaneous tab")
-            if not _row(menu, "Repair Hammer"):
-                there = skills.bring_up(self.session, "Repair Hammer")
-                for key in ("steps", "frames"):
-                    self.result[key] += there[key]
-                if there["outcome"] == "absent" and not tab:
-                    break
-                menu = self.menu()
-            hammer = _row(menu, "Repair Hammer")
-            if hammer.get("category") == "Misc":
-                picked = self.select(hammer)
-                updated = self.menu()
-                if _personal(updated):
-                    return "opened"
-                if updated.get("kind") != "inventory":
-                    return "interrupted"
-                if picked == "recheck_list":
-                    continue
-                break
-            row = _row(menu, "Miscellaneous tab")
-            if not row:
-                if not seen and not _row(menu, "Scroll up"):
-                    ways = ways[:1]  # at the top: the way down shows all of it
-                view = (ways[0], tuple(r["label"] for r in menu.get("options", ())))
-                if view in seen or not _row(menu, ways[0]):
-                    ways.pop(0)
-                    if not ways:
-                        break
-                    continue
-                seen.add(view)
-                row = _row(menu, ways[0])
-            if self.select(row) not in ("clicked", "scrolled", "recheck_list"):
+            if picked not in ("recheck_list", "scrolled"):
                 break
         return "hammer_unavailable"
 

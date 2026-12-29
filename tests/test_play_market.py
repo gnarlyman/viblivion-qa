@@ -1,6 +1,7 @@
 """AI-364: what will never be used is sold in one action; what is worn or needed never is."""
 
 import struct
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -34,7 +35,7 @@ def _session(monkeypatch):
         saved_stats={"skills": {"Blade": 50, "Blunt": 20, "Heavy Armor": 40}},
         apparel=GEAR, commerce=prices, seq=0, opt=SimpleNamespace(width=1, height=1),
         magic=SimpleNamespace(ingredients={"00000008": ("Rat Meat", [], [])}, describe=lambda f: {}),
-        name_of=lambda ref, base: NAMES.get(base), cur={"mode": 2, "possessions": {
+        name_of=lambda ref, base: NAMES.get(base), cur={"mode": 2, "top_menu": 1008, "possessions": {
             "items_complete": True,
             "items": [dict(id=i, ft=ft, count=n, equipped=bool(e)) for i, ft, n, e in items]}})
 
@@ -83,7 +84,8 @@ def test_sell_answers_the_shop_and_leaves_what_it_does_not_buy(monkeypatch):
     shop = {"screen": "list", "item": None, "gold": 34}
     buys = {"Fur Boots": 4, "Club": 2, "Iron Arrow": 20}
     slider = []
-    monkeypatch.setattr(skills, "set_quantity", lambda session, n: slider.append(n) or {"outcome": "set"})
+    monkeypatch.setattr(skills, "set_quantity", lambda session, n: slider.append(n) or {
+        "outcome": "set", "steps": 0, "frames": 0})
 
     def rows():
         return [NAMES[i["id"]] for i in s.cur["possessions"]["items"] if i["id"] != "0000000F"]
@@ -254,6 +256,17 @@ def test_every_stack_of_one_name_is_sold(monkeypatch):
     s = _session(monkeypatch)
     stacks = [(7, 4), (5, 7), (4, 10), (3, 5), (2, 1)]
     gold = [100]
+    ids = {n: f"FF00000{n:X}" for _, n in stacks}
+    names = s.name_of
+    s.name_of = lambda ref, base: "Restore Fatigue" if base in ids.values() else names(ref, base)
+
+    def carried():
+        s.cur["possessions"]["items"] = [dict(id="0000000F", ft=27, count=gold[0])] + [
+            dict(id=ids[n], ft=40, count=n) for _, n in stacks]
+
+    carried()
+    monkeypatch.setattr(holdings, "leaving", lambda pack: [
+        (replace(r, role="sell"), "Restore Fatigue", False) for r in pack.rows if r.form_id in ids.values()])
     monkeypatch.setattr(market, "unused", lambda session: {"Restore Fatigue": {
         "count": sum(n for _, n in stacks)}} if stacks else {})
 
@@ -267,6 +280,7 @@ def test_every_stack_of_one_name_is_sold(monkeypatch):
         if i != 99:
             gold[0] += stacks[i][0] * stacks[i][1]
             stacks.pop(i)
+            carried()
         return {"outcome": "clicked", "steps": 1, "frames": 1}
 
     monkeypatch.setattr(loot, "_menu", menu_of)

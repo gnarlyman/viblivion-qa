@@ -8,6 +8,7 @@ from typing import Any
 
 from vibqa.play import combat_magic, danger, engagement, foes, potions, reach, skills, v3
 from vibqa.play import protocol as P
+from vibqa.play.ui import menus
 
 SURVIVAL_LAB = os.environ.get("VIBQA_DUEL_SURVIVAL") == "1"
 MAX_CASTS = 20  # at 8, life_01_029 needed two decisions for 84 health. Each cast looks for enemies first
@@ -636,18 +637,32 @@ class _Recovery:
         return "partial" if after > start["mp"] else "no_gain"
 
     def click(self, row: dict[str, Any]) -> None:
-        result = skills.menu_select(self.s, row["i"])
-        self.steps += result["steps"]
-        self.frames += result["frames"]
+        self.pick(row["i"])
+
+    def menu(self) -> dict[str, Any]:
+        menu = v3.menu_of(self.s.cur, width=self.s.opt.width, height=self.s.opt.height, clean=True)
+        if menu:
+            annotate(menu, self.s.magic)
+        return menu or {}
 
     def options(self, kind: str) -> list[dict[str, Any]]:
-        menu = v3.menu_of(self.s.cur, width=self.s.opt.width, height=self.s.opt.height, clean=True)
-        if not menu or menu["kind"] != kind:
-            return []
-        annotate(menu, self.s.magic)
-        return menu["options"]
+        menu = self.menu()
+        return menu["options"] if menu.get("kind") == kind else []
 
-    def pick(self, potion: bool, *, learned: set[str] | None = None) -> dict[str, Any] | None:
+    def pick(self, i: int) -> str:
+        """For `menus`, as `loot._Search` does it."""
+        result = skills.menu_select(self.s, i)
+        self.steps += result["steps"]
+        self.frames += result["frames"]
+        return result["outcome"]
+
+    def bring_up(self, test: Any) -> str:
+        there = skills.bring_up(self.s, test)
+        self.steps += there["steps"]
+        self.frames += there["frames"]
+        return there["outcome"]
+
+    def choose(self, potion: bool, *, learned: set[str] | None = None) -> dict[str, Any] | None:
         kind = "inventory" if potion else "magic"
         self.step(kind)
         rows = self.options(kind)
@@ -664,14 +679,11 @@ class _Recovery:
         if not potion:
             # The game tells of the rows in view only. She may know a heal that stands farther down (AI-669).
             known = self.known_heals() if learned is None else learned
-            for _ in range(combat_magic.LIST_PAGES):
-                down = next((r for r in rows if r["label"] == "Scroll down"), None)
-                if not down or not known - {r["label"].casefold() for r in candidates}:
-                    break
-                self.click(down)
-                rows = self.options(kind)
+            for page in menus.pages(self, kind):
                 seen = {r["label"] for r in candidates}
-                candidates += [r for r in rows if eligible(r) and r["label"] not in seen]
+                candidates += [r for r in page["options"] if eligible(r) and r["label"] not in seen]
+                if not known - {r["label"].casefold() for r in candidates}:
+                    break
             self.heals = [{k: r[k] for k in ("label", "stats", "effects")} for r in candidates]
         choice = candidates[0] if candidates else None
         if choice and not potion:
@@ -680,21 +692,13 @@ class _Recovery:
         if choice and potion:
             self.click(choice)
         elif choice:
-            def now() -> dict[str, Any]:
-                return next((r for r in self.options(kind) if r["label"] == choice["label"]
-                             and _remedy(r, False)), {})
-
             for _ in range(combat_magic.SELECT_TRIES):  # a click on a row out of view only scrolls to it
-                if not now():
-                    there = skills.bring_up(self.s, choice["label"])
-                    self.steps += there["steps"]
-                    self.frames += there["frames"]
-                if not (row := now()):  # on a page before this one
-                    row = next((r for r in self.options(kind) if r["label"] == "Scroll up"), None)
+                row = next((r for r in menus.rows(self, kind, choice["label"]) if _remedy(r, False)), {})
                 if not row or row.get("equipped"):
                     break
                 self.click(row)
-            if not now().get("equipped"):
+            if not row.get("equipped") and not any(r.get("equipped") for r in self.options(kind)
+                                                   if r["label"] == choice["label"] and _remedy(r, False)):
                 choice = None
         # Never dismiss an intervening question, conversation or other unexpected menu.
         if self.s.cur.get("mode") == 2 and self.options(kind):
@@ -909,7 +913,7 @@ class _Recovery:
             return reason
         before = self.s.cur
         if self.may_have_potion():
-            if potion := self.pick(True):
+            if potion := self.choose(True):
                 return self.measure(potion, before)
             # Not on the first screen of her pack. life_01_050 cast for 7 health at 27 of 277, with fourteen
             # brewed potions further down (AI-519).
@@ -982,7 +986,7 @@ class _Recovery:
             if attempt and cost > least and self.best_heal()["label"] != spell["label"]:
                 # The strong one has done its part, or its magicka is spent. The small one stays from here on.
                 self.small = True
-                if not (spell := self.pick(False)):
+                if not (spell := self.choose(False)):
                     return "partial" if self.helped() else "no_confirmed_spell"
                 if reason := self.settle_controls() or self.stop():
                     return reason
@@ -1210,7 +1214,7 @@ class _Recovery:
             return "displaced"  # e.g. a hit knocked the player off a path while controls were idle
         learned = self.renewable_heals()
         if learned:
-            spell = self.pick(False, learned=learned)
+            spell = self.choose(False, learned=learned)
             if reason := self.stop():
                 return reason
             if spell:
@@ -1221,7 +1225,7 @@ class _Recovery:
                 return self.drink_potion() or outcome
         if reason := self.drink_potion():
             return reason
-        spell = self.pick(False)
+        spell = self.choose(False)
         if reason := self.stop():
             return reason
         return self.cast_heal(spell) if spell else "no_confirmed_spell"
@@ -1289,13 +1293,7 @@ def wait_hour(session: Any) -> dict[str, Any]:
 def _magic_row(worker: Any, name: str, reach: str) -> dict:
     """The row of a spell, power or scroll in the open magic menu, or {}. The tab of its range shows a list
     that has scrolled past it from the top."""
-    for look in range(2):
-        options = worker.options("magic") or []
-        rows = [r for r in options if r["label"] == name]
-        tabs = [r for r in options if r["label"] == f"{reach.capitalize()} magic tab"]
-        if rows or look or len(tabs) != 1:
-            break
-        worker.click(tabs[0])
+    rows = menus.rows(worker, "magic", name, tab=f"{reach.capitalize()} magic tab")
     return rows[0] if len(rows) == 1 else {}
 
 
@@ -1560,7 +1558,7 @@ def retreat_healing(session: Any, ref: str) -> dict:
         return skills.retreat(session, ref)
     worker = _Recovery(session)
     worker.one = True
-    row = worker.pick(False, learned=set(known.values()))
+    row = worker.choose(False, learned=set(known.values()))
     prepared = None
     now = session.cur
     selected = (now.get("possessions") or {}).get("selected_spell")

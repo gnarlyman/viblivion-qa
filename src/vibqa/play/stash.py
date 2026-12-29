@@ -19,6 +19,7 @@ from typing import Any
 from vibqa.play import belongings, bonuses, v3, world
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
+from vibqa.play.ui import menus
 
 GUILDS = {"0002228F", "00022296"}
 MIN_SPARE = 100
@@ -585,34 +586,28 @@ def brief(session) -> dict[str, Any] | None:
             "would_go_in": spare}
 
 
-def _menu_pick(run, row):
+def _run(session):
     """All authored clicks go through the manual deposit guard as well."""
-    session = run.s
-    check_action(session, session.cur, {}, {"type": "menu_select", "option": row["i"]})
-    return run.pick(row["i"]) in {"clicked", "scrolled"}
+    from vibqa.play import loot
+
+    class Run(loot._Search):
+        def menu(self):
+            return _menu(self.s, self.s.cur)
+
+        def pick(self, i):
+            check_action(self.s, self.s.cur, {}, {"type": "menu_select", "option": i})
+            return super().pick(i)
+
+    return Run(session)
 
 
 def _find_rows(run, side, name):
-    """Scan a bounded number of visible pages. Never use a cached index after scrolling."""
-    session = run.s
-    for _ in range(12):
-        menu = _menu(session, session.cur)
-        if menu.get("showing") != side or menu.get("barter") or not session._stash_open:
-            return None
-        matches = [r for r in _rows(menu) if r["label"] == name]
-        if matches:
-            return matches
-        there = run.bring_up(name)
-        if there == "absent":
-            return None
-        if there == "shown":
-            continue
-        down = next(
-            (o for o in menu["options"] if o.get("_scroll_only") and o["label"] == "Scroll down"), None
-        )
-        if not down or not _menu_pick(run, down):
-            return None
-    return None
+    """All copies, in view. Never use a cached index after scrolling."""
+    menu = run.menu()
+    if menu.get("showing") != side or menu.get("barter") or not run.s._stash_open:
+        return None
+    found = menus.rows(run, "container", name)
+    return [r for r in _rows(run.menu()) if r["label"] == name] if found else None
 
 
 def _split_row(items, fid, name, rows):
@@ -679,7 +674,7 @@ def _move_stack(run, ref, fid, name, count, deposit):
         elif before != available or (fid in ("0000000A", "0000000F") and count - moved != available):
             # The game always takes all gold and lockpicks. Never incidentally take a pre-existing stack.
             break
-        _menu_pick(run, row)
+        run.pick(row["i"])
         if _top(session.cur) == QUANTITY:
             chosen = skills.set_quantity(session, count - moved)
             run.frames += chosen["frames"]
@@ -697,7 +692,7 @@ def _move_stack(run, ref, fid, name, count, deposit):
                 or [int(s) for s in menu.get("text", []) if str(s).isdigit()] != [count - moved]
             ):
                 break
-            _menu_pick(run, ok)
+            run.pick(ok["i"])
         entry = _state(session)["containers"].get(ref, {})
         after = entry.get("items", {}).get(fid, {}).get("count", 0)
         received = (after - before) if deposit else (before - after)
@@ -719,34 +714,18 @@ def _pack(run, ref):
     until there is room enough."""
     from vibqa.play import market
 
-    session, stored, tried = run.s, {}, set()
+    session, stored = run.s, {}
     packing = market.packing(session)
     want = {session.name_of(None, fid) or name: (fid, count)
             for _, name, fid, count in market.to_store(session)} | market.to_pack(session)
-    for _ in range(60):
+    for name, (fid, count) in want.items():
         source = session.cur.get("possessions") or {}
-        if not want.keys() - tried or packing and (
-                source.get("carry_capacity", 0) - source.get("carry_weight", 0) >= market.PACK_ROOM):
+        if packing and source.get("carry_capacity", 0) - source.get("carry_weight", 0) >= market.PACK_ROOM:
             break
-        menu = _menu(session, session.cur)
-        if menu.get("showing") != "inventory" or (session._stash_open or {}).get("ref") != ref:
+        if run.menu().get("showing") != "inventory" or (session._stash_open or {}).get("ref") != ref:
             break
-        name = next((r["label"] for r in _rows(menu) if r["label"] in want and r["label"] not in tried), None)
-        if name:
-            tried.add(name)
-            fid, count = want[name]
-            if n := _move_stack(run, ref, fid, name, count, True)["count"]:
-                stored[name] = n
-            continue
-        there = run.bring_up(lambda label: label in want and label not in tried)
-        if there == "absent":
-            break
-        if there == "shown":
-            continue
-        down = next((o for o in menu.get("options", ()) if o.get("_scroll_only")
-                     and o["label"] == "Scroll down"), None)
-        if not down or not _menu_pick(run, down):
-            break
+        if n := _move_stack(run, ref, fid, name, count, True)["count"]:
+            stored[name] = n
     source = session.cur.get("possessions") or {}
     room = source.get("carry_capacity", 0) - source.get("carry_weight", 0)
     return dict(outcome="deposited" if stored else "done" if packing and room >= market.PACK_ROOM
@@ -780,7 +759,7 @@ def _transfer_open(run, ref, action):
         button = next(
             (o for o in menu.get("options", []) if _control(session.cur, o) == "cont_icon_inv_off"), None
         )
-        if menu.get("showing") != "container" or not button or not _menu_pick(run, button):
+        if menu.get("showing") != "container" or not button or run.pick(button["i"]) not in menus.MOVED:
             return dict(outcome="unconfirmed")
         return _pack(run, ref)
     if not name:
@@ -810,14 +789,14 @@ def _transfer_open(run, ref, action):
         button = next(
             (o for o in menu.get("options", []) if _control(session.cur, o) == "cont_icon_inv_off"), None
         )
-        if menu.get("showing") != "container" or not button or not _menu_pick(run, button):
+        if menu.get("showing") != "container" or not button or run.pick(button["i"]) not in menus.MOVED:
             return dict(outcome="unconfirmed")
     return _move_stack(run, ref, fid, name, count, direction != "withdraw")
 
 
 def transfer(session, action):
     """One model action at the crosshair. State changes only through observe on the actual steps."""
-    from vibqa.play import loot, preparation, skills
+    from vibqa.play import preparation, skills
 
     refused = dict(outcome="refused", frames=0, steps=0)
     # Only preparation sessions observe transfers and checkpoint the ledger.
@@ -843,7 +822,7 @@ def transfer(session, action):
         return refused
     if skills._hostiles(obs, skills.HOSTILE_NEAR):
         return {**refused, "outcome": "hostile_near"}
-    run = loot._Search(session)
+    run = _run(session)
     run.step({"type": "activate"}, "stash_open")
     try:
         result = _transfer_open(run, ref, action)
