@@ -23,7 +23,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
-from functools import cached_property
+from functools import cached_property, partial
 from itertools import islice
 from pathlib import Path
 from typing import Any
@@ -79,6 +79,7 @@ from vibqa.play import (
     field_repair,
     floorroute,
     foes,
+    footing,
     free_gear,
     gather,
     ground,
@@ -1678,7 +1679,7 @@ class PlaySession:
                         self.world.atlas.walk_on(self.nav, walks.load(
                             self.world.atlas.open_lands, esm, self.cache,
                             navgrid.NAV_VERSION, crossings.VERSION, outside.VERSION, solid_map.VERSION))
-                        self.world.hanging(self.nav, self.ground)
+                        self.world.hanging(self.nav, self.ground, partial(footing.in_reach, self))
                         self.free_gear = free_gear.load(esm)
                         self.bonus_gear = bonuses.load(esm)
                         self.sigil_stones = sigil.load(esm)

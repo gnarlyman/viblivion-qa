@@ -155,6 +155,18 @@ def floors(session: Any, obs: dict[str, Any], spot: Sequence[float]) -> list[flo
     return [] if ground is None else ground.heights(spot[0], spot[1])
 
 
+def in_reach(session: Any, cell: int, spot: Sequence[float]) -> bool:
+    """Whether she can stand, or swim, where her hand gets to that spot under the open sky. True when nothing
+    is known of it."""
+    from vibqa.play import skills
+
+    ground = _surfaces(session, {"cell_id": P.fmt_id(cell), "cflags": 0, "pos": [float(v) for v in spot[:3]]},
+                       skills.BLOCKED_REACH, keep=False)
+    return ground is None or any(
+        math.dist((*ground.spot(c // ground.n, c % ground.n, 0.0)[:2], h + skills.EYE_HEIGHT), spot[:3])
+        <= skills.BLOCKED_REACH for c, heights in ground.floors.items() for h in heights)
+
+
 def ahead(session: Any, obs: dict[str, Any], wps: list[list[float]]) -> list[list[float]]:
     """The points round what stands in the next stretch of her path, before she walks it (AI-689).
 

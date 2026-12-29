@@ -1422,13 +1422,19 @@ def test_a_stone_that_hangs_in_the_air_is_not_the_one_beyond_the_gate():
             world._Record(0x13, tower, "DOOR", "Door", (0.0, 0.0, 0.0), 0x12, (0.0, 0.0, 0.0, 0.0)),
             world._Record(0x20, land, "ACTI", "Sigil Stone", (300.0, 0.0, 1138.0)),
             world._Record(0x21, tower, "ACTI", "Sigil Stone", (1.0, 32.0, 339.0)),
-            world._Record(0x22, land, "ACTI", "Shrine", (300.0, 0.0, 400.0))]
+            world._Record(0x22, land, "ACTI", "Shrine", (300.0, 0.0, 400.0)),
+            world._Record(0x23, land, "CONT", "Chest", (300.0, 0.0, 900.0))]
     atlas = world.World(cells, {60: "", 77: "Plane"}, rows)
     first = atlas.search("sigil stone", "01", [0.0, 0.0, 0.0], limit=4)
     assert [h["ref"] for h in first] == ["00000020"]
     paths = navgrid.NavGrid([(0.0, 0.0, 0.0), (300.0, 0.0, 0.0)], [[1], [0]])
-    atlas.hanging(paths, SimpleNamespace(height=lambda space, x, y: 0.0))
+    looks = []
+    atlas.hanging(paths, SimpleNamespace(height=lambda space, x, y: 0.0),
+                  lambda cell, pos: looks.append((cell, pos[2])) or pos[2] == 900.0)  # a ruin bears the chest
+    assert not looks  # only when somebody asks
     assert atlas.hangs("00000020") and not atlas.hangs("00000022") and not atlas.hangs(None)
+    assert not atlas.hangs("00000023") and atlas.hangs("00000020")
+    assert looks == [(land, 1138.0), (land, 900.0)]  # once each
     hits = atlas.search("sigil stone", "01", [0.0, 0.0, 0.0], limit=4)
     assert [h["ref"] for h in hits] == ["00000021", "00000020"]
     assert hits[0]["getting_there"]["ref"] == "00000010"
