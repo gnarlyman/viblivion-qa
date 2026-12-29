@@ -103,14 +103,6 @@ def carried(session: Any) -> list[tuple[Staff, int, bool]]:
     return sorted(rows, key=lambda r: (-r[0].damage * min(r[1], 10), r[0].name))
 
 
-def useful(session: Any) -> set[str]:
-    """Those that stay in her pack."""
-    from vibqa.play import recharge  # it imports this module
-
-    keep = {staff.form for staff, left, held in carried(session) if held or left >= FEW}
-    return keep | {form for form in [recharge.staff_to_fill(session)] if form}
-
-
 def annotate(session: Any, view: dict[str, Any]) -> None:
     """A staff among what she fights with. The list said "nothing: you fight bare-handed" with the Staff of
     Lightning in her hand, and life_01_044 changed it for the axe."""

@@ -9,8 +9,8 @@ from vibqa import probe_saves
 from vibqa.play import apparel, belongings, chores, field_repair, foes, market, preparation
 
 HELM, PLAIN, GOLD, HAMMER = "0000AAAA", "0000BBBB", "0000000F", "0000000C"
-PIECES = {HELM: apparel.Piece("Helm of Ferocity", 1 << 1, 7.5, 12.0, False, True),
-          PLAIN: apparel.Piece("Orcish Helmet", 1 << 1, 6.8, 10.0, False, True)}
+PIECES = {HELM: apparel.Piece("Helm of Ferocity", 1 << 1, 7.5, 12.0, True, True, 100),
+          PLAIN: apparel.Piece("Orcish Helmet", 1 << 1, 6.8, 10.0, False, True, 100)}
 WEAR = {HELM: ("ARMO", "Helm of Ferocity", 100, True), PLAIN: ("ARMO", "Orcish Helmet", 100, False)}
 
 

@@ -30,6 +30,12 @@ def test_cli_legacy_inventory_and_cache(tmp_path, monkeypatch, capsys):
     piece = apparel.Piece("Iron helm", 1, 2, 6, False)
     catalog = dict(apparel=apparel.Catalog({fid: piece}), weights={fid: 6}, name_of=lambda ref, f: piece.name)
     monkeypatch.setattr(benchmarks, "_catalog", lambda esm, cache: catalog)
+
+    def roles(observation, _):  # two selectors that disagree on what is not worn, whatever the live ones say
+        (item,) = observation["pack"]["items"]
+        return set() if item.get("equipped") else {fid}, {fid}
+
+    monkeypatch.setattr(benchmarks, "legacy_roles", roles)
     pack = dict(items_complete=True, items=[dict(id=fid, count=1)])
     put(folder / "result.json", {})
     put(

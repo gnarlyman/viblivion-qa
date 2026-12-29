@@ -9,19 +9,19 @@ units of spare weapons on her back. The inventory stops time, so putting a thing
 from __future__ import annotations
 
 import math
+from collections import Counter
 from typing import Any
 
 from vibqa.play import protocol as P
+from vibqa.play.ui import holdings
 
 MOST = 3  # things put down at once
 NEAR = 1500.0  # she goes back for them this far
 WAIT_S = 45.0  # for the Burden to wear off before she takes them back: it lasts half a minute
 LIGHTEST = 1.0  # not worth a click in a fight
+KEEP_HAMMERS = 3  # for the field
 IN_VAIN = 2  # clicks on one thing that let nothing fall: the first may only move the list
-BALLAST, WORTH = 30.0, 2.0  # of one thing, and the gold each unit must bring to go to a shop
-_TABS = {**dict.fromkeys(("WEAP", "AMMO"), "Weapons tab"),
-         **dict.fromkeys(("ARMO", "CLOT"), "Armor and clothing tab"),
-         **dict.fromkeys(("ALCH", "INGR", "APPA"), "Alchemy tab")}
+BALLAST = 30.0  # weight from which a thing nobody pays for does not wait for a shop
 
 
 def over(obs: dict[str, Any]) -> float:
@@ -32,38 +32,27 @@ def over(obs: dict[str, Any]) -> float:
 
 
 def spare(session: Any, obs: dict[str, Any]) -> list[tuple[bool, float, str, str, str]]:
-    """What she could do without for a while: (is it her best weapon, weight, name, tab, form). Nothing worn,
-    nothing of a quest, no staff with a shot left, no stacks (they ask how many)."""
-    from vibqa.play import errands, loot, staffs
+    """Single things she has no use for: (False, weight, name, tab, form)."""
+    return [(False, r.record.weight, name, holdings.tab(r), r.form_id)
+            for r, name, second in holdings.leaving(holdings.Pack(session, obs))
+            if r.stack.count == 1 and r.record.weight >= LIGHTEST and not second]
 
-    catalog, weights = getattr(session, "apparel", None), getattr(session, "weights", None) or {}
-    items = (obs.get("possessions") or {}).get("items") or ()
-    names = [(P.fmt_id(P.parse_hex_id(i.get("id"))) or "", i) for i in items]
-    worn = {session.name_of(None, fid) for fid, i in names if i.get("equipped")}
-    keep, wanted = staffs.useful(session), errands.at_stake(session)
-    weapons = catalog.weapons if catalog else {}
-    best = max((weapons[fid].rating for fid, _ in names if fid in weapons), default=0.0)
-    out = []
-    for fid, item in names:
-        name, weight = session.name_of(None, fid) or "", float(weights.get(fid) or 0.0)
-        if (item.get("equipped") or item.get("count") != 1 or not name or name in worn or weight < LIGHTEST
-                or fid in keep or name in wanted
-                or name.casefold() in (getattr(session, "quest_names", None) or ())):
-            continue
-        if fid in weapons:
-            out.append((weapons[fid].rating >= best, weight, name, "Weapons tab", fid))
-        elif catalog and fid in catalog.by_id:
-            out.append((False, weight, name, "Armor and clothing tab", fid))
-        elif loot._apparatus(name):
-            out.append((False, weight, name, "Alchemy tab", fid))
-    return out
+
+def _loose(session: Any, obs: dict[str, Any]) -> list[tuple[bool, float, str, str, str]]:
+    """What she could do without for a while: (is it her weapon, weight, name, tab, form)."""
+    pack, arm = holdings.Pack(session, obs), holdings.main_arm(session)
+    names = Counter(pack.name(r) for r in pack.rows)
+    return [(bool(arm) and r.form_id == arm.form, r.record.weight, name, holdings.tab(r), r.form_id)
+            for r in pack.rows if r.record and r.record.slot and r.stack.count == 1 and not r.stack.worn
+            and (r.role != "quest" or r.to_store) and r.role != "best(Staff)"
+            and r.record.weight >= LIGHTEST and names[name := pack.name(r)] == 1]
 
 
 def choose(session: Any, obs: dict[str, Any], need: float) -> list[tuple[bool, float, str, str, str]]:
-    """The one lightest thing that is enough. Else a few, the heaviest first. Her best weapon only when the
-    rest is not enough. [] if nothing frees her."""
-    rows = spare(session, obs)
-    for pool in ([r for r in rows if not r[0]], rows):
+    """The one lightest thing that is enough. Else a few, the heaviest first. What she has no use for before
+    what she will come back for, and her weapon only when the rest is not enough. [] if nothing frees her."""
+    rows = _loose(session, obs)
+    for pool in (spare(session, obs), [r for r in rows if not r[0]], rows):
         if enough := [r for r in pool if r[1] >= need]:
             return [min(enough)]
         some, total = [], 0.0
@@ -78,13 +67,14 @@ def choose(session: Any, obs: dict[str, Any], need: float) -> list[tuple[bool, f
 def ballast(session: Any, obs: dict[str, Any]) -> list[tuple[int, str, str, str]]:
     """Heavy things that nothing asks for and nobody pays for: (1, name, tab, form). "Oh, just drop it
     anywhere", said Deetsan of the Ring of Burden, and rt_shara_05 carried its 150 on with no room for
-    anything else (AI-539)."""
-    from vibqa.play import market
+    anything else."""
+    pack = holdings.Pack(session, obs)
+    return [(1, pack.name(r), holdings.tab(r), r.form_id) for r in pack.rows if _burdens(r)]
 
-    prices, goods = getattr(session, "commerce", None) or {}, market.unused(session)
-    return [(1, name, tab, fid) for best, weight, name, tab, fid in spare(session, obs)
-            if weight >= BALLAST and not best and name not in goods
-            and float((prices.get(fid) or {}).get("base_value") or 0.0) < WORTH * weight]
+
+def _burdens(row: Any) -> bool:
+    item = row.record
+    return (row.to_drop or row.to_store and item.gold_value < 2 * item.weight) and item.weight >= BALLAST
 
 
 def least(session: Any, obs: dict[str, Any], need: float) -> list[tuple[int, str, str, str]]:
@@ -96,54 +86,41 @@ def least(session: Any, obs: dict[str, Any], need: float) -> list[tuple[int, str
     rt_shara_04 stood in the well with the Ring of Burden, 81 over. Her spare gear and goods were one short of
     that, so nothing was dropped, ten hammers and a bag of plants stayed in the pack, and the run ended. Then
     rt_shara_05 took two minutes to throw away 25 kinds of plants, one by one (AI-536)."""
-    from vibqa.play import chores, errands, loot, market
-
-    prices, weights = getattr(session, "commerce", None) or {}, getattr(session, "weights", None) or {}
-    goods, rows = market.unused(session), []
-    held = errands.at_stake(session)
-
-    def heft(fid: str) -> float:  # of her own brews no table tells it
-        return float(weights.get(fid) or (market.BREW_WEIGHT if fid.startswith("FF") else 0.0))
-
-    for item in (obs.get("possessions") or {}).get("items") or ():
-        fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
-        name, weight = session.name_of(None, fid) or "", heft(fid)
-        count, kind = int(item.get("count") or 0), P.FORM_TYPES.get(item.get("ft"))
-        if not name or weight <= 0 or item.get("equipped"):
+    pack, rows, named = holdings.Pack(session, obs), [], set()
+    for r, name, _ in holdings.leaving(pack):
+        rows.append((0, r, name, r.leaving))
+        named.add(name)
+    arm = holdings.main_arm(session)
+    for r in pack.rows:
+        item, name, count = r.record, pack.name(r), r.stack.count
+        if not item or not name or name in named or r.stack.worn or arm and r.form_id == arm.form or (
+                r.role in ("quest", "best(Staff)") and not r.to_store):
             continue
-        if name in goods:
-            rows.append((0, fid, name, _TABS.get(kind, "Miscellaneous tab"), weight,
-                         min(count, goods[name]["count"])))
-        elif P.parse_hex_id(fid) == chores.HAMMER:
-            rows.append((2, fid, name, "Miscellaneous tab", weight, count - chores.KEEP_HAMMERS))
-        elif kind == "INGR" and name not in held and fid not in market.bound(session):
-            rows.append((4, fid, name, "Alchemy tab", weight, count))
-    rows = [(6, *row[1:]) if row[0] in (0, 4) and row[4] * row[5] < LIGHTEST else row for row in rows]
-    more = [row for row in spare(session, obs) if not row[0] and row[2] not in goods]
-    useless = {fid for *_, fid in ballast(session, obs)}
-    tools = [tool for row in more if (tool := loot._apparatus(row[2]))]
-    for _, weight, name, tab, fid in more:
-        tier = -1 if fid in useless else 1
-        if tool := loot._apparatus(name):
-            worse = any(kind == tool[0] and grade > tool[1] for kind, grade in tools)
-            tier = 3 if worse else 7 if tool[0] == "mortar" else 5
-        rows.append((tier, fid, name, tab, weight, 1))
-
-    def price(fid: str) -> float:
-        return float((prices.get(fid) or {}).get("base_value") or 0.0)
+        if item.kind == "hammer":
+            rows.append((2, r, name, count - KEEP_HAMMERS))
+        elif item.kind == "ingredient":
+            rows.append((4, r, name, count))
+        elif item.kind == "apparatus":
+            rows.append((7 if (kind := holdings.tool(name)) and kind[0] == "mortar" else 5, r, name, count))
+        elif item.slot and count == 1:
+            rows.append((0 if _burdens(r) else 1, r, name, count))
+    rows = [(6 if tier in (0, 4) and r.record.weight * count < LIGHTEST else tier, r.form_id, name,
+             holdings.tab(r), r.record.weight, count) for tier, r, name, count in rows if r.record.weight > 0]
+    worth = {r.form_id: r.record.gold_value for r in pack.rows if r.record}
+    heft = {r.form_id: r.record.weight for r in pack.rows if r.record}
 
     chosen, left = [], need
-    for tier, fid, name, tab, weight, count in sorted(rows, key=lambda r: (r[0], price(r[1]) / r[4])):
+    for tier, fid, name, tab, weight, count in sorted(rows, key=lambda r: (r[0], worth[r[1]] / r[4])):
         if left > 0 and count > 0:
             some = min(count, math.ceil(left / weight))
             chosen.append((tier, some, name, tab, fid))
             left -= some * weight
     if left > 0:
         return []
-    for row in sorted(chosen, key=lambda r: (-r[0], -price(r[4]) * r[1])):  # what turned out not to be needed
-        if left + row[1] * heft(row[4]) <= 0:
+    for row in sorted(chosen, key=lambda r: (-r[0], -worth[r[4]] * r[1])):  # what turned out not to be needed
+        if left + row[1] * heft[row[4]] <= 0:
             chosen.remove(row)
-            left += row[1] * heft(row[4])
+            left += row[1] * heft[row[4]]
     return [row[1:] for row in chosen]
 
 
@@ -187,7 +164,7 @@ def named(session: Any, what: str) -> list[tuple[int, bool, str, str, str]]:
         name = session.name_of(None, fid) or ""
         words = belongings._name_words(name)
         if want and want <= words and item.get("count"):
-            tab = _TABS.get(P.FORM_TYPES.get(item.get("ft")), "Miscellaneous tab")
+            tab = holdings.TABS.get(P.FORM_TYPES.get(item.get("ft")), "Miscellaneous tab")
             held.append((len(words - want), bool(item.get("equipped")), name, tab, fid))
     return held
 
@@ -259,7 +236,7 @@ def _let_fall(session: Any, run: Any, todo: list[tuple[int, str, str, str]], dow
         before, had = loot.belongings_counts(session).get(fid, 0), down.get(name, 0)
         gone = vain = 0
         for _ in range(count):  # a click drops one, or asks how many
-            row = run.show(name, tab, onward=True, stack=before - gone)
+            row = run.show(name, tab, onward=True, stack=before - gone, worst=True)
             if row is None or row.get("equipped"):
                 break
             out = skills.menu_select(session, row["i"], drop=True)
@@ -322,7 +299,7 @@ def _drop(session: Any, todo: list[tuple[bool, float, str, str, str]], keep: boo
     run, down = loot._Search(session), []
     run.step({"type": "press", "key": "inventory"}, "shed_open")
     for _, _, name, tab, fid in todo:
-        row = run.show(name, tab)
+        row = run.show(name, tab, worst=True)
         if row is None or row.get("equipped"):
             continue
         before = loot.belongings_counts(session).get(fid, 0)

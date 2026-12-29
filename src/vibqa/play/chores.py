@@ -22,18 +22,19 @@ from vibqa.play import (
     kit,
     leveling,
     loot,
-    made_gear,
     protocol,
     readiness,
+    shed,
     skills,
     staffs,
 )
 from vibqa.play.nav import near
+from vibqa.play.ui import holdings
 
 NO_BREWING = "when enemies are nearby"  # "You cannot create potions when enemies are nearby."
 MOST_POTIONS = 40  # per action, so the player regains control
 STUCK = 3  # potions in a row that used nothing up
-HAMMER, KEEP_HAMMERS = 0xC, 3  # base ID, spares for the field
+HAMMER, KEEP_HAMMERS = 0xC, shed.KEEP_HAMMERS  # base ID, spares for the field
 # Percent. The user: mend gear in the field only below 90. At Kvatch she stopped after each fight to polish a
 # sword from 97 (shara_kv_01).
 WORN_DOWN = field_repair.WORN_DOWN
@@ -297,32 +298,22 @@ def better_carried(session: Any) -> list[str]:
 
     One set: with everything taken from her, rt_shara_35 put on a Dwarven Helmet and then an Iron one, which
     fills one slot less and beat nothing at all in it."""
-    gear, gone = getattr(session, "apparel", None), getattr(session, "broken_items", None) or ()
-    if gear is None:
+    if getattr(session, "apparel", None) is None:
         return []
-    worn: dict[int, float] = {}
-    spare: list[tuple[float, Any]] = []
+    pack, mine = holdings.Pack(session), kit.armor(session)
     least = 1.0 if field_repair.has_hammers(session) else field_repair.CALM
-    for item in (session.cur.get("possessions") or {}).get("items") or ():
-        fid = protocol.fmt_id(protocol.parse_hex_id(item.get("id"))) or ""
-        piece = gear.by_id.get(fid)
-        if piece is None or not piece.base:
+    armor = [r for r in pack.rows if r.record and r.record.form_type == "ARMO"]
+    worn = [(set(r.record.slot.split("+")), r.value if r.record.skill == mine else 0.0)
+            for r in armor if r.stack.worn]
+    out = []
+    for r in armor:
+        if r.stack.worn or not r.is_best or r.record.skill != mine:
             continue
-        if item.get("equipped") is True:
-            worn[piece.mask] = piece.base * field_repair.shape(session, item) + made_gear.bonus(
-                session, fid) if kit.suits(session, piece) else 0.0
-        elif kit.suits(session, piece) and fid not in gone and "Ceremonial" not in piece.name:
-            spare.append((piece.base * field_repair.shape(session, item) + made_gear.bonus(session, fid),
-                          piece))
-    out, filled = [], 0
-    for worth, piece in sorted(spare, key=lambda row: -row[0]):
-        under = [w for w in worn if w & piece.mask]
+        slots = set(r.record.slot.split("+"))
+        under = [(places, value) for places, value in worn if places & slots]
         # What she wears over more slots than this one is left to the player.
-        if piece.mask & filled or any(w & ~piece.mask for w in under):
-            continue
-        if worth > least * sum(worn[w] for w in under):
-            out.append(piece.name)
-            filled |= piece.mask
+        if all(places <= slots for places, _ in under) and r.value > least * sum(v for _, v in under):
+            out.append(pack.name(r))
     # And the better copy of what she wears.
     return out + [n for n in field_repair.better_copies(session) if n not in out]
 
@@ -335,24 +326,18 @@ def empty_hand(session: Any) -> str | None:
 
     if getattr(session, "apparel", None) is None or immunity.in_hand(session.cur):
         return None
-    rows = [(immunity._worth(session, w), w.name) for _, w, _ in immunity._held(session)]
-    return max(rows)[1] if rows else None
+    return next((a.name for a in holdings.arms(session)), None)
 
 
 def practice_blade(session: Any) -> tuple[str, str] | None:
     """(ID, name) of the weak blade carried to train with, broken or not. None when it is the only one."""
     from vibqa.play import preparation
 
-    catalog = getattr(session, "apparel", None)
-    if catalog is None or not preparation.active(getattr(session, "goal", None)):
+    if not preparation.active(getattr(session, "goal", None)):
         return None
-    found = []
-    for item in (session.cur.get("possessions") or {}).get("items") or ():
-        fid = protocol.fmt_id(protocol.parse_hex_id(item.get("id"))) or ""
-        arm = catalog.weapons.get(fid)
-        if arm and arm.skill == kit.weapon(session) and not arm.two_handed:
-            found.append((arm.rating, fid, arm.name))
-    return min(found)[1:] if len({r for r, _, _ in found}) > 1 else None
+    found = sorted((a.record.rating, a.form, a.name) for a in holdings.arms(session, broken=True)
+                   if a.record.skill == kit.weapon(session))
+    return found[0][1:] if found and found[0][0] < found[-1][0] else None
 
 
 def blade_to_mend(session: Any) -> tuple[str, str] | None:
@@ -989,14 +974,8 @@ def outfit(session: Any) -> list[str]:
     """What to have on after a practice fight: the armor in use now, and the best sword carried. Not the
     weapon in hand: nat_01_y went back to its mace beside a second bandit, was hit, and drew the
     sword again."""
-    gear, swords = getattr(session, "apparel", None), []
-    broken = getattr(session, "broken_items", None) or ()
-    for item in (session.cur.get("possessions") or {}).get("items") or ():
-        fid = protocol.fmt_id(protocol.parse_hex_id(item.get("id"))) or ""
-        arm = gear.weapons.get(fid) if gear else None
-        if arm and arm.skill == kit.weapon(session) and not arm.two_handed and fid not in broken:
-            swords.append((arm.rating, arm.name))
-    return worn_names(session, "armor") + ([max(swords)[1]] if swords else [])
+    arm = holdings.main_arm(session)
+    return worn_names(session, "armor") + ([arm.name] if arm else [])
 
 
 def redress(session: Any, before: list[str], during: list[str]) -> list[str]:
@@ -1066,18 +1045,12 @@ def ready_weapon(session: Any, ref: str) -> str | None:
     skill = kit.weapon(session)
     if lesser:
         skill = level.get("weapon", skill)
-    catalog, broken = session.apparel, getattr(session, "broken_items", None) or ()
-    best: tuple[float, str, bool] | None = None
-    for item in (session.cur.get("possessions") or {}).get("items") or ():
-        fid = protocol.fmt_id(protocol.parse_hex_id(item.get("id"))) or ""
-        weapon = catalog.weapons.get(fid) if catalog else None
-        if weapon and weapon.skill == skill and not weapon.two_handed and fid not in broken:
-            row = (weapon.rating, weapon.name, item.get("equipped") is True)
-            best = row if best is None else (min if training else max)(best, row)
-    if best and best[2]:
+    fit = [a for a in holdings.arms(session) if a.record.skill == skill]  # the best one first
+    best = min(fit, key=lambda a: (a.record.rating, a.name)) if fit and training else next(iter(fit), None)
+    if best and best.held:
         return None
-    # Of the other skill, when that is all she has: batch1_good_038 fought with her fists (AI-807).
-    name = best[1] if best else empty_hand(session)
+    # Of the other skill, when that is all she has: batch1_good_038 fought with her fists.
+    name = best.name if best else empty_hand(session)
     return name if name and loot._Search(session).wear([name], blunt=True) else None
 
 

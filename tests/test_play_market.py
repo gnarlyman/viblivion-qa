@@ -6,13 +6,15 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import apparel, lands, loot, market, preparation, skills, world, world_map
+from vibqa.play.ui import holdings
 
 NAMES = {"0000000F": "Gold", "0000000C": "Repair Hammer", "00000001": "Iron Arrow", "00000002": "Fur Boots",
          "00000003": "Steel Boots", "00000004": "Iron Mace", "00000005": "Club", "00000006": "Shirt",
          "00000007": "Amulet", "00000008": "Rat Meat", "00000009": "Steel Longsword"}
 GEAR = apparel.Catalog(
     {"00000002": apparel.Piece("Fur Boots", 1 << 5, 1.5, 2.0, False, False),
-     "00000003": apparel.Piece("Steel Boots", 1 << 5, 4.5, 10.5, False, True)},
+     "00000003": apparel.Piece("Steel Boots", 1 << 5, 4.5, 10.5, False, True),
+     "00000007": apparel.Piece("Amulet", 1 << 8, 0.0, 1.0, True)},
     {"00000004": apparel.Weapon("Iron Mace", "Blunt", False, 11, 0.9, 150, 20, False),
      "00000005": apparel.Weapon("Club", "Blunt", False, 5, 0.9, 100, 8, False),
      "00000009": apparel.Weapon("Steel Longsword", "Blade", False, 12, 1.0, 200, 24, False)})
@@ -25,9 +27,11 @@ def _session(monkeypatch):
              ("00000005", 33, 2, 0), ("00000006", 22, 1, 0),
              ("00000007", 22, 1, 0), ("00000008", 25, 22, 0), ("00000009", 33, 1, 1)]
     prices = {f: dict(base_value=v, weight=w, enchanted=e, scripted=False) for f, v, w, e in (
-        ("00000002", 5, 2.0, False), ("00000005", 3, 8.0, False), ("00000006", 1, 1.0, False),
+        ("00000002", 5, 2.0, False), ("00000004", 25, 20.0, False),
+        ("00000005", 3, 8.0, False), ("00000006", 1, 1.0, False),
         ("00000007", 500, 1.0, True))}
     return SimpleNamespace(
+        saved_stats={"skills": {"Blade": 50, "Blunt": 20, "Heavy Armor": 40}},
         apparel=GEAR, commerce=prices, seq=0, opt=SimpleNamespace(width=1, height=1),
         magic=SimpleNamespace(ingredients={"00000008": ("Rat Meat", [], [])}, describe=lambda f: {}),
         name_of=lambda ref, base: NAMES.get(base), cur={"mode": 2, "possessions": {
@@ -36,12 +40,17 @@ def _session(monkeypatch):
 
 
 def test_what_will_never_be_used(monkeypatch):
-    # The better mace stays to train Strength. The amulet is enchanted, and the steel boots are worn.
-    # A club stays as well: the weakest weapon gives the most practice.
-    # So do the fur boots: light pieces are worn while Blunt is trained. One club is enough for that.
-    goods = {"Iron Arrow", "Shirt", "Rat Meat", "Club"}
-    out = market.unused(_session(monkeypatch))
+    # One club stays to train Blunt: the weakest weapon gives the most practice, and one is enough for that.
+    # So do the fur boots: light pieces are worn while the heavy ones would raise the level.
+    # The amulet is enchanted, and does nothing for her.
+    goods = {"Iron Arrow", "Shirt", "Rat Meat", "Club", "Iron Mace", "Amulet"}
+    s = _session(monkeypatch)
+    out = market.unused(s)
     assert set(out) == goods and out["Club"]["count"] == 1 and "enough" in out["Club"]["why"]
+    s.bonus_gear = {"00000007": [{"effect": "Fortify Attribute", "attribute": "Strength", "magnitude": 4}]}
+    assert "Amulet" not in market.unused(s)
+    s.saved_stats["skills"].update({"Blunt": 100, "Heavy Armor": 100})  # nothing left to train
+    assert {"Fur Boots", "Club"} <= set(market.unused(s))
 
 
 def test_a_heavy_mace_is_no_practice_weapon_and_a_ring_always_fits(monkeypatch):
@@ -56,11 +65,12 @@ def test_a_heavy_mace_is_no_practice_weapon_and_a_ring_always_fits(monkeypatch):
     assert "0000000A" not in market.kept(s) and market.unused(s)["Dremora Mace"]["count"] == 1
     pack["items"] = [i for i in pack["items"] if i["id"] not in ("00000004", "00000005")]
     pack.update(carry_weight=100.0, carry_capacity=260.0)
+    s.saved_stats["skills"]["Blunt"] = 20
     row = {"category": "Weapons", "label": "Dremora Mace", "stats": dict(weight=43, value=40, condition=100)}
     s.magic, held = None, loot._Pack(s)
-    assert held.best["Blunt"] == 0 and loot.wanted(s, row, held) is None
+    assert "Blunt" not in held.trained and loot.wanted(s, row, held) is None
     club = {**row, "label": "Club", "stats": dict(weight=8, value=3, condition=100)}
-    assert loot.wanted(s, club, held) == "better weapon"
+    assert loot.wanted(s, club, held) == "practice weapon"
     pack["carry_weight"] = 253.25
     ring = {"category": "Clothing", "label": "Gold Ring", "stats": dict(weight=0.1, value=60)}
     assert loot.wanted(s, club, loot._Pack(s)) is None and loot.wanted(s, ring, loot._Pack(s)) == "valuable"
@@ -99,7 +109,7 @@ def test_sell_answers_the_shop_and_leaves_what_it_does_not_buy(monkeypatch):
             return {"outcome": "clicked", "steps": 1, "frames": 1}
         if shop["screen"] == "list":
             shop["item"] = rows()[i]
-            assert shop["item"] in ("Iron Arrow", "Shirt", "Rat Meat", "Club")
+            assert shop["item"] in ("Iron Arrow", "Shirt", "Rat Meat", "Club", "Iron Mace", "Amulet")
             if shop["item"] in buys:
                 shop["screen"] = "quantity"
         elif shop["screen"] == "quantity":
@@ -120,16 +130,18 @@ def test_sell_answers_the_shop_and_leaves_what_it_does_not_buy(monkeypatch):
     out = market.sell(s)
     assert out["outcome"] == "done" and out["sold"] == {"Iron Arrow": 41, "Club": 1}
     assert slider == [1]  # one of the two clubs, and all of the arrows
-    assert out["gold_gained"] == 22 and set(out["not_bought_here"]) == {"Shirt", "Rat Meat"}
-    assert set(market.refusals(s)["Seed-Neeus"]) == {"Shirt", "Rat Meat"}
+    left = {"Shirt", "Rat Meat", "Iron Mace", "Amulet"}
+    assert out["gold_gained"] == 22 and set(out["not_bought_here"]) == left
+    assert set(market.refusals(s)["Seed-Neeus"]) == left
 
 
 def test_the_pile_names_who_buys_it_and_who_would_not(monkeypatch):
     s = _session(monkeypatch)
     s.commerce["00000001"] = dict(base_value=2, weight=0.1, enchanted=False, scripted=False)  # 82 gold
+    del s.commerce["00000007"]  # no price, no sale
     heap = market.pile(s)
     assert heap["buyer"] == "weapon merchant" and "refused_by" not in heap
-    market.refusals(s)["Seed-Neeus"] = ["Iron Arrow", "Club"]
+    market.refusals(s)["Seed-Neeus"] = ["Iron Arrow", "Club", "Iron Mace"]
     assert market.pile(s)["refused_by"] == ["Seed-Neeus"]
 
 
@@ -164,7 +176,7 @@ def test_practice_gear_is_packed_away_after_the_herbs(monkeypatch):
     s = _session(monkeypatch)
     s.world, s._packing = None, True
     s.cur["possessions"].update(carry_weight=190.0, carry_capacity=250.0)
-    assert list(market.to_pack(s)) == ["Rat Meat", "Iron Mace", "Club", "Fur Boots"]
+    assert list(market.to_pack(s))[:4] == ["Rat Meat", "Iron Mace", "Club", "Fur Boots"]
     s.cur["possessions"]["carry_weight"] = 150.0  # one mace is enough
     assert list(market.to_pack(s)) == ["Rat Meat", "Iron Mace"]
     s._packing = False
@@ -211,7 +223,7 @@ def test_sell_needs_an_open_shop(monkeypatch):
 @pytest.mark.parametrize("name,sold", [
     ("Iron Arrow", True), ("Arrow of Harm", False), ("Rose of Sithis", False)])
 def test_only_plain_arrows_are_for_sale(name, sold):
-    assert bool(market.PLAIN_ARROW.search(name)) is sold
+    assert bool(holdings.PLAIN_ARROW.search(name)) is sold
 
 
 def test_steel_taken_off_for_training_is_neither_stored_nor_sold():
@@ -229,11 +241,12 @@ def test_practice_potions_are_for_sale_and_healing_ones_are_not(monkeypatch):
     brews = {"FF000D82": "Restore Fatigue", "FF000F4B": "Restore Fatigue", "FF000F50": "Restore Health"}
     s.magic = SimpleNamespace(ingredients={}, describe=lambda fid: {
         "name": brews.get(fid), "kind": "potion", "effects": [{"effect": brews.get(fid)}]})
+    s.name_of = lambda ref, base: brews.get(base) or NAMES.get(base)
     s.cur["possessions"]["items"] = [
         dict(id=f, ft=40, count=n) for f, n in zip(brews, (10, 4, 6), strict=True)]
     found = market.unused(s)
     assert set(found) == {"Restore Fatigue"} and found["Restore Fatigue"]["count"] == 14
-    assert market.pile(s)["base_value"] == 14 * market.BREW_VALUE
+    assert market.pile(s)["base_value"] == 14 * holdings.BREW_VALUE
 
 
 def test_every_stack_of_one_name_is_sold(monkeypatch):
@@ -470,7 +483,7 @@ def test_quest_items_are_neither_sold_nor_stored(monkeypatch, tmp_path):
     s = _session(monkeypatch)
     before = set(market.unused(s)), {n for _, n in market.spare(s)}
     s.quest_items = {"00000006", *(i["id"] for i in s.cur["possessions"]["items"] if i["ft"] == 33)}
-    assert before[0] - set(market.unused(s)) == {"Shirt", "Club"}
+    assert before[0] - set(market.unused(s)) == {"Shirt", "Club", "Iron Mace"}
     assert not {n for _, n in market.spare(s)} & {NAMES[f] for f in s.quest_items if f in NAMES}
 
 

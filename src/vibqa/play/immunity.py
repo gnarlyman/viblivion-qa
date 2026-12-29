@@ -18,6 +18,7 @@ from typing import Any
 
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
+from vibqa.play.ui import holdings
 
 NO_EFFECT = "your attack has no effect"  # sNormalWeaponsResisted
 FULL = 100
@@ -67,28 +68,11 @@ def unfelt(obs: dict[str, Any]) -> bool:
     return any(NO_EFFECT in str(line).casefold() for line in obs.get("hud_since") or ())
 
 
-def _held(session: Any) -> list[tuple[str, Any, bool]]:
-    """(ID, weapon, whether in hand) of every whole one-handed weapon she carries, bows left out."""
-    gear, gone = getattr(session, "apparel", None), getattr(session, "broken_items", None) or ()
-    rows = [(_id(i.get("id")), i.get("equipped") is True)
-            for i in ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ()]
-    return [(f, gear.weapons[f], on) for f, on in rows
-            if f in gear.weapons and f not in gone and not gear.weapons[f].two_handed
-            and gear.weapons[f].skill != "Marksman"] if gear else []
-
-
 def arms(session: Any) -> list[tuple[tuple[bool, float], str, str, bool]]:
     """(worth, ID, name, whether in hand) of what she carries that hurts them, the best first. Silver before
     magic, which runs out of charge in the middle of a fight."""
-    dull = _dull(session)
-    return sorted((((w.pure, _worth(session, w)), f, w.name, on) for f, w, on in _held(session)
-                   if w.gets_through and f not in dull), reverse=True)
-
-
-def _worth(session: Any, weapon: Any) -> float:
-    rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get(weapon.skill)
-    # fDamageSkillBase 0.2, fDamageSkillMult 1.5
-    return round(weapon.rating * (0.2 + 0.015 * (rank if isinstance(rank, (int, float)) else 25)), 2)
+    return sorted((((a.record.ignores_resistance, a.value), a.form, a.name, a.held)
+                   for a in holdings.arms(session) if a.pierces), reverse=True)
 
 
 def _dull(session: Any) -> set[str]:
@@ -99,7 +83,8 @@ def _dull(session: Any) -> set[str]:
 def learn(session: Any, base: Any) -> None:
     """A blow did nothing to this one. Whatever else she carries may."""
     session.__dict__.setdefault("_proved_unfeeling", set()).add(_id(base))
-    _dull(session).update(f for f, w, on in _held(session) if on and not w.pure)
+    _dull(session).update(
+        a.form for a in holdings.arms(session) if a.held and not a.record.ignores_resistance)
 
 
 def draw(session: Any) -> str | None:
@@ -123,7 +108,7 @@ def spare(session: Any, base: Any, gone: str | None = None) -> str | None:
     if proof(session, base):
         rows = [(worth, name) for worth, fid, name, _ in arms(session) if fid != gone]
     else:
-        rows = [(_worth(session, w), w.name) for f, w, _ in _held(session) if f != gone]
+        rows = [(a.value, a.name) for a in holdings.arms(session) if a.form != gone]
     return max(rows)[1] if rows else None
 
 

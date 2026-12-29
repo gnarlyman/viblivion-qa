@@ -67,7 +67,8 @@ def test_wear_is_seen_with_a_second_copy_in_the_pack():
 def test_only_the_worse_copies_are_for_sale(monkeypatch):
     monkeypatch.setattr(preparation, "useful_ingredients", lambda session: set())
     assert market.unused(wearer(None, 0.0, 3))["Daedric Cuirass"]["count"] == 2
-    assert market.unused(wearer(0.0, None)) == {} == market.unused(wearer(None, None))
+    assert market.unused(wearer(0.0, None)) == {}  # the one in the pack goes on
+    assert market.unused(wearer(None, None))["Daedric Cuirass"]["count"] == 1  # as good, and 60 to carry
     rows = [{"label": "Daedric Cuirass", "stats": {"condition": c}} for c in (100, 5)]
     assert not market._worse({"options": rows}, rows[0]) and market._worse({"options": rows}, rows[1])
     assert not market._worse({"options": rows[1:]}, rows[1])  # the better one is out of view

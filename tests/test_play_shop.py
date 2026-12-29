@@ -4,13 +4,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import care, chores, loot, market, preparation, protocol, skills, v3
+from vibqa.play import apparel, care, chores, loot, market, preparation, protocol, skills, v3
 from vibqa.play.nav import walker
 from vibqa.play.session import PlaySession
 
 
 def _piece(name, base, mask=1 << 13, heavy=True):
-    return SimpleNamespace(name=name, base=base, mask=mask, heavy=heavy, slots=lambda: ["shield"])
+    return apparel.Piece(name, mask, base, 5.0, False, heavy)
 
 
 IRON, FUR, STEEL = "000352C1", "00025056", "00023923"
@@ -20,8 +20,7 @@ PIECES = {IRON: _piece("Iron Shield", 7.0), FUR: _piece("Fur Shield", 4.0, heavy
 
 def _session(*items, broken=()):
     return SimpleNamespace(
-        apparel=SimpleNamespace(by_id=PIECES, weapons={}, by_name={
-            x.name.casefold(): [x] for x in PIECES.values()}),
+        apparel=apparel.Catalog(PIECES),
         broken_items=set(broken), name_of=lambda ref, fid: PIECES[fid].name if fid in PIECES else fid,
         cur={"mode": 2, "possessions": {"items": [dict(id=i, count=1, equipped=e) for i, e in items]}})
 

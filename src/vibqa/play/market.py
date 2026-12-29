@@ -11,22 +11,18 @@ from collections import Counter
 from typing import Any
 
 from vibqa.play import (
-    apparel,
     belongings,
     commerce,
     errands,
-    field_repair,
     kit,
     leveling,
     loot,
-    made_gear,
-    poisons,
     preparation,
     readiness,
     skills,
-    staffs,
 )
 from vibqa.play import protocol as P
+from vibqa.play.ui import holdings
 
 CLICKS = 160
 TRIES = 2  # a row at the edge of the list may not take the first click
@@ -35,51 +31,14 @@ ARMOR_TAB, TOOLS_TAB = TABS[1], TABS[3]
 WORTH_A_TRIP = 40.0  # gold
 WEIGHT_A_TRIP = 30.0
 RICH_TRIP = 300.0  # with gold to spare. nat_01_zzz had 929 and spent 22 decisions on five Wolf Pelts
-BREW_VALUE, BREW_WEIGHT = 5, 0.5  # a careful guess for a practice potion: the save does not say
-QUEST_THINGS = {"000250A0"}  # the Amulet of Kings cannot leave the pack
 WORTH_STORING = 10.0  # weight of spare gear that makes a visit to the storage worth it
-_KEPT_POTIONS = ("Restore Health", "Restore Magicka", "Cure Disease", "Cure Paralysis", "Cure Poison")
-
-
-def _best(rows: list[tuple[float, str]]) -> str | None:
-    return max(rows)[1] if rows else None
-
-
-# Magic arrows have names of their own ("Arrow of Harm"), and the price list leaves ammunition out.
-PLAIN_ARROW = re.compile(r"^(iron|steel|silver|dwarven|elven|glass|ebony|daedric) arrow$", re.IGNORECASE)
 
 
 def kept(session: Any) -> set[str]:
-    """Item IDs never sold or stored: the best and the practice weapon of each skill, and the best piece of
-    each weight class for each slot.
-
-    One of each, and no heavy mace: life_01_035 and onward_try_038 each carried one of 43, worth 40 gold, for
-    Blunt practice. With 20 always kept free they had no room for a single thing worth taking (AI-457)."""
-    gear: apparel.Catalog | None = getattr(session, "apparel", None)
-    if gear is None:
-        return set()
-    items = [(P.fmt_id(P.parse_hex_id(i.get("id"))) or "", i)
-             for i in (session.cur.get("possessions") or {}).get("items") or ()]
-    arms = [(w, f) for f, _ in items if (w := gear.weapons.get(f)) and not w.two_handed]
-    light = [(w, f) for w, f in arms if w.weight <= loot.PRACTICE_WEIGHT]
-    mine = kit.weapon(session)
-    other = "Blade" if mine == "Blunt" else "Blunt"
-    keep = {_best([(w.rating, f) for w, f in arms if w.skill == mine])}
-    # The weakest of each kind stays too: more blows a foe means more practice (chores.ready_weapon).
-    keep |= {_best([(sign * w.rating, f) for w, f in light if w.skill == skill])
-             for skill, sign in ((mine, -1), (other, -1), (other, 1))}
-    # And one for ghosts and wisps, which feel no plain blade (immunity.py).
-    keep.add(_best([(w.rating, f) for w, f in arms if w.gets_through]))
-    keep |= staffs.useful(session)  # while they have a shot (ranged.py)
-    # The best piece of each weight for each slot stays. One of them is off at any time: light ones are worn
-    # while Strength is trained, and the heavy ones go back on after (chores.ready_armor).
-    outfit: dict[tuple[int, bool], tuple[float, str]] = {}
-    for fid, _ in items:
-        if (piece := gear.by_id.get(fid)) and piece.base:
-            key = piece.mask, piece.heavy
-            outfit[key] = max(outfit.get(key, (0.0, "")), (piece.base + made_gear.bonus(session, fid), fid))
-    keep |= {fid for _, fid in outfit.values()}
-    return {f for f in keep if f}
+    """IDs of the gear that has a use, and so is never sold or stored."""
+    return {r.form_id for r in holdings.Pack(session).rows
+            if r.record and r.record.form_type in holdings.GEAR and not r.to_store
+            and r.leaving < r.stack.count}
 
 
 def _worn(session: Any) -> set[str]:
@@ -98,40 +57,23 @@ def stays(session: Any) -> set[str]:
     return keep
 
 
-def bound(session: Any) -> set[str]:
-    """Quest items: they stay in the pack, and weigh nothing there."""
-    return QUEST_THINGS | (getattr(session, "quest_items", None) or set())
-
-
 def spare(session: Any) -> list[tuple[float, str]]:
-    """(weight, name) of gear carried but not worn or kept, heaviest first: what storing would free."""
-    return [(weight, name) for weight, name, _, _ in _spare(session)]
+    """(weight, name) of gear carried for nothing, heaviest first."""
+    pack = holdings.Pack(session)
+    return sorted(((round(r.record.weight * (r.leaving or r.stack.count), 1), pack.name(r))
+                   for r in pack.rows if r.record and r.record.form_type in holdings.GEAR
+                   and (r.leaving or r.to_store)), reverse=True)
 
 
 def to_store(session: Any) -> list[tuple[float, str, str, int]]:
     """(weight, name, ID, count) of the spare gear that is not for sale, heaviest first. In storage, things to
     sell would need another trip."""
-    goods = unused(session)
-    return [row for row in _spare(session)
-            if row[0] and row[1] not in goods and session.name_of(None, row[2]) not in goods]
-
-
-def _spare(session: Any) -> list[tuple[float, str, str, int]]:
-    gear: apparel.Catalog | None = getattr(session, "apparel", None)
-    if gear is None:
-        return []
-    keep, about, out = kept(session), errands.at_stake(session), []
-    for item in (session.cur.get("possessions") or {}).get("items") or ():
-        fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
-        piece = gear.weapons.get(fid) or gear.by_id.get(fid)
-        if piece and not item.get("equipped") and fid not in keep | bound(session) and (
-                type(item.get("count")) is int and piece.name not in about):
-            out.append((round(piece.weight * item["count"], 1), piece.name, fid, item["count"]))
-    return sorted(out, reverse=True)
+    pack = holdings.Pack(session)
+    return sorted(((round(r.record.weight * r.stack.count, 1), pack.name(r), r.form_id, r.stack.count)
+                   for r in pack.rows if r.to_store and r.record.weight), reverse=True)
 
 
 PACK_ROOM = 104  # spare weight to stop at: Kvatch asks for 100, and she picks things up on the way out
-TOOL_WEIGHT, LEAF_WEIGHT = 4.0, 0.1  # the usual alchemy tool and plant
 
 
 def packing(session: Any) -> bool:
@@ -148,22 +90,21 @@ def to_pack(session: Any) -> dict[str, tuple[str, int]]:
     load, cap = source.get("carry_weight"), source.get("carry_capacity")
     if not packing(session) or source.get("items_complete") is not True or None in (load, cap):
         return {}
-    rows, gear = [], getattr(session, "apparel", None)
-    never = unused(session)
-    brews = Counter(session.name_of(None, P.fmt_id(P.parse_hex_id(i.get("id"))))
-                    for i in source.get("items") or () if P.FORM_TYPES.get(i.get("ft")) == "ALCH")
-    for item in source.get("items") or ():
-        kind, count = P.FORM_TYPES.get(item.get("ft")), item.get("count")
-        fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
-        if kind in ("APPA", "INGR") and fid not in bound(session) and type(count) is int and count > 0 and (
-                name := session.name_of(None, fid)):
-            rows.append((2, count * (TOOL_WEIGHT if kind == "APPA" else LEAF_WEIGHT), name, fid, count))
-        elif kind == "ALCH" and type(count) is int and (name := session.name_of(None, fid)) in never and (
-                brews[name] == 1):  # two brews of one name are one row to the eye
-            rows.append((0, count * (never[name]["weight"] or BREW_WEIGHT), name, fid, count))
-        elif gear and not item.get("equipped") and fid not in bound(session) and type(count) is int and (
-                piece := gear.weapons.get(fid) or gear.by_id.get(fid)):
-            rows.append((1, count * piece.weight, session.name_of(None, fid) or piece.name, fid, count))
+    pack, rows, fixed = holdings.Pack(session), [], holdings.bound(session)
+    brews = Counter(pack.name(r) for r in pack.rows if r.record and r.record.kind == "potion")
+    for r in pack.rows:
+        name, item = pack.name(r), r.record
+        if not name or not item or r.stack.worn or r.form_id in fixed:
+            continue
+        if item.kind in ("apparatus", "ingredient"):
+            tier = 2
+        elif item.kind == "potion" and r.leaving and brews[name] == 1:  # two brews of one name are one row
+            tier = 0  # to the eye
+        elif item.form_type in holdings.GEAR:
+            tier = 1
+        else:
+            continue
+        rows.append((tier, r.stack.count * item.weight, name, r.form_id, r.stack.count))
     worn = _worn(session)
     out, short = {}, PACK_ROOM - (cap - load)
     for _, weight, name, fid, count in sorted((r for r in rows if r[2] not in worn), reverse=True):
@@ -175,73 +116,18 @@ def to_pack(session: Any) -> dict[str, tuple[str, int]]:
 
 
 def unused(session: Any) -> dict[str, dict[str, Any]]:
-    """Name to {why, count, value, weight} for carried things this build never uses. Nothing worn, enchanted,
-    scripted or unknown is listed."""
-    source = session.cur.get("possessions") or {}
-    if source.get("items_complete") is not True or not getattr(session, "apparel", None):
+    """Name to {why, count, value, weight} for carried things this build never uses."""
+    if getattr(session, "apparel", None) is None:
         return {}
-    gear: apparel.Catalog = session.apparel
-    prices = getattr(session, "commerce", None) or {}
-    magic = session.magic
-    useful, about = preparation.useful_ingredients(session), errands.at_stake(session)
-    items = [(P.fmt_id(P.parse_hex_id(i.get("id"))) or "", i) for i in source.get("items") or ()]
-    keep = kept(session)
-    worn: dict[int, float] = {}
-    for fid, item in items:
-        if item.get("equipped") and (piece := gear.by_id.get(fid)) and piece.base:
-            worn[piece.mask] = max(piece.base, worn.get(piece.mask, 0.0))
-    covered = 0
-    for mask in worn:
-        covered |= mask
     out: dict[str, dict[str, Any]] = {}
-    names = Counter(session.name_of(None, f) for f, _ in items)
-    taken = {session.name_of(None, f) for f, i in items if i.get("equipped")}
-    # The worse copies of what she wears. The list of a shop shows the condition, and so which one is hers.
-    # A Daedric Cuirass worth 4800 stayed in the pack for good, as "a worn thing" (AI-850).
-    second = {fid for fid, _, worn, spare in field_repair.copies(session) if spare < worn}
-    for fid, item in items:
-        # A home-made potion gets an ID of its own, and only the save knows its name. Shara carried 65 of
-        # them, practice brews nobody drinks.
-        own = (magic.describe(fid) or {}).get("name") if magic and fid.startswith("FF") else None
-        name, kind = session.name_of(None, fid) or own, P.FORM_TYPES.get(item.get("ft"))
-        count = item.get("count")
-        if fid in keep | second and type(count) is int:
-            count -= 1
-        if (not name or type(count) is not int or count < 1 or name in about or fid in bound(session)
-                or fid not in second and (item.get("equipped") or name in taken)):
-            continue  # a worn thing of the same name could be sold in its place
-        price, why = prices.get(fid) or {}, None
-        known = gear.weapons.get(fid) or gear.by_id.get(fid)
-        if price.get("enchanted") or price.get("scripted") or known and known.enchanted:
-            continue
-        if fid in keep | second:  # an enchanted one of the same name could be sold in its place
-            why = "one of them is enough" if price and names[name] == 1 else None
-        elif kind == "AMMO" and PLAIN_ARROW.search(name):
-            why = "no bow"
-        elif kind == "WEAP" and price and fid in gear.weapons and fid not in keep:
-            why = "a better one is carried"
-        elif kind == "ARMO" and fid not in keep and (piece := gear.by_id.get(fid)) and piece.base:
-            if piece.mask & covered == piece.mask and (
-                    not kit.suits(session, piece) or piece.base <= worn.get(piece.mask, 0.0)):
-                why = "worse than what is worn"
-        elif kind == "CLOT" and price:
-            why = "clothes"
-        elif kind == "MISC" and price:
-            why = "goods"
-        elif kind == "INGR" and magic and fid in magic.ingredients and name not in useful:
-            why = "no use in brewing"
-        elif kind == "ALCH" and magic:
-            effects = (magic.describe(fid) or {}).get("effects") or []
-            if effects and not poisons.kept(session, fid) and not any(
-                    e.get("effect") in _KEPT_POTIONS and not e.get("detrimental") for e in effects):
-                why = "not a potion this build drinks"
-        if why:
-            buyer = commerce._BUYERS.get({"AMMO": "WEAP"}.get(kind, kind), "general merchant")
-            held = out.get(name, {}).get("count", 0)  # two brews of one name are two IDs
-            out[name] = {"why": why, "count": held + count, "buyer": buyer,
-                         "weight": price.get("weight") or (BREW_WEIGHT if own else 0.0),
-                         "value": price.get("base_value") or (BREW_VALUE if own else 0),
-                         **({"second": True} if fid in second else {})}
+    for row, name, second in holdings.leaving(holdings.Pack(session)):
+        item, held = row.record, out.get(name, {})
+        kind = {"AMMO": "WEAP"}.get(item.form_type, item.form_type)
+        out[name] = {"why": row.why or "one of them is enough", "count": held.get("count", 0) + row.leaving,
+                     "buyer": commerce._BUYERS.get(kind, "general merchant"),
+                     "weight": item.weight, "value": item.gold_value,
+                     # The list of a shop shows the condition, and so which one is hers.
+                     **({"second": True} if second or held.get("second") else {})}
     return out
 
 
@@ -361,24 +247,16 @@ def _pages(run: Any, tab: str) -> Any:
 
 
 def _upgrades(session: Any, goods: dict[str, float]) -> list[dict[str, Any]]:
-    """Armor of her kind among `goods` that beats what is worn, the largest gain first."""
-    gear, gone = session.apparel, getattr(session, "broken_items", None) or ()
-    worn: dict[int, tuple[float, str]] = {}
-    for item in (session.cur.get("possessions") or {}).get("items") or ():
-        fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
-        piece = gear.by_id.get(fid)
-        # A better piece in the pack counts as worn: it goes on without buying.
-        if piece and kit.suits(session, piece) and fid not in gone:
-            worn[piece.mask] = max(worn.get(piece.mask, (0.0, "")), (piece.base, piece.name))
-    out = []
+    """Armor of her kind among `goods` that beats what she has, the largest gain first."""
+    pack, out = holdings.Pack(session), []
     for name, price in goods.items():
-        pieces = [x for x in gear.by_name.get(name.casefold(), ()) if kit.suits(session, x)]
-        if len({(x.mask, x.base) for x in pieces}) != 1 or "Ceremonial" in name:
+        row = pack.judge(name)
+        if row is None or not row.is_best or row.record.skill != kit.armor(session):
             continue
-        have, held = worn.get(pieces[0].mask, (0.0, "nothing"))
-        if pieces[0].base > have:
-            out.append({"item": name, "price": price, "slot": "/".join(pieces[0].slots()),
-                        "armor": pieces[0].base, "now": held, "armor_now": have})
+        have = pack.best(row.record)
+        out.append({"item": name, "price": price, "slot": row.record.slot.replace("_", " ").replace("+", "/"),
+                    "armor": row.record.rating, "now": pack.name(have) if have else "nothing",
+                    "armor_now": have.record.rating if have else 0.0})
     return sorted(out, key=lambda r: r["armor_now"] - r["armor"])
 
 

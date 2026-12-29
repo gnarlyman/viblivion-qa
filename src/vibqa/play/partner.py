@@ -32,6 +32,7 @@ from vibqa.play import (
     skills,
 )
 from vibqa.play import esm_names as E
+from vibqa.play.ui import holdings
 
 _RANKS = (0, 25, 50, 75, 100)  # Conjuration each class of spell needs
 _SPELL, _ABILITY = 0, 4  # SPIT types
@@ -137,14 +138,8 @@ def wanted(session: Any) -> set[str]:
 
 def _arm(session: Any, skill: str) -> str | None:
     """The weakest one-handed weapon of this skill she carries: it takes the most blows to kill with."""
-    gear, broken = getattr(session, "apparel", None), getattr(session, "broken_items", None) or ()
-    best = None
-    for item in ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ():
-        fid = protocol.fmt_id(protocol.parse_hex_id(item.get("id"))) or ""
-        arm = gear.weapons.get(fid) if gear else None
-        if arm and arm.skill == skill and not arm.two_handed and fid not in broken:
-            best = min(best or (arm.damage, arm.name), (arm.damage, arm.name))
-    return best[1] if best else None
+    rows = [a for a in holdings.arms(session) if a.record.skill == skill]
+    return min(rows, key=lambda a: (a.record.rating, a.name)).name if rows else None
 
 
 def choose(session: Any, want: set[str]) -> Partner | None:

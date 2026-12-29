@@ -1,11 +1,12 @@
 import struct
 import zlib
 from dataclasses import FrozenInstanceError, replace
+from types import SimpleNamespace
 
 import pytest
 
 from vibqa.play.state import ItemCatalog, ItemRecord, WorldSnapshot
-from vibqa.play.ui import InventoryModel, value_for_me
+from vibqa.play.ui import InventoryModel, holdings, value_for_me
 
 
 def field(tag, data):
@@ -112,12 +113,12 @@ def test_stack_identity_and_maintenance():
     assert [(r.stack_index, r.role) for r in (worn, best, broken, spare)] == [
         (0, "worn"),
         (1, "best(Blade)"),
-        (2, "spare_part"),
+        (2, "sell"),
         (3, "sell"),
     ]
     assert worn.to_repair and worn.to_recharge and not worn.to_sell
     assert not best.to_repair and not best.to_recharge
-    assert broken.to_store and not broken.to_drop
+    assert broken.leaving == 1 and not broken.to_store
     assert spare.to_sell and not spare.to_recharge and not spare.to_repair
     assert best.value > spare.value > broken.value == 0
     assert value_for_me(best.stack, MAGIC, {"Blade": 100}) > best.value
@@ -278,7 +279,7 @@ def test_player_enchantment_competes_by_stack_and_charge():
     assert main.role == "best(Blade)" and ghost.role == "ghosts"
     assert ghost.record.ghost_capable and ghost.record.form_type == "WEAP"
     assert ghost.record.name == "Moonlight" and ghost.value > empty.value
-    assert empty.to_sell and broken.to_store
+    assert empty.to_sell and broken.to_sell  # nor would they be the best once filled or mended
     assert (ghost.stack_index, empty.stack_index, broken.stack_index) == (0, 1, 2)
     best, other = runtime(dict(GEAR, rating=40, charge=20, health=80), equipped)
     assert best.role == "best(Blade)" and best.to_repair and best.to_recharge
@@ -309,3 +310,18 @@ def test_runtime_armor_protection_and_catalog_priority():
     assert master.record is BLADE
     assert runtime(dict(GEAR, worn=True))[0].role == "worn"
     assert runtime(dict(id=GEAR["id"], ft=33))[0].record is None
+
+
+def test_a_thing_is_judged_by_the_name_a_menu_shows(tmp_path):
+    """The labels of a chest or a shop are all there is. The game's own list tells what they are."""
+    data = tmp_path / "Data"
+    data.mkdir()
+    arm = struct.pack("<IffIIIfH", 0, 1.0, 1, 0, 25, 100, 8, 9)
+    (data / "Oblivion.esm").write_bytes(plugin() + record(b"WEAP", 0x51, arm))
+    session = SimpleNamespace(
+        cfg=SimpleNamespace(game_dir=tmp_path), cur={"possessions": {"items_complete": True}})
+    pack = holdings.Pack(session)
+    found = pack.judge("CAFÉ", 100)
+    assert (found.role, found.record.form_id) == ("best(Blade)", "00000051")
+    assert pack.judge("Café", 0).role != "best(Blade)" and pack.judge("Clay Pot") is None
+    assert pack.judge("Novice Alembic").role == "best(apparatus_alembic)"

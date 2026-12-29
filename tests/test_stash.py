@@ -374,7 +374,9 @@ def test_stack_dialog_requires_safe_origin_and_correct_confirmation(s):
 def test_summary_tracks_missing_supplies_and_offers_real_action(s):
     deposit(s)
     s.cur = o = game()
+    s.apparel.weapons.pop(BLADE, None)
     s.apparel.by_id[BLADE] = apparel.Piece("Spare robe", 12, 0, 5, False)
+    s.name_of = lambda ref, base: {PROBE: "Apple", BLADE: "Spare robe"}.get(base)
     o["possessions"] = dict(
         items=[dict(id=BLADE, count=2, equipped=False)],
         items_complete=True, carry_weight=180, carry_capacity=250
@@ -394,6 +396,7 @@ def test_summary_tracks_missing_supplies_and_offers_real_action(s):
 def test_a_trusted_stash_needs_actual_spare_gear_for_a_trip(s, case):
     deposit(s)
     s.cur = game()
+    s.apparel.weapons.pop(BLADE, None)
     s.apparel.by_id[BLADE] = apparel.Piece("Spare", 16, 2 if case == "practice" else 0,
                                           9.9 if case == "light" else 11, False)
     s.cur["possessions"] = dict(
@@ -413,6 +416,7 @@ def test_gear_for_sale_is_not_a_reason_to_go_to_the_storage(s):
 
     deposit(s)
     s.cur = o = game()
+    s.apparel.weapons.pop(BLADE, None)
     s.apparel.by_id[BLADE] = apparel.Piece("Spare robe", 12, 0, 12, False)
     o["possessions"] = dict(items=[dict(id=BLADE, count=1, equipped=False, ft=22)], items_complete=True,
                             carry_weight=230, carry_capacity=250)
@@ -485,6 +489,7 @@ def test_a_first_storage_is_a_disclosed_matching_sack_nearby(s):
     view = {"nearby": [{"ref": REF}]}
     o = game()
     o["target"] = None
+    s.apparel.weapons.pop(BLADE, None)
     s.apparel.by_id[BLADE] = apparel.Piece("Spare robe", 12, 0, 12, False)
     o["possessions"] = dict(items=[dict(id=BLADE, count=1, equipped=False)], items_complete=True,
                             carry_weight=170, carry_capacity=250)
@@ -780,6 +785,7 @@ def test_authored_activation_and_same_position_second_click(s):
 
 
 def test_stash_action_is_offered_and_accepted(s):
+    s.apparel.weapons.pop(BLADE, None)
     s.apparel.by_id[BLADE] = apparel.Piece("Spare robe", 12, 0, 12, False)
     obs = s.cur = game()
     obs["possessions"] = dict(items_complete=True, items=[dict(id=BLADE, count=1, equipped=False)],
@@ -890,6 +896,7 @@ def test_her_storage_is_hers_in_the_quest_parts_too(s):
 
 def _with_spare_robe(s, **now):
     s.cur = {**game(), **now}
+    s.apparel.weapons.pop(BLADE, None)
     s.apparel.by_id[BLADE] = apparel.Piece("Spare robe", 12, 0, 12, False)
     s.cur["possessions"] = dict(items=[dict(id=BLADE, count=1, equipped=False, ft=22)], items_complete=True,
                                 carry_weight=100, carry_capacity=250)

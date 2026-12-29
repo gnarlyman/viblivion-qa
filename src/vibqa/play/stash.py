@@ -787,8 +787,9 @@ def _transfer_open(run, ref, action):
         return dict(outcome="refused", hint="Choose a known inventory or stash item.")
     if direction == "deposit":
         from vibqa.play import market
+        from vibqa.play.ui import holdings
 
-        if fid in market.bound(session):
+        if fid in holdings.bound(session):
             return dict(outcome="refused", hint=f"{name} is a quest item. It cannot be stored, and it weighs "
                         "nothing.")
         if fid in market.stays(session):

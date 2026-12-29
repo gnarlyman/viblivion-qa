@@ -15,10 +15,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from vibqa.play import belongings, bonuses, chores, foes, immunity, kit, loot, made_gear, market, skills
+from vibqa.play import belongings, bonuses, chores, foes, loot, made_gear, skills
 from vibqa.play import esm_names as E
 from vibqa.play import magic as M
 from vibqa.play import protocol as P
+from vibqa.play.ui import holdings
 
 KIND = "sigil_stone"  # the menu
 TAB = "Miscellaneous tab"
@@ -88,40 +89,27 @@ def _carried(session: Any) -> list[tuple[str, dict[str, Any]]]:
 
 def held(session: Any) -> list[str]:
     """The stones she carries, each as often as she has it. One that a quest needs is no stone to use."""
-    known, bound = getattr(session, "sigil_stones", None) or {}, market.bound(session)
+    known, bound = getattr(session, "sigil_stones", None) or {}, holdings.bound(session)
     return [fid for fid, i in _carried(session) if fid in known and fid not in bound
             for _ in range(i["count"] if type(i.get("count")) is int else 1)]
-
-
-def _gain(session: Any, effect: dict[str, Any]) -> float:
-    """`made_gear.worth` for her: a skill counts for the weapon she fights with, and none above 100."""
-    raises, value = bonuses._raises(effect), made_gear.worth(effect)
-    if effect.get("skill"):
-        have = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get(raises)
-        room = 100 - have if isinstance(have, (int, float)) else 0
-        return value * min(1.0, max(0.0, room) / (effect.get("magnitude") or 1)) if (
-            raises == kit.weapon(session)) else 0.0
-    return value
 
 
 def _worths(session: Any, stone: Stone) -> tuple[float, float]:
     """(on a weapon, on what is worn)"""
     return (sum(HARMS.get(e["effect"], 0.0) * (e.get("magnitude") or 0) for e in stone.strike),
-            sum(_gain(session, e) for e in stone.wear))
+            sum(holdings.gain(session, e) for e in stone.wear))
 
 
 def _pieces(session: Any) -> tuple[list[str], list[str]]:
     """The weapon she fights with, and what she wears, the most precious first. Plain things only, and those
     she can mend herself: a hammer takes an enchanted one from Armorer 50 on. A ring never wears out."""
     gear, gone = session.apparel, getattr(session, "broken_items", None) or ()
-    prices, bound = getattr(session, "commerce", None) or {}, market.bound(session)
+    prices, bound = getattr(session, "commerce", None) or {}, holdings.bound(session)
     mends = belongings.hammers_mend(session, True)
     plain = [(f, i) for f, i in _carried(session) if f not in bound and f not in gone
              and not (prices.get(f) or {}).get("scripted") and not (prices.get(f) or {}).get("enchanted")]
-    arms = sorted(((w.rating, f) for f, w, _ in immunity._held(session) if w.skill == kit.weapon(session)),
-                  reverse=True) if mends else []
-    arm = [arms[0][1]] if arms and arms[0][1] in {f for f, _ in plain} and (
-        not gear.weapons[arms[0][1]].enchanted) else []
+    best = holdings.main_arm(session) if mends else None
+    arm = [best.form] if best and best.form in {f for f, _ in plain} and not best.record.enchanted else []
     worn = [(gear.by_id[f], f) for f, i in plain if i.get("equipped") is True and f in gear.by_id]
     out = [(p.base, f) for p, f in worn if not p.enchanted and (mends and p.base or not p.base)]
     free = {"ring": 2, "neck": 1}
