@@ -382,14 +382,23 @@ def _upgrades(session: Any, goods: dict[str, float]) -> list[dict[str, Any]]:
     return sorted(out, key=lambda r: r["armor_now"] - r["armor"])
 
 
+SAME_PRICE = 0.03
+
+
+def _costs(row: dict[str, Any], price: float) -> bool:
+    return abs(((row.get("stats") or {}).get("value") or 0) - price) <= SAME_PRICE * price
+
+
 def _in_view(row: dict[str, Any]) -> bool:
     """Goods wholly on the page. The list moves under a click on a row at its edge, and pages overlap, so each
     row has its turn."""
     return bool(row.get("stats")) and not row.get("_clipped") and not row.get("_scroll_px")
 
 
-def _purchase(run: Any, label: str, count: int) -> str:
+def _purchase(run: Any, label: str, count: int, price: float | None = None) -> str:
     """Click one row on the page and answer what follows. "bought", "gone" or "stuck".
+
+    `price`: of the row that is meant when several have one name. It moves a little when her Mercantile rises.
 
     A row at the edge of the list only scrolls at the first click. Rice and Wheat Grain, six each, were left
     in the shop for that (nat_01_zzo)."""
@@ -397,7 +406,7 @@ def _purchase(run: Any, label: str, count: int) -> str:
     before = loot.belongings_counts(session)
     for _ in range(3):
         row = next((o for o in loot._menu(session).get("options") or ()
-                    if o.get("label") == label and _in_view(o)), None)
+                    if o.get("label") == label and _in_view(o) and (price is None or _costs(o, price))), None)
         if row is None:
             return "gone"
         run.pick(row["i"])
@@ -821,16 +830,19 @@ def learn(session: Any, names: list[str], most: dict[str, float] | None = None) 
     return {**out, "steps": run.steps, "frames": run.frames}
 
 
-def business(session: Any, merchant: str) -> tuple[bool, bool, int, dict[str, int]]:
+def business(session: Any, merchant: str) -> tuple[bool, bool, int, dict[str, int], bool]:
     """(something to sell to them, their armor still to look through, hammers to buy, things the errand
-    names). Food counts as a reason to look, once in three days: that is how long a shelf stays empty."""
+    names, souls to buy for an empty weapon). Food counts as a reason to look, once in three days: that is how
+    long a shelf stays empty."""
+    from vibqa.play import recharge  # it imports this module
+
     said_no = set(refusals(session).get(merchant) or ())
     missing = ((readiness.report(session, session.cur)["needs"].get("gear") or {}).get("missing"))
     look = (bool(missing) or healing_food(session)[1] > 0) and _refilled(
         session, _looked(session), merchant) or (
         mind_food(session)[1] > 0 and _refilled(session, _fed(session), merchant))
     return (bool(set(unused(session)) - said_no), look, hammers_short(session, merchant),
-            errand_goods(session, merchant))
+            errand_goods(session, merchant), recharge.sold_by(session, merchant))
 
 
 def buy_food(session: Any, names: set[str], count: int, price: float = FOOD_PRICE) -> dict[str, Any]:
@@ -900,7 +912,7 @@ def visit(session: Any, option: int) -> dict[str, Any]:
     worth buying."""
     run = loot._Search(session)
     merchant = str((loot._menu(session).get("text") or [""])[-1])
-    selling, looking, hammers, named = business(session, merchant)
+    selling, looking, hammers, named, souls = business(session, merchant)
     if (picked := run.pick(option)) != "clicked":
         return {"outcome": picked, "steps": run.steps, "frames": run.frames}
     for _ in range(loot.OPEN_WAITS):
@@ -961,6 +973,14 @@ def visit(session: Any, option: int) -> dict[str, Any]:
             session.__dict__.setdefault("_sold_out", {})[merchant, "Repair Hammer"] = loot._hours(session)
         if got["outcome"] == "bought":
             out.setdefault("bought", {})["Repair Hammer"] = got["count"]
+            out["your_gold"] = got["your_gold"]
+    if souls and out["outcome"] == "done":
+        from vibqa.play import recharge
+
+        session.__dict__.setdefault("_sold_out", {})[merchant, recharge.FILLED] = loot._hours(session)
+        parts.append(got := recharge.buy(session))
+        if got["bought"]:
+            out.setdefault("bought", {}).update(got["bought"])
             out["your_gold"] = got["your_gold"]
     if out["outcome"] == "done" and not out.get("better_than_yours"):
         leave = _option(loot._menu(session), "exit")

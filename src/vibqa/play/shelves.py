@@ -43,7 +43,7 @@ class Shelves:
         self.carried = carried or {}  # creature name to the item IDs it can have
         self.people = people or {}  # and the same for people
         self.kept = kept or {}  # item ID to the chests that surely have it
-        self._known: dict[tuple[str, int], dict[str, float]] = {}
+        self._known: dict[tuple[frozenset[int], int], dict[str, float]] = {}
 
     def item(self, words: str) -> str | None:
         """The spelling this index has for it, or None when it is nothing one can carry."""
@@ -79,10 +79,13 @@ class Shelves:
 
     def sellers(self, name: str, level: int) -> dict[str, float]:
         """Reference of each merchant who may have it to the chance that they do."""
-        if (known := self._known.get((name, level))) is not None:
+        return self.having(frozenset(self.names.get(name) or ()), level)
+
+    def having(self, want: frozenset[int], level: int) -> dict[str, float]:
+        """The same for any of these item IDs: a filled soul gem has the name of an empty one."""
+        if (known := self._known.get((want, level))) is not None:
             return known
-        want = frozenset(self.names.get(name) or ())
-        out = self._known[name, level] = {}
+        out = self._known[want, level] = {}
         for who, goods in self.chests.items() if want else ():
             missing = 1.0
             for ref, count in goods:

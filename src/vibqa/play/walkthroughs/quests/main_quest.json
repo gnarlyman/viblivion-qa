@@ -461,7 +461,7 @@
     9,
     15
    ],
-   "do": "Bring Martin any Daedric artifact. Read Modern Heretics at Cloud Ruler Temple: it leads to Azura's Shrine."
+   "do": "Bring Martin any Daedric artifact but Azura's Star, if you can. From level 10 the shrines of Peryite and Nocturnal ask for no offering, Meridia's for Bonemeal or Ectoplasm."
   },
   {
    "at": [
@@ -471,8 +471,8 @@
   }
  ],
  "watch": [
-  "The artifact is gone for good: give the one you will miss least. One you already own counts.",
-  "Daedric quests need a minimum level and an offering; Azura's is among the easiest to reach."
+  "The artifact is gone for good: give the one you will miss least. One you already own counts. Azura's Star is a soul gem that is never used up: no other artifact is missed so much.",
+  "Daedric quests need a minimum level and mostly an offering. Below level 10 Azura's is the easiest."
  ],
  "people": [
   "Brother Martin"

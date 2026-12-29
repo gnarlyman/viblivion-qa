@@ -1623,3 +1623,26 @@ def test_compare_ess_files_backward_compat_keys(tmp_path: Path) -> None:
     assert ok["attribute_bonus_diffs"] == []
     assert ok["active_effect_diffs"] == []
     assert ok["world_record_payload_diffs"] == []
+
+
+def test_a_long_journal_is_read_to_its_last_line() -> None:
+    """batch1_neutral_118 had 509 lines, then 513, and from then on no journal, level or skills (AI-912)."""
+    from dataclasses import replace
+
+    from vibqa.compare.ess_diff import _parse_player_achr_tail
+
+    ess = parse_ess(DEFAULT_REPO_ROOT / "sandbox_config" / "Saves" / "weye.ess")
+    rec = next(r for r in ess.change_records if r.form_id == 0x00000014)
+    tail = _parse_player_achr_tail(rec, ess)
+    count = len(tail["quest_log"])
+    known = b"".join(tag.encode("ascii") for tag in tail["known_effects"])
+    end = rec.data.rfind(struct.pack("<I", len(tail["known_effects"])) + known)
+    start = end - 6 * count
+    assert struct.unpack_from("<H", rec.data, start - 2)[0] == count >= 1
+    line = rec.data[start : start + 6]
+    for lines in (511, 512, 2000):
+        data = rec.data[: start - 2] + struct.pack("<H", lines) + line * (lines - count) + rec.data[start:]
+        found = _parse_player_achr_tail(replace(rec, data=data, data_size=len(data)), ess)
+        assert found is not None and len(found["quest_log"]) == lines
+        assert found["skill_levels"] == tail["skill_levels"]
+        assert found["quest_log"][-count:] == tail["quest_log"]

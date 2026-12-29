@@ -17,8 +17,20 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from vibqa import probe_saves
+from vibqa.play import (
+    belongings,
+    foes,
+    immunity,
+    kit,
+    leveling,
+    loot,
+    market,
+    quest_guide,
+    sigil,
+    skills,
+    staffs,
+)
 from vibqa.play import esm_names as E
-from vibqa.play import foes, immunity, kit, market, sigil, skills, staffs
 from vibqa.play import protocol as P
 
 KIND = "menu_1049"
@@ -26,6 +38,11 @@ SOULS = 0, 150, 300, 800, 1200, 1600  # iSoulLevelValue: what each size gives
 CHARGE = 0x2E  # of a thing in the save, when it is not full
 SOUL = 0x2F  # of a gem in the save, when she has filled it herself: its size
 STAR = "00000193"  # Azura's, which is not used up
+AZURA, FROM_LEVEL = "146A2", 2  # the quest that gives it
+FILLED = "filled soul gem"  # what market.sold_out calls them
+GEM_SHARE = 0.1  # of the purse, the most for souls in one shop
+LIKELY = 0.4  # the chance of a filled gem on a shelf that is worth going there for
+MARKUPS = 1.0, 5.0  # what a shop asks for a thing worth 1
 EMPTY = "does not have enough charge"
 LOW = 0.25  # so little left, and any soul will do
 UNKNOWN = 1600  # the charge of a weapon that nobody has read yet
@@ -56,6 +73,24 @@ def load(master: Path) -> dict[str, int]:
     """What the soul in each filled gem gives. One that she filled herself is not told from an empty one."""
     stat = master.stat()
     return _load(master, stat.st_size, stat.st_mtime_ns)
+
+
+@lru_cache(maxsize=2)
+def _values(master: Path, size: int, mtime_ns: int) -> dict[str, dict[int, int]]:
+    out: dict[str, dict[int, int]] = {}
+    buf = memoryview(master.read_bytes())
+    for _, _, data in E.group_records({b"SLGM"}, buf, 0, len(buf)):
+        subs = dict(E._subrecords(data))
+        soul, raw = subs.get(b"SOUL", b"\0")[0], subs.get(b"DATA", b"")
+        if len(raw) == 8 and soul < len(SOULS) and (value := struct.unpack_from("<I", raw)[0]):
+            out.setdefault(E._zstr(subs.get(b"FULL", b"")).casefold(), {})[value] = SOULS[soul]
+    return {name: kinds for name, kinds in out.items() if any(kinds.values())}
+
+
+def values(master: Path) -> dict[str, dict[int, int]]:
+    """Name of a gem to what one is worth, empty or filled, with the soul in it. No two are worth the same."""
+    stat = master.stat()
+    return _values(master, stat.st_size, stat.st_mtime_ns)
 
 
 def saved(path: Path) -> dict[str, float]:
@@ -110,7 +145,7 @@ def annotate(session: Any, view: dict[str, Any], obs: dict[str, Any]) -> None:
         return
     charges, rods = _charges(session), getattr(session, "staffs", None) or {}
     arms = getattr(getattr(session, "apparel", None), "weapons", None) or {}
-    held, rows = immunity.in_hand(obs), {}
+    held, rows, dry = immunity.in_hand(obs), {}, False
     for item in (obs.get("possessions") or {}).get("items") or ():
         form = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
         rod, arm = rods.get(form), arms.get(form)
@@ -125,8 +160,161 @@ def annotate(session: Any, view: dict[str, Any], obs: dict[str, Any]) -> None:
                              if spent else "")
         if spent and rod and form == held:
             weapon["wielding"] = f"{name}: empty, it does not shoot. Any blade is better"
+        dry = dry or left is not None and (spent or bool(full) and left <= LOW * full)
     if rows:
         weapon["charge_at_last_save"] = rows
+    if dry and (way := to_fill(session, obs)):
+        weapon["to_fill_it"] = way
+
+
+def _filled_in(session: Any) -> bool:
+    """Whether a gem with a soul is in her pack."""
+    known = _gems(session)
+    return any(form in known and (item.get("count") or 0) > 0 for form, item in sigil._carried(session))
+
+
+def _arm(session: Any) -> tuple[float, str, Any]:
+    """(rating, ID, weapon) of the one she fights with."""
+    arms = [(w.rating, f, w) for f, w, _ in immunity._held(session) if w.skill == kit.weapon(session)]
+    return max(arms, key=lambda row: row[:2]) if arms else (0.0, "", None)
+
+
+def lacks(session: Any) -> list[float]:
+    """What is missing from the weapon she fights with, and from each good staff, when it is nearly empty and
+    no soul is in her pack."""
+    source = (getattr(session, "cur", None) or {}).get("possessions") or {}
+    if source.get("items_complete") is not True or _filled_in(session):
+        return []
+    rating, form, weapon = _arm(session)
+    rows = [(form, weapon.charge or UNKNOWN)] if weapon and weapon.enchanted else []
+    rows += [(rod.form, rod.charge) for rod in _staffs(session, rating)]
+    known = _charges(session)
+    return [full - known[f] for f, full in rows if f in known and known[f] <= LOW * full]
+
+
+def _sellers(session: Any, least: float) -> dict[str, str]:
+    """Reference to name of the merchants who may have a filled gem and were not looked through lately."""
+    stock, forms = getattr(session, "shelves", None), getattr(session, "soul_gems", None)
+    if not stock or not forms:
+        return {}
+    level = (getattr(session, "saved_stats", None) or {}).get("level") or 1
+    odds = stock.having(frozenset(int(f, 16) for f in forms), level)
+    names = {P.fmt_id(row.ref): row.name for row in
+             getattr(getattr(session, "world", None), "_providers", None) or ()}
+    return {ref: names[ref] for ref, n in odds.items()
+            if n >= least and ref in names and not market.sold_out(session, names[ref], FILLED)}
+
+
+def _budget(session: Any) -> float:
+    """What she may spend on souls in one shop: "they can be expensive". Nothing when no gem is so cheap."""
+    gold = belongings.gold_count((getattr(session, "cur", None) or {}).get("possessions") or {}) or 0
+    least = min((v for kinds in (getattr(session, "gem_values", None) or {}).values()
+                 for v, soul in kinds.items() if soul), default=math.inf)
+    return GEM_SHARE * gold if GEM_SHARE * gold >= least else 0.0
+
+
+def sold_by(session: Any, merchant: str) -> bool:
+    """Whether to look through this merchant's gems for a weapon of hers that is empty."""
+    return bool(_budget(session) and lacks(session) and merchant in _sellers(session, 0.0).values())
+
+
+def souls_of(rows: Any, worth: dict[str, dict[int, int]]) -> dict[tuple[str, float], int]:
+    """What is in each gem of a shop, by (label, price). An empty Grand Soul Gem and a filled one read alike.
+    But a shop has one markup for everything, and 264, 351 and 877 are 1.755 times what one is worth with a
+    common soul, with none and with a grand one. Where two markups explain all rows and disagree about a gem,
+    that gem is left out."""
+    rows = [(label, price, worth[label.casefold()]) for label, price in rows]
+
+    def read(markup: float) -> list[int | None]:
+        return [next((soul for value, soul in kinds.items() if abs(value * markup - price) <= 1.0), None)
+                for _, price, kinds in rows]
+
+    readings = [found for _, price, kinds in rows for value in kinds
+                if MARKUPS[0] <= price / value <= MARKUPS[1] and None not in (found := read(price / value))]
+    return {row[:2]: souls[0] for row, *souls in zip(rows, *readings, strict=True)
+            if souls and len(set(souls)) == 1}
+
+
+def choose(goods: dict[tuple[str, float], tuple[int, int]], missing: list[float],
+           budget: float) -> dict[tuple[str, float], int]:
+    """How many of each gem to buy: `goods` has the soul and how many there are. The cheapest charge first, no
+    soul that is greater than what is missing."""
+    out: dict[tuple[str, float], int] = {}
+    for lack in missing:
+        for (label, price), (soul, there) in sorted(
+                goods.items(), key=lambda kv: (kv[0][1] / kv[1][0], -kv[1][0])):
+            n = min(there - out.get((label, price), 0), int(lack // soul), int(budget // price))
+            if n > 0:
+                out[label, price] = out.get((label, price), 0) + n
+                lack, budget = lack - n * soul, budget - n * price
+    return out
+
+
+def buy(session: Any) -> dict[str, Any]:
+    """In an open shop, buy the souls that fit her empty weapons. They are used in the next quiet moment."""
+    run, worth = loot._Search(session), getattr(session, "gem_values", None) or {}
+    seen: dict[tuple[str, float], int] = {}
+    for menu in market._pages(run, market.TOOLS_TAB):
+        for row in menu.get("options") or ():
+            stats = row.get("stats") or {}
+            if str(row.get("label")).casefold() in worth and stats.get("value"):
+                seen[row["label"], stats["value"]] = int(stats.get("count") or 1)
+    goods = {key: (soul, seen[key]) for key, soul in souls_of(seen, worth).items() if soul}
+    want = choose(goods, lacks(session), _budget(session))
+    before = loot.belongings_counts(session)
+
+    def got(filled: bool) -> dict[str, int]:
+        known, now = getattr(session, "soul_gems", None) or {}, loot.belongings_counts(session)
+        out: dict[str, int] = {}
+        for form, n in now.items():
+            name = session.name_of(None, form) or form
+            if n > before.get(form, 0) and (form in known) is filled and name.casefold() in worth:
+                out[name] = out.get(name, 0) + n - before.get(form, 0)
+        return out
+
+    for menu in market._pages(run, market.TOOLS_TAB) if want else ():
+        here = [o for o in menu.get("options") or () if market._in_view(o)]
+        for key in [k for k in want if any(o.get("label") == k[0] and market._costs(o, k[1]) for o in here)]:
+            if market._purchase(run, key[0], want[key], key[1]) == "bought":
+                del want[key]
+        if not want or got(False):  # an empty one: the prices were read wrongly
+            break
+    purse = (loot._menu(session).get("barter") or {}).get("your_gold")
+    return {"outcome": "done", "bought": {f"{name} (filled)": n for name, n in got(True).items()},
+            "your_gold": purse, "steps": run.steps, "frames": run.frames,
+            **({"empty_ones_bought": wrong} if (wrong := got(False)) else {})}
+
+
+def shop_text(session: Any) -> str:
+    """Who sells souls that she can pay for. Asked for at every look, so it is kept for an hour."""
+    obs = getattr(session, "cur", None) or {}
+    if not _budget(session) or not lacks(session):
+        return ""
+    key = obs.get("cell_id"), int(obs.get("game_hour") or 0), len(session.__dict__.get("_sold_out") or ())
+    kept = session.__dict__.get("_gem_shop")
+    if kept is None or kept[0] != key:
+        shop = market._open_shop(session, set(_sellers(session, LIKELY)))
+        kept = session.__dict__["_gem_shop"] = key, market._shop_text(*shop) if shop else ""
+    return kept[1]
+
+
+def to_fill(session: Any, obs: dict[str, Any]) -> str:
+    """How she gets a soul for it, when none is in her pack. The user: soul gems "are a major aspect of the
+    game. However they can be expensive. Finding azura's star is something the agents should strive for."
+    Three characters of levels 20 to 33 fought with empty weapons, and none had heard of it (AI-911)."""
+    if _filled_in(session) or skills._hostiles(obs, skills.HOSTILE_NEAR):
+        return ""  # she sees to it herself as soon as nobody is near
+    shop = shop_text(session)
+    buying = f"A soul gem that has a soul in it: talk to {shop}, you buy what fits. " if shop else ""
+    level = leveling.current(session).get("level")
+    if isinstance(level, int) and level < FROM_LEVEL or any(f == STAR for f, _ in sigil._carried(session)):
+        return buying.strip()
+    status, now = quest_guide.toward(session, AZURA)
+    if status == "done":
+        return buying.strip()
+    begin = "Go on with the quest Azura" if status == "open" else (
+        "The quest Azura is worth setting out for once nothing more urgent is under way")
+    return f"{buying}Azura's Star is a soul gem that is never used up. {begin}: {now}"
 
 
 def need(session: Any) -> Need | None:
@@ -137,8 +325,7 @@ def need(session: Any) -> Need | None:
         return None
     held = {f: i.get("count") or 0 for f, i in sigil._carried(session)
             if f in known and f not in bound and (i.get("count") or 0) > 0}
-    arms = [(w.rating, f, w) for f, w, _ in immunity._held(session) if w.skill == kit.weapon(session)]
-    _, arm, weapon = max(arms, key=lambda row: row[:2]) if arms else (0.0, "", None)
+    _, arm, weapon = _arm(session)
     if weapon and weapon.enchanted:
         if now := _fits(session, arm, weapon.name, weapon.charge or UNKNOWN, held):
             return now
