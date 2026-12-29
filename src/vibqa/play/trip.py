@@ -26,6 +26,7 @@ from typing import Any
 
 from vibqa.play import breath, companions, foes, hazards, heels, hurting, levers, lifts, reach
 from vibqa.play import protocol as P
+from vibqa.play.combat.movement import WalkResult
 from vibqa.play.nav import ask
 
 ON = os.environ.get("VIBQA_TRIP", "1") != "0"
@@ -55,8 +56,6 @@ MOVED_ON = "The quest moved on while you walked. See what it asks for now. The s
 BESIDE = "beside_the_way"  # never leaves this module
 MAP_AGAIN = "map_again"  # for preparation.ride alone
 AWAY = 4000.0  # units from where the game refused the map because of enemies: look at it again
-ENDS = ("hostile_near", "hp_drop", "hazard_near", "fell", "menu_opened", "cell_changed", "low_breath",
-        hurting.NAME, companions.ATTACKED)
 
 
 def rushing(session: Any) -> bool:
@@ -534,7 +533,7 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
         if not goal_at or not navguide.own_way(session, goal_at):
             return None
         got = walk(lambda: navguide.back(session, goal_at))
-        return got if got["outcome"] in navguide.CUT or session.cur.get("mode") != 1 else None
+        return got if WalkResult.read(got).cut_short or session.cur.get("mode") != 1 else None
 
     def shut(out: dict[str, Any] | None) -> Any:
         """The gate across the way that a lever opens: it ended this walk, or she knows it from before."""
@@ -563,7 +562,7 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
                 if foe := coming(session, session.cur, walking=True):
                     out = {"outcome": "hostile_near", "hostile": foe, "hint": MET}
                     break
-                if got.get("outcome") in ENDS and not trip.goes_on(got):
+                if WalkResult.read(got).ends_trip and not trip.goes_on(got):
                     out = {k: v for k, v in got.items() if k in ("outcome", "hazard", "hint")}
                     break
             elif gate := gate or shut(out):

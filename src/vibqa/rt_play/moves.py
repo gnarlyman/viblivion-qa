@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from vibqa.play import onward, potions, vision
+from vibqa.play.combat.movement import WalkResult
 from vibqa.play.skills import KEY_NOTE
 
 MOST = 60  # of one list
@@ -33,7 +34,6 @@ LEAVES = {"go_to", "travel", "fast_travel", "rejoin_path", "retreat", "evade"}  
 WALKS = {"go_to", "travel", "fast_travel", "rejoin_path", "retreat", "follow", "ask", "loot", "gather",
          "spar"}
 PACK, AROUND = 3, 600.0  # so many enemies this near, and a step back from one of them is a step to the next
-WEDGED = {"stuck", "blocked", "no_path", "motion_blocked", "wrong_floor"}
 
 Allowed = Callable[[dict[str, Any]], dict[str, Any] | None]
 
@@ -256,7 +256,7 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
         wears = f" The spell wears off in {heavy['burden_ends_s']} s." if heavy.get("burden_ends_s") else ""
         out.insert(0, Move("lighten", f"{LIGHTEN}. You cannot walk, only fight where you stand. The pack "
                            f"stops the clock: nobody hits you meanwhile.{wears}", {"type": "drop"}, "here"))
-    if ((seen.get("last") or {}).get("result") or {}).get("outcome") in WEDGED:
+    if WalkResult.read((seen.get("last") or {}).get("result")).wedged:
         out += [Move(f"step_{way}", f"You are wedged: step {way} for a second",
                      {"type": "move", "dir": way, "ms": 900.0, "stop_on_target": False}, "here")
                 for way in ("back", "left", "right")]

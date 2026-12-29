@@ -9,6 +9,7 @@ from typing import Any
 
 from vibqa.play import protocol as P
 from vibqa.play import skills, talk, vision
+from vibqa.play.combat.movement import WalkResult
 
 SEAT_RANGE = 1200.0
 SEAT_TAKEN = 50.0  # somebody this near its middle is on it
@@ -17,7 +18,6 @@ SEATS_TRIED = 3
 SETTLE_STEPS = 12  # half seconds until the game has her seated
 AT_THE_TABLE = 220.0  # as far as someone hears her from her chair: Haskill sits 169 units away
 THEIR_TURN_S = 6.0  # so long whoever asked her to sit may take to begin
-NEXT_SEAT = ("arrived_no_target", "stuck", "same_blocked_route", "no_safe_route", "wrong_floor")
 
 
 def _taken(session: Any, seat: dict[str, Any]) -> bool:
@@ -71,7 +71,7 @@ def sit(session: Any, ref: str | None = None) -> dict[str, Any]:
     for seat in rows[:SEATS_TRIED]:
         out = vision.approach(session, {**seat, "can_approach": True})
         steps, frames = steps + out["steps"], frames + out["frames"]
-        if out["outcome"] in NEXT_SEAT:
+        if WalkResult.read(out).try_next_seat:
             continue
         if out["outcome"] != "arrived":
             return {**out, "steps": steps, "frames": frames}

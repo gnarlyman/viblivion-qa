@@ -43,10 +43,13 @@ def _pace(session: Any) -> list[float]:
     memory = combat_memory(session)
     row = state.get("fight_pace") if isinstance(state, dict) else memory.fight_pace
     if not isinstance(row, list) or len(row) != 4:
-        memory.fight_pace[:] = [DEALT * PRIOR_S, PRIOR_S, LOST * PRIOR_S, PRIOR_S]
-        row = memory.fight_pace
+        row = [DEALT * PRIOR_S, PRIOR_S, LOST * PRIOR_S, PRIOR_S]
         if isinstance(state, dict):
             state["fight_pace"] = row
+        else:
+            memory.fight_pace[:] = row
+            return memory.fight_pace
+    memory.fight_pace = row
     return row
 
 

@@ -120,7 +120,7 @@ class _LegacyMemory(CombatMemory):
         # Unlike PlaySession, legacy drivers can replace these between observations.
         client = self.client
         self.companions.known = client._companions
-        self.companions.strikes_at = getattr(client, "_strikes_at", None)
+        self.companions.strikes_at = getattr(client, "_strikes_at", self.companions.strikes_at)
         self.air_tries = client._air_tries
         self.hurting = client._hurting
         self.trail = client._trail

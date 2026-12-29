@@ -14,6 +14,8 @@ from typing import Any
 
 from vibqa.play import bestiary, climb, hurting, lava, skills, smashers
 from vibqa.play import protocol as P
+from vibqa.play.combat.memory import combat_memory
+from vibqa.play.combat.movement import WalkResult
 from vibqa.play.nav import near
 
 ON_PATH_DISTANCE = 40.0
@@ -311,7 +313,6 @@ RETRACE_HP_DROP = 10.0
 OWN_REACH = 260.0  # units from her trail to what she can get at from there
 OWN_FLOOR = 170.0  # and in height
 OWN_LEAST = 400.0  # a shorter way back is no stretch without paths, she only stepped off them
-CUT = ("menu_opened", "cell_changed", "hp_drop", "hostile_near")  # these end the walk as a whole
 # AI-360 sig_c47 seq 9142: the Runed Portal 000C529F lifted us 1268 within Blood Feast. The trail only shows a
 # jump, so the kite never knew the door behind us was a way back out. Remember each same-cell door hop: the
 # door on this side (the pair's other half) and where it set us down.
@@ -391,13 +392,23 @@ def summon_left(session: Any, obs: dict[str, Any], actor: dict[str, Any]) -> flo
     return max(0.0, dur - (float(wf) - first) / P.SHIM_FPS)
 
 
+class _WalkInterruptions:
+    """Membership adapter for levers, which still passes only the outcome word."""
+
+    def __contains__(self, outcome: str) -> bool:
+        return WalkResult.read(outcome).cut_short
+
+
+CUT = _WalkInterruptions()
+
+
 def note_trail(session: Any, obs: dict[str, Any]) -> None:
     """Remember where the player walked: called with every new observation."""
     pos = obs.get("pos")
     cell = obs.get("cell_id")
     if int(obs.get("mode", 1) or 0) != 1 or not isinstance(pos, list) or len(pos) < 3 or cell is None:
         return
-    trail: list[tuple[str, list[float]]] = session.__dict__.setdefault("_trail", [])
+    trail = combat_memory(session).trail
     here = [float(v) for v in pos[:3]]
     # c29 t4475. Jumping against a closed gate left midair points
     # that looked like a cliff on the way back. Only trim a short arc
@@ -465,7 +476,7 @@ def retrace_points(session: Any, grid: Any, obs: dict[str, Any]) -> list[list[fl
     """The trail back, newest first, up to the last point in this cell that was on the grid; [] if none."""
     cell = str(obs.get("cell_id"))
     back: list[list[float]] = []
-    for c, p in reversed(session.__dict__.get("_trail") or ()):
+    for c, p in reversed(combat_memory(session).trail):
         if c != cell:
             break
         if back and p[2] - back[-1][2] > math.dist(p[:2], back[-1][:2]) + 30.0:
@@ -502,7 +513,7 @@ def own_way(session: Any, goal: Any) -> list[list[float]] | None:
         return None
     if off(pos) <= OWN_REACH:
         return []
-    for c, p in reversed(session.__dict__.get("_trail") or ()):
+    for c, p in reversed(combat_memory(session).trail):
         if c != cell or _on_grid_near(grid, p) or p[2] - way[-1][2] > math.dist(p[:2], way[-1][:2]) + 30.0:
             break  # another place, the paths, or a ledge she dropped down
         way.append(p)
@@ -643,7 +654,7 @@ def rejoin_path(session: Any) -> dict[str, Any]:
         after = path_status(session, session.cur) or {}
         back["rejoined"] = bool(after.get("on_pathgrid"))
         back["via"] = "trail"
-        if back["rejoined"] or back["outcome"] in ("menu_opened", "cell_changed", "hp_drop", "hostile_near"):
+        if back["rejoined"] or WalkResult.read(back).cut_short:
             return back
         obs = session.cur  # part of the way back: try the nodes from here
     # Nodes a rejoin from about here already failed to reach (sig_p27: three calls in a row picked the node

@@ -116,8 +116,7 @@ def short(obs: dict[str, Any]) -> bool:
 def due(session: Any, obs: dict[str, Any]) -> bool:
     """Whether `rescue` has something to do. batch1_knight_015 waited ten seconds for a plan with eleven
     seconds of air left (AI-779)."""
-    return obs.get("mode") == 1 and short(obs) and (
-        combat_memory(session).air_tries).get("up", 0) < DOOR_TRIES
+    return obs.get("mode") == 1 and short(obs) and combat_memory(session).air_tries.get("up", 0) < DOOR_TRIES
 
 
 def _rise(session: Any, obs: dict[str, Any]) -> float:

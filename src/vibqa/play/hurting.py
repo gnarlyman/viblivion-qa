@@ -80,8 +80,7 @@ def observe(session: Any, before: dict[str, Any] | None, after: dict[str, Any]) 
     memory = combat_memory(session)
     burn = memory.burn
     if not burn or not max(burn["least"], pace) / EVEN <= min(burn["most"], pace):
-        burn = memory.burn = {"cell": str(after["cell_id"]), "safe": list(before["pos"][:3]),
-                                      "looks": 0,
+        burn = memory.burn = {"cell": str(after["cell_id"]), "safe": list(before["pos"][:3]), "looks": 0,
                                 "lost": 0.0, "least": pace, "most": pace}
     burn.update(looks=burn["looks"] + 1, lost=burn["lost"] + loss, least=min(burn["least"], pace),
                 most=max(burn["most"], pace))
