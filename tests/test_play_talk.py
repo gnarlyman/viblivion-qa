@@ -586,7 +586,7 @@ def test_a_question_she_has_answered_is_not_raised_again(monkeypatch):
     assert left() == []
     s._stash["hours"] = 6.1
     assert left() == ["Accuse"]
-    s._stash["hours"], s._asked_moves = 5.0, {REF: 0}
+    s._stash["hours"], s.quest_memory.asked_moves[REF] = 5.0, 0
     assert left() == []
     s.quest_updates.moves = 1  # the journal has moved on since: she may decide otherwise
     assert left() == ["Accuse"]

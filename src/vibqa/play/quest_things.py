@@ -19,6 +19,7 @@ from typing import Any, NamedTuple
 from vibqa.play import alignment, quest_spots
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
+from vibqa.play.quests.memory import quest_memory
 
 GOODS = {b"MISC", b"BOOK", b"WEAP", b"ARMO", b"CLOT", b"KEYM", b"ALCH", b"INGR", b"SLGM", b"APPA", b"LIGH"}
 PEOPLE = {b"NPC_", b"CREA"}
@@ -374,7 +375,7 @@ def waiting(session: Any, title: str) -> list[Thing]:
     # The stage is read from each save, so for some turns after she hands a thing over the quest seems to wait
     # for it still. batch1_neutral_054 was sent back to steal the letter that Garrus had just taken (AI-844).
     at = " ".join(title.casefold().split()), stands[1]
-    had = session.__dict__.setdefault("_had_for", {}).setdefault(at, set())
+    had = quest_memory(session).had_for.setdefault(at, set())
     had.update(t.form for t in ahead if held.get(t.form, 0) >= t.count)
     if any(t.form in had for t in ahead) or any(_sooner(stands, t) for t in ahead):
         return []

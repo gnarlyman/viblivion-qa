@@ -370,5 +370,5 @@ def test_what_the_quest_has_taken_from_her_is_not_missing_again(tmp_path):
     assert quest_things.waiting(session, TITLE) == [] and quest_things.how(session, TITLE) is None
     # A stage that a save tells later speaks for itself.
     session.saved_journal = quest_log.SavedJournal(((QUEST, 81, 0),), QUEST)
-    session._had_for[(TITLE.casefold(), 81)] = set()
-    assert (TITLE.casefold(), 80) in session._had_for
+    session.quest_memory.had_for[(TITLE.casefold(), 81)] = set()
+    assert (TITLE.casefold(), 80) in session.quest_memory.had_for

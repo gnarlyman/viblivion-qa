@@ -167,6 +167,8 @@ from vibqa.play.esm_names import NameIndex, load_index
 from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, judge_ready, load_goal
 from vibqa.play.nav import ask, outside, rooms, walks
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
+from vibqa.play.quests import DialogueOwner, QuestIndex
+from vibqa.play.quests.memory import quest_memory
 from vibqa.play.soak.chapters import ChapterWriter, SessionCounters, TurnHistory, TurnRing
 from vibqa.play.symbols import SymbolCheckError, SymbolManifest, check_symbols
 from vibqa.play.viewer import bmp_to_png, bmp_to_webp, on_disk, render_timeline
@@ -667,6 +669,9 @@ class PlaySession:
         self.dialogue_gates: dialogue_gates.Gates | None = None
         self.dispositions_seen: dict[str, int] = {}
         self.saved_journal: quest_log.SavedJournal | None = None
+        self.quest_memory = quest_memory(self)
+        self.dialogue_owner = DialogueOwner()
+        self.quest_index: QuestIndex | None = None
         self.quest_updates = quest_log.Updates()
         self.training_focus: tuple[str, ...] = ()
         self.pending_trade: dict[str, Any] = {}
@@ -1100,6 +1105,9 @@ class PlaySession:
     def _read_moved_quests(self) -> None:
         """Look up in the journal what a quest that has just moved asks for now, while nothing is going on.
         After such a notice she nearly always did, at one decision, and often got the entry before it."""
+        if self.cur.get("active_quests") is not None:
+            self.quest_updates.observe(self.cur)
+            return
         if (not self.quest_updates.unread or not self.new_game or not self._entered_world
                 or self.driver.name not in PLAYED_BY_MODEL or self.cur.get("mode") != 1
                 or self.cur.get("fade_lock") or skills._hostiles(self.cur, skills.HOSTILE_NEAR)):
@@ -1657,6 +1665,15 @@ class PlaySession:
             esm = self.cfg.game_dir / "Data" / "Oblivion.esm"
             if esm.is_file():  # without it only the goal's reviewed names are shown
                 self.names_index = load_index(esm, sessions_root(self.cfg) / "_cache")
+                if self.opt.senses >= 3 or self.opt.decision_mode == "rt-play":
+                    self.quest_index = QuestIndex.load_sandbox(
+                        esm.parent, self.cfg.sandbox_config_dir / "Plugins.txt")
+                    self.quest_updates.index = self.quest_index
+                    self.quest_catalog = quest_log.SessionCatalog(quest_log.catalog(esm), self.quest_updates)
+                    for key, record in self.quest_index.records.items():
+                        if int(key, 16) >= 0x01000000 and record.name:
+                            # DLC stage text comes from the live index. Never infer a save item ordinal.
+                            self.quest_catalog[int(key, 16)] = quest_log.Quest(record.name, ())
                 if self.opt.senses >= 3:  # pathgrid routes for go_to {marker}
                     self.nav = navgrid.load(esm, sessions_root(self.cfg) / "_cache")
                     if self.new_game:
@@ -1678,7 +1695,6 @@ class PlaySession:
                         self.goods_names = commerce.goods_names(esm)
                         self.weights = commerce.weights(esm)
                         self.shelves = shelves.load(esm, getattr(self.world, "chests", ()))
-                        self.quest_catalog = quest_log.catalog(esm)
                         self.quest_spots = quest_spots.load(esm)
                         self.guides = guides.load(esm)
                         self.quest_aims = quest_spots.aims(esm)
@@ -2429,6 +2445,9 @@ class PlaySession:
                 after["eye"] = self.eyes
             powers.steady(self, after)
             self.cur = after
+            if (after.get("active_quests") is not None
+                    or getattr(getattr(self, "quest_updates", None), "quests", None) is not None):
+                self.quest_updates.observe(after)
             if after.get("mode") == 1:
                 self._faced = after.get("target")
             navguide.note_trail(self, after)  # AI-352: the way back to the grid for rejoin_path
@@ -2485,7 +2504,7 @@ class PlaySession:
                     if phase != "checkpoint":
                         checkpoints.remember_completions(self.completed_quests, after)
                         if (
-                            self.quest_catalog and self._entered_world
+                            after.get("active_quests") is None and self.quest_catalog and self._entered_world
                             and self.goal.get("requires_new_game_node")
                         ):
                             self.quest_updates.observe(after)
@@ -5480,6 +5499,7 @@ class PlaySession:
                             result["quests"][0]["next"] = ahead
                     if (
                         result["outcome"] == "pending_checkpoint" and self.cur.get("mode") == 1
+                        and self.cur.get("active_quests") is None
                         and not str(action.get("query", "")).casefold().startswith("history ")
                     ):
                         page = world_map.read_quests(self)
@@ -5956,6 +5976,8 @@ class PlaySession:
                     obs0 = self.cur = self._wait_obs(0, self.opt.obs_timeout_s)
                     self._opening_frame()
                     obs0 = self.cur
+                    if obs0.get("active_quests") is not None:
+                        self.quest_updates.observe(obs0)
                     self._derive_body(self.cur)
                     reach.observe(self, self.cur)
                     attackers.observe(self, self.cur)  # a foe already swinging on the loaded frame

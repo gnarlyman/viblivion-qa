@@ -56,6 +56,27 @@ class QuestIndex:
         return cls(records)
 
     @classmethod
+    def load_sandbox(cls, data_dir: Path, plugins_file: Path) -> QuestIndex:
+        """Use the game's sandbox membership, independent of the desktop player's plugins."""
+        if not plugins_file.is_file():
+            return cls.load_data_dir(data_dir)
+        names = {
+            line.strip().lstrip("*").casefold()
+            for line in plugins_file.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+        }
+        files = sorted(
+            (
+                p
+                for p in data_dir.iterdir()
+                if p.name.casefold() in names and p.suffix.lower() in {".esm", ".esp"}
+            ),
+            key=lambda p: p.name.casefold(),
+            reverse=True,
+        )
+        files.sort(key=lambda p: (p.suffix.lower() != ".esm", p.stat().st_mtime_ns))
+        return cls.load_data_dir(data_dir, files)
+
+    @classmethod
     def load_data_dir(cls, data_dir: Path, plugins: Iterable[str | Path] | None = None) -> QuestIndex:
         records = {}
         slots = {}

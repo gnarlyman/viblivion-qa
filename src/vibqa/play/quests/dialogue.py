@@ -48,7 +48,17 @@ def _unsafe(obs, *, persuasion=False, closed=False):
     if top != _DIALOGUE and not (persuasion and top == _PERSUASION):
         if not (closed and top == 0 and obs.get("mode") != 2):
             return True
-    if obs.get("modal") or obs.get("load_confirm") or obs.get("menu_class") not in (None, 0, top):
+    return _hijacked(obs)
+
+
+def _hijacked(obs):
+    if (
+        obs.get("modal")
+        or obs.get("load_confirm")
+        or obs.get("LoadMenu")
+        or obs.get("load_menu")
+        or obs.get("menu_class") not in (None, 0, obs.get("top_menu"))
+    ):
         return True
     return any(
         t.get("n") in ("message_text", "confirm", "load_confirm", "LoadMenu")
@@ -92,6 +102,35 @@ class DialogueOwner:
     max_topics: int = 24
     max_advances: int = 8
 
+    @staticmethod
+    def guard(obs: Observation, menu: Observation | None = None) -> DialogueStep | None:
+        """Allow dialogue and plain one-button notices. Never accept a default confirmation."""
+        if obs.get("mode") == 1 and not obs.get("top_menu") and not _hijacked(obs):
+            return None
+        if obs.get("top_menu") in (1001, 1011, _DIALOGUE) and menu and not _hijacked(obs):
+            options = menu.get("options") or ()
+            text = " ".join(str(t) for t in menu.get("text") or ()).casefold()
+            if (
+                menu.get("kind") in ("generic", "message")
+                and len(options) == 1
+                and str(options[0].get("label")).casefold() == "ok"
+                and (
+                    obs.get("top_menu") == 1001
+                    or "quest" in text
+                    or any(t.get("n") == "qadd_quest_name" for t in _tiles(obs))
+                )
+                and "load" not in text
+                and "?" not in text
+            ):
+                return None
+        if _unsafe(obs) or (menu and menu.get("kind") not in (None, "dialogue")):
+            return DialogueStep("cancel", DialogueCursor(), result=_interrupted())
+        return None
+
+    @staticmethod
+    def free_round(obs: Observation) -> bool:
+        return obs.get("free_round") in (True, 1)
+
     def plan(
         self, obs: Observation, snapshot: WorldSnapshot, cursor: DialogueCursor = DialogueCursor()
     ) -> DialogueStep:
@@ -103,7 +142,7 @@ class DialogueOwner:
             if cursor.returning:
                 return DialogueStep("cancel", cursor, result=_interrupted())
             # Only free attempts are permitted. Never choose a bribe or a default response.
-            if obs.get("free_round") and cursor.rounds < self.max_persuasion:
+            if self.free_round(obs) and cursor.rounds < self.max_persuasion:
                 return DialogueStep(
                     "persuade",
                     replace(cursor, rounds=cursor.rounds + 1),

@@ -18,6 +18,8 @@ from vibqa.compare.ess_diff import (
     parse_ess,
 )
 from vibqa.play import esm_names, quest_targets, v3
+from vibqa.play.quests import QuestIndex
+from vibqa.play.state import QuestProgressView, WorldSnapshot
 
 _SOURCE = "saved player journal (Oblivion.esm only)"
 _PLAYER = 0x14
@@ -59,10 +61,16 @@ CUT_AT = 300  # characters from which on a line of the screen may be cut off
 
 
 class Updates:
-    """Retire superseded journal text immediately. `live` has its replacement once the game has shown it: in
-    the popup of a quest, or on the page of current quests (`world_map.read_quests`)."""
+    """Prefer engine stage bits. Older observations use popup and map text in live."""
 
-    def __init__(self) -> None:
+    def __init__(self, index: QuestIndex | None = None) -> None:
+        self.index = index
+        self.quests: dict[int, QuestProgressView] | None = None
+        self._variants: dict[int, str] = {}
+        self._previous: dict[int, QuestProgressView] | None = None
+        self.active = 0
+        self.complete = False
+        self.revision = 0
         self.pending: set[str] = set()
         self.live: dict[str, str] = {}
         self.newest: str | None = None  # the quest that moved last, for `standing`
@@ -72,6 +80,11 @@ class Updates:
         self._showing: set[str] = set()
 
     def observe(self, obs: dict) -> None:
+        if obs.get("active_quests") is not None:
+            self._observe_quests(obs)
+            return
+        self.quests = None
+        self.complete = False
         showing = {
             line.partition(":")[2].strip().casefold() for line in obs.get("hud_since") or []
             if isinstance(line, str) and v3.quest_notice(line)
@@ -97,6 +110,71 @@ class Updates:
             self.live[title.casefold()] = popup["map_item_body"]
             self.unread.discard(title.casefold())
         self._showing = showing
+
+    def _observe_quests(self, obs: dict) -> None:
+        # Project just the journal. Unpacking the entire inventory every frame is expensive.
+        world = WorldSnapshot.from_obs({key: obs.get(key) for key in (
+            "active_quests", "active_quest", "active_quests_complete") if key in obs})
+        rows = {int(q.quest, 16): q for q in world.quests or ()}
+        old = self._previous
+        self.complete = world.quests_complete
+        if not self.complete and old:
+            rows = old | rows
+        self.active = int(world.active_quest or "0", 16)
+        self.quests = self._previous = rows
+        self.unread.clear()
+        self._showing.clear()
+        popup = v3.quest_popup(obs)
+        if old and old != rows:
+            self._variants = {f: t for f, t in self._variants.items() if f in rows and old.get(f) == rows[f]}
+        if popup.get("map_item_body"):
+            matches = [f for f in rows if self.title(f) == popup.get("qadd_quest_name")]
+            if len(matches) == 1:
+                self._variants[matches[0]] = popup["map_item_body"]
+        if old == rows:
+            return
+        self.revision += 1
+        for form, row in rows.items():
+            if not (title := self.title(form)):
+                continue
+            name = title.casefold()
+            if old is None:
+                if form == self.active and not self.newest:
+                    self.newest = name
+                continue
+            if old.get(form) == row:
+                continue
+            self.pending.add(name)
+            self.newest = name
+            if form in old:
+                self.moved, self.moves = name, self.moves + 1
+
+    def title(self, form: int) -> str:
+        record = self.index.get(f"{form:08X}") if self.index else None
+        return record.name if record else ""
+
+    def entry(self, form: int, master: dict[int, Quest], saved: SavedJournal | None) -> str | None:
+        row = (self.quests or {}).get(form)
+        if not row or not self.index:
+            return None
+        # A silent stage can follow a logged stage. Never guess a conditional
+        # variant from the order of CNAMs in a plugin.
+        for number in (row.stage, *sorted(row.done_stages or (), reverse=True)):
+            stage = self.index.stage(row.quest, number) if number is not None else None
+            if stage and stage.logs:
+                if len(set(stage.logs)) == 1:
+                    return stage.logs[0]
+                if shown := self._variants.get(form):
+                    matching = [text for text in stage.logs if text.startswith(shown)]
+                    if len(matching) == 1:
+                        return matching[0]
+                if saved and form in master:
+                    for fid, at, item in saved.entries:
+                        if fid == form and at == number and (
+                                text := _entry_text(master[form], at, item)) in stage.logs:
+                            return text
+                return None
+        return None
 
     def shown(self, entries: dict[str, str]) -> None:
         """The page of current quests, just read. A quest that is not on it is finished."""
@@ -163,11 +241,29 @@ def _read_quest(record: bytes) -> Quest | None:
     return Quest(names[0], tuple(entries), frozenset(completes), quest_targets.branches(settled))
 
 
-def finished(master: dict[int, Quest], saved: SavedJournal | None, title: str) -> bool:
-    """True when the latest saved entry of this one quest is a Complete Quest stage (AI-291)."""
+class SessionCatalog(dict[int, Quest]):
+    """Keep the three-argument finished() API for callers holding only the session catalog."""
+
+    def __init__(self, master: dict[int, Quest], updates: Updates):
+        super().__init__(master)
+        self.updates = updates
+
+
+def finished(master: dict[int, Quest], saved: SavedJournal | None, title: str,
+             updates: Updates | None = None) -> bool:
+    """Prefer the live completed bit, falling back to verified save entries (AI-291)."""
+    term = " ".join(title.casefold().split())
+    if updates is None and isinstance(master, SessionCatalog):
+        updates = master.updates
+    if updates and updates.quests is not None:
+        matching = [row for f, row in updates.quests.items()
+                    if " ".join(updates.title(f).casefold().split()) == term]
+        if len(matching) == 1 and matching[0].completed is not None:
+            return matching[0].completed
+        if updates.complete or matching:
+            return False
     if not saved:
         return False
-    term = " ".join(title.casefold().split())
     forms = [f for f, q in master.items() if " ".join(q.title.casefold().split()) == term]
     if len(forms) != 1:
         return False
@@ -191,9 +287,27 @@ def stages(saved: SavedJournal | None) -> dict[int, int]:
     return out
 
 
+def progress_now(session: Any) -> dict[int, tuple[frozenset[int], dict[int, float]]]:
+    """Take stage bits from the engine. Script locals are only known at the checkpoint."""
+    saved = getattr(getattr(session, "saved_journal", None), "progress", None) or {}
+    updates = getattr(session, "quest_updates", None)
+    if getattr(updates, "quests", None) is None:
+        return saved
+    out = {} if updates.complete else saved.copy()
+    for form, row in updates.quests.items():
+        done, variables = saved.get(form, (frozenset(), {}))
+        out[form] = (row.done_stages if row.done_stages is not None else done,
+                     {} if updates.title(form).casefold() in updates.pending else variables)
+    return out
+
+
 def stages_now(session: Any) -> dict[int, int]:
     """The same, with what the game has shown since the save. A quest that moved on unread is left out."""
-    out, updates = stages(getattr(session, "saved_journal", None)), getattr(session, "quest_updates", None)
+    updates = getattr(session, "quest_updates", None)
+    out = {} if getattr(updates, "complete", False) else stages(getattr(session, "saved_journal", None))
+    if getattr(updates, "quests", None) is not None:
+        out.update((f, row.stage) for f, row in updates.quests.items() if row.stage is not None)
+        return out
     master, live = getattr(session, "quest_catalog", None) or {}, getattr(updates, "live", None) or {}
     moved = set(getattr(updates, "pending", None) or ()) | set(live)
     for form, quest in master.items() if moved else ():
@@ -214,13 +328,20 @@ def current(session: Any, *, moved_on: bool = False) -> dict[str, str]:
     master, saved = getattr(session, "quest_catalog", None) or {}, getattr(session, "saved_journal", None)
     updates = getattr(session, "quest_updates", None)
     live, moved = getattr(updates, "live", None) or {}, getattr(updates, "pending", None) or ()
+    out, closed = {}, over(session)
+    if getattr(updates, "quests", None) is not None:
+        for form in updates.quests:
+            if (form not in closed and (name := updates.title(form))
+                    and (entry := updates.entry(form, master, saved))):
+                out[name] = entry
+        if updates.complete:
+            return out
     latest: dict[int, tuple[int, int]] = {}
     for form, stage, item in getattr(saved, "entries", None) or ():
         latest.setdefault(form, (stage, item))
-    out, closed = {}, over(session)
     for form, quest in master.items() if live or latest else ():
         title = quest.title.casefold()
-        if form in closed:
+        if form in closed or form in (getattr(updates, "quests", None) or {}):
             continue
         if text := live.get(title):
             out[quest.title] = _uncut(quest, text)
@@ -232,11 +353,21 @@ def current(session: Any, *, moved_on: bool = False) -> dict[str, str]:
 
 def over(session: Any) -> set[int]:
     """The quests that are finished."""
+    updates = getattr(session, "quest_updates", None)
+    if getattr(updates, "complete", False):
+        return {form for form, row in updates.quests.items() if row.completed}
     saved, master = getattr(session, "saved_journal", None), getattr(session, "quest_catalog", None) or {}
     titles = {t.casefold() for t in getattr(session, "completed_quests", None) or ()}
-    return set(getattr(saved, "done", None) or ()) | {
+    closed = set(getattr(saved, "done", None) or ()) | {
         form for form, _, item in getattr(saved, "entries", None) or ()
         if form in master and (item in master[form].completes or master[form].title.casefold() in titles)}
+    if getattr(updates, "quests", None) is not None:
+        for form, row in updates.quests.items():
+            if row.completed is True:
+                closed.add(form)
+            elif row.completed is False:
+                closed.discard(form)
+    return closed
 
 
 def catalog(master_path: Path) -> dict[int, Quest]:
@@ -609,11 +740,47 @@ def standing(
             **{k: rows[0][k] for k in ("entry", "further_on", "findings_set") if k in rows[0]}}
 
 
+def _live_query(updates: Updates, title: str, limit: int, master: dict[int, Quest],
+                saved: SavedJournal | None) -> dict | None:
+    term = " ".join(title.casefold().split())
+    names = {f: updates.title(f) for f in updates.quests if updates.title(f)}
+    titles = {f: " ".join(name.casefold().split()) for f, name in names.items()}
+    exact = [f for f, name in titles.items() if name == term]
+    if not exact and term.startswith("history "):
+        return None  # Only a save records the order of individual journal entries.
+    matches = exact or [f for f, name in titles.items() if term in name]
+    if not matches and not updates.complete:
+        return None
+    ambiguous = bool(term and len(matches) > 1)
+    matches.sort(key=lambda f: (f != updates.active, titles[f] != updates.newest))
+    rows = []
+    for form in matches[:max(1, min(8, limit))]:
+        view = updates.quests[form]
+        row = {"title": names[form], "stage": view.stage, "active": form == updates.active}
+        if view.done_stages is not None:
+            row["done_stages"] = sorted(view.done_stages)
+        if view.completed:
+            row["finished"] = True
+        if not ambiguous and (text := updates.entry(form, master, saved)):
+            row["entry"] = text
+            if saved and form in master and not view.completed:
+                recorded = [(s, i) for f, s, i in saved.entries if f == form]
+                row.update(_further(master[form], recorded, text))
+        rows.append(row)
+    return {"source": "live quest stages and plugin journal", "quests": rows,
+            "active_quest": names.get(updates.active),
+            "outcome": "ambiguous" if ambiguous else "read" if rows else "not_in_saved_log",
+            **({"more": True} if len(rows) < len(matches) else {})}
+
+
 def query(
     master: dict[int, Quest], saved: SavedJournal | None, title: str = "", *, limit: int = 5,
     updates: Updates | None = None, page: int = 1,
 ) -> dict[str, Any]:
     """Read the latest entries, or page through recorded history for one exact quest title."""
+    if getattr(updates, "quests", None) is not None and (
+            result := _live_query(updates, title, limit, master, saved)):
+        return result
     response: dict[str, Any] = {"source": _SOURCE}
     if saved is None or not master:
         return {**response, "outcome": "unavailable", "quests": []}
