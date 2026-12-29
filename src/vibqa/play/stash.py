@@ -456,8 +456,8 @@ def check_action(session, obs, visible, parsed):
         if kind != "menu_select" or not item.get("stats") or not name:
             raise P.ActionError("Choose a named inventory row so practice gear can be checked.")
         for fid in kept:
-            gear = session.apparel.weapons.get(fid) or session.apparel.by_id[fid]
-            if name in (gear.name, session.name_of(None, fid)):
+            gear = session.apparel.weapons.get(fid) or session.apparel.by_id.get(fid)  # a staff is neither
+            if name in (gear and gear.name, session.name_of(None, fid)):
                 raise P.ActionError(f"Keep {name}. It is the best or the practice piece of its kind.")
 
 

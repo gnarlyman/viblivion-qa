@@ -923,3 +923,18 @@ def test_the_planner_is_told_what_is_in_storage_and_what_would_go_in(s):
     _with_spare_robe(s)
     told = stash.brief(s)
     assert told["holds"] == ["Apple"] and told["would_go_in"] == ["Spare robe (12)"]
+
+
+def test_a_staff_that_stays_is_kept_and_the_rest_may_go(s, monkeypatch):
+    """batch1_neutral_112 ended here: a staff is neither in the list of weapons nor of armor (AI-902)."""
+    from vibqa.play import market
+
+    names, staff = s.name_of, "00091326"
+    monkeypatch.setattr(market, "stays", lambda session: {staff})
+    monkeypatch.setattr(s, "name_of", lambda ref, base: (
+        "Greater Staff of Fire" if base == staff else names(ref, base)))
+    open_sack(s, menu(label="Apple"))
+    row = menu("inventory", "Iron War Axe", [(BLADE, 1)], price=100)
+    stash.check_action(s, row, {}, SELECT)
+    with pytest.raises(P.ActionError, match="Keep Greater Staff of Fire"):
+        stash.check_action(s, menu("inventory", "Greater Staff of Fire", [(staff, 1)], price=100), {}, SELECT)
