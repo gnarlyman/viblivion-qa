@@ -1672,9 +1672,8 @@ class PlaySession:
                         ledges.add(self.nav, ledges.load(self.nav, esm, self.cache))
                         self.levers = byways.add(self.nav, self.levers, byways.load(
                             self.nav, self.world, esm, self.cache))
-                        self.world.high_places(self.nav)
+                        self.world.high_places(self.nav, self.ground)
                         self.world.hanging(self.nav, self.ground)
-                        self.world.balconies(self.nav)
                         self.free_gear = free_gear.load(esm)
                         self.bonus_gear = bonuses.load(esm)
                         self.sigil_stones = sigil.load(esm)

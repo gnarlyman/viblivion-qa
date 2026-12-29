@@ -158,8 +158,8 @@ def test_disposition_help_requires_a_known_single_safe_charm_and_a_relevant_exch
 
 
 @pytest.mark.parametrize("case", [
-    "attempt", "spent", "hostile", "wrong", "dead", "lost", "cost", "changed", "motion", "sideways",
-    "leaving",
+    "attempt", "spent", "hostile", "wrong", "dead", "lost", "cost", "changed", "motion", "walks",
+    "sideways", "leaving",
 ])
 def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeypatch, case):
     from vibqa.play import session
@@ -185,12 +185,13 @@ def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeyp
     s = SimpleNamespace(cur=raw, seq=0, peak_hp=80, magic=SimpleNamespace(describe=lambda _: power))
     row = dict(i=1, label="Calming Words", stats=dict(
         magicka_cost={"cost": 60, "spent": 20}.get(case, 0)))
-    keys = []
+    keys, aims = [], []
 
     def face(turn, purpose):
         assert purpose == "charm_aim"
-        if case == "motion":
-            npc["pos"] = [0, 90, 0]
+        if case == "motion" or case == "walks" and not aims:
+            npc["pos"] = [0, npc["pos"][1] + 20, 0]
+        aims.append(turn)
         s.cur = dict(s.cur, rot=[0.88, 1 if case == "sideways" else 0], frames_run=5)
         return s.cur
 
@@ -217,8 +218,8 @@ def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeyp
     monkeypatch.setattr(care._Recovery, "click", lambda self, option: option.update(equipped=True))
     monkeypatch.setattr(care._Recovery, "options", lambda self, kind: [row])
     result = session.PlaySession._skill_for(s, action)()
-    assert keys.count("cast") == int(case in ("attempt", "spent"))
-    assert (result["outcome"] == "cast_unconfirmed") == (case == "attempt")
+    assert keys.count("cast") == int(case in ("attempt", "spent", "walks"))
+    assert (result["outcome"] == "cast_unconfirmed") == (case in ("attempt", "walks"))
     # The magicka is gone: that step is done, and the question that it was for comes next (AI-915).
     assert (result["outcome"] == "cast") == (case == "spent") and "cast" in pilot.DONE
     assert "activate" not in keys

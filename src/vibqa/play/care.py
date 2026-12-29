@@ -12,6 +12,7 @@ from vibqa.play import protocol as P
 SURVIVAL_LAB = os.environ.get("VIBQA_DUEL_SURVIVAL") == "1"
 MAX_CASTS = 20  # at 8, life_01_029 needed two decisions for 84 health. Each cast looks for enemies first
 MAX_WAIT_S = 6
+AIMS = 4  # so often at somebody who walks about, a second each
 CAST_SHARE = 0.4  # of what a Charm costs: gone a moment later, for magicka comes back at once
 MAX_REGEN_STEPS = 24  # One second of ordinary gameplay per step, shared across one heal.
 
@@ -1378,32 +1379,36 @@ def charm(session: Any, ref: str) -> dict:
         return finish("target_changed")
     # A close speaker can still be the activation pick while off to one side.
     # Center the view and get a second position sample before spending the power.
-    npc = skills._find(now, ref)
-    yaw = P.yaw_deg_of(now)
-    if yaw is None or P.pitch_deg_of(now) is None:
-        return finish("unconfirmed_aim")
-    turn = P.compile_action({
-        "type": "look", "yaw_deg": P.bearing_deg(now["pos"], yaw, npc["pos"]),
-        "pitch_deg": skills.aim_pitch_deg(now, npc, npc["dist"]), "stop_on_target": False,
-    }, session.seq)
-    now = session.step(turn, "charm_aim")
-    worker.steps += 1
-    worker.frames += int(now.get("frames_run", 0))
-    if not aligned(now) or now.get("fade_lock") or not now.get("frames_run"):
-        return finish("target_changed")
-    # Schedules resume after the menu closes. A moving speaker can cross
-    # the reticle during the cast animation even after a correct initial turn.
-    worker.step("speaker_check", P.SHIM_FPS)
-    now = session.cur
-    if not aligned(now) or now.get("fade_lock") or not now.get("frames_run"):
-        return finish("target_changed")
-    updated = skills._find(now, ref)
-    yaw = P.yaw_deg_of(now)
-    if (
-        yaw is None or P.pitch_deg_of(now) is None or math.dist(npc["pos"], updated["pos"]) > 12
-        or abs(P.bearing_deg(now["pos"], yaw, updated["pos"])) > 10
-        or abs(skills.aim_pitch_deg(now, updated, updated["dist"])) > 12
-    ):
+    for _ in range(AIMS):  # they walk about: Nanette Don took three steps in that second (AI-915)
+        npc = skills._find(now, ref)
+        yaw = P.yaw_deg_of(now)
+        if yaw is None or P.pitch_deg_of(now) is None:
+            return finish("unconfirmed_aim")
+        turn = P.compile_action({
+            "type": "look", "yaw_deg": P.bearing_deg(now["pos"], yaw, npc["pos"]),
+            "pitch_deg": skills.aim_pitch_deg(now, npc, npc["dist"]), "stop_on_target": False,
+        }, session.seq)
+        now = session.step(turn, "charm_aim")
+        worker.steps += 1
+        worker.frames += int(now.get("frames_run", 0))
+        if not aligned(now) or now.get("fade_lock") or not now.get("frames_run"):
+            return finish("target_changed")
+        # Schedules resume after the menu closes. A moving speaker can cross
+        # the reticle during the cast animation even after a correct initial turn.
+        worker.step("speaker_check", P.SHIM_FPS)
+        now = session.cur
+        if not aligned(now) or now.get("fade_lock") or not now.get("frames_run"):
+            return finish("target_changed")
+        updated = skills._find(now, ref)
+        yaw = P.yaw_deg_of(now)
+        if (
+            yaw is not None and P.pitch_deg_of(now) is not None
+            and math.dist(npc["pos"], updated["pos"]) <= 12
+            and abs(P.bearing_deg(now["pos"], yaw, updated["pos"])) <= 10
+            and abs(skills.aim_pitch_deg(now, updated, updated["dist"])) <= 12
+        ):
+            break
+    else:
         return finish("unconfirmed_aim")
     book = now.get("possessions") or {}
     if scroll:

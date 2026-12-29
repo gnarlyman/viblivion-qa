@@ -189,8 +189,8 @@ def test_the_ways_out_keep_to_the_part_she_stands_on_and_out_of_private_rooms():
     assert ways[0][2].ref == 14
     assert _refs(floorroute.ways_out(nav, world, 1, HERE, {"0000000A"})) == [[20, 22]]
     assert floorroute.ways_out(nav, world, 1, [9000.0, 0.0, 0.0]) == []  # off every path: no answer
-    # The one to the street opens on a balcony (AI-917): then rather through somebody's rooms.
-    world._balconies = frozenset({15})
+    # The one to the street stands in the air (AI-917): then rather through somebody's rooms.
+    world._aloft = frozenset({15})
     assert _refs(floorroute.ways_out(nav, world, 1, HERE))[0] == [20, 22]
 
 

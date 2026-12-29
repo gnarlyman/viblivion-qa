@@ -543,7 +543,8 @@ def chain(nav: Any, world: Any, cell: int, pos: list[float], goal_cell: int,
         return None
     lands = {plane} - {None} | {start[0]} - {cell} | {target[0]} - {goal_cell}
     found = (path for _, node, _, path in _spread(
-        nav, world, start, pos, lambda rec: None if fmt_id(rec.ref) in shut else 0.0, lands, falls, opened)
+        nav, world, start, pos, lambda rec: None if fmt_id(rec.ref) in shut else _drop(world, rec),
+        lands, falls, opened)
         if _at(node, target))
     return next((_steps(world, path) for path in found), None)
 
@@ -563,6 +564,11 @@ def _steps(world: Any, path: tuple[Any, ...]) -> list[dict[str, Any]]:
     """As far as anybody can tell: not beyond a door that leads wherever the lot falls."""
     known = next((i for i, (rec, _) in enumerate(path, 1) if _drawn(world, rec)), len(path))
     return [_step(world, rec, i == 0, at) for i, (rec, at) in enumerate(path[:known])]
+
+
+def _drop(world: Any, rec: Any) -> float:
+    """What a door costs that stands in the air (AI-917)."""
+    return world.drop_beyond(rec) if hasattr(world, "drop_beyond") else 0.0
 
 
 def _drawn(world: Any, rec: Any) -> bool:
@@ -692,7 +698,7 @@ def ways_out(nav: Any, world: Any, cell: int, pos: list[float], shut: Any = froz
             return None
         beyond = world._by_ref[rec.link].cell
         return PRIVATE_COST * (bool(rec.mapped_lock) + (fmt_id(beyond) in world._owners)) + (
-            world.by_balcony(rec))
+            _drop(world, rec))
 
     out: list[tuple[float, list[dict[str, Any]], Any]] = []
     for cost, node, at, path in _spread(nav, world, (cell, part), pos, dear):

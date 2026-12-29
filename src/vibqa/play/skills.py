@@ -1739,6 +1739,9 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             "outcome": "target_given_up", "steps": 0, "frames": 0, "ref": ref,
             "hint": "It lies in a column of fire that kills at a touch. Leave it.",
         }
+    if _target_ref(obs) != ref and (high := overhead(session, obs, ref)):
+        # The walk ends below it, whatever the way (AI-917).
+        return {"outcome": "wrong_floor", "steps": 0, "frames": 0, "ref": ref, **high}
     counted = given_up(session, ref, initial.get("type"), initial.get("pos"))
     if (
         counted >= TARGET_GIVE_UP and _target_ref(obs) != ref and initial  # one out of sight has left
@@ -2560,6 +2563,19 @@ BALCONY_HINT = (
     "This door opens {} units {} you, and no mapped path leads there (a balcony, a roof or a terrace). Use "
     "another door of the same place."
 )
+
+
+def overhead(session: Any, obs: dict[str, Any], ref: Any) -> dict[str, Any] | None:
+    """What to know of a door in the air before any step to it: neither ground nor a path leads up there."""
+    world = getattr(session, "world", None)
+    if not hasattr(world, "overhead") or P.is_interior(obs) or not (
+            high := world.overhead(ref, obs.get("pos"))):
+        return None
+    up, doors = high["approach_dz"], high["instead"]
+    hint = BALCONY_HINT.format(abs(up), "above" if up > 0 else "below")
+    return {"approach_dz": up, "hint": hint[:-1] + f": {' or '.join(doors)}." if doors else hint}
+
+
 HEIGHT_HINT = (
     "It is {} units {} you, and no mapped path leads there from here. Look for a stair, a slope or a lever."
 )
