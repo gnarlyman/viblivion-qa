@@ -1504,6 +1504,7 @@ def follow(session: Any, ref: str) -> dict[str, Any]:
 
     A guide who stops may only be waiting for her. Baurus stood in the sewers until onward_try_034 was some
     200 units from him. She kept 281 to 328, waited in turn, and went off to find the way alone (AI-422)."""
+    companions.go_with(session, ref)
     return go_to(session, ref, open_gates=False, following=True)
 
 

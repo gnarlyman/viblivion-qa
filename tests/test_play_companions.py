@@ -177,3 +177,31 @@ def test_she_yields_and_they_are_friends_again():
     for _ in range(truce.TRIES - 1):
         assert truce.offer(s, FARWIL)["outcome"] == "refused_peace"
     assert truce.due(s, s.cur) is None and companions.turned(s, s.cur)
+
+
+def test_whom_she_goes_with_is_hers_to_defend_too():
+    """Martin follows nobody. The plan was to stay beside him, and up to five Daedra on him were left to him
+    as somebody else's (AI-913)."""
+    s = _session()
+    s.cur = _obs(100, follows=0)
+    companions.go_with(s, "000280FA")
+    obs = _see(s, _obs(110, follows=0))
+    assert skills._hostiles(obs, 1500.0) and not reach.away(obs, "0002813E")
+    assert care.friend_needs_her(s)
+    assert companions.heed(s, obs)["hint"] == companions.GOES_WITH == companions.view(s, obs)["note"]
+    assert not companions.fighting(s, obs)  # the way on may be a door, and he was never to come along
+    s.cur = {**obs, "nearby": [], "world_frame": 200}
+    assert companions.late(s) == []
+    # Back in sight half a minute later he is still hers, much later he is not.
+    assert not reach.away(_see(s, _obs(110 + companions.KEPT, follows=0)), "0002813E")
+    assert reach.away(_see(s, _obs(120 + 3 * companions.KEPT, follows=0)), "0002813E") == reach.FRIEND
+
+
+def test_a_lead_who_begins_to_follow_her_is_a_companion_like_others():
+    s = _session()
+    s.cur = _obs(100, follows=0)
+    companions.go_with(s, "000280FA")
+    obs = _see(s, _obs(110))
+    assert companions.fighting(s, obs) and companions.view(s, obs)["note"] == companions.STAYS
+    dead = _see(s, _obs(120, her={"dead": 1}))
+    assert companions.view(s, dead) is None and not s.__dict__["_companions"]
