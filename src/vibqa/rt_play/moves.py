@@ -419,3 +419,36 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_h
     if kind == "ACTI" and name:
         return [Move(f"use_{key}", f"Walk to {called}, {_far(row)}", {"type": "go_to", "ref": ref}, "here")]
     return []
+
+
+def available(rows: list[Move], blocked: Callable[[Move], bool]) -> list[Move]:
+    """Apply cooldowns after every other fallback so an exhausted list cannot revive a blocked input."""
+    eligible = [m for m in rows if m.key == "close" or not blocked(m)]
+    return eligible or [Move("wait", "Observe until another move is safe",
+                             {"type": "wait", "ms": 500.0}, "idle")]
+
+
+def detour(approach: str, avoid: tuple[tuple[float, float, float], ...],
+           pos: list[float], yaw: float, allowed: Allowed) -> Move | None:
+    """One short movement relative to the camera, then observe again.
+
+    At a bank, traverse across the obstruction. For a higher route or another
+    entrance, first back out of the approach. Never issue a jump from a height.
+    """
+    directions = {
+        "flank_left": ("left", "back", "right"),
+        "flank_right": ("right", "back", "left"),
+        "shore_side": ("left", "right", "back"),
+        "drop_from_above": ("back", "left", "right"),
+        "alternate_entry": ("back", "right", "left"),
+    }
+    for direction in directions.get(approach, ()):
+        angle = math.radians(yaw + {"left": -90, "right": 90, "back": 180}[direction])
+        dx, dy = math.sin(angle), math.cos(angle)
+        if any(math.dist(pos, point) < 400 and
+               (point[0] - pos[0]) * dx + (point[1] - pos[1]) * dy > 1 for point in avoid):
+            continue
+        if action := allowed({"type": "move", "dir": direction, "ms": 650.0}):
+            return Move("detour", f"Try {approach.replace('_', ' ')}. Move {direction} to clear it.",
+                        action, "vision")
+    return None
