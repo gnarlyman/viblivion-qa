@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -110,6 +111,7 @@ def _track(
     """Only receipts count. A blocked step may still produce incidental movement or HP ticks."""
     effect = result.effect
     hard_failure = result.status in (ActionStatus.FAILED, ActionStatus.IMPOSSIBLE)
+    incomplete = result.goal_met is False and result.status != ActionStatus.INTERRUPTED
     if progressed is None:
         progressed = bool(effect.cell or effect.quest or effect.items or effect.gold or effect.menu)
         if not hard_failure:
@@ -117,7 +119,9 @@ def _track(
             progressed |= (effect.moved or 0) >= 8
             if step.owner != "nav":
                 progressed |= effect.hp > 0 or effect.mp > 0
-    if not (progressed or result.goal_met or hard_failure or result.status == ActionStatus.DONE):
+    if not (
+        progressed or result.goal_met or hard_failure or incomplete or result.status == ActionStatus.DONE
+    ):
         return state, None
     prior = 0
     others = []
@@ -174,6 +178,19 @@ def _safety(snapshot, obs):
 
 def _menu(state, snapshot, obs, owner):
     top = obs.get("top_menu", 0)
+    if menu_hijacked(obs):
+        result = ActionResult(ActionStatus.INTERRUPTED, ActionCause.MENU, goal_met=False, retry=Retry.NOW)
+        clean = replace(
+            state, transaction=None, dialogue=None, search=Search(), awaiting_delta=False, delta_waits=0
+        )
+        return ArbiterDecision(
+            "cancel",
+            Tier.MENU_OR_DIALOGUE,
+            "Arbiter",
+            "menu hijack",
+            clean,
+            MenuStep("cancel", result=result),
+        )
     in_menu = obs.get("mode") == 2 or bool(top) or obs.get("modal") or obs.get("load_confirm")
     tier = Tier.MENU_OR_DIALOGUE
     if tx := state.transaction:
@@ -207,7 +224,47 @@ def _menu(state, snapshot, obs, owner):
     )
 
 
+def menu_hijacked(obs: Mapping[str, Any]) -> bool:
+    top = obs.get("top_menu")
+    if (
+        top in (1038, "LoadMenu", "load_menu", "load_confirm")
+        or obs.get("menu_class") not in (None, 0, top)
+        or any(obs.get(k) for k in ("modal", "LoadMenu", "load_confirm", "load_menu"))
+    ):
+        return True
+    menu = obs.get("menu") or {}
+    if (
+        menu.get("kind") in ("LoadMenu", "load_menu", "load_confirm", "modal", "menu_1038")
+        or any(menu.get(k) for k in ("modal", "load_confirm", "load_menu", "LoadMenu"))
+        or any(
+            re.match(r"load (?:this |a )?(?:game|save)", str(t).strip(), re.I) for t in menu.get("text") or ()
+        )
+    ):
+        return True
+    return any(
+        tile.get("n") in ("confirm", "load_confirm", "LoadMenu")
+        or re.match(r"load (?:this |a )?(?:game|save)", str(tile.get("s", "")).strip(), re.I)
+        for tile in obs.get("menu_tiles") or ()
+        if tile.get("v", True)
+    )
+
+
 class Arbiter:
+    @staticmethod
+    def preempt(
+        state: BrainState, snapshot: WorldSnapshot, *, obs: Mapping[str, Any], owned_menu: bool = False
+    ) -> ArbiterDecision | None:
+        """Run before legacy continuations and reflexes. A modal can cover an owned menu."""
+        if menu_hijacked(obs):
+            return _menu(state, snapshot, obs, DialogueOwner())
+        if obs.get("mode") == 2 or obs.get("top_menu"):
+            if owned_menu:
+                return None
+            return _menu(state, snapshot, obs, DialogueOwner())
+        if safety := _safety(snapshot, obs):
+            return ArbiterDecision(safety[0], Tier.SAFETY, "Arbiter", safety[1], state)
+        return None
+
     @staticmethod
     def next(
         state: BrainState,

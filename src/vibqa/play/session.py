@@ -155,6 +155,7 @@ from vibqa.play import (
 from vibqa.play import protocol as P
 from vibqa.play import solid as solid_map
 from vibqa.play import v3 as V3
+from vibqa.play.brain import OnwardState, onward_state
 from vibqa.play.drivers import (
     CHAT_DRIVERS,
     PLAYED_BY_MODEL,
@@ -168,7 +169,7 @@ from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, judge_
 from vibqa.play.nav import ask, outside, rooms, walks
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
 from vibqa.play.quests import DialogueOwner, QuestIndex
-from vibqa.play.quests.memory import quest_memory
+from vibqa.play.quests.memory import QuestMemory
 from vibqa.play.soak.chapters import ChapterWriter, SessionCounters, TurnHistory, TurnRing
 from vibqa.play.symbols import SymbolCheckError, SymbolManifest, check_symbols
 from vibqa.play.viewer import bmp_to_png, bmp_to_webp, on_disk, render_timeline
@@ -633,6 +634,27 @@ def _exe_of(proc: Any) -> str:
 class PlaySession:
     """Drive one game through the mailbox. `popen` is injectable for tests (a fake game)."""
 
+    @cached_property
+    def onward_state(self) -> OnwardState:
+        return OnwardState()
+
+    # Compatibility for lava.observe/first and talk.spoken until those owners migrate.
+    @property
+    def _lava_tries(self):
+        return self.onward_state.lava_tries
+
+    @_lava_tries.setter
+    def _lava_tries(self, value):
+        self.onward_state.lava_tries = value
+
+    @property
+    def _charm_next(self):
+        return self.onward_state.charm_next
+
+    @_charm_next.setter
+    def _charm_next(self, value):
+        self.onward_state.charm_next = value
+
     def __init__(
         self,
         cfg: AppConfig,
@@ -669,7 +691,7 @@ class PlaySession:
         self.dialogue_gates: dialogue_gates.Gates | None = None
         self.dispositions_seen: dict[str, int] = {}
         self.saved_journal: quest_log.SavedJournal | None = None
-        self.quest_memory = quest_memory(self)
+        self.quest_memory = QuestMemory()
         self.dialogue_owner = DialogueOwner()
         self.quest_index: QuestIndex | None = None
         self.quest_updates = quest_log.Updates()
@@ -694,8 +716,6 @@ class PlaySession:
         self.progress = Progress()
         self.gains = circles.Gains()
         self.strand = strand.Stranded()
-        self._onward: dict[str, Any] | None = None
-        self._onward_told: dict[str, list[str]] = {}
         self.note = ""
         self._ck_event: str | None = None
         self._level_menu_pending = False
@@ -1385,7 +1405,7 @@ class PlaySession:
                     elif "Scroll down" in labels:
                         wear["check"] = "Scroll down past Books and Keys to look for Repair Hammer in Misc."
                 visible["maintenance"] = wear
-            visible.update(self._onward_told)
+            visible.update(onward_state(self).told)
             if visible["mode"] == "game" and (spot := quest_spots.told(self, obs)):
                 visible["quest_spot"] = spot
             if self.progress.alert:
@@ -2270,9 +2290,12 @@ class PlaySession:
         if not (self.new_game and self._entered_world):
             return None
         hp = self.cur.get("hp")
-        if isinstance(hp, (float, int)) and hp <= 0:
-            return "dead"
-        return "load_menu" if P.at_load_menu(self.cur) else None
+        reason = "dead" if isinstance(hp, (float, int)) and hp <= 0 else (
+            "load_menu" if P.at_load_menu(self.cur) else None)
+        ctrl = getattr(self, "_situation_ctrl", None)
+        if reason and (invalidate := getattr(ctrl, "invalidate_planning", None)):
+            invalidate(reason)
+        return reason
 
     def _play_limit(self, turn: int) -> str | None:
         if self.opt.max_turns is not None and turn >= self.opt.max_turns:
@@ -2823,6 +2846,8 @@ class PlaySession:
         if self._handover_from is not None and any(
                 n.get("node_id") and not n.get("error") for n in self.nodes[self._handover_from:]):
             self.handed_over = True
+            if invalidate := getattr(getattr(self, "_situation_ctrl", None), "invalidate_planning", None):
+                invalidate("handover")
             raise SessionEnd("stopped", "saved, and handed over to newer code")
         if cmd == "pause":
             self.stand_still(paused=True)

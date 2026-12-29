@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from vibqa.play import care, dialogue_gates, loot, quest_log
+from vibqa.play.quests.memory import quest_memory
 
 QUEST_SHARE = 0.5  # of her gold, for an answer that a quest needs
 SPELL_SHARE = 0.2  # of her gold, for a Charm to have
@@ -28,7 +29,7 @@ def share(session: Any, menu: dict[str, Any], topic: str) -> float:
 
 def charm(session: Any, ref: str | None) -> dict[str, Any] | None:
     """The Charm she could cast on them now. It fails now and then, so it gets one try in a while."""
-    at = session.__dict__.get("_charmed", {}).get(ref)
+    at = quest_memory(session).charmed.get(ref)
     if not ref or at is not None and loot._hours(session) - at < AGAIN:
         return None
     spell = care._known_charm((session.cur or {}).get("possessions") or {}, getattr(session, "magic", None),
@@ -44,7 +45,7 @@ def cast(session: Any, ref: str) -> dict[str, Any]:
         return out
     if seen:
         seen.pop(str(session.name_of(ref, None)).casefold(), None)
-    session.__dict__.setdefault("_ask_anew", set()).add(ref)  # what they held back, whatever the score
+    quest_memory(session).ask_anew.add(ref)  # what they held back, whatever the score
     return out
 
 
