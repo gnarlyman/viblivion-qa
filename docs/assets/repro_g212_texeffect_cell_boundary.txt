@@ -1,0 +1,688 @@
+@repro G-212 Storm Atronach tex-effect cell-boundary crash
+player.moveto 0003ABA1
+tgm
+tai
+@fps off
+@ref a = player.PlaceAtMe 0001FF23 1 200 0
+@ref b = player.PlaceAtMe 0001FF23 1 200 0
+@ref c = player.PlaceAtMe 0001FF23 1 200 0
+@ref d = player.PlaceAtMe 0001FF23 1 200 0
+@ref e = player.PlaceAtMe 0001FF23 1 200 0
+@ref f = player.PlaceAtMe 0001FF23 1 200 0
+@ref g = player.PlaceAtMe 0001FF23 1 200 0
+@ref h = player.PlaceAtMe 0001FF23 1 200 0
+@ref i = player.PlaceAtMe 0001FF23 1 200 0
+@ref j = player.PlaceAtMe 0001FF23 1 200 0
+@ref k = player.PlaceAtMe 0001FF23 1 200 0
+@ref l = player.PlaceAtMe 0001FF23 1 200 0
+player.setpos x 36050
+player.setpos y 155280
+player.setpos z 24500
+player.setangle x 0
+player.setangle z 0
+@wait 10f
+$a.pms 00090664 120
+$b.pms 00090664 120
+$c.pms 00090664 120
+$d.pms 00090664 120
+$e.pms 00090664 120
+$f.pms 00090664 120
+$g.pms 00185E00 120
+$h.pms 00185E00 120
+$i.pms 00185E00 120
+$j.pms 00185E00 120
+$k.pms 00185E00 120
+$l.pms 00185E00 120
+@wait 5f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA2 -110 0 0
+$b.MoveTo 0003ABA2 -65 0 0
+$c.MoveTo 0003ABA2 -20 0 0
+$d.MoveTo 0003ABA2 25 0 0
+$e.MoveTo 0003ABA2 70 0 0
+$f.MoveTo 0003ABA2 115 0 0
+$g.MoveTo 0003ABA2 -110 0 0
+$h.MoveTo 0003ABA2 -65 0 0
+$i.MoveTo 0003ABA2 -20 0 0
+$j.MoveTo 0003ABA2 25 0 0
+$k.MoveTo 0003ABA2 70 0 0
+$l.MoveTo 0003ABA2 115 0 0
+@wait 1f
+$a.MoveTo 0003ABA1 -110 0 0
+$b.MoveTo 0003ABA1 -65 0 0
+$c.MoveTo 0003ABA1 -20 0 0
+$d.MoveTo 0003ABA1 25 0 0
+$e.MoveTo 0003ABA1 70 0 0
+$f.MoveTo 0003ABA1 115 0 0
+$g.MoveTo 0003ABA1 -110 0 0
+$h.MoveTo 0003ABA1 -65 0 0
+$i.MoveTo 0003ABA1 -20 0 0
+$j.MoveTo 0003ABA1 25 0 0
+$k.MoveTo 0003ABA1 70 0 0
+$l.MoveTo 0003ABA1 115 0 0
+@wait 1f
+@screenshot g212_after
+@expect $a.GetDisabled == 0
