@@ -2308,7 +2308,8 @@ def _parse_player_achr_tail(rec: ChangeRecord, ess: EssSaveData) -> dict[str, An
 
     # Immediately before SaveKnownEffects is listQuestLog: u16 count + count * (u32 iref, u8 stage, u8 item)
     qlog: tuple[int, tuple[tuple[int, int, int], ...]] | None = None
-    for qcnt in range(0, 512):
+    # A long career fills more than 511 lines, and then the whole journal read as nothing (AI-912).
+    for qcnt in range(0x10000):
         qoff = ke_off - 2 - qcnt * 6
         if qoff < 0:
             break

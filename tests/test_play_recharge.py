@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import apparel, chores, field_repair, recharge, staffs
+from vibqa.play import apparel, chores, field_repair, loot, recharge, staffs
 
 DAGGER, PLAIN, GRAND, COMMON, HOLLOW = (f"0000000{n}" for n in range(1, 6))
 ARMS = {DAGGER: apparel.Weapon("Dagger of Frost", "Blade", False, 15, 1.4, 400, 8, True, 0.6, True, 3150),
@@ -137,7 +137,8 @@ def test_the_line_of_the_last_weapon_is_not_about_the_next():
     assert s.saved_charge == {"000914B5": 0.0}
 
 
-def test_the_model_reads_what_is_left_in_each():
+def test_the_model_reads_what_is_left_in_each(monkeypatch):
+    monkeypatch.setattr(recharge, "to_fill", lambda session, obs: "")
     rod = staffs.Staff("000BE322", "Mankar Camoran's Staff", 7, "shock", 0, 263, 19, 5000)
     blade = SimpleNamespace(name="Daedric Dagger of Frost", charge=3150)
 
@@ -221,3 +222,120 @@ def test_the_souls_she_caught_herself_are_read_from_the_save(monkeypatch):
     monkeypatch.setattr(recharge.probe_saves, "_read_record", lambda *_: (None, None))
     monkeypatch.setattr(recharge.probe_saves, "_player_contents", lambda *_, **__: (rows, ()))
     assert recharge.souls("x") == {"00000193": 1600, "00015B8E": 800}
+
+
+# AI-911: what Calindil's shelf asked in labgem_1, and what a gem is worth by what is in it.
+FULL_ONE = {40: 150, 80: 300, 150: 800, 350: 1200, 500: 1600}
+WORTH = {"grand soul gem": {200: 0, **FULL_ONE},
+         "greater soul gem": {100: 0, 40: 150, 80: 300, 150: 800, 350: 1200},
+         "common soul gem": {50: 0, 40: 150, 80: 300, 150: 800}, "lesser soul gem": {25: 0, 40: 150, 80: 300},
+         "petty soul gem": {10: 0, 40: 150}}
+SHELF = {("Common Soul Gem", 141): 1, ("Common Soul Gem", 71): 1, ("Grand Soul Gem", 264): 1,
+         ("Grand Soul Gem", 877): 1, ("Grand Soul Gem", 141): 1, ("Grand Soul Gem", 351): 3,
+         ("Greater Soul Gem", 71): 2, ("Lesser Soul Gem", 141): 3, ("Lesser Soul Gem", 44): 1,
+         ("Petty Soul Gem", 71): 2}
+
+
+def test_the_price_tells_a_filled_gem_from_an_empty_one():
+    assert recharge.souls_of(SHELF, WORTH) == {
+        ("Common Soul Gem", 141): 300, ("Common Soul Gem", 71): 150, ("Grand Soul Gem", 264): 800,
+        ("Grand Soul Gem", 877): 1600, ("Grand Soul Gem", 141): 300, ("Grand Soul Gem", 351): 0,
+        ("Greater Soul Gem", 71): 150, ("Lesser Soul Gem", 141): 300, ("Lesser Soul Gem", 44): 0,
+        ("Petty Soul Gem", 71): 150}
+    assert recharge.souls_of([("Grand Soul Gem", 351)], WORTH) == {}  # empty, or a greater soul at 1.003
+    assert recharge.souls_of([], WORTH) == {}
+
+
+def test_the_cheapest_charge_is_bought_and_nothing_too_great():
+    goods = {k: (soul, SHELF[k]) for k, soul in recharge.souls_of(SHELF, WORTH).items() if soul}
+    want = recharge.choose(goods, [3150.0], 2800.0)
+    assert want["Grand Soul Gem", 264] == 1 and ("Grand Soul Gem", 877) not in want
+    given = sum(goods[k][0] * n for k, n in want.items())
+    assert 2900 <= given <= 3150 and all(n <= goods[k][1] for k, n in want.items())
+    assert recharge.choose(goods, [3150.0], 300.0) == {("Grand Soul Gem", 264): 1}
+    assert recharge.choose(goods, [200.0], 2800.0) in (
+        {("Greater Soul Gem", 71): 1}, {("Petty Soul Gem", 71): 1}, {("Common Soul Gem", 71): 1})
+    assert recharge.choose(goods, [100.0], 2800.0) == {} == recharge.choose(goods, [3150.0], 70.0)
+    twice = recharge.choose(goods, [3150.0, 1600.0], 9000.0)  # the second weapon gets what is left
+    assert all(n <= goods[k][1] for k, n in twice.items()) and twice["Grand Soul Gem", 877] == 1
+
+
+def _at_the_shop(left=0.0, gold=28274, gems=(), odds=0.54, **more):
+    s = _her(left, gems, gem_values=WORTH, **more)
+    s.cur["possessions"]["items"].append(dict(id="0000000F", ft=0, count=gold))
+    s.shelves = SimpleNamespace(having=lambda want, level: {"0001D214": odds})
+    s.world = SimpleNamespace(_providers=[SimpleNamespace(ref=0x1D214, name="Calindil")])
+    return s
+
+
+def test_when_a_shop_is_searched_for_souls(monkeypatch):
+    monkeypatch.setattr(recharge.market.loot, "_hours", lambda session: 100.0)
+    assert recharge.sold_by(_at_the_shop(), "Calindil")
+    assert not recharge.sold_by(_at_the_shop(), "Emfrid")
+    assert not recharge.sold_by(_at_the_shop(left=2000.0), "Calindil")  # enough is left
+    assert not recharge.sold_by(_at_the_shop(left=None), "Calindil")  # full
+    assert not recharge.sold_by(_at_the_shop(gems=(COMMON,)), "Calindil")  # a soul is in the pack
+    assert not recharge.sold_by(_at_the_shop(gold=300), "Calindil")  # they are dear
+    s = _at_the_shop(_sold_out={("Calindil", recharge.FILLED): 90.0})
+    assert not recharge.sold_by(s, "Calindil")
+
+
+@pytest.mark.parametrize("empty_one", [False, True])
+def test_what_fits_is_bought_from_the_right_row(monkeypatch, empty_one):
+    s, clicked = _at_the_shop(left=2300.0 - 1600), []
+    s.name_of = lambda ref, base: NAMES.get(base)
+    held = {}
+    page = {"options": [dict(i=n, label=name, stats={"value": price, "count": count})
+                        for n, ((name, price), count) in enumerate(SHELF.items())]}
+    monkeypatch.setattr(recharge.market, "_pages", lambda run, tab: iter([page]))
+    monkeypatch.setattr(loot, "belongings_counts", lambda session: dict(held))
+    monkeypatch.setattr(loot, "_menu", lambda session: {"barter": {"your_gold": 27000}})
+
+    def purchase(run, label, count, price):
+        clicked.append((label, price, count))
+        form = HOLLOW if empty_one else COMMON
+        held[form] = held.get(form, 0) + count
+        return "bought"
+
+    monkeypatch.setattr(recharge.market, "_purchase", purchase)
+    out = recharge.buy(s)
+    assert ("Grand Soul Gem", 264, 1) in clicked and not any(p in (351, 44) for _, p, _ in clicked)
+    assert out["your_gold"] == 27000
+    assert bool(out["bought"]) is not empty_one and ("empty_ones_bought" in out) is empty_one
+
+
+def test_the_way_to_a_soul(monkeypatch):
+    """The user: "Finding azura's star is something the agents should strive for"."""
+    told = {"status": "not begun"}
+    monkeypatch.setattr(recharge.quest_guide, "toward", lambda session, form: (
+        told["status"], "Bring Glow Dust to the shrine."))
+    monkeypatch.setattr(recharge.leveling, "current", lambda session: {"level": told.get("level", 20)})
+    monkeypatch.setattr(recharge, "shop_text", lambda session: told.get("shop", ""))
+    monkeypatch.setattr(recharge.skills, "_hostiles", lambda obs, reach: told.get("near", []))
+
+    def way(gems=(), **now):
+        told.update({"status": "not begun", "level": 20, "shop": "", "near": []} | now)
+        s = _her(0.0, gems)
+        return recharge.to_fill(s, s.cur)
+
+    assert "never used up. The quest Azura is worth setting out for" in way() and "Glow Dust" in way()
+    assert "Go on with the quest Azura" in way(status="open")
+    assert way(status="done") == "" == way(level=1) == way(gems=(COMMON,)) == way(near=[1])
+    assert way(shop="Calindil in Imperial City").startswith("A soul gem that has a soul in it: talk to Cal")
+    assert way(gems=(recharge.STAR,)) == ""  # empty: nothing to strive for, but a shop still helps
+    assert "Azura" not in way(gems=(recharge.STAR,), shop="Calindil")
+
+
+def test_the_game_data_gives_what_a_gem_is_worth():
+    import struct
+
+    def gem(name, value, soul):
+        subs = [(b"FULL", name + b"\0"), (b"DATA", struct.pack("<If", value, 0.5)), (b"SOUL", bytes([soul]))]
+        return b"".join(k + struct.pack("<H", len(d)) + d for k, d in subs)
+
+    rows = [(b"SLGM", 1, gem(b"Grand Soul Gem", 200, 0)), (b"SLGM", 2, gem(b"Grand Soul Gem", 500, 5)),
+            (b"SLGM", 3, gem(b"Soul Tomato", 250, 0))]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(recharge.E, "group_records", lambda kinds, buf, at, end: iter(rows))
+        path = SimpleNamespace(read_bytes=lambda: b"", stat=None)
+        assert recharge._values.__wrapped__(path, 0, 0) == {"grand soul gem": {200: 0, 500: 1600}}

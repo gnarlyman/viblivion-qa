@@ -1678,6 +1678,7 @@ class PlaySession:
                         self.bonus_gear = bonuses.load(esm)
                         self.sigil_stones = sigil.load(esm)
                         self.soul_gems = recharge.load(esm)
+                        self.gem_values = recharge.values(esm)
                         if self.node:
                             made_gear.adopt(self, made_gear.from_save(
                                 Path(self.node["save"]), self.magic._bases))

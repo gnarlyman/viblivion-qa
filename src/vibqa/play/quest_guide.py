@@ -299,6 +299,19 @@ def packed(session: Any, text: str) -> dict[str, int]:
     return out
 
 
+def toward(session: Any, form: str) -> tuple[str, str]:
+    """("open" | "done" | "not begun", what to do now) for one quest, with what she has for it in her pack."""
+    entry = next(e for e in entries() if e["form"] == form)
+    status, stage = _standing(session, entry)
+    if status == "done":
+        return status, ""
+    body = told(entry, status, stage)["walkthrough_entry"]
+    first = [_said(step) for step in entry["steps"][:1]] if stage is None else []
+    text = " ".join([*(body.get("now") or [body["start"]]), *first])
+    have = packed(session, text)
+    return status, text + (f" In your pack: {', '.join(have)}." if have else "")
+
+
 def brief(session: Any, wanted: str = "", limit: int = BRIEF) -> dict[str, str]:
     """{title: what to do now} for the open quests, those named in `wanted` first. Mazgra left Erthor in the
     cave and went to report: nobody had asked the guide, which says why Erthor stays (AI-587)."""
