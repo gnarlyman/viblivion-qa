@@ -18,3 +18,6 @@
 
 ## Checks
 - New tests in `tests/test_play_chair.py` and `tests/test_rt_play_life.py` fail on the old code.
+
+## Checked in the game
+- `labsit_3` (build 406, from `batch1_neutral_117_t01650`, where she had sat three times without a word): one `sit` opened the talk of Haskill ("Yes. What can I do for you? I imagine you are here about the door?") with his questions to choose from.
