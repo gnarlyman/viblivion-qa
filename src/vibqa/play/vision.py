@@ -1523,7 +1523,9 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
                 )
     else:
         if world:
-            world.barred = levers.doors_behind(session)
+            # No way leads through a closed gate either. The stones behind it were still offered, by way of
+            # it, and two characters took the map to a gate they had closed (AI-886).
+            world.barred = levers.doors_behind(session) | quest_spots.closed_gates(session)
         hits = _live(session, term)
         # A room can have more corpses than fit on the page. Prioritize surviving
         # matches before truncation and path preview. Hostility is independent.

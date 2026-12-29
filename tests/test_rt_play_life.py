@@ -1885,6 +1885,19 @@ def test_a_new_plan_does_not_send_her_to_the_one_she_has_just_asked(flying, why,
     assert go.state == state
 
 
+@pytest.mark.parametrize("hours, still", [
+    (0.5, True), (2.9, True), (3.1, False), (25.1, False), (48.0, False)])
+def test_a_day_later_somebody_has_something_new_to_say(flying, hours, still):
+    """Sinderion had promised the elixir for the next day. 25 hours later he was asked in vain: by the hour of
+    the day that was one hour (AI-885)."""
+    s, p = flying(_Mind())
+    s.cur["game_hour"], s._stash = 11.2, {"hours": 91.4}
+    s.name_of = lambda ref, base: "Sinderion"
+    p._told["0003E92C"] = p._news(), p._clock()
+    s.cur["game_hour"], s._stash["hours"] = (11.2 + hours) % 24, 91.4 + hours
+    assert bool(p._heard_out("0003E92C")) is still
+
+
 def test_what_the_quest_will_bring_here_is_waited_for(flying):
     s, p = flying(_Mind())
     s.world = SimpleNamespace(same_space=lambda a, b: True)

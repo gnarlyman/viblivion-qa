@@ -1,6 +1,7 @@
 """AI-846: a row of a long list is brought into view in one move, or known to be missing without any."""
 
 import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -192,3 +193,17 @@ def test_an_empty_list_next_to_rows_in_view_is_not_the_whole_list():
     empty = chest([])
     empty["menu_tiles"] = empty["menu_tiles"][:2]
     assert read(empty)["_rows"] == []  # an empty pack is one
+
+
+def test_the_shim_holds_every_row_of_a_large_pack_and_tells_when_it_does_not():
+    """From 257 things on the first rows of every tab were gone, and "all" was told: Urzara never found the
+    one blade that hurts a wisp (AI-884). The tiles had such a limit before (AI-797)."""
+    shim = Path(__file__).parents[1] / "tools" / "vib_shim" / "vib_sdl2_shim.cpp"
+    text = shim.read_text(encoding="utf-8")
+    size = {name: int(re.search(rf"\b{name} = (\d+);", text)[1])
+            for name in ("kMenuKids", "kMenuStack", "kMenuVisits", "kMenuRowsOut", "kPossessionsRows")}
+    assert min(size.values()) >= 2048 and size["kMenuStack"] > size["kMenuKids"]
+    body = text[text.index("static bool SampleMenuTiles("):text.index("static void TurnAddJsonStr(")]
+    body = body.replace("guard < 512", "")
+    assert not re.search(r"(kids|Kids)\[\d+\]|< (256|512|1024|4000)\b", body)
+    assert body.count("g_menuRowsAll = false") >= 3 and "menu_cut" in text

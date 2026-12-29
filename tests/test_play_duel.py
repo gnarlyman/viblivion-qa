@@ -8,7 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import duel
+from vibqa.play import care, duel
+from vibqa.rt_play import pilot
 
 ME = [0.0, 0.0, 0.0]
 
@@ -585,8 +586,9 @@ def test_a_failed_escape_fights_on_against_the_nearest_foe(monkeypatch):
     # sig_p47 t3114-t3144: escape_timeout handed control back mid-fight; the model then walked through a
     # door with both foes on it. Still in the cell with them close: fight the nearest, and stop running.
     s, out, calls = _failed_escape(monkeypatch, "escape_timeout", {})
-    assert out["outcome"] == "killed" and calls == ["FF002089", "FF002087"]
-    assert out["before"]["outcome"] == "outnumbered" and out["steps"] == 4
+    assert out["outcome"] == "other_killed" and calls == ["FF002089", "FF002087"]
+    assert out["also_killed"] == ["FF002087"] and out["steps"] == 4
+    assert out["before"]["outcome"] == "outnumbered"
     assert s._door_followers == {"FF002087", "FF002089"}
 
 
@@ -770,3 +772,65 @@ def test_each_patch_of_ground_is_noted_once():
     spots = {}
     duel._footing(spots, [0.0, 0.0, 0.0], [5.0, 5.0, 2.0], [60.0, 0.0, 0.0], None)
     assert len(spots) == 2
+
+
+def _still(ref="000C5403", **more):
+    return {"ref": ref, "base": "0x000C5401", "ft": 36, "pos": [0, 80, 0], "mid": [0, 80, 88], "rad": 38.0,
+            "life": 0, "dead": 0, "hostile": 0, "hp": 198.0, "hp_base": 198.0, "yaw": 0.0, **more}
+
+
+def _swinger(tmp_path, foe):
+    """She strikes and strikes, and it never loses a point."""
+    def obs(act):
+        return dict(mode=1, pos=ME, rot=[0, 0], hp=400, fatigue=300, frames_run=4,
+                    body=dict(weapon_out=1, act=act), nearby=[dict(foe)])
+
+    s = SimpleNamespace(cur=obs(duel.ACT_NONE), seq=0, dir=tmp_path)
+
+    def step(turn, kind):
+        s.seq += 1
+        s.cur = obs((duel.ACT_ATTACK, duel.ACT_FOLLOW, duel.ACT_NONE)[s.seq % 3])
+        return s.cur
+
+    s.step = step
+    return s
+
+
+@pytest.mark.parametrize("more, blows", [({}, duel.DRY_LIFELESS), ({"act": -1}, duel.DRY)])
+def test_blows_that_do_nothing_end_the_fight(monkeypatch, tmp_path, more, blows):
+    """Two wisps that the game had not brought to life took 172 blows (AI-889)."""
+    monkeypatch.setattr(duel, "LEDGER", True)
+    s = _swinger(tmp_path, foe := _still(**more))
+    result = duel.duel(s, foe["ref"])
+    trace = json.loads((tmp_path / "duel_trace.jsonl").read_text().splitlines()[-1])
+    assert result["outcome"] == "no_hit" and len(trace["strikes"]) == blows and result["hint"]
+    again = duel.refusal(s, foe["ref"])
+    assert (again or {}).get("outcome") == (None if more else "no_hit")
+    s.cur["nearby"][0]["act"] = -1  # it has come to life
+    assert duel.refusal(s, foe["ref"]) is None
+
+
+def test_a_body_is_not_attacked_again():
+    s = SimpleNamespace(cur={"nearby": [_still(dead=1), _still("FF000002", act=-1)]})
+    assert duel.refusal(s, "000C5403")["outcome"] == "already_dead"
+    assert duel.refusal(s, "FF000002") is None and duel.refusal(s, "FF000003") is None
+    assert "already_dead" in pilot.SETTLED
+
+
+@pytest.mark.parametrize("asked, outcome, hint", [
+    ({"hp": 114.3, "hp_base": 172.0}, "other_killed",
+     "Caitiff is dead. Dremora, whom you attacked, is alive with 66 % of its health."),
+    ({"dead": 1}, "killed", None),
+    (None, "other_killed", "Caitiff is dead. Dremora, whom you attacked, is alive and out of sight.")])
+def test_who_died_is_told_when_the_fight_went_on_with_another(monkeypatch, asked, outcome, hint):
+    """batch1_good_076: "killed", and the Dremora she had been sent against stood there (AI-888)."""
+    first, other = "FF004427", "FF004498"
+    names = {first: "Dremora", other: "Caitiff"}
+    rows = [_still(other, dead=1), *([_still(first, **asked)] if asked else [])]
+    s = SimpleNamespace(cur={"nearby": rows, "mode": 1, "hp": 200.0}, name_of=lambda ref, base: names[ref])
+    monkeypatch.setattr(care, "_attack", lambda *a: {"outcome": "killed", "steps": 1, "fought": other})
+    out = care.attack(s, first)
+    assert (out["outcome"], out.get("hint")) == (outcome, hint) and "fought" not in out
+    assert out.get("also_killed", []) == ([other] if outcome == "other_killed" else [])
+    monkeypatch.setattr(care, "_attack", lambda *a: {"outcome": "killed", "steps": 1, "fought": first})
+    assert care.attack(s, first) == {"outcome": "killed", "steps": 1}

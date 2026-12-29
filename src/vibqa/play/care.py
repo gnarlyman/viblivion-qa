@@ -1879,7 +1879,40 @@ def _duel_mode(session: Any) -> bool:
     )
 
 
+def no_fight(session: Any, ref: str) -> dict[str, Any] | None:
+    from vibqa.play import duel
+
+    return duel.refusal(session, ref)
+
+
 def attack(session: Any, ref: str, style: str = "auto") -> dict[str, Any]:
+    """The fight, and how it ended for the one she was sent against. One that got too much for her goes on
+    with whoever follows, and "killed" was said of that one: the Dremora Elara had been sent against stood
+    there with two thirds of its health (AI-888)."""
+    result = _attack(session, ref, style)
+    fought = P.parse_hex_id(result.pop("fought", None) or ref)
+    if result.get("outcome") != "killed" or fought == P.parse_hex_id(ref):
+        return result
+    from vibqa.play import duel
+
+    asked = duel._raw(session.cur, ref)
+    if asked is not None and asked.get("dead") == 1:
+        return result
+    result["outcome"] = "other_killed"
+    also = result.setdefault("also_killed", [])
+    if P.fmt_id(fought) not in also:
+        also.append(P.fmt_id(fought))
+    name_of = getattr(session, "name_of", lambda *_: None)
+    died, left = duel._raw(session.cur, P.fmt_id(fought)) or {}, asked or {}
+    share = round(100 * left["hp"] / left["hp_base"]) if left.get("hp_base") and "hp" in left else None
+    result["hint"] = (
+        f"{name_of(P.fmt_id(fought), died.get('base')) or 'Another one'} is dead. "
+        f"{name_of(ref, left.get('base')) or 'The one you attacked'}, whom you attacked, is alive"
+        + (f" with {share} % of its health." if share is not None else " and out of sight."))
+    return result
+
+
+def _attack(session: Any, ref: str, style: str) -> dict[str, Any]:
     """From a distance while there is a staff with a shot left in it (ranged.py), and then with the blade."""
     if style not in ("tactical", "guarded", "backpedal", "auto", "duel") or not _duel_mode(session):
         return _strike(session, ref, style)
@@ -1896,6 +1929,7 @@ def attack(session: Any, ref: str, style: str = "auto") -> dict[str, Any]:
     if (duel._raw(session.cur, ref) or {}).get("dead") == 1 or duel._raw(session.cur, ref) is None:
         ref = min(left, key=lambda e: math.dist(e["pos"], session.cur["pos"]))["ref"]
     result = _strike(session, ref, style)
+    result.setdefault("fought", ref)
     result["before_that"] = {k: shot[k] for k in ("outcome", "with", "shots", "shots_left", "dealt", "kills")}
     for key in ("steps", "frames"):
         result[key] = result.get(key, 0) + shot[key]
@@ -1916,6 +1950,7 @@ def _strike(session: Any, ref: str, style: str) -> dict[str, Any]:
         if pulled is not None and pulled["outcome"] != "pulled":
             return pulled
         result = _duel.duel(session, (pulled or {}).get("first") or ref)
+        result["fought"] = (pulled or {}).get("first") or ref
         if pulled is not None:
             result["pull"] = dict(pulled["pull"])
             if pulled.get("abort"):
@@ -1941,6 +1976,7 @@ def _strike(session: Any, ref: str, style: str) -> dict[str, Any]:
                 session.__dict__.setdefault("_door_followers", set()).add(esc["first"])
                 _duel.leave_behind(session, result.get("engaged") or [], here)  # the others may come yet
                 second = _duel.duel(session, esc["first"])
+                second["fought"] = esc["first"]
                 if second["outcome"] == "killed":  # one less: this is no running to and fro
                     session.__dict__.get("_escapes", {}).pop(str(cell0), None)
                 second["escape"] = result["escape"]
@@ -1959,6 +1995,7 @@ def _strike(session: Any, ref: str, style: str) -> dict[str, Any]:
                 ppos = session.cur.get("pos") or [0, 0, 0]
                 nearest = min(near, key=lambda e: _duel._d3(ppos, e["pos"]))
                 second = _duel.duel(session, P.fmt_id(P.parse_hex_id(nearest["ref"])))
+                second["fought"] = nearest["ref"]
                 second["escape"] = result["escape"]
                 second["before"] = {k: result.get(k) for k in ("outcome", "engaged", "projected_left")}
                 for key in ("steps", "frames"):

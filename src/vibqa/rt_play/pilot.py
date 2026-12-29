@@ -156,6 +156,7 @@ DONE = frozenset({
 # twenty seconds, again and again (AI-535).
 SETTLED = frozenset({
     "no_eligible_gear", "already_searched", "no_batch", "not_over_encumbered", "nothing_to_store",
+    "already_dead",
     "nothing_here", "none_left", "level_full", "too_slow", "nothing_to_sell", "nothing_new", "level_over",
     "hammers_depleted", "not_carried", "not_needed"})
 # She did not get there. Two such walks from one place are enough while the journal says the same: rt_life_04
@@ -989,13 +990,23 @@ class RtPilot(SituationController):
             return None
         return SMITH_ONLY if preparation.mending(s)[0] else "nothing she wears needs it, or she has no hammer"
 
+    def _clock(self) -> tuple[float, float] | None:
+        """The hour of the day, and the hours of the whole game (0 where nobody counts them)."""
+        hour, kept = self.session.cur.get("game_hour"), getattr(self.session, "_stash", None)
+        total = kept.get("hours") if isinstance(kept, dict) else None
+        return (hour, float(total or 0.0)) if isinstance(hour, (int, float)) else None
+
     def _heard_out(self, ref: str | None) -> str | None:
         """The name of the one she is to ask, when they have told all they had and nothing has happened since.
         rt_shara_07 asked Thaurron, and the plan that was being written meanwhile sent her back (AI-551)."""
         news, then = self._told.get(ref or "") or (None, None)
-        hour = self.session.cur.get("game_hour")
-        if then is None or not isinstance(hour, (int, float)) or news != self._news() or (
-                (hour - then) % 24 >= SAME_TALK):
+        now = self._clock()
+        if then is None or now is None or news != self._news():
+            return None
+        # The hours of the whole game, where they are counted: Sinderion was asked again the next day for the
+        # elixir he had promised, 25 hours later, and that was "just now" by the hour of the day (AI-885).
+        (hour, total), (hour0, total0) = now, then if isinstance(then, tuple) else (then, None)
+        if (total - total0 if total and total0 else (hour - hour0) % 24) >= SAME_TALK:
             return None
         return self.session.name_of(ref, None) or "that person"
 
@@ -1050,11 +1061,16 @@ class RtPilot(SituationController):
             # plan still wanted her to talk to Mazoga, so she went off to another quest (AI-613).
             (ref, news), self._talk = self._talk, None
             if last.get("clicked_label") == "Goodbye" or news != self._news():
-                self._told[ref] = self._news(), self.session.cur.get("game_hour")
+                self._told[ref] = self._news(), self._clock()
         # `onward` may wait a little afterwards. That is not how her move ended.
         if self._doing is not None and (last.get("action") != "wait" or self._doing[1] == "wait"):
             self._ends.append(ended(last.get("action") or self._doing[1], result := last.get("result") or {}))
             if last.get("action") == "loot" and not result.get("took") and (why := result.get("hint")):
+                self._words = str(why)[:SAID]
+            if last.get("action") == "attack" and result.get("outcome") in ("other_killed", "no_hit") and (
+                    why := result.get("hint")):
+                self._words = str(why)[:SAID]
+            if last.get("action") == "go_to" and (why := result.get("height")):
                 self._words = str(why)[:SAID]
             if last.get("action") == "ask" and isinstance(said_so := result.get("greeting"), list):
                 self._words = " ".join(map(str, said_so))[:SAID]
@@ -1066,7 +1082,7 @@ class RtPilot(SituationController):
                     # rt_shara_21 left without the amulet for the other one (AI-630).
                     self._told.pop(ref, None)
                 else:
-                    self._told[ref] = self._news(), self.session.cur.get("game_hour")
+                    self._told[ref] = self._news(), self._clock()
             if result.get("better_than_yours"):
                 self._wish = OFFER
             self._on_the_way(result)

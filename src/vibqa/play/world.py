@@ -1135,6 +1135,12 @@ class World:
     def _lots(self) -> frozenset[Space]:
         return frozenset(self._space(door.cell) for door in self.by_chance)
 
+    @cached_property
+    def gates(self) -> frozenset[int]:
+        """Every Oblivion Gate, on both sides."""
+        return frozenset(r.ref for rows in self._by_type.get("DOOR", {}).values() for r in rows
+                         if "oblivion gate" in r.name.casefold())
+
     def gate_before(self, cell_id: str, pos: list[float]) -> int | None:
         """The Oblivion Gate in the open that she stands at."""
         if self._at(parse_hex_id(cell_id), pos) != (True, _OPEN_WORLDSPACE):
