@@ -95,7 +95,7 @@ def violations(code: str, package: str):
 
 
 # Lower these caps as legacy owners are retired.
-CAPS = {"play": {"issue": 438, "private": 289, "dict": 269}, "rt_play": {"issue": 51}}
+CAPS = {"play": {"issue": 437, "private": 289, "dict": 269}, "rt_play": {"issue": 46}}
 
 
 def test_play_architecture():

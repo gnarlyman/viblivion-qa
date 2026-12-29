@@ -40,7 +40,8 @@ KEPT = frozenset(("dead", "load_menu", "stalled", "give_up", "loop_guard", "max_
 # What a start gives the game that belongs to one session, or only matters while it starts.
 OWN_ENV = frozenset((
     "TES4_USER_DIR", "VIBQA_SHIM_LOG", "VIBQA_TURN_DIR", "VIBQA_TURN_VITALS", "VIBQA_TURN_WATCH",
-    "VIBQA_TURN_OWNER_PID", "VIBQA_ANCHOR_MODE", "VIBQA_TURN_NEW_GAME", "ALSOFT_DRIVERS"))
+    "VIBQA_TURN_OWNER_PID", "VIBQA_TURN_NO_BMP",
+    "VIBQA_ANCHOR_MODE", "VIBQA_TURN_NEW_GAME", "ALSOFT_DRIVERS"))
 START_INI = frozenset(("sintrosequence", "smainmenumovieintro", "smainmenumovie", "fharnessquitafter",
                        "sharnessloadsave", "fharnessloaddelay"))
 PARK_S, ADOPT_S = 20.0, 60.0
@@ -147,14 +148,24 @@ class CellLoads:
         game = getattr(source, "running", None)
         if not game or any(game.get(k) != row.get(k) for k in ("pid", "born")):
             return
-        if self.game is not game:
-            self.game, self.last = game, None
+        if getattr(source, "cell_counter", None) is not None:
+            # Ring-backed sessions count on append, before the meter could miss an eviction.
+            row["cell_loads"] = game.get("cell_loads", 0)
+            return
         turns = getattr(source, "turns", ())
         end = len(turns)
         attempt = getattr(source, "attempt", None)
+        self.observe(game, (turns[i] for i in range(self.index, end)), attempt)
+        self.index = end
+        row["cell_loads"] = game["cell_loads"]
+
+    def observe(self, game, turns, attempt):
+        if not game:
+            return
+        if self.game is not game:
+            self.game, self.last = game, None
         count = game.get("cell_loads") or 0
-        for i in range(self.index, end):
-            turn = turns[i]
+        for turn in turns:
             if turn.get("attempt", attempt) != attempt:
                 continue
             for key in ("before", "after"):
@@ -164,9 +175,8 @@ class CellLoads:
                 if self.last is not None and cell != self.last:
                     count += 1
                 self.last = cell
-        self.index = end
         # The career writes this same running-game record to game.json when parked.
-        game["cell_loads"] = row["cell_loads"] = count
+        game["cell_loads"] = count
 
 
 class Meter(threading.Thread):
@@ -260,13 +270,13 @@ def park(mailbox: Path, place: Path, proc: Any, *, timeout_s: float = PARK_S) ->
 
 
 def adopt(place: Path, mailbox: Path, proc: Any, *, log: Path, vitals: Path | None = None, watch: str = "",
-          timeout_s: float = ADOPT_S) -> None:
+          timeout_s: float = ADOPT_S, no_bmp: bool = False) -> None:
     """Take a parked game over into this mailbox. Its first look is on its way when this returns."""
     with contextlib.suppress(OSError, ValueError):
         told = json.loads((place / "parked.json").read_text(encoding="utf-8")).get("v", HANDOVER_VERSION)
         if told != HANDOVER_VERSION:
             raise CannotTakeOver(f"the shim parks in version {told}, not {HANDOVER_VERSION}")
-    lines = [f"dir {mailbox}", f"owner {os.getpid()}", f"log {log}"]
+    lines = [f"dir {mailbox}", f"owner {os.getpid()}", f"log {log}", f"no_bmp {int(no_bmp)}"]
     if vitals:
         lines.append(f"vitals {vitals}")
     if watch:
@@ -428,7 +438,7 @@ def load_save(hand: Hand) -> None:
 
 def take_over(game: dict[str, Any], save: Path, folder: Path, mailbox: Path, proc: Any, *, vitals: Path,
               log: Path, watch: str, timeout_s: float,
-              on_box: Callable[[Path], None] = lambda box: None) -> dict[str, Any]:
+              on_box: Callable[[Path], None] = lambda box: None, no_bmp: bool = False) -> dict[str, Any]:
     """Load this save in the parked game and hand the game to the mailbox. Returns what was done."""
     place, began = Path(game["place"]), time.monotonic()
     target = place / "Saves" / f"{SAVE_NAME}.ess"
@@ -437,7 +447,7 @@ def take_over(game: dict[str, Any], save: Path, folder: Path, mailbox: Path, pro
     box = folder / "loading"
     box.mkdir(parents=True)
     on_box(box)
-    adopt(place, box, proc, log=log)
+    adopt(place, box, proc, log=log, no_bmp=no_bmp)
     hand = Hand(box, proc, tuple(game["size"]), timeout_s)
     try:
         load_save(hand)
@@ -448,5 +458,5 @@ def take_over(game: dict[str, Any], save: Path, folder: Path, mailbox: Path, pro
             raise GameDied(f"exit code {proc.poll()} after the load")
         raise CannotTakeOver("does not park again")
     on_box(mailbox)
-    adopt(place, mailbox, proc, log=log, vitals=vitals, watch=watch)
+    adopt(place, mailbox, proc, log=log, vitals=vitals, watch=watch, no_bmp=no_bmp)
     return {"steps": hand.seq, "seconds": round(time.monotonic() - began, 1)}

@@ -6,7 +6,9 @@ A crashed writer leaves an unsealed directory. A new writer never reuses it.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import heapq
 import json
 import math
 import os
@@ -138,10 +140,25 @@ class ChapterWriter:
                     self._first = turn if self._first is None else min(self._first, turn)
                     self._last = turn if self._last is None else max(self._last, turn)
                     self.turns.append(row)
+                    if self._counts["turns"] == 1:
+                        self._link_tail()
             except BaseException:
                 self._closed = True
                 self._close_files()
                 raise
+
+    def _link_tail(self):
+        """Expose the current turn shard to packing.end_of and the live equipment viewer.
+
+        A hard link changes only once per chapter and duplicates no bytes. The
+        journal itself remains authoritative on filesystems without hard links.
+        """
+        tail = self.root.parent / "turns.tail.jsonl"
+        tmp = self.root.parent / "turns.tail.tmp"
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+            tmp.hardlink_to(self.current / "turns.jsonl")
+            tmp.replace(tail)
 
     def _close_files(self):
         for f in self._files.values():
@@ -225,6 +242,12 @@ def read_chapter(folder: Path, stream: str = "turns", *, at: int | None = None) 
     info = metadata(folder)
     if at is not None and (info["first_turn"] is None or not info["first_turn"] <= at <= info["last_turn"]):
         return
+    with verified_stream(folder, stream, info) as fp:
+        yield from _read_rows(fp, folder / f"{stream}.jsonl", info["streams"][stream], at)
+
+
+@contextlib.contextmanager
+def verified_stream(folder, stream, info):
     path = folder / f"{stream}.jsonl"
     with path.open("rb") as fp:
         receipt = info["streams"][stream]
@@ -232,13 +255,93 @@ def read_chapter(folder: Path, stream: str = "turns", *, at: int | None = None) 
         if sha != receipt["sha256"] or fp.seek(0, os.SEEK_END) != receipt["bytes"]:
             raise ValueError(f"Chapter checksum mismatch for {path}")
         fp.seek(0)
-        rows = 0
-        for line in fp:
-            row = json.loads(line)
-            if not isinstance(row, dict) or not line.endswith(b"\n"):
-                raise ValueError(f"Invalid chapter record in {path}")
-            rows += 1
-            if at is None or row.get("turn") == at:
-                yield row
-        if rows != receipt["rows"]:
-            raise ValueError(f"Chapter record count mismatch for {path}")
+        yield fp
+
+
+def _read_rows(fp, path, receipt, at):
+    rows = 0
+    for line in fp:
+        row = json.loads(line)
+        if not isinstance(row, dict) or not line.endswith(b"\n"):
+            raise ValueError(f"Invalid chapter record in {path}")
+        rows += 1
+        if at is None or row.get("turn") == at:
+            yield row
+    if rows != receipt["rows"]:
+        raise ValueError(f"Chapter record count mismatch for {path}")
+
+
+class TurnHistory:
+    """Re-iterable input for the closing judge and outcome, including the still-open tail.
+
+    Turn records are committed after their substeps. Keep the live window in execution
+    order, and stream earlier records from disk. Only the writer may use its open tail.
+    """
+
+    def __init__(self, writer: ChapterWriter, recent: TurnRing, max_deferred: int):
+        self.max_deferred = max_deferred
+        self.writer = writer
+        self.recent = recent
+
+    def _ordered(self, rows, direction):
+        # One decision can be committed after up to max_deferred dialogue rows,
+        # even in a different chapter. Sort only that bounded window.
+        pending = []
+        for row in rows:
+            heapq.heappush(pending, (direction * row["turn"], row))
+            if len(pending) > self.max_deferred:
+                yield heapq.heappop(pending)[1]
+        while pending:
+            yield heapq.heappop(pending)[1]
+
+    def __iter__(self):
+        yield from self._ordered(self._older(), 1)
+        yield from self.recent
+
+    def _older(self):
+        first = self.recent[0]["turn"]
+        for n in range(1, self.writer._number + 1):
+            folder = self.writer.root / f"{n:06d}"
+            if folder == self.writer.current:
+                with (folder / "turns.jsonl").open("rb") as stream:
+                    for line in stream:
+                        row = json.loads(line)
+                        if row["turn"] < first:
+                            yield row
+            elif (folder / SEAL).is_file():
+                for row in read_chapter(folder):
+                    if row["turn"] < first:
+                        yield row
+
+    def __getitem__(self, index):
+        # The data-driven judge checks whether the opening observation already met the goal.
+        if index == 0:
+            return next(iter(self))
+        raise IndexError(index)
+
+    def __reversed__(self):
+        # Judges request the final physical observation, normally in the very last record.
+        yield from reversed(self.recent)
+        yield from self._ordered(self._backwards(), -1)
+
+    def _backwards(self):
+        first = self.recent[0]["turn"]
+        for n in range(self.writer._number, 0, -1):
+            folder = self.writer.root / f"{n:06d}"
+            if folder != self.writer.current and not (folder / SEAL).is_file():
+                continue
+            with (folder / "turns.jsonl").open("rb") as stream:
+                pos = stream.seek(0, os.SEEK_END)
+                tail = b""
+                while pos:
+                    size = min(65536, pos)
+                    pos -= size
+                    stream.seek(pos)
+                    tail, *lines = (stream.read(size) + tail).split(b"\n")
+                    if not pos:
+                        lines.insert(0, tail)
+                    for line in reversed(lines):
+                        if line:
+                            row = json.loads(line)
+                            if row["turn"] < first:
+                                yield row

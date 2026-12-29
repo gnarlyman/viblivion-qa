@@ -167,6 +167,7 @@ from vibqa.play.esm_names import NameIndex, load_index
 from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, judge_ready, load_goal
 from vibqa.play.nav import ask, outside, rooms, walks
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
+from vibqa.play.soak.chapters import ChapterWriter, SessionCounters, TurnHistory, TurnRing
 from vibqa.play.symbols import SymbolCheckError, SymbolManifest, check_symbols
 from vibqa.play.viewer import bmp_to_png, bmp_to_webp, on_disk, render_timeline
 from vibqa.play.walkthrough import Walkthrough, load_plan
@@ -768,7 +769,10 @@ class PlaySession:
         self.proc: Any = None
         self.running: dict[str, Any] = {}  # the game played in, and the saves loaded in it (AI-880)
         self.seq = 0
-        self.turns: list[dict[str, Any]] = []
+        self._chapters: ChapterWriter | None = None
+        self._chapter_error: str | None = None
+        self.cell_counter = running.CellLoads() if options.decision_mode == "rt-play" else None
+        self.turns: list[dict[str, Any]] | TurnRing = TurnRing() if self.cell_counter else []
         self.turn_index = 0
         self.world0: int | None = None
         self.model_world0: int | None = None
@@ -786,11 +790,12 @@ class PlaySession:
         self._hold_i = 0
         self._invalid_streak = 0
         self.frame0: str | None = None
-        # Live files are append-only journals held open for the whole session (vibqa.play.journal, AI-3).
+        # Classic journals stay open until shutdown. Real-time journals rotate by chapter.
         self._journals: dict[str, journal.Journal] = {}
         self._status_key: tuple[Any, ...] | None = None
         self._status_at = 0.0
         self._unsaved_turns: list[dict[str, Any]] = []  # turn records an append failed for: retried next
+        self._video = None
         self.frame_n = 0  # frames/tNNNN.png counter across launch attempts
         self._raw_frames: deque[tuple[Path, str]] = deque()
         self._ctl_pos = 0
@@ -894,14 +899,41 @@ class PlaySession:
     def _append(self, name: str, obj: Any) -> None:
         """Append to a viewing-only journal (status, events, driver_io): never end a session over it."""
         try:
-            self._journal(name).append(obj)
+            chapters = getattr(self, "_chapters", None)
+            if chapters and name in ("status.jsonl", "driver_io.jsonl"):
+                if not self._chapter_error:
+                    try:
+                        chapters.append(name.removesuffix(".jsonl"), obj)
+                    except OSError as exc:
+                        self._chapter_error = str(exc)
+                if name == "status.jsonl":
+                    # Keep the existing cheap discovery/current_status path across rotations.
+                    tmp = self.dir / "status.tmp"
+                    tmp.write_bytes(journal.dumps_line(obj))
+                    store.replace_retry(tmp, self.dir / "status.json")
+            else:
+                self._journal(name).append(obj)
         except OSError:
             pass
 
+    def _counts(self) -> SessionCounters:
+        if isinstance(self.turns, TurnRing):
+            return self.turns.counters
+        counts = SessionCounters()
+        for row in self.turns:
+            counts.observe(row)
+        return counts
+
+    def _history(self):
+        if isinstance(self.turns, TurnRing) and self.turns.counters.records > len(self.turns):
+            return TurnHistory(self._chapters, self.turns, skills.DIALOGUE_MAX_LINES)
+        return self.turns
+
     def _status(self, *, force: bool = False, **extra: Any) -> None:
-        """One compact line in status.jsonl (its last line is the current state): on a change of state or
+        """Publish a compact status on a change of state or
         turn, at most once a second otherwise. The observation itself goes to events.jsonl."""
-        turn = sum(1 for t in self.turns if t.get("actor") in ("model", "human"))
+        counts = PlaySession._counts(self)
+        turn = counts.model_turns
         key = (self.state, turn, self.attempt, bool(extra))
         now = time.monotonic()
         if not force and key == self._status_key and now - self._status_at < STATUS_MIN_S:
@@ -916,7 +948,7 @@ class PlaySession:
             "driver": self.driver.name,
             "model": self.driver.model,
             "turn": turn,
-            "records": len(self.turns),
+            "records": counts.records,
             "seq": self.seq,
             "attempt": self.attempt,
             "t_ms": self._t_ms(),
@@ -947,7 +979,7 @@ class PlaySession:
             st["control"] = self._ctl_cmd
         if self.verdict:
             st["verdict"] = self.verdict.get("verdict")
-        if run := self.__dict__.get("run_outcome"):
+        if run := getattr(self, "run_outcome", None):
             st["outcome"] = {"label": run["label"], "headline": run["headline"]}
         if self.breadcrumb:
             st["breadcrumb"] = self.breadcrumb
@@ -956,9 +988,13 @@ class PlaySession:
         st.update(extra)
         self._append("status.jsonl", st)
 
+    def _remember_turn(self, rec: dict[str, Any]) -> None:
+        self.turns.append(rec)
+        if counter := getattr(self, "cell_counter", None):
+            counter.observe(self.running, (rec,), self.attempt)
+
     def _append_turn(self, rec: dict[str, Any]) -> None:
-        """turns.jsonl takes complete records only, never rewritten. A failed append keeps the record in
-        memory and is retried with the next one (the judge reads self.turns, not the file)."""
+        """Commit complete records. Only classic journals can retry from an unbounded history."""
         if self.trail and "model_turn" in rec:
             if self.breadcrumb:
                 rec["breadcrumb"] = self.breadcrumb
@@ -968,6 +1004,16 @@ class PlaySession:
         if self.new_game:
             self.gains.see(rec)
             self.strand.see(self, rec)
+        if chapters := getattr(self, "_chapters", None):
+            # Live records may be deferred until dialogue completes. Commit each just once.
+            if self._chapter_error:
+                raise SessionEnd("error", self._chapter_error)
+            try:
+                chapters.append("turns", rec)
+            except OSError as exc:
+                self._chapter_error = str(exc)
+                raise SessionEnd("error", str(exc)) from exc
+            return
         self._unsaved_turns.append(rec)
         try:
             j = self._journal("turns.jsonl")
@@ -1922,6 +1968,11 @@ class PlaySession:
         )
         if getattr(self.opt, "real_time", False):
             env["VIBQA_TURN_FLOW"] = "1"
+        if getattr(self.opt, "decision_mode", "") == "rt-play":
+            if os.environ.get("VIBQA_LIVE_VIDEO") == "0":
+                env["VIBQA_LIVE_VIDEO"] = "0"
+            elif os.environ.get("VIBQA_TURN_NO_BMP") != "0":
+                env["VIBQA_TURN_NO_BMP"] = "1"
         if self.new_game:
             env["VIBQA_TURN_VISION"] = "1"
         if self.fresh:
@@ -1949,6 +2000,10 @@ class PlaySession:
         self.mailbox = self.dir / ("mailbox" if not self.attempt else f"mailbox_attempt{self.attempt}")
         self.mailbox.mkdir(parents=True)
         self.frames.mkdir(parents=True, exist_ok=True)
+        if self._env().get("VIBQA_TURN_NO_BMP") and self._video is None:
+            from vibqa.play.ipc.video import TurnVideo
+
+            self._video = TurnVideo(RAW_FRAMES)
         if self.opt.take_over and not self.attempt and self._take_over(self.opt.take_over):
             return
         self._stage_sandbox()
@@ -1976,6 +2031,8 @@ class PlaySession:
             )
         finally:
             out.close()
+        if self._video:
+            self._video.attach(self.proc.pid)
         launch = self.manifest["launches"][-1]
         self.running = {
             "pid": self.proc.pid, "born": probe_process(self.proc.pid)[1], "place": str(self.sandbox),
@@ -2006,15 +2063,19 @@ class PlaySession:
 
         def on_box(box: Path) -> None:
             self.mailbox = box
+            if self._video:
+                self._video.keep_alive()
 
         try:
             self.proc = running.Attached(int(game["pid"]), game["exe"])
+            if self._video:
+                self._video.attach(self.proc.pid)
             self.sandbox = Path(game["place"])
             self.running = {**game, "sessions": [*game["sessions"], self.id], "loads": game["loads"] + 1}
             told = running.take_over(
                 game, self.seed_save(), self.dir, mailbox, self.proc, vitals=self.dir / "vitals.jsonl",
                 log=self.dir / "shim.log", watch=self._env().get("VIBQA_TURN_WATCH", ""),
-                timeout_s=self.opt.obs_timeout_s, on_box=on_box)
+                timeout_s=self.opt.obs_timeout_s, on_box=on_box, no_bmp=bool(self._video))
         except running.GameDied as exc:
             raise SessionEnd("game_exited", f"{exc} (load {self.running['loads']} in this game)") from exc
         except (running.CannotTakeOver, OSError) as exc:
@@ -2123,12 +2184,24 @@ class PlaySession:
     # ---- mailbox ----
 
     def _check_shim_end(self) -> None:
+        def read_notice(path: Path) -> str:
+            # Windows can expose the filename just before the writer releases its handle.
+            for _ in range(5):
+                try:
+                    text = path.read_text(encoding="utf-8", errors="replace").strip()
+                    if text:
+                        return text
+                except PermissionError:
+                    pass
+                time.sleep(0.005)
+            return path.read_text(encoding="utf-8", errors="replace").strip()
+
         ge = self.mailbox / "gate_error.json"
         if ge.is_file():
-            raise SessionEnd("gate_error", ge.read_text(encoding="utf-8", errors="replace").strip())
+            raise SessionEnd("gate_error", read_notice(ge))
         ex = self.mailbox / "shim_exit.json"
         if ex.is_file():
-            text = ex.read_text(encoding="utf-8", errors="replace").strip()
+            text = read_notice(ex)
             if (
                 self._control() == "stop"
             ):  # `vibqa play stop` mid-turn: the shim quit on the mailbox stop file
@@ -2140,7 +2213,11 @@ class PlaySession:
         path = self.mailbox / f"obs_{seq:06d}.json"
         rej = self.mailbox / f"reject_{seq - 1:06d}.json"
         t0 = time.monotonic()
+        renew = 0.0
         while True:
+            if (video := getattr(self, "_video", None)) and time.monotonic() >= renew:
+                video.keep_alive()
+                renew = time.monotonic() + (0.5 if seq else 0.05)
             if path.is_file():
                 try:
                     return json.loads(path.read_text(encoding="utf-8"))
@@ -2191,10 +2268,26 @@ class PlaySession:
             return "disk_low"
         return None
 
-    def _frame_later(self, seq: int) -> str:
+    def _restore_bmp(self) -> dict[str, Any]:
+        """Only adoption can change a running shim's capture mode. Preserve its process and save."""
+        self._video.detach()
+        self.manifest["bmp_fallback_at"] = self.turn_index
+        if not running.park(self.mailbox, self.sandbox, self.proc):
+            raise SessionEnd("gate_error", "cannot re-enable BMP capture")
+        self.mailbox = self.dir / f"mailbox_bmp{self.attempt}"
+        self.mailbox.mkdir()
+        running.adopt(self.sandbox, self.mailbox, self.proc, log=self.dir / "shim.log",
+                      vitals=self.dir / "vitals.jsonl", watch=self._env().get("VIBQA_TURN_WATCH", ""),
+                      no_bmp=False, timeout_s=self.opt.obs_timeout_s)
+        self.seq = 0
+        return self._wait_obs(0, self.opt.obs_timeout_s)
+
+    def _frame_later(self, seq: int) -> str | None:
         """Real time: the picture is for the record, so it is converted while the game goes on."""
         bmp, name = self.mailbox / f"frame_{seq:06d}.bmp", f"t{self.frame_n:04d}"
         self.frame_n += 1
+        if (video := getattr(self, "_video", None)) and video.tap:
+            return video.capture(name, self.frames, bmp_to_webp, self._frame_pool)
 
         def convert() -> None:
             for _ in range(200):
@@ -2223,6 +2316,9 @@ class PlaySession:
         """After the game: nobody needs the raw pictures, unless they show what came before a crash."""
         if "_frame_pool" in self.__dict__:
             self._frame_pool.shutdown(wait=True)
+        if video := getattr(self, "_video", None):
+            video.finish(self.frames, crashed, bmp_to_png)
+            self.manifest["shm_frames"] = video.saved
         for bmp, name in self._raw_frames:
             with contextlib.suppress(OSError):
                 if crashed and bmp_to_png(bmp, self.frames / f"{name}.png"):
@@ -2238,6 +2334,11 @@ class PlaySession:
     def _frame_png(self, seq: int) -> str | None:
         bmp = self.mailbox / f"frame_{seq:06d}.bmp"
         name = f"t{self.frame_n:04d}"  # one numbering across attempts: written once each
+        if (video := getattr(self, "_video", None)) and video.tap:
+            if link := video.capture(name, self.frames, bmp_to_webp):
+                self.frame_n += 1
+                return link
+            return None
         for _ in range(20):
             if bmp.is_file() and bmp.stat().st_size > 54:
                 break
@@ -2265,6 +2366,11 @@ class PlaySession:
         next observation, record the turn. `defer`: the caller completes the record and appends it.
         `hold`: the game stands still until the next one. Without it (real time) the game runs on. Left out,
         it holds, except in `rt-play`, where it never does."""
+        if (video := getattr(self, "_video", None)) and video.tap and video.misses >= 3:
+            self.cur = self._restore_bmp()
+            self._derive_body(self.cur)
+            if turnfile is not None:
+                turnfile = replace(turnfile, seq=self.seq)
         if hold is None:
             hold = not self.flows()
 
@@ -2414,7 +2520,7 @@ class PlaySession:
                 **({"because": why} if actor == "skill" and (why := getattr(self, "why", None)) else {}),
             }
             self.turn_index += 1
-            self.turns.append(rec)
+            PlaySession._remember_turn(self, rec)
             if not defer:
                 self._append_turn(rec)
             return rec
@@ -2496,7 +2602,7 @@ class PlaySession:
             "frame": part["frame"],
         }
         self.turn_index += 1
-        self.turns.append(rec)
+        PlaySession._remember_turn(self, rec)
         if not defer:
             self._append_turn(rec)
         return rec
@@ -4716,13 +4822,14 @@ class PlaySession:
         fn = judge_for(self.opt.goal, self.goal)
         if fn is None:
             return {"verdict": "unverified", "reasons": [f"no judge for {self.opt.goal}"]}
+        turns = PlaySession._history(self) if getattr(self, "state", "") == "stopping" else self.turns
         if fn in (judge_level, judge_ready):
             verdict = fn(
-                self.turns, self.goal, forced_stop=self.forced_stop,
+                turns, self.goal, forced_stop=self.forced_stop,
                 initial_level=self.initial_level, nodes=self.nodes,
             )
         else:
-            verdict = fn(self.turns, self.goal, forced_stop=self.forced_stop)
+            verdict = fn(turns, self.goal, forced_stop=self.forced_stop)
         if self.new_game:
             assisted = bool((self.clean_origin or {}).get("assisted")) or self.driver.name in (
                 "mock",
@@ -4884,7 +4991,7 @@ class PlaySession:
                     "frame": None,
                 }
                 self.turn_index += 1
-                self.turns.append(rec)
+                PlaySession._remember_turn(self, rec)
                 self._append_turn(rec)
                 self._status()
                 self._event(rec)
@@ -5119,7 +5226,7 @@ class PlaySession:
             return world.location_label(cell, pos) or None
 
         return outcome.run_outcome(
-            self.turns,
+            PlaySession._history(self),
             stop_reason=stop_reason,
             verdict=(self.verdict or {}).get("verdict"),
             start_level=start,
@@ -5727,7 +5834,7 @@ class PlaySession:
             "frame": self._latest_frame(),
         }
         self.turn_index += 1
-        self.turns.append(rec)  # appended to turns.jsonl by _play once model_turn/model_obs_after are set
+        PlaySession._remember_turn(self, rec)  # _play adds the final observation before committing
         return rec
 
     def _confirm_outside(self) -> None:
@@ -5797,6 +5904,10 @@ class PlaySession:
         if self.guide:
             self.manifest["walkthrough"] = self.guide_plan
         journal.write_once(self.dir / "manifest.json", self.manifest)
+        if isinstance(self.turns, TurnRing):
+            # Writer counters reflect committed rows at seal time. The live ring also
+            # includes the current decision while its postconditions are being gathered.
+            self._chapters = ChapterWriter(self.dir, capacity=1)
         self.state = "starting"
         self._status(force=True)
         meter = running.Meter(self.dir / "proc_metrics.jsonl", self._game_now)
@@ -5826,11 +5937,16 @@ class PlaySession:
                 try:
                     self._launch()
                     obs0 = self.cur = self._wait_obs(0, self.opt.obs_timeout_s)
+                    if self._video and not (obs0.get("capture") or {}).get("shm"):
+                        self._video.detach()  # older shim still writes BMP
+                    self.frame0 = self._frame_png(0)
+                    if self._video and self._video.tap and not self.frame0:
+                        obs0 = self.cur = self._restore_bmp()
+                        self.frame0 = self._frame_png(0)
                     self._derive_body(self.cur)
                     reach.observe(self, self.cur)
                     attackers.observe(self, self.cur)  # a foe already swinging on the loaded frame
                     self.world0 = int(self.cur.get("world_frame", 0))
-                    self.frame0 = self._frame_png(0)
                     self.manifest["frame0"] = self.frame0
                     first_check = self._first_obs_check(self.cur)
                 finally:
@@ -5919,6 +6035,7 @@ class PlaySession:
                     sandbox_removed = not self.sandbox.exists()
                 except (OSError, RuntimeError) as exc:
                     detail = (detail + f"; sandbox removal failed: {exc}").strip("; ")
+            counts = PlaySession._counts(self)
             result = {
                 "session_id": self.id,
                 "finished_at": _now(),
@@ -5939,9 +6056,9 @@ class PlaySession:
                               "decisions_since": self.gains.dry},
                 "stranded": self.strand.told(),
                 "walkthrough": self.guide.report() if self.guide else None,
-                "model_turns": sum(1 for t in self.turns if t.get("actor") in ("model", "human")),
-                "harness_turns": sum(1 for t in self.turns if t.get("actor") == "harness"),
-                "records": len(self.turns),
+                "model_turns": counts.model_turns,
+                "harness_turns": counts.harness_turns,
+                "records": counts.records,
                 "tokens": self.tokens,
                 "cost_usd": round(self.cost, 6) if self.cost is not None else None,
                 "model_calls": self.model_calls,
@@ -5967,6 +6084,14 @@ class PlaySession:
                 result["result_write_error"] = str(exc)
             self.state = "finished"
             self._status(force=True, stop_reason=stop_reason)
+            if self._chapters:
+                try:
+                    self._chapters.close()
+                except OSError as exc:
+                    self._chapter_error = str(exc)
+                if self._chapter_error:
+                    result["chapter_error"] = self._chapter_error
+                    print(f"Could not seal {self.id}: {self._chapter_error}", file=sys.stderr)
             self._report_crashes(stop_reason, game)
             # The timeline is the after-the-fact record, rendered once (the WebUI is the live view).
             try:
