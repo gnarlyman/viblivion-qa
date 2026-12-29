@@ -59,9 +59,14 @@ def inventory_gate(
     view: Callable[[WorldSnapshot], Iterable[Assignment]],
 ) -> dict:
     """Pass InventoryModel.view or a small adapter. Count violations independently per observation."""
+    states = (obs if isinstance(obs, WorldSnapshot) else WorldSnapshot.from_obs(obs) for obs in observations)
+    return _inventory_score((state, view(state) if state.stacks is not None else ()) for state in states)
+
+
+def _inventory_score(packs):
     cases = stacks = incomplete = missing = extra = duplicate = conflicts = invalid = 0
-    for obs in observations:
-        state = obs if isinstance(obs, WorldSnapshot) else WorldSnapshot.from_obs(obs)
+    all_conflicts = 0
+    for state, assignments in packs:
         cases += 1
         incomplete += int(state.stacks is None or not state.stacks_complete)
         if state.stacks is None:
@@ -69,7 +74,7 @@ def inventory_gate(
         expected = {(s.form, s.index) for s in state.stacks}
         stacks += len(expected)
         roles = defaultdict(list)
-        for item in view(state):
+        for item in assignments:
             if (
                 type(item.stack_index) is not int
                 or not isinstance(item.role, str)
@@ -82,8 +87,13 @@ def inventory_gate(
         extra += len(roles.keys() - expected)
         duplicate += sum(len(r) > 1 for r in roles.values())
         conflicts += sum("sell" in r and "drop" in r for r in roles.values())
+        for r in roles.values():
+            if len(r) > 1:
+                destinations = {v if v in ("sell", "drop") else "keep" for v in r}
+                all_conflicts += len(destinations) > 1
     return dict(
-        passed=stacks > 0 and not any((incomplete, missing, extra, duplicate, conflicts, invalid)),
+        passed=stacks > 0 and not any((incomplete, missing, extra, duplicate, all_conflicts, invalid)),
+        keep_sell_drop_conflicts=all_conflicts,
         observations=cases,
         stacks=stacks,
         incomplete=incomplete,
@@ -336,6 +346,88 @@ def legacy_inventory(sessions, catalog):
     )
 
 
+def qualify_inventory(sessions, catalog, legacy):
+    """Check stack decisions and compare them to form-level recommendations on the same packs."""
+    from collections import Counter
+
+    from vibqa.play.ui import InventoryModel
+
+    counts = Counter()
+    by_legacy = defaultdict(Counter)
+    resolutions = Counter()
+    unknown = Counter()
+    decisions_by_pair = {
+        (True, True): "both",
+        (True, False): "keep",
+        (False, True): "drop",
+        (False, False): "neither",
+    }
+
+    def evaluated():
+        for data in sessions:
+            counts["nodes"] += data["nodes"]
+            for obs in data["inventories"]:
+                counts["node" if obs.get("node") else "session"] += 1
+                state = WorldSnapshot.from_obs({"possessions": obs["pack"]})
+                counts["detailed"] += state.stacks_detailed
+                skills = (obs.get("stats") or {}).get("skills") or {}
+                rows = InventoryModel.view(state, catalog=catalog, skills=skills)
+                drop, keep = legacy_roles(obs, legacy)
+                overlap = drop & keep
+                counts["legacy_conflicting"] += bool(overlap)
+                decisions = defaultdict(set)
+                for row in rows:
+                    fid = row.form_id
+                    old = decisions_by_pair[fid in keep, fid in drop]
+                    by_legacy[old][row.role.partition("(")[0]] += 1
+                    if row.record is None:
+                        unknown[fid[:2]] += 1
+                    disposal = row.to_sell or row.to_drop
+                    protected = row.stack.worn or row.record is None or row.record.quest_item
+                    counts["unsafe"] += disposal and protected
+                    counts["projection_errors"] += (
+                        row.to_sell != (row.role == "sell")
+                        or row.to_drop != (row.role == "drop")
+                        or (disposal and (row.to_store or row.to_repair or row.to_recharge))
+                    )
+                    if fid in overlap:
+                        decisions[fid].add(row.role if disposal else "keep")
+                # The old selectors voted once per form. Preserve that denominator even
+                # when two instances of the same form now have different destinations.
+                for fid in overlap:
+                    resolutions["+".join(sorted(decisions[fid])) or "unobserved"] += 1
+                yield state, rows
+
+    result = _inventory_score(evaluated())
+    result["passed"] &= not (counts["projection_errors"] or counts["unsafe"])
+    return dict(
+        result,
+        model="inventory-model",
+        saved_nodes=counts["nodes"],
+        missing_node_observations=counts["nodes"] - counts["node"],
+        node_observations=counts["node"],
+        session_observations=counts["session"],
+        detailed_observations=counts["detailed"],
+        aggregate_observations=result["observations"] - counts["detailed"],
+        unknown_stacks=sum(unknown.values()),
+        unknown_by_form_prefix=dict(sorted(unknown.items())),
+        protected_disposals=counts["unsafe"],
+        projection_errors=counts["projection_errors"],
+        legacy_keep_drop_conflicts=sum(resolutions.values()),
+        legacy_conflicting_observations=counts["legacy_conflicting"],
+        legacy_conflict_resolutions=dict(sorted(resolutions.items())),
+        roles_by_legacy_decision=dict(by_legacy),
+        method=(
+            "Compare market.kept and shed.spare per form per pack. Conflict resolutions count each "
+            "overlap once, combining distinct stack destinations. The role table counts individual "
+            "stacks. Neither means neither legacy selector nominated the form. Aggregate observations "
+            "use the recorded item rows without inventing per-instance extras. Missing skills use "
+            "neutral ranks and cannot nominate trainers. Unknown forms are protected. This checks "
+            "consistency of recommendations, not gameplay outcomes."
+        ),
+    )
+
+
 def _version(esm, candidate):
     """Invalidate cached scores if a selector, the forecast, or the master changes."""
     import hashlib
@@ -365,13 +457,17 @@ def _version(esm, candidate):
     if candidate == "fight-model":
         for file in sorted((play / "combat").glob("*.py")):
             sha.update(file.read_bytes().replace(b"\r\n", b"\n"))
+    if candidate == "inventory-model":
+        for folder in ("ui", "state"):
+            for file in sorted((play / folder).glob("*.py")):
+                sha.update(file.read_bytes().replace(b"\r\n", b"\n"))
     if esm.is_file():
         stat = esm.stat()
         sha.update(str((esm.name, stat.st_size, stat.st_mtime_ns)).encode())
     return sha.hexdigest()
 
 
-def baseline(root: Path, esm: Path, suite="all", recent=None, candidate="legacy"):
+def baseline(root: Path, esm: Path, suite="all", recent=None, candidate="legacy", through_session=None):
     """Return a reproducible scorecard. A failing legacy score is a measurement, not a CLI error."""
     import hashlib
 
@@ -381,7 +477,14 @@ def baseline(root: Path, esm: Path, suite="all", recent=None, candidate="legacy"
         raise ValueError("--recent must be positive")
     if candidate == "fight-model" and suite == "inventory":
         raise ValueError("fight-model needs --suite combat or all")
-    entries = list(corpus.sources(root, recent))
+    if candidate == "inventory-model" and suite == "combat":
+        raise ValueError("inventory-model needs --suite inventory or all")
+    entries = list(corpus.sources(root, None if through_session else recent))
+    if through_session:
+        start = next((i for i, entry in enumerate(entries) if entry[1] == through_session), None)
+        if start is None:
+            raise ValueError("No recorded session matches --through-session")
+        entries = entries[start:][:recent]
     if not entries:
         raise ValueError("no completed sessions with recorded turns")
     digest = hashlib.sha256()
@@ -406,13 +509,15 @@ def baseline(root: Path, esm: Path, suite="all", recent=None, candidate="legacy"
         scorer_sha256=version,
         sessions=len(entries),
         recent=recent,
+        through_session=through_session,
         newest=entries[0][1],
         oldest=entries[-1][1],
     )
     selected = ("combat", "inventory") if suite == "all" else (suite,)
     missing = []
     for name in selected:
-        path = cache / f"{candidate}-{name}-{recent or 'all'}.json"
+        suffix = f"-{identity[:12]}" if through_session else ""
+        path = cache / f"{candidate}-{name}-{recent or 'all'}{suffix}.json"
         if path.is_file():
             try:
                 result = json.loads(path.read_bytes())
@@ -439,6 +544,12 @@ def baseline(root: Path, esm: Path, suite="all", recent=None, candidate="legacy"
             report[name] = qualify(root, sessions())
         elif name == "combat":
             report[name] = legacy_combat(a for data in sessions() for a in data["attacks"])
+        elif candidate == "inventory-model":
+            from vibqa.play.state import ItemCatalog
+
+            report[name] = qualify_inventory(
+                sessions(), ItemCatalog.load(esm), _catalog(esm, root / "_cache")
+            )
         else:
             report[name] = legacy_inventory(sessions(), _catalog(esm, root / "_cache"))
         summary = {"sources_sha256": identity, "scorer_sha256": version, name: report[name]}
@@ -465,7 +576,12 @@ def main(cfg, args):
         ):
             raise ValueError("Choose a new report or JSON file outside the session archive")
         report, cached = baseline(
-            root, cfg.game_dir / "Data" / "Oblivion.esm", args.suite, args.recent, args.candidate
+            root,
+            cfg.game_dir / "Data" / "Oblivion.esm",
+            args.suite,
+            args.recent,
+            args.candidate,
+            getattr(args, "through_session", None),
         )
         if path:
             corpus.atomic(path, (json.dumps(report, indent=2, allow_nan=False) + "\n").encode())
@@ -474,10 +590,17 @@ def main(cfg, args):
         return 1
     if "inventory" in report:
         inv = report["inventory"]
-        print(
-            f"Inventory: {inv['keep_drop_conflicts']} keep/drop conflicts across "
-            f"{inv['conflicting_observations']}/{inv['observations']} complete observations"
-        )
+        if "keep_sell_drop_conflicts" in inv:
+            print(
+                f"Inventory: {inv['observations']} packs, {inv['stacks']} stacks, "
+                f"{inv['keep_sell_drop_conflicts']} keep/sell/drop conflicts, "
+                f"{inv['legacy_keep_drop_conflicts']} legacy keep/drop conflicts, passed={inv['passed']}"
+            )
+        else:
+            print(
+                f"Inventory: {inv['keep_drop_conflicts']} keep/drop conflicts across "
+                f"{inv['conflicting_observations']}/{inv['observations']} complete observations"
+            )
     if "combat" in report:
         combat = report["combat"]
         if "held_out" in combat:
