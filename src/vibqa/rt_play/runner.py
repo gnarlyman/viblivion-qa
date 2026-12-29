@@ -906,8 +906,11 @@ def add_rt_play_parser(sub: Any) -> None:
     stp = rsub.add_parser("stop", help="Request clean shutdown of a running rt-play session")
     stp.add_argument("session_id")
 
-    rev = rsub.add_parser("review", help="Where a session lost its time: repeats, loops, long acts")
-    rev.add_argument("session_id")
+    rev = rsub.add_parser(
+        "review", help="Review a session, sealed chapter or flight log",
+        description="Review turns.jsonl(.xz), sealed chapters or flight_log telemetry and decisions.",
+    )
+    rev.add_argument("session_id", help="Session ID or path to a session or sealed chapter directory")
     rev.add_argument("--limit", type=int, default=25, help="Findings to print (all are in review.json)")
 
 
@@ -949,10 +952,17 @@ def rt_play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
 
     if args.rt_cmd == "review":
         d = sessions_root(cfg) / args.session_id
-        if not journal.kept(d / "turns.jsonl"):
-            print(f"error: No turns for session {args.session_id!r}", file=sys.stderr)
+        import lzma
+
+        from vibqa.play.soak.recording import available
+
+        try:
+            if not available(d):
+                raise ValueError(f"No recorded turns or flight log for {args.session_id!r}")
+            print(review.text(review.write(d), args.limit))
+        except (OSError, ValueError, lzma.LZMAError, EOFError) as exc:
+            print(f"Cannot review session — {exc}", file=sys.stderr)
             return 1
-        print(review.text(review.write(d), args.limit))
         return 0
 
     if args.rt_cmd == "stop":

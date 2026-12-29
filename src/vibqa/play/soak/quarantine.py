@@ -9,7 +9,10 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from queue import Full, Queue
+
+from vibqa.play import journal
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +60,34 @@ class QuarantineLedger:
         self.anomalies = anomalies if anomalies is not None else Queue(maxsize=capacity)
         self.dropped = 0
         self._entries: OrderedDict[tuple[str, str, str], tuple[int, float]] = OrderedDict()
+
+    def snapshot(self, *, wall_time: float | None = None) -> dict:
+        """JSON view for the status publisher. Convert monotonic deadlines to UTC epoch seconds."""
+        now = self.clock()
+        stamp = time.time() if wall_time is None else wall_time
+        return {
+            "at": stamp,
+            "dropped": self.dropped,
+            "cooldowns": [
+                dict(
+                    verb=key[0],
+                    target_id=key[1],
+                    quest_stage_hash=key[2],
+                    failures=count,
+                    expires_at=stamp + (until - now),
+                )
+                for key, (count, until) in self._entries.items()
+                if until > now
+            ],
+        }
+
+    def publish(self, folder: Path) -> None:
+        """Publish from the periodic status path, outside the decision loop."""
+        log = journal.Journal(folder / "quarantine.jsonl")
+        try:
+            log.append(self.snapshot())
+        finally:
+            log.close()
 
     def remaining(self, verb: str, target_id: str, quest_stage_hash: str) -> float:
         entry = self._entries.get((verb, target_id, quest_stage_hash))

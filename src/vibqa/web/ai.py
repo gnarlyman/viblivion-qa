@@ -1166,11 +1166,19 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
     from vibqa.web import ai_map
     from vibqa.web.ai_hall import hall, history
     from vibqa.web.ai_reports import Report
+    from vibqa.web.ai_soak import SoakReport
     from vibqa.web.build_stability import build_report, stability
 
     heroes = Report(root, "hall", lambda *args: history(*args, master=master))
     cfg = getattr(app.state, "cfg", None)
     exits = Report(root, "stability-exits-kept", lambda *args: stability(*args, cfg=cfg))
+
+    engines = SoakReport(root)
+
+    @app.get("/api/ai/soak")
+    def ai_soak(request: Request) -> Response:
+        body = engines.snapshot()
+        return _json(request, body, _etag(body))
 
     @app.get("/api/ai/hall")
     def ai_hall(request: Request) -> Response:

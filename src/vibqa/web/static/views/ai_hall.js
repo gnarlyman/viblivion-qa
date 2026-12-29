@@ -207,7 +207,7 @@ function overview(d) {
 
 export function renderHall(root,params) {
   root.innerHTML = `<div class="ai-all hf"><header>${menuButton()}<h1 class="page-title">Hall of Fame</h1><span class="ai-all-sub"></span>
-    <nav class="ai-pages"><a href="#ai">Live sessions</a><a href="#ai?all=1">All sessions</a><a aria-current="page" href="#ai?hall=1">Hall of Fame</a></nav></header>
+    <nav class="ai-pages"><a href="#ai">Live sessions</a><a href="#ai?all=1">All sessions</a><a aria-current="page" href="#ai?hall=1">Hall of Fame</a><a href="#ai?soak=1">Engine stability</a></nav></header>
     <div class="hf-status" role="status">Reading session history…</div><div class="hf-content"></div></div>`;
   const content = root.querySelector(".hf-content");
   const status = root.querySelector(".hf-status");
