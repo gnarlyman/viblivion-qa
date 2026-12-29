@@ -78,13 +78,22 @@ def test_ttk_boundaries_censoring_and_bucket_order():
     result = score(1.5)
     assert result["passed"] and result["ttk_fraction"] == 0.5
     assert result["win_rates"] == [0, 0.5, 1]
-    assert not score(1.501)["passed"]
+    assert result["ttk_timed_fraction"] == 1 and result["ttk_all_fraction"] == 0.5
+    boundary = score(1.501)
+    assert boundary["passed"] and boundary["ttk_timed_fraction"] == 0.5
+    assert boundary["ttk_all_fraction"] == 0.25
+    assert not score(2.251)["passed"]
     assert not score(1, True)["monotonic"]
     assert not score(float("nan"))["passed"]
     assert not combat_gate(attacks, lambda *_: Prediction(1, 0.5))["passed"]
     assert not combat_gate([], lambda *_: Prediction(1, 0.5))["passed"]
     attacks.append(Attack({"p": 0.9}, "foe", True, None))
-    assert not score(1)["passed"]
+    censored = score(1)
+    assert censored["passed"] and censored["ttk_timed_fraction"] == 1
+    assert censored["ttk_all_fraction"] == 2 / 5
+    assert censored["kills"] == 3 and censored["timed"] == 2
+    assert censored["bucket_counts"] == [1, 2, 2]
+    assert censored["brier_score"] == pytest.approx((0.1**2 + 0.8**2 + 0.8**2 + 0.1**2 + 0.1**2) / 5)
 
 
 def test_recorded_turn_extraction():
@@ -111,7 +120,8 @@ def test_offline_budget_with_repeated_frozen_attack_inputs():
         islice(cycle([*attacks, attacks[0]]), 1814),
         lambda before, ref: Prediction(52, 0.9 if ref == "FF006CB7" else 0.1),
     )
-    assert result["attacks"] == 1814 and result["passed"]
+    assert result["attacks"] == 1814 and result["ttk_timed_fraction"] == 1
+    assert not result["passed"]  # Two populated probability buckets only.
     assert inventory_gate([PACK] * 1814, lambda _: [WORN, SELL])["passed"]
     assert time.perf_counter() - start < 5
 
@@ -163,7 +173,10 @@ def test_causal_replay_and_checkpoint_fork(tmp_path):
     assert base[3][-1] == later[3][-1]
     assert base[3][2].level == 4
     pace = base[3][3]
-    assert pace.last_turn == -1 and pace.dealt.count == 1 and pace.dealt.mean == 7
+    from vibqa.play.combat.model import effective_work
+
+    assert pace.last_turn == -1 and pace.dealt.count == 1
+    assert pace.dealt.mean == pytest.approx(effective_work(base[0][2]) / 10)
     assert pace.rates("unknown", None, 0)[0] == pytest.approx(1.5)
     assert base[4][3].dealt.count == 0
 
@@ -214,6 +227,8 @@ def test_fight_model_cli_chronological_split_and_cache(tmp_path):
     assert report["calibration"]["kills"] == 2
     assert report["held_out"]["misses"] == {"outcome/timeout": 2}
     assert report["attacks"] == 4 and not report["qualified"]
+    assert report["groups"]["cold"]["timed"] == 2
+    assert report["held_out"]["groups"]["cold"]["ttk_timed_fraction"] is None
     assert cli.play_main(cfg, args) == 0
     assert json.loads(out.read_bytes()) == data
 
@@ -225,7 +240,35 @@ def test_qualification_needs_all_three_buckets():
         (Attack({}, "foe", False, None), Prediction(1, 0.1)),
         (Attack({}, "foe", True, 1), Prediction(1, 0.9)),
     ]
-    assert _score(pairs)["passed"]
-    assert not _score(pairs, require_three=True)["passed"]
+    assert not _score(pairs)["passed"]
     pairs.append((Attack({}, "foe", True, 1), Prediction(1, 0.4)))
-    assert _score(pairs, require_three=True)["passed"]
+    assert _score(pairs)["passed"]
+    untimed = _score((Attack(a.before, a.ref, a.killed, None), p) for a, p in pairs)
+    assert untimed["monotonic"] and not untimed["passed"]
+    assert untimed["ttk_timed_fraction"] is None and untimed["ttk_all_fraction"] == 0
+
+
+def test_prior_comparison_uses_the_same_measured_observations():
+    from vibqa.play.combat import CharacterPace, FightModel, FightWorld, Opponent
+    from vibqa.play.soak.benchmarks import _breakdown
+
+    world = FightWorld(3, 180, 180, (Opponent("foe", 80),))
+    prior = FightModel.assess(world, pace=CharacterPace()).foes[0].seconds_to_kill[1]
+    result = _breakdown(
+        [
+            (Attack({}, "foe", True, prior), Prediction(prior, 0.9), {}, world, True),
+            (Attack({}, "foe", True, prior), Prediction(2 * prior, 0.7), {}, world, False),
+            (
+                Attack({}, "foe", False, None),
+                Prediction(float("inf"), 0.1),
+                {"outcome": "lost"},
+                world,
+                False,
+            ),
+        ]
+    )
+    measured = result["groups"]["measured"]
+    assert result["passed"] and result["timed"] == 2
+    assert measured["within_factor"] == 0
+    assert measured["prior_only"]["within_factor"] == measured["prior_only"]["timed"] == 1
+    assert measured["prior_only"]["ttk_all_fraction"] == 0.5
