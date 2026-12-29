@@ -171,7 +171,7 @@ def can_walk_path(obs: dict[str, Any]) -> bool:
 def swims(obs: dict[str, Any]) -> bool:
     """In water, and not standing on its floor. Who stands in the shallows can cast, block and rest: 7 of 8
     recorded spells went off there. With 50 health left rt_shara_56 stood in 80 units of it for two minutes,
-    and four heals were refused because she "swam" (AI-739)."""
+    and four heals were refused because she "swam"."""
     return not can_walk_path(obs)
 
 
