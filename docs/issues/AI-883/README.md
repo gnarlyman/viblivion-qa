@@ -21,3 +21,18 @@ Urzara (Armorer 79), Veyra (100) and Elara (100) all qualify. Their worn gear sa
 ## Fix
 One rule for all characters and drivers: the full condition is 125 % from Armorer 75 on, else 100 %; a piece is worth
 a hammer 10 points below that (as before: 90). Staffs do not wear and are left alone. Paid repairs stay at 100 %.
+
+## Live check (2026-12-28, build 404, Veyra, Armorer 100)
+One `repair` in `batch1_neutral_103` (turn 114, 1,220 frames, no hammer broken, 25 left). Condition of the worn gear in the saves before and after:
+
+| Piece | `batch1_neutral_102_t18304` | `batch1_neutral_103_t00115` |
+| :--- | ---: | ---: |
+| Daedric Cuirass | 91.1 | 125.0 |
+| Daedric Boots | 92.8 | 125.0 |
+| Dwarven Helmet | 100.8 | 125.0 |
+| Ebony Gauntlets | 101.7 | 125.0 |
+| Escutcheon of Chorrol | 102.5 | 125.0 |
+| Daedric Greaves | 103.5 | 125.0 |
+| Daedric Dagger | 107.7 | 125.0 |
+
+The staffs in the list and the spare Daedric Boots at 70 % were left alone. Not seen live yet: Urzara (Armorer 79, a hammer can break) and Elara.
