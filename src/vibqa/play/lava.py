@@ -52,6 +52,7 @@ LOOKS = 5  # ways she tries, each round what stopped her
 CLOSE, STILL, SPARE = 24.0, 6.0, 3
 UP_STEPS = 8
 TRIES = 3  # then somebody has to think
+STEEP, STEEP_MORE = 1.5, 10.0  # she fell when she came down more than so much a unit, and so much besides
 NAME = "in_lava"
 HINT = "You are in lava. It burns only who has the head under. Swim to a shore, and look level."
 SUNK = "it lies in the lava, and nobody gets it out again"
@@ -96,8 +97,13 @@ def observe(session: Any, obs: dict[str, Any]) -> None:
     if obs.get("mode") != 1 or not obs.get("pos") or level(session, obs) is None:
         return
     at = [float(v) for v in obs["pos"][:3]]
+    last, session._lava_last = session.__dict__.get("_lava_last"), at
     if not inside(session, obs):
-        session._dry, session._lava_tries, session._floated = at, 0, None
+        # Not where she was in the middle of a fall: straight above her, and the way back there was over
+        # before it began (AI-894)
+        if not last or last[2] - at[2] <= STEEP * math.dist(last[:2], at[:2]) + STEEP_MORE:
+            session._dry = at
+        session._lava_tries, session._floated = 0, None
     elif not under(session, obs):
         session._floated = at
 

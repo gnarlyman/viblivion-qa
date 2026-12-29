@@ -250,3 +250,16 @@ def test_nobody_jumps_out_of_it():
     swims = solid.Surfaces(low, 0.0, 0.0, 800.0, swim=-lava.AFLOAT)
     stands = solid.Surfaces(low, 0.0, 0.0, 800.0)
     assert swims.way(at, ledge) is None and stands.way([-250.0, -100.0, -400.0], ledge) is None
+
+
+def test_the_last_dry_place_is_none_that_she_fell_through():
+    """Veyra fell from -210 to -617. The last dry place was the one above her in the air, and the way back
+    to it was over before it began (AI-894)."""
+    s = _session([2000, 1500, 300])
+    for at in ([2000, 1500, 300], [2025, 1500, 280], [2030, 1501, 240], [2031, 1501, 160], [2031, 1501, 60]):
+        s.cur["pos"] = [float(v) for v in at]
+        lava.observe(s, s.cur)
+    assert s._dry == [2025.0, 1500.0, 280.0]  # down a slope is no fall
+    s.cur["pos"] = [2040.0, 1501.0, 60.0]
+    lava.observe(s, s.cur)
+    assert s._dry == [2040.0, 1501.0, 60.0]
