@@ -41,18 +41,18 @@ def _found(monkeypatch, grid, still, bare=None, fronts=(DOOR, OUT)):
     return {1: rooms.lay_out(None, 1, [tuple(p) for p in grid.pts], floorroute._whole(grid), list(fronts))}
 
 
-def _exits(nav, world):
-    return [[step["ref"] for step in steps] for _, steps, _ in floorroute.ways_out(nav, world, 1, list(DOOR))]
+def _exit(nav, world):
+    world.atlas.walk_on(nav)
+    return world.way_out("1", list(DOOR))
 
 
 def test_the_ground_joins_the_door_to_the_paths(monkeypatch):
     grid, nav, world, known = _cave()
-    assert _exits(nav, world) == []
     found = _found(monkeypatch, grid, _ground(_box(-60, -900, -20, 100, -10, 300)))  # round the end of a wall
     (start, end, _, way, moves), = found[1].ways
     assert (tuple(start), tuple(end), moves) == (DOOR, (392.0, 8.0, 0.0), False) and way
     assert rooms.add(nav, known, found) == known
-    assert _exits(nav, world) == [["000000A2"]]
+    assert _exit(nav, world) == "000000A2"
 
 
 def test_where_nothing_is_between_the_door_and_the_paths_no_way_is_needed(monkeypatch):
@@ -60,7 +60,7 @@ def test_where_nothing_is_between_the_door_and_the_paths_no_way_is_needed(monkey
     found = _found(monkeypatch, grid, _ground())
     assert found[1].ways == []
     rooms.add(nav, known, found)
-    assert _exits(nav, world) == [["000000A2"]] and len(grid.pts) == 3
+    assert _exit(nav, world) == "000000A2" and len(grid.pts) == 3
 
 
 def test_a_wall_with_a_known_handle_becomes_a_gate_on_the_new_way(monkeypatch):
@@ -71,7 +71,7 @@ def test_a_wall_with_a_known_handle_becomes_a_gate_on_the_new_way(monkeypatch):
     gate, = now.cells[1]
     assert gate.first and gate.at is None and len(gate.points) == 2 and now.works[HANDLE.ref] == (gate,)
     assert grid.gates == (gate,) and known.cells[1] == (ROCK,)  # what others share stays as it was
-    assert _exits(nav, world) == [["000000A2"]]  # the handle is on her side
+    assert _exit(nav, world) == "000000A2"  # the handle is on her side
     hall = _Hall(x=0.0)
     hall.nav, hall.world, hall.levers = nav, world, now
     hall.cur["pos"] = list(DOOR)
@@ -83,7 +83,7 @@ def test_a_wall_with_a_known_handle_becomes_a_gate_on_the_new_way(monkeypatch):
 def test_behind_a_wall_is_another_floor(monkeypatch):
     grid, nav, world, known = _cave()
     assert rooms.add(nav, known, _found(monkeypatch, grid, _ground(WALL))) == known
-    assert _exits(nav, world) == [] and len(grid.pts) == 3
+    assert _exit(nav, world) is None and len(grid.pts) == 3
     near_the_wall = floorroute.part_at(grid, [-100.0, 8.0, 0.0])
     assert near_the_wall == floorroute.part_at(grid, DOOR) < 0 == floorroute.part_at(grid, [60.0, 8.0, 0.0])
 

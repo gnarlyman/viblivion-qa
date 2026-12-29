@@ -22,39 +22,27 @@ the gate at Chorrol has no other way in. `bridge` puts points on them (AI-586).
 """
 from __future__ import annotations
 
-import heapq
 import math
 from collections.abc import Iterable
 from typing import Any, NamedTuple
 
 from vibqa.play import levers
-from vibqa.play.protocol import fmt_id, is_interior, parse_hex_id
+from vibqa.play.protocol import fmt_id, parse_hex_id
 
 PART_XY = 400.0  # a point this close (xy) to a node of a part, at its level, stands on that part
 PART_DZ = 150.0
-DOOR_COST = 400.0  # a door costs as much as this much walking: prefer fewer transitions
-MAX_DOORS = 8
-# Two caves, a tower's keep and all its floors lie between a gate and its Sigil Stone. Where bridges have to
-# be brought first, it is three towers (AI-732).
-MAX_DOORS_PLANE = 26
-PRIVATE_COST = 8000.0  # somebody's rooms, or a locked door: only when the way round is this much longer
-DROP_COST = 20000.0  # nobody has tried this ledge, and there is no way back up: only when no door will do
-HOP_COST = 1500.0  # such a one in a plane has been looked at, but there may be no way back up
 LAND_XY = 1200.0  # open land has its nodes farther apart than a room
 LAND_DZ = 300.0
-FALL_COST, FALL_DZ = 8000.0, 1100.0  # there is no way back up. How deep the game's own ones are
+FALL_DZ = 1100.0  # how deep the game's own ones are
 OTHER_LEVEL = 600.0  # nearer than this, a gap in the path data may be all there is between
 GAP_XY = 900.0  # and she walks over such a gap between two parts of it, when it is no steeper than this
 GAP_SLOPE = 0.7
-GAP_PRICE = 400.0  # nobody has walked it: a way round that is not much longer comes first
 AIR = 800.0  # a door this high above all paths near it opens onto a bridge
 SPAN, LEVEL = 3000.0, 60.0  # how long a bridge gets, and how level it is
 PLANK = 250.0  # units between the points on it
 WING, UNDER = 1300.0, 1200.0  # so far to each side a great gate and its walls shut the way, and so high
 BELOW = 300.0  # it may stand on a bridge: what is so far down leads through under it
-PULL_COST = 1000.0
 NOWHERE = -1e6
-BY_CHANCE = "a place drawn by lot: look again from there"
 _CACHE: dict[tuple[str, int], tuple[Any, Any]] = {}  # (kind, id(obj)) -> (obj, value); NavGrid has slots
 
 
@@ -112,9 +100,13 @@ def gated(nav: Any, gates: Any) -> None:
     _CACHE[("gates", id(nav))] = (nav, tuple(gates))
 
 
+def great_gates(nav: Any) -> tuple[Any, ...]:
+    return _cached("gates", nav) or ()
+
+
 def _pulls(nav: Any, opened: frozenset[str]) -> list[_Pull]:
     shut: dict[Any, list[Any]] = {}
-    for gate in _cached("gates", nav) or ():
+    for gate in great_gates(nav):
         for switch in gate.switches if gate.ref not in opened or gate.locks else ():
             if switch.ref not in opened:
                 shut.setdefault(switch, []).append(gate)
@@ -373,37 +365,6 @@ def bridge(nav: Any, world: Any) -> None:
                 grid._index()
 
 
-def close_gaps(grid: Any, space: int, land: Any, dry: bool = False) -> None:
-    """Link the paths of an open land where one ends and the next goes on, with clear ground between, once.
-
-    `_terraces` counts such parts as one, but no route led from one to the next. In the plane outside
-    Cheydinhal the path from the gate ends 200 units before the one to the cave that leads on. rt_life_16 to
-    rt_life_18 turned round there, looked for a way over the rocks and got wedged (AI-645). `block` takes a
-    link away when she is stopped on it."""
-    if not hasattr(land, "clear") or getattr(grid, "gaps", None) is None or _cached("closed", grid) or (
-            _cached("crossed", grid) is not None):
-        return
-    _CACHE[("closed", id(grid))] = (grid, True)
-    parts, walls, best = _parts(grid), _cached("walls", grid) or (), {}
-    for i in [i for i, near in enumerate(grid.adj) if len(near) == 1]:
-        a = grid.pts[i]
-        for d, j in grid.near(a[0], a[1], GAP_XY):
-            b, pair = grid.pts[j], tuple(sorted((parts[i], parts[j])))
-            if parts[i] == parts[j] or d >= best.get(pair, (math.inf,))[0] or (
-                    abs(b[2] - a[2]) > max(GAP_SLOPE * d, LEVEL)):
-                continue
-            floors = [(p[2], land.height(space, *p[:2])) for p in (a, b)]
-            on_it = all(h is not None and abs(z - h) <= PART_DZ for z, h in floors)
-            if on_it and land.clear(space, a, b, dry) and not any(_through(gate, a, b) for gate in walls):
-                best[pair] = d, i, j
-                break  # the nearest are first
-    for _, i, j in best.values():
-        grid.adj[i].append(j)
-        grid.adj[j].append(i)
-        grid.gaps |= {(i, j), (j, i)}
-        grid.risk[i, j] = grid.risk[j, i] = GAP_PRICE
-
-
 def _spans(grid: Any, world: Any, doors: list[Any]) -> list[tuple[Any, Any]]:
     """Both ends of each bridge."""
     ends = []
@@ -436,25 +397,6 @@ def in_pieces(world: Any, lands: Iterable[int]) -> None:
     """The small lands of which it is known what hangs together there."""
     world.in_pieces = frozenset(lands)
     _CACHE.pop(("doors", id(world)), None)
-
-
-def stand(nav: Any, world: Any, cell: int | None, p: list[float] | tuple[float, ...] | None
-          ) -> tuple[int | None, int | None]:
-    """The space of this point, and the part of it that it stands on: None when no path is near."""
-    space = _space(world, cell)
-    if nav is None or p is None or len(p) < 3:
-        return space, None
-    if space == cell:
-        return space, part_at(nav.for_cell(cell), p)
-    bridge(nav, world)
-    grid = nav.for_world(space)
-    return space, _on_land(grid, p) if grid is not None and grid.pts else None
-
-
-def apart(session: Any, obs: dict[str, Any]) -> bool:
-    """Whether she is where only doors may join two places: under a roof, or in a plane of Oblivion."""
-    cell = parse_hex_id(str(obs.get("cell_id") or obs.get("cell") or ""))
-    return bool(is_interior(obs)) or _space(getattr(session, "world", None), cell) != cell
 
 
 def on_floors(grid: Any, floors: Any) -> None:
@@ -514,158 +456,20 @@ def landing(rec: Any) -> tuple[float, float, float] | None:
     return tuple(rec.pos[:3]) if rec.pos is not None else None
 
 
-def chain(nav: Any, world: Any, cell: int, pos: list[float], goal_cell: int,
-          goal: list[float] | tuple[float, ...] | None, plane: int | None = None,
-          shut: Any = frozenset(), falls: Any = (), opened: frozenset[str] = frozenset(),
-          ) -> list[dict[str, Any]] | None:
-    """The doors to take, in order, from `pos` to stand on the part of `goal`. Both are indoors or in a plane
-    of Oblivion, and `plane` is the one she came by. `shut` are doors not to take, `falls` the
-    switches that drop a floor. Of the great gates those in `opened` stand open, and the switch of another
-    one may be a step of the way.
-
-    Any part of the other cell will do when the goal is the room itself, or hangs in the air above every
-    path. A Sigil Stone does, and rt_shara_08 was sent out of the tower to get to it (AI-562).
-
-    None when there is no pathgrid to judge by, when `pos` already shares a part with `goal`, or when no
-    chain of interior doors joins them. Empty when the way is a drop off a ledge of this very place."""
-    if nav is None or world is None:
-        return None
-    start = stand(nav, world, cell, pos)
-    target = stand(nav, world, goal_cell, goal)
-    if start[1] is None or _at(start, target) or target[0] == goal_cell and nav.for_cell(goal_cell) is None:
-        return None
-    lands = {plane} - {None} | {start[0]} - {cell} | {target[0]} - {goal_cell}
-    found = (path for _, node, _, path in _spread(
-        nav, world, start, pos, lambda rec: None if fmt_id(rec.ref) in shut else _drop(world, rec),
-        lands, falls, opened)
-        if _at(node, target))
-    return next((_steps(world, path) for path in found), None)
-
-
-def no_way(nav: Any, world: Any, cell: int, pos: list[float], goal_cell: int, goal: Any) -> bool:
-    """Whether it means that there is none when `chain` finds no way: both places are on the paths, and she is
-    not there yet."""
-    start, target = stand(nav, world, cell, pos), stand(nav, world, goal_cell, goal)
-    return None not in (start[1], target[1]) and start != target
-
-
-def _at(node: tuple[int, int | None], goal: tuple[int, int | None]) -> bool:
-    return node[0] == goal[0] and goal[1] in (None, node[1])
-
-
-def _steps(world: Any, path: tuple[Any, ...]) -> list[dict[str, Any]]:
-    """As far as anybody can tell: not beyond a door that leads wherever the lot falls."""
-    known = next((i for i, (rec, _) in enumerate(path, 1) if _drawn(world, rec)), len(path))
-    return [_step(world, rec, i == 0, at) for i, (rec, at) in enumerate(path[:known])]
-
-
-def _drop(world: Any, rec: Any) -> float | None:
-    """What a door costs that leads to a balcony, or None when nothing leads down from there."""
-    return world.drop_beyond(rec) if hasattr(world, "drop_beyond") else 0.0
-
-
-def _drawn(world: Any, rec: Any) -> bool:
-    """Whether nobody knows yet where this door leads."""
-    return bool(getattr(rec, "leads", ())) and rec.ref not in getattr(world, "fallen", ())
-
-
-def _before(nav: Any, world: Any, rec: Any, out: bool = False) -> tuple[int | None, int | None]:
-    """The part of its place this door stands on, or with `out` the one that one comes out on. Where that is
-    is known of linked doors only: of the others it is the middle of the door, 290 units above the floor in a
-    citadel."""
-    front = landing(rec) if out else _front(rec)
-    if front is None:
-        return _space(world, rec.cell), None
-    drops = (0.0,) if rec.approach is not None else (0.0, 150.0, 300.0)
-    at = (stand(nav, world, rec.cell, (*front[:2], front[2] - drop)) for drop in drops)
-    return next((node for node in at if node[1] is not None), (_space(world, rec.cell), None))
-
-
-def _on(nav: Any, world: Any, node: tuple[int, int | None], rec: Any) -> tuple[float, float, float] | None:
-    """Where to stand before this door, if that is on this part of its place."""
-    front = _front(rec)
-    return front if node[1] is not None and _before(nav, world, rec) == node else None
-
-
-def _spread(nav: Any, world: Any, start: tuple[int, int | None], pos: Any, dear: Any = None,
-            lands: Any = frozenset(), falls: Any = (), opened: frozenset[str] = frozenset()) -> Any:
-    """The parts that doors lead to from here, the nearest first: cost, part, the place in it, doors taken.
-    `dear` tells what a door costs beyond the walk, or None for one not to take. `lands` are the planes of
-    Oblivion she may cross, `falls` the switches that drop her to the level below, `opened` the great gates
-    that stand open."""
-    doors = _doors_by_cell(world)
-    best: dict[Any, float] = {(start, opened): 0.0}
-    heap: list[Any] = [(0.0, 0, start, tuple(pos[:3]), (), opened)]
-    pulls = _pulls(nav, opened) if lands else ()
-    tie = 0
-
-    def add(cost: float, node: tuple[int, int | None], at: Any, path: tuple[Any, ...],
-            free: frozenset[str]) -> None:
-        nonlocal tie
-        if cost < best.get((node, free), math.inf):
-            best[node, free] = cost
-            tie += 1
-            heapq.heappush(heap, (cost, tie, node, at, path, free))
-
-    while heap:
-        cost, _, node, at, path, free = heapq.heappop(heap)
-        if cost > best.get((node, free), math.inf):
-            continue
-        yield cost, node, at, path
-        if node[0] in lands and (land := nav.for_world(node[0])) is not None:
-            for gate, *ends in _passes(land) if free else ():
-                for i, j in (ends, ends[::-1]) if gate.ref in free else ():
-                    if _terraces(land)[i] == node[1]:
-                        add(cost + math.dist(at, land.pts[i]) + math.dist(land.pts[i], land.pts[j]),
-                            (node[0], _terraces(land)[j]), tuple(land.pts[j]), path, free)
-            for i, j in getattr(land, "drops", {}).items():
-                if _terraces(land)[i] == node[1] != _terraces(land)[j]:
-                    add(cost + math.dist(at, land.pts[i]) + math.dist(land.pts[i], land.pts[j]) + HOP_COST,
-                        (node[0], _terraces(land)[j]), tuple(land.pts[j]), path, free)
-        for pull in pulls:
-            new = _after(pull, free)
-            if new != free and pull.cell == node[0] and (front := _on(nav, world, node, pull)) is not None:
-                add(cost + math.dist(at, front) + PULL_COST, node, front, (*path, (pull, at)), new)
-        grid = nav.for_cell(node[0])
-        for part, (i, price) in _on_foot(grid, node[1]).items():
-            add(cost + math.dist(at, grid.pts[i]) + price, (node[0], part), tuple(grid.pts[i]), path, free)
-        if len(path) >= (MAX_DOORS_PLANE if lands else MAX_DOORS):
-            continue
-        for fall in falls:
-            if fall.cell != node[0] or (front := _on(nav, world, node, fall)) is None or (
-                    below := _below(grid, fall.floor)) is None:
-                continue
-            add(cost + math.dist(at, front) + FALL_COST, (node[0], _parts(grid)[below]),
-                tuple(grid.pts[below]), (*path, (fall, at)), free)
-        for rec in doors.get(node[0], ()):
-            if getattr(rec, "leads", ()) and not world.may_lead(rec):
-                continue
-            if _drawn(world, rec) and any(rec.ref == last.link for last, _ in path):
-                continue  # the lot has fallen: back in through that door is the same cave
-            front, extra = _on(nav, world, node, rec), dear(rec) if dear else 0.0
-            if front is None or extra is None:
-                continue
-            other = world._by_ref[rec.link]
-            out, nxt = landing(other), _before(nav, world, other, out=True)
-            if nxt[1] is None or nxt[0] != other.cell and nxt[0] not in lands:
-                continue  # an exterior or an unmapped cell: not a floor of this building
-            add(cost + math.dist(at, front) + DOOR_COST + extra, nxt, out, (*path, (rec, at)), free)
-
-
-def _on_foot(grid: Any, part: int | None) -> dict[int, tuple[int, float]]:
-    """The other parts of this place one gets to from `part` without a door: where one comes in, and what
-    that costs. Through gates that can be opened from here, and off a ledge (_add_drops)."""
+def _on_foot(grid: Any, part: int | None) -> dict[int, tuple[int, bool]]:
+    """The other parts of this place one gets to from `part` without a door: where one comes in, and whether
+    it is off a ledge (_add_drops). Else it is through gates that can be opened from here."""
     if part is None:
         return {}
     walked = levers.beyond(grid, part, falls=False) if part >= 0 else {}
-    out = {to: (i, PULL_COST) for to, i in walked.items()}
+    out = {to: (i, False) for to, i in walked.items()}
     if getattr(grid, "drops", None):
         parts = _parts(grid)
         for to, i in levers.beyond(grid, part, falls=True).items() if part >= 0 else ():
-            out.setdefault(to, (i, DROP_COST))
+            out.setdefault(to, (i, True))
         for i, j in grid.drops.items():
             if parts[i] == part != parts[j]:
-                out.setdefault(parts[j], (j, DROP_COST))
+                out.setdefault(parts[j], (j, True))
     return out
 
 
@@ -675,150 +479,3 @@ def _below(grid: Any, floor: tuple[float, float, float]) -> int | None:
             for i, q in enumerate(grid.pts) if PART_DZ < floor[2] - q[2] <= FALL_DZ]
     near, i = min(rows, default=(math.inf, None))
     return i if near <= PART_XY + FALL_DZ / 2 else None
-
-
-def ways_out(nav: Any, world: Any, cell: int, pos: list[float], shut: Any = frozenset()
-             ) -> list[tuple[float, list[dict[str, Any]], Any]]:
-    """The ways from here to the open air, the best first: cost, the doors in order, the last of them.
-    `shut` are doors not to take."""
-    grid = nav.for_cell(cell) if nav is not None and world is not None else None
-    part = part_at(grid, pos)
-    if part is None:
-        return []
-
-    def dear(rec: Any) -> float | None:
-        if fmt_id(rec.ref) in shut or (drop := _drop(world, rec)) is None:
-            return None
-        beyond = world._by_ref[rec.link].cell
-        return PRIVATE_COST * (bool(rec.mapped_lock) + (fmt_id(beyond) in world._owners)) + drop
-
-    out: list[tuple[float, list[dict[str, Any]], Any]] = []
-    for cost, node, at, path in _spread(nav, world, (cell, part), pos, dear):
-        if out and cost > out[0][0] + PRIVATE_COST:
-            break
-        for rec in _doors_by_cell(world).get(node[0], ()):
-            if world._cells[world._by_ref[rec.link].cell].world is None:
-                continue
-            front, extra = _on(nav, world, node, rec), dear(rec)
-            if front is not None and rec.ref not in {last.ref for _, _, last in out} and extra is not None:
-                total = cost + math.dist(at, front) + DOOR_COST + extra
-                out.append((total, _steps(world, (*path, (rec, at))), rec))
-        out.sort(key=lambda way: way[0])
-    return out
-
-
-def _step(world: Any, rec: Any, first: bool, at: tuple[float, ...]) -> dict[str, Any]:
-    if isinstance(rec, _Pull):
-        place = f"nowhere: it opens the {rec.opens[0].name}"
-    elif rec.link is None:
-        place = "the level below: it drops the floor she stands on"
-    else:
-        beyond = world._by_ref[rec.link].cell
-        place = BY_CHANCE if _drawn(world, rec) else world._cell_name(beyond) or fmt_id(beyond)
-    step: dict[str, Any] = {"ref": fmt_id(rec.ref), "leads_to": place}
-    front = _front(rec)
-    if first and front is not None:
-        step["dist"] = round(math.dist(at[:2], front[:2]))
-        step["dz"] = round(front[2] - at[2])
-    return step
-
-
-def for_target(session: Any, obs: dict[str, Any], target: dict[str, Any] | None) -> dict[str, Any] | None:
-    """A door chain to the floor of `target` (a live nearby entry) in the player's own building or plane."""
-    nav, world = getattr(session, "nav", None), getattr(session, "world", None)
-    cell = parse_hex_id(str(obs.get("cell_id") or obs.get("cell") or ""))
-    if nav is None or world is None or cell is None or not target or not obs.get("pos"):
-        return None
-    ref = parse_hex_id(str(target.get("ref") or ""))
-    rec = world._by_ref.get(ref) if ref is not None else None
-    here = rec is not None and _space(world, rec.cell) == _space(world, cell)
-    goal = _front(rec) if here else target.get("pos")
-    if not goal:
-        return None
-    steps = chain(nav, world, cell, obs["pos"], cell, goal, shut=levers.doors_off(session),
-                  falls=levers.drops(session).values(), opened=levers.stand_open(session))
-    if not steps:
-        return None
-    session._floor_route = {"steps": steps, "goal": stand(nav, world, cell, goal), "at": 0}
-    return {
-        "via_ref": steps[0]["ref"], "via_leads_to": steps[0]["leads_to"],
-        "door_chain": steps,
-        "hint": "That is on another floor that no walk here reaches. go_to via_ref and activate it, "
-                "then follow door_chain door by door: each door's far side is the floor of the next.",
-    }
-
-
-def off_the_paths(session: Any, obs: dict[str, Any], ref: str | None, goal: Any) -> dict[str, Any] | None:
-    """She stands on a floor that no path is on, and `goal` is on another: the way round by the doors, as
-    `for_target` tells it.
-
-    The door from the Catacombs of Sancre Tor opens onto a pool in the Entry Hall. rt_life_13 walked at the
-    paths from there for four minutes, though the Catacombs have a second door to that hall (AI-626)."""
-    nav, world, pos = getattr(session, "nav", None), getattr(session, "world", None), obs.get("pos")
-    if nav is None or not hasattr(world, "_by_ref") or not pos or not is_interior(obs):
-        return None
-    if (part_at(nav.for_cell(parse_hex_id(str(obs.get("cell_id") or ""))), pos) or 0) >= 0:
-        return None
-    return for_target(session, obs, {"ref": ref, "pos": goal})
-
-
-def cut_off(session: Any, obs: dict[str, Any], goal: Any) -> bool:
-    """Whether that is on another level of this place, and no way there is known. rt_life_02 walked at two
-    pads and a Grummite below her for 75 seconds (AI-573)."""
-    nav, world = getattr(session, "nav", None), getattr(session, "world", None)
-    cell = parse_hex_id(str(obs.get("cell_id") or ""))
-    if nav is None or not hasattr(world, "_by_ref") or not obs.get("pos") or not goal:
-        return False
-    if not apart(session, obs):
-        return False
-    shut = levers.doors_off(session)
-    here, there = (stand(nav, world, cell, p) for p in (obs["pos"], goal))
-    if here[1] is None or there[1] is None or here == there:
-        return False
-    opened, made = levers.stand_open(session), levers.split(nav.for_cell(cell))
-    key = here, there, opened, made and made.walls, *sorted(shut)
-    known = session.__dict__.setdefault("_cut_off", {})
-    if key not in known:
-        known[key] = chain(nav, world, cell, obs["pos"], cell, goal, shut=shut,
-                           falls=levers.drops(session).values(), opened=opened) is None
-    return known[key]
-
-
-def worked(session: Any, ref: str | None) -> dict[str, Any] | None:
-    """The switch that is a step of the way, told like a door: of a great gate, or of a floor that falls."""
-    world = getattr(session, "world", None)
-    rec = _by_hand(session, ref)
-    return rec and {
-        "ref": ref, "type": "ACTI", "name": rec.name, "cell": fmt_id(rec.cell), "pos": list(rec.pos),
-        "static": True, **({"cell_name": name} if (name := world._cell_name(rec.cell)) else {})}
-
-
-def _by_hand(session: Any, ref: str | None) -> Any:
-    pulls = _pulls(getattr(session, "nav", None), frozenset())
-    return levers.drops(session).get(ref) or next((p for p in pulls if fmt_id(p.ref) == ref), None)
-
-
-def pending(session: Any, obs: dict[str, Any]) -> list[dict[str, Any]] | None:
-    """The doors of the last door_chain still ahead, from the floor the player stands on now.
-
-    The chain is cleared once the player reaches the goal's floor, or stands on no floor the chain uses."""
-    route = getattr(session, "_floor_route", None)
-    nav, world = getattr(session, "nav", None), getattr(session, "world", None)
-    cell = parse_hex_id(str(obs.get("cell_id") or obs.get("cell") or ""))
-    if not route or nav is None or world is None or cell is None or not obs.get("pos"):
-        return None
-    here = stand(nav, world, cell, obs["pos"])
-    if _at(here, route["goal"]) or is_interior(obs) is False and here[0] == cell:
-        session._floor_route = None
-        return None
-    # Driven back through one of them she takes it again: rt_shara_21 fled down to the Rending Halls, and of
-    # the two doors to the Chaos Stronghold there she took the one to its ground floor (AI-623).
-    for i in (*range(route["at"], len(route["steps"])), *reversed(range(route["at"]))):
-        ref = route["steps"][i]["ref"]
-        rec = world._by_ref.get(parse_hex_id(ref)) or _by_hand(session, ref)
-        if rec is not None and not levers.needless(session, ref) and _on(nav, world, here, rec):
-            route["at"] = i
-            return [{"ref": step["ref"], "leads_to": step["leads_to"]} for step in route["steps"][i:]]
-    if here[1] is not None:
-        session._floor_route = None  # off the chain: a different plan now
-    return None

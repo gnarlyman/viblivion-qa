@@ -184,7 +184,7 @@ def test_disconnected_lower_tower_door_requires_the_portal(monkeypatch):
     s.cur.update(pos=top, nearby=[dict(ref=ref, ft=24, pos=[176, 915, 2466])])
     s.goal = {"finish_targets": ["Sigil Stone"]}
     s.names_index = SimpleNamespace(door_approach={ref: low})
-    monkeypatch.setattr(skills.floorroute, "for_target", lambda *_: {"via_ref": "000C6C2F"})
+    monkeypatch.setattr(skills.ask, "by_doors", lambda *_: {"via_ref": "000C6C2F"})
     for result in (skills.go_to(s, ref), skills.travel(s, low, door=ref)):
         assert result["outcome"] == "wrong_floor" and result["via_ref"] == "000C6C2F"
     assert not s.kinds

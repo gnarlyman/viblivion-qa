@@ -35,7 +35,6 @@ from vibqa.play import (
     dialogue_gates,
     errands,
     field_repair,
-    floorroute,
     free_gear,
     gather,
     guides,
@@ -63,6 +62,7 @@ from vibqa.play import (
 )
 from vibqa.play import protocol as P
 from vibqa.play.drivers import PLAYED_BY_MODEL
+from vibqa.play.nav import ask
 
 ON = os.environ.get("VIBQA_ONWARD", "1") == "1"
 STEPS = 24  # steps for one request
@@ -674,7 +674,7 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
                 plan["unlocked"] = plan["floors"][-1]  # "Door opened with Ulrich Leland's Key." It opens now
                 return {"action": {"type": "wait", "ms": 1500}, "why": "the door opens"}
             return None  # it did not open
-        if not plan["to"] and (doors := floorroute.pending(session, obs)) and doors[0]["ref"] not in (
+        if not plan["to"] and (doors := ask.pending(session, obs)) and doors[0]["ref"] not in (
                 plan["floors"]):
             # Two or three doors can lie between two floors. rt_shara_39 took the first one and then looked in
             # the Rending Halls for a door of the Flesh Spire (AI-653).
@@ -944,9 +944,7 @@ def _way_out(session: Any, obs: dict[str, Any], land: bool = False) -> str | Non
     if land and not P.is_interior(obs):
         out = world.open_land(obs["cell_id"], obs["pos"], vision.no_go(session, obs))
         return out[0] if out else None
-    if ways := vision.ways_out(session, obs):
-        return ways[0][1][0]["ref"]
-    return world.way_out(obs["cell_id"], obs["pos"], vision.no_go(session, obs))
+    return vision.way_out(session, obs)
 
 
 def _exit(door: str) -> dict[str, Any]:

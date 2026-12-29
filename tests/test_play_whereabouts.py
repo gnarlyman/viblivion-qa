@@ -91,10 +91,11 @@ def test_one_of_two_with_the_same_name_is_found_by_the_reference(monkeypatch) ->
 
 
 def test_the_news_says_how_old_it_is_and_puts_people_on_the_ground(monkeypatch) -> None:
-    grid = SimpleNamespace(near=lambda x, y, r: [(90.0, 0), (40.0, 1)], pts=[(0, 0, 900.0), (0, 0, 77.0)])
+    grid = SimpleNamespace(near=lambda x, y, r: [(90.0, 0), (40.0, 1)], pts=[(0, 0, 900.0), (0, 0, 77.0)],
+                           adj=[[], []])
     s = SimpleNamespace(
         world=_atlas(), _stash={"hours": 4.0},
-        nav=SimpleNamespace(for_world=lambda w: grid if w == 60 else None),
+        nav=SimpleNamespace(for_world=lambda w: grid if w == 60 else None, for_cell=lambda _: None),
         cur=dict(cell_id="1", pos=[0, 0, 0], rot=[0, 0, 0], nearby=[], nearby_ok=True, cflags=0),
         name_of=lambda *_: None, survey_query="Odiil")
     monkeypatch.setattr(whereabouts, "read", lambda path: PLACES.get)

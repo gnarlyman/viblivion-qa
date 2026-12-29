@@ -3,9 +3,11 @@
 from types import SimpleNamespace
 
 import pytest
+from test_play_nav_plan import doors
 
 from tests.test_play_solid import _box, _ground
 from vibqa.play import crossings, floorroute, navgrid
+from vibqa.play import world as W
 
 SPACE, FIELD, TOWER = 0x900, 0x901, 0x902
 LEFT, RIGHT = _box(-700, -100, -200, 100, 440, 450), _box(200, -100, 700, 100, 440, 450)
@@ -41,11 +43,12 @@ def _led(grid, start, goal):
     """What the doors in this land have to do with it: None when one part holds both, [] for a way on foot
     down a ledge, False when there is none."""
     nav = SimpleNamespace(for_cell=lambda c: None, for_world={SPACE: grid}.get)
-    world = SimpleNamespace(plane=lambda c: SPACE if c == FIELD else None, _by_ref={})
-    here, there = (floorroute.stand(nav, world, FIELD, p) for p in (start, goal))
+    world = W.World({FIELD: W._Cell("", SPACE, (0, 0))}, {SPACE: "Wastes of Oblivion"}, [])
+    world.in_pieces = frozenset({SPACE})
+    way = doors(nav, world, FIELD, start, FIELD, goal)
+    here, there = (world.atlas.place(FIELD, p) for p in (start, goal))
     if here == there:
         return None
-    way = floorroute.chain(nav, world, FIELD, start, FIELD, goal, SPACE)
     return False if way is None else way
 
 

@@ -42,6 +42,7 @@ from vibqa.play import (
     trip,
 )
 from vibqa.play import protocol as P
+from vibqa.play.nav import Way, ask
 
 STEP_FRAMES = 10
 MAX_FRAMES = 8 * P.SHIM_FPS  # 8 s of game time
@@ -97,8 +98,6 @@ def nav_for(session: Any, obs: dict[str, Any]) -> Any:
                 floorroute.bridge(grid, world)
                 land = grid.for_world(P.parse_hex_id(space))
                 if land is not None:
-                    lava = hasattr(world, "lava") and world.lava(obs["cell_id"]) is not None
-                    floorroute.close_gaps(land, P.parse_hex_id(space), getattr(session, "ground", None), lava)
                     floorroute.let_through(land, levers.stand_open(session))
                 return land
             if space != "0000003C":
@@ -134,10 +133,12 @@ def _descent(
         return []
     if path := grid.descent(start, goal, avoid):
         return path
-    cell = P.parse_hex_id((getattr(session, "cur", None) or {}).get("cell_id"))
-    if not getattr(grid, "drops", None) or floorroute.chain(
-            getattr(session, "nav", None), getattr(session, "world", None), cell, start, cell, goal) != []:
-        return []  # no ledge here, or doors lead there
+    if not getattr(grid, "drops", None):
+        return []
+    obs = {**(getattr(session, "cur", None) or {}), "pos": start}
+    way = ask.way(session, obs, P.parse_hex_id(obs.get("cell_id")), goal)
+    if not isinstance(way, Way) or way.steps:
+        return []  # doors lead there, or nothing does
     return grid.off_ledge(start, goal, avoid)
 
 
@@ -1523,7 +1524,7 @@ def _behind_the_wall(session: Any, obs: dict[str, Any], ref: str, ent: dict[str,
         return None
     sent = session.__dict__.setdefault("_sent_round", {})
     if sent.get(ref, 0) >= SENT_ROUND or not (
-            chain := floorroute.for_target(session, obs, ent)):
+            chain := ask.by_doors(session, obs, ent)):
         return None
     sent[ref] = sent.get(ref, 0) + 1
     return chain
@@ -1865,7 +1866,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 ref=ref, cell=start_cell, pos=obs["pos"], target=ent["pos"], seq=session.seq,
                 **({"who": who} if who else {}),
             )
-            if floorroute.apart(session, last) and (chain := floorroute.for_target(session, last, ent)):
+            if chain := ask.by_doors(session, last, ent):
                 out.update(chain)  # it is on a part of this place that no walk from here reaches (AI-385)
         if who:
             out["hint"] = "Someone stands in the way. Give them a moment: wait 3000 ms, then try again."
@@ -2239,12 +2240,12 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             # rt_shara_39 pushed at a wall for 11 seconds below a door 680 units up (AI-653).
             apart = abs(goal[2] - obs["pos"][2]) > floorroute.LAND_DZ if start_interior else (
                 ent["type"] == "DOOR" or d > floorroute.OTHER_LEVEL)
-            if planned_for is None and apart and floorroute.apart(session, obs) and (
-                    chain := floorroute.for_target(session, obs, ent)):
+            if planned_for is None and apart and ask.apart(session, obs) and (
+                    chain := ask.by_doors(session, obs, ent)):
                 return done("wrong_floor", **chain)
             if planned_for is None or _dist_xy(planned_for, goal) > replan_moved:
                 if not plan(obs, goal):
-                    if start_interior and (chain := floorroute.for_target(session, obs, ent)):
+                    if start_interior and (chain := ask.by_doors(session, obs, ent)):
                         return done("wrong_floor", **chain)
                     return done("no_safe_route", hint=UNSAFE_DESCENT)
             if carried := lifts.ride(session, wps):
@@ -2309,7 +2310,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             if start_interior and out_of_height and dz > 0 and ent["type"] in ("ACTI", "CONT"):
                 return _aim(session, ref, obs, steps, frames, done)  # no way leads higher: it hangs there
             return done("wrong_floor", approach_dz=dz, **(
-                (floorroute.for_target(session, obs, ent) or {}) if start_interior else
+                (ask.by_doors(session, obs, ent) or {}) if start_interior else
                 {"hint": HEIGHT_HINT.format(abs(dz), "above" if dz > 0 else "below")}))
         if not wps:
             rung = _fresh_ladder(rung, obs["pos"], climbed, LADDER_RESET_OPEN)
@@ -3599,7 +3600,7 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
             steep = steep_route(session, obs, aim, avoid)
             if steep == []:
                 target = {"ref": door, "pos": goal}
-                if start_interior and (chain := floorroute.for_target(session, obs, target)):
+                if start_interior and (chain := ask.by_doors(session, obs, target)):
                     return done("wrong_floor", **chain)
                 return done("no_safe_route", hint=UNSAFE_DESCENT)
             if steep is not None:
@@ -3648,7 +3649,7 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
         if not wps:
             rung = _fresh_ladder(rung, p, climbed, LADDER_RESET_OPEN)
         if d <= ARRIVE_DIST and abs(p[2] - goal[2]) > TRAVEL_Z_TOL and not wps:
-            chain = floorroute.for_target(session, obs, {"ref": door, "pos": goal})
+            chain = ask.by_doors(session, obs, {"ref": door, "pos": goal})
             return done("wrong_floor", **(chain or {}))
         aim = edge_aim(list(p), seg_from, wps[0]) if wps and seg_from is not None else goal
         if navguide.crosses_shaft(obs, list(p), aim):

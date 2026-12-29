@@ -743,9 +743,8 @@ def _way_out(session: Any, obs: dict[str, Any]) -> str | None:
         # Going back and forth can evict the entrance from the five most recent cells.
         space = next((world._space(P.parse_hex_id(c)) for c in reversed(history) if world.worldspace(c)),
                      outings._WILDERNESS)
-        routes = world._routes(cell, pos, {space}, nearest_first=True).get(space, ())
-        first = {P.fmt_id(r.first.ref) for r in routes}
-        doors = [d for d in doors if d["ref"] in first]
+        way = world.atlas.reach(cell, pos).out(lambda there: there == space)
+        doors = [d for d in doors if way and d["ref"] == P.fmt_id(way.steps[0][0].ref)]
     for door in doors:
         ref = door["ref"]
         if ref not in live or not door.get("approach"):

@@ -5,7 +5,8 @@ from types import SimpleNamespace
 import pytest
 from test_play_tracker import _session
 
-from vibqa.play import afoot, quest_log, talk, vision
+from vibqa.play import afoot, quest_log, talk
+from vibqa.play.nav import ask
 
 HALL, YARD, CHORROL = "0x0002B53B", "0x000A", "0x000B"
 CASTLE = "The Battle for Castle Kvatch"
@@ -110,7 +111,7 @@ def test_with_no_way_back_to_the_gate_the_stone_comes_before_any_errand(monkeypa
     from vibqa.play import tracker
 
     s = _shara(monkeypatch)
-    monkeypatch.setattr(vision, "cut_off_from_home", lambda session, obs: True)
+    monkeypatch.setattr(ask, "cut_off_from_home", lambda session, obs: True)
     if change == "stalled":
         tracker.memory(s).update(count=5, rest={"quests": 60})
     elif change == "died":

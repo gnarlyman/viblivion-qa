@@ -167,11 +167,12 @@ def _plane(*doors):
 def test_a_bridge_joins_two_tower_doors_high_above_the_land():
     a, b = (500.0, 100.0, 2500.0), (3000.0, 100.0, 2500.0)
     nav, world, grid = _plane((ONE, a), (TWO, b), (THREE, (3500.0, 0.0, 0.0)))
-    here, there, below = (floorroute.stand(nav, world, LAND, p) for p in (a, b, (500.0, 0.0, 0.0)))
+    world.atlas.walk_on(nav)
+    here, there, below = (world.atlas.place(LAND, p) for p in (a, b, (500.0, 0.0, 0.0)))
     assert here == there != below and None not in (*here, *below)
     points = len(grid.pts)
     assert points > 9 + 2500 / floorroute.PLANK
-    floorroute.stand(nav, world, LAND, list(a))
+    world.atlas.place(LAND, list(a))
     assert len(grid.pts) == points  # once
 
 
@@ -183,5 +184,6 @@ def test_a_bridge_joins_two_tower_doors_high_above_the_land():
 ])
 def test_no_bridge_is_made_up(other):
     nav, world, grid = _plane((ONE, (500.0, 100.0, 2500.0)), other)
-    floorroute.stand(nav, world, LAND, [0.0, 0.0, 0.0])
+    world.atlas.walk_on(nav)
+    world.atlas.place(LAND, [0.0, 0.0, 0.0])
     assert len(grid.pts) == 9

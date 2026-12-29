@@ -57,9 +57,10 @@ def quest(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
 
     Urzara had no way back to the gate, and was told to see a smith in Anvil. They looked for a way there for
     300 decisions, with the Sigil Stone at hand (AI-864)."""
-    from vibqa.play import talk, tracker, vision
+    from vibqa.play import talk, tracker
+    from vibqa.play.nav import ask
 
-    if vision.cut_off_from_home(session, obs):
+    if ask.cut_off_from_home(session, obs):
         return STONE
     title = tracker.memory(session).get("afoot")
     if not title or in_city(session, obs) is not False or _beaten(session):

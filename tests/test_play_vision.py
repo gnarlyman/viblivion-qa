@@ -277,39 +277,6 @@ def test_live_door_search_keeps_destination_matches_ahead_of_other_cells(label):
     assert not vision.survey(s, "Other destination")
 
 
-@pytest.mark.parametrize("case", ["detour", "unknown", "other_cell", "same_world", "ordinary"])
-def test_path_search_compares_duplicate_exits_by_their_walks(case):
-    s = _scene()
-    s.cur["nearby"] = [dict(ref="81", ft=24, pos=[0, 300, 450]), dict(ref="82", ft=24, pos=[0, 700, 280])]
-    s.name_of = lambda *_: "Gate"
-    s.names_index = SimpleNamespace(door_approach={"00000081": [0, 250, 300], "00000082": [0, 650, 180]})
-    s.world = SimpleNamespace(
-        door_destination=lambda ref: ref if case in ("same_world", "other_cell") else "000000BB",
-        same_space=lambda *_: case == "same_world",
-        place=lambda _: "Outside",
-        search=lambda *a, **k: [],
-    )
-
-    def route(start, point, **kwargs):
-        if point[1] == 250:
-            return [point] if case == "unknown" else [[1000, 0, 150], point]
-        return [[0, 300, 100], point]
-
-    s.nav = SimpleNamespace(route=route)
-    hits = vision.compact(vision.survey(s, "Gate" if case == "ordinary" else "path to Gate"))
-    assert [h["i"] for h in hits] == [0, 1]
-    if case == "ordinary":
-        assert hits[0]["ref"] == "00000081" and "route_length" not in hits[0]
-    elif case == "other_cell":
-        # Preview the first walk, but never rank different destinations against each other.
-        assert hits[0]["ref"] == "00000081" and hits[0]["route_length"] > 2000
-        assert hits[1]["ref"] == "00000082" and "route_length" not in hits[1]
-    else:
-        assert hits[0]["ref"] == "00000082" and hits[0]["route_length"] < 700
-        assert ("route_length" in hits[1]) == (case != "unknown")
-        assert hits[0]["path"] == [[0, 300, 100]]
-
-
 def test_remote_route_only_approaches_first_door(monkeypatch):
     s = _scene()
     door = dict(

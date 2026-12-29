@@ -152,6 +152,7 @@ from vibqa.play import (
     world_map,
 )
 from vibqa.play import protocol as P
+from vibqa.play import solid as solid_map
 from vibqa.play import v3 as V3
 from vibqa.play.drivers import (
     CHAT_DRIVERS,
@@ -163,7 +164,7 @@ from vibqa.play.drivers import (
 )
 from vibqa.play.esm_names import NameIndex, load_index
 from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, judge_ready, load_goal
-from vibqa.play.nav import outside, rooms
+from vibqa.play.nav import ask, outside, rooms, walks
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
 from vibqa.play.symbols import SymbolCheckError, SymbolManifest, check_symbols
 from vibqa.play.viewer import bmp_to_png, bmp_to_webp, on_disk, render_timeline
@@ -710,7 +711,6 @@ class PlaySession:
         self.survey: list[dict[str, Any]] = []
         self.survey_query: str | None = None
         self.survey_cell: str | None = None
-        self.crossing: dict | None = None
         self.trail = breadcrumbs.Trail(options.breadcrumbs) if options.breadcrumbs else None
         self.breadcrumb: dict[str, Any] | None = None
         self.guidance: dict[str, Any] | None = None
@@ -1128,7 +1128,7 @@ class PlaySession:
                          "dist": round(a["dist"]), "hp": a.get("hp")} for a in behind]
             if visible["mode"] == "game" and (lost := self.progress.encounter.missing(obs)):
                 visible["recent_encounter"] = lost
-            if visible["mode"] == "game" and (doors := floorroute.pending(self, obs)):
+            if visible["mode"] == "game" and (doors := ask.pending(self, obs)):
                 visible["floor_route"] = {
                     "doors": doors,
                     "note": "Doors still to take, in order, to reach the last wrong_floor target's floor.",
@@ -1674,6 +1674,10 @@ class PlaySession:
                         ledges.add(self.nav, ledges.load(self.nav, esm, self.cache))
                         outside.add(self.nav, self.world, outside.load(
                             self.nav, self.world, esm, self.cache))
+                        self.world.atlas.walk_on(self.nav)
+                        self.world.atlas.walk_on(self.nav, walks.load(
+                            self.world.atlas.open_lands, esm, self.cache,
+                            navgrid.NAV_VERSION, crossings.VERSION, outside.VERSION, solid_map.VERSION))
                         self.world.hanging(self.nav, self.ground)
                         self.free_gear = free_gear.load(esm)
                         self.bonus_gear = bonuses.load(esm)
@@ -2336,7 +2340,6 @@ class PlaySession:
                             self.came_by = self.world.entered_by(
                                 before["cell_id"], after["cell_id"], after["pos"]) if (
                                     hasattr(self.world, "entered_by") and after.get("pos")) else None
-                            self.crossing = None
                             self._arrival = True
                             self.navigation = passage.Navigation()
                             self.blocked_gates.clear()
@@ -3498,7 +3501,7 @@ class PlaySession:
             return
         at = {r["ref"]: r["pos"] for r in P.nearby_raw(self.cur)}
         for row in far:
-            if floorroute.cut_off(self, self.cur, at.get(row.get("ref"))):
+            if ask.cut_off(self, self.cur, at.get(row.get("ref"))):
                 row["no_way"] = True
 
     def _road_sign_target(self, action: dict[str, Any]) -> dict | None:

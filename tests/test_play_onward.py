@@ -246,7 +246,7 @@ def test_door_after_door_to_a_floor_three_doors_away(monkeypatch):
     """rt_shara_39 took the first door and looked behind it for the last one (AI-653)."""
     goal, first, second = "00051A79", "00051A8D", "00051DFA"
     ahead = [{"ref": second, "leads_to": "The Flesh Spire"}]
-    monkeypatch.setattr(onward.floorroute, "pending", lambda s, obs: list(ahead) or None)
+    monkeypatch.setattr(onward.ask, "pending", lambda s, obs: list(ahead) or None)
     s = player(obs=world(HALL, nearby=[{"ref": f"0x{goal}", "ft": 24, "pos": [90, 0, 700]}]))
     want = {"type": "go_to", "ref": goal}
     onward.asked(s, want, s.cur)

@@ -268,9 +268,7 @@ For an unlisted quest, guide_match=false gives journal evidence. Treat possible_
 and possible_entries as hypothetical, even in first person. Verify every step. When a living
 search misses, previous_meeting records where and when you spoke. A daily schedule may
 cover only part of the day. Check the actual room before ruling it out.
-possible_crossing is a door on this floor with a mapped landing near the target
-on another floor in this same interior. floor_change_dz is the mapped rise (+)
-or descent (-) through that door. Verify access and resurvey after crossing.
+floor_change_dz is the mapped rise (+) or descent (-) through that door.
 same_reply_then_closed and same_reply_count track identical answers across conversations.
 disposition_since_reply shows an increase after a topic's last reply. Try the relevant
 topic again before spending more. same_reply_after_gain means you already tried that

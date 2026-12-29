@@ -1,0 +1,70 @@
+"""How far one walks in the open air: along the paths, measured once."""
+
+import math
+
+import pytest
+
+from vibqa.play import navgrid
+from vibqa.play.nav import walks
+
+LAKE = [(0.0, 0.0, 0.0), (0.0, 4000.0, 0.0), (4000.0, 4000.0, 0.0), (4000.0, 0.0, 0.0), (20000.0, 0.0, 0.0),
+        (21000.0, 0.0, 0.0)]
+DOORS = {1: (0.0, 0.0, 0.0), 2: (4000.0, 0.0, 0.0), 3: (21000.0, 0.0, 0.0), 4: (0.0, -9000.0, 0.0)}
+
+
+def _land(table=None, stops=None):
+    """A path round three sides of a lake, one that nothing joins to it, and a door far off every path."""
+    grid = navgrid.NavGrid(list(LAKE), [[1], [0, 2], [1, 3], [2], [5], [4]])
+    return walks.Walks(grid, DOORS, table, stops)
+
+
+def test_the_way_round_the_lake_counts_and_not_the_way_across():
+    land = _land()
+    assert land.between(DOORS[1], DOORS[2]) == land.from_door(1)[land.index[2]] == 12000
+    assert land.between((0.0, 100.0, 0.0), DOORS[2]) == 12100  # she stands beside the path
+    assert land.between(DOORS[2], DOORS[3]) == 17000 * walks.OFF  # no path leads there
+    assert land.between(DOORS[1], DOORS[4]) == 9000 * walks.OFF
+    assert land.between((0.0, 10.0, 0.0), (0.0, 30.0, 0.0)) == 20
+
+
+def test_without_paths_the_straight_line_will_do():
+    land = walks.Walks(None, DOORS)
+    assert land.between(DOORS[1], DOORS[2]) == 4000 == land.from_door(1)[land.index[2]]
+
+
+def test_from_the_map_she_starts_at_the_nearest_stop():
+    land = _land(stops={9: (4000.0, 100.0, 0.0)})
+    assert land.from_map[land.index[2]] == 100 and land.from_map_to(DOORS[1]) == 12100
+    assert _land().from_map_to(DOORS[1]) == math.inf
+
+
+def test_the_walks_are_measured_once_and_say_the_same(tmp_path, monkeypatch):
+    master = tmp_path / "game.esm"
+    master.write_bytes(b"x")
+    monkeypatch.setattr(walks, "ProcessPoolExecutor", _Here)
+    first = walks.load(lambda: {7: _land()}, master, tmp_path / "cache", 1)
+    again = walks.load(lambda: pytest.fail("measured twice"), master, tmp_path / "cache", 1)
+    known, fresh = _land(table=again[7]), _land()
+    assert known.known and (first[7][1] == again[7][1]).all()
+    monkeypatch.setattr(walks, "AROUND", 5000.0)  # beyond that the table tells
+    for a in (*DOORS.values(), (0.0, 3000.0, 0.0)):
+        for b in (*DOORS.values(), (3000.0, 4000.0, 0.0)):
+            assert known.between(a, b) == pytest.approx(fresh.between(a, b))
+    other = walks.Walks(known.grid, {**DOORS, 5: (0.0, 0.0, 0.0)}, again[7])
+    assert not other.known  # the table is of other doors
+
+
+class _Here:
+    """The workers of the search, in this very process."""
+
+    def __init__(self, _workers, initializer, initargs):
+        initializer(*initargs)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def map(self, work, jobs, chunksize):
+        return map(work, jobs)

@@ -1,0 +1,106 @@
+"""One search tells the way through doors, switches and ledges, from anywhere to anywhere."""
+
+from types import SimpleNamespace
+
+from vibqa.play import navgrid, vision
+from vibqa.play import world as W
+from vibqa.play.nav import NoWay, Way, ask
+from vibqa.play.nav.plan import Can
+
+
+def doors(nav, world, cell, pos, goal_cell, goal, can=None):
+    """The steps of the way, in the words of a result. None: no way leads there."""
+    world.atlas.walk_on(nav)
+    way = world.atlas.plan((cell, pos), (goal_cell, goal), can)
+    return ask.steps(SimpleNamespace(world=world), way, pos) if isinstance(way, Way) else None
+
+
+def _record(ref, cell, at, link, name="Gate"):
+    return W._Record(ref, cell, "DOOR", name, at, link, (*at, 0.0))
+
+
+def test_of_doors_to_one_place_the_nearest_on_foot_comes_first():
+    """Both are in sight, and a wall is before the nearer one."""
+    near, far = (300.0, 0.0, 0.0), (0.0, 700.0, 0.0)
+    world = W.World({1: W._Cell("Hall", None, None), 2: W._Cell("Yard", None, None)}, {}, [
+        _record(0x81, 1, near, 0x91), _record(0x91, 2, near, 0x81),
+        _record(0x82, 1, far, 0x92), _record(0x92, 2, far, 0x82)])
+    grid = navgrid.NavGrid([(0.0, 0.0, 0.0), far, (400.0, 700.0, 0.0), (400.0, 0.0, 0.0), near],
+                           [[1], [0, 2], [1, 3], [2, 4], [3]])
+    s = SimpleNamespace(
+        world=world, nav=SimpleNamespace(for_cell={1: grid}.get, for_world=lambda _: None), new_game=True,
+        stuck_targets={}, name_of=lambda *_: "Gate", cur={
+            "cell_id": "00000001", "pos": [0.0, 0.0, 0.0], "yaw": 0.0, "cflags": 1, "mode": 1,
+            "nearby": [dict(ref=ref, ft=24, pos=list(at)) for ref, at in (("81", near), ("82", far))]})
+    hits = vision.survey(s, "path to Gate")
+    assert [(h["ref"], h["route_length"]) for h in hits[:2]] == [("00000082", 700), ("00000081", 1900)]
+
+
+CITY, SHOP, CAVE = 1, 2, 3
+
+
+def _town(**more):
+    """A shop and a cave with two doors each, 9,000 apart, on a land with one long path."""
+    ends = [(0.0, 0.0, 0.0), (9000.0, 0.0, 0.0)]
+    rows = [row for n, (room, x) in enumerate(((SHOP, 100.0), (CAVE, 300.0))) for k, (at, inner) in enumerate(
+        zip(ends, ((0.0, 0.0, 0.0), (200.0, 0.0, 0.0)), strict=True)) for row in (
+            _record(16 * (n + 1) + 2 * k, CITY, (at[0] + x, 0.0, 0.0), 16 * (n + 1) + 2 * k + 1),
+            _record(16 * (n + 1) + 2 * k + 1, room, inner, 16 * (n + 1) + 2 * k))]
+    cells = {CITY: W._Cell("", 0x3C, (0, 0)), SHOP: W._Cell("Shop", None, None),
+             CAVE: W._Cell("Cave", None, None)}
+    points = [(500.0 * n, 0.0, 0.0) for n in range(20)]
+    land = navgrid.NavGrid(points, [[m for m in (n - 1, n + 1) if 0 <= m < 20] for n in range(20)])
+    world = W.World(cells, {0x3C: "Tamriel"}, rows, **more)
+    return SimpleNamespace(for_cell=lambda _: None, for_world={0x3C: land}.get), world
+
+
+GOAL = (CITY, (9500.0, 0.0, 0.0))
+
+
+def _refs(way):
+    return [rec.ref for rec, _ in way.steps]
+
+
+def test_a_room_with_two_doors_is_a_way_through_only_when_that_is_much_shorter():
+    nav, world = _town()
+    world.atlas.walk_on(nav)
+    way = world.atlas.plan((CITY, (0.0, 0.0, 0.0)), GOAL)
+    assert _refs(way) == [0x10, 0x13] and way.walk == 900 and way.first == 100
+    nav, world = _town(owners={f"{SHOP:08X}": [7, 0]})  # somebody lives there
+    world.atlas.walk_on(nav)
+    assert _refs(world.atlas.plan((CITY, (0.0, 0.0, 0.0)), GOAL)) == [0x20, 0x23]
+    near = world.atlas.plan((CITY, (0.0, 0.0, 0.0)), (CITY, (3000.0, 0.0, 0.0)))
+    assert near.steps == () and near.walk == 3000
+
+
+def test_a_door_she_must_not_take_is_no_way_and_a_locked_one_the_last_choice():
+    nav, world = _town()
+    world.atlas.walk_on(nav)
+    here = CITY, (0.0, 0.0, 0.0)
+    assert _refs(world.atlas.plan(here, GOAL, Can(shut=frozenset({0x10})))) == [0x20, 0x23]
+    shut = Can(shut=frozenset({0x10, 0x20}))
+    assert world.atlas.plan(here, GOAL, shut).steps == ()
+    assert _refs(world.atlas.plan(here, (SHOP, None), shut)) == [0x12]
+    every = Can(shut=frozenset({0x10, 0x12}))
+    assert world.atlas.plan(here, (SHOP, None), every) == NoWay("cut_off", 0, None)
+    lock = world._by_ref[0x10]._replace(mapped_lock=True)
+    rest = [rec for rec in world._by_ref.values() if rec.ref != 0x10]
+    world = W.World(world._cells, world._worlds, [lock, *rest])
+    world.atlas.walk_on(nav)
+    assert _refs(world.atlas.plan(here, GOAL)) == [0x20, 0x23]
+    door = SimpleNamespace(ref="0x00000010", is_door=True, locked=False)
+    seen = SimpleNamespace(locks=[door])  # the game says that it stands open
+    assert _refs(world.atlas.plan(here, GOAL, snapshot=seen)) == [0x10, 0x13]
+    door.locked = None  # that nobody knows
+    assert _refs(world.atlas.plan(here, GOAL, snapshot=seen)) == [0x20, 0x23]
+
+
+def test_no_way_names_the_door_that_leads_nearest():
+    """Two floors of a tower that nothing joins, and a cellar with a door to the lower one."""
+    tower = navgrid.NavGrid([(0.0, 0.0, 0.0), (500.0, 0.0, 0.0), (0.0, 0.0, 1000.0)], [[1], [0], []])
+    cellar = navgrid.NavGrid([(0.0, 0.0, 0.0), (500.0, 0.0, 0.0)], [[1], [0]])
+    world = W.World({1: W._Cell("Tower", None, None), 2: W._Cell("Cellar", None, None)}, {}, [
+        _record(10, 1, (500.0, 0.0, 0.0), 11), _record(11, 2, (500.0, 0.0, 0.0), 10)])
+    world.atlas.walk_on(SimpleNamespace(for_cell={1: tower, 2: cellar}.get, for_world=lambda _: None))
+    way = world.atlas.plan((2, (0.0, 0.0, 0.0)), (1, (0.0, 0.0, 1000.0)))
+    assert way == NoWay("cut_off", 1000, "0000000B")

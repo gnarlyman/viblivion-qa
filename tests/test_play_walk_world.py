@@ -397,8 +397,8 @@ def test_to_somebody_on_another_terrace_the_door_chain_is_looked_up_first(monkey
     npc = next(n for n, t in P.FORM_TYPES.items() if t == "NPC_")
     world = World(refs=[_row(CHEST, (0, far), npc)], interior=False,
                   grid=network(_line((0, 0), (0, far), 6)))
-    monkeypatch.setattr(skills.floorroute, "apart", lambda s, o: True)
-    monkeypatch.setattr(skills.floorroute, "for_target", lambda s, o, t: {"via_ref": "0003AB06"})
+    monkeypatch.setattr(skills.ask, "apart", lambda s, o: True)
+    monkeypatch.setattr(skills.ask, "by_doors", lambda s, o, t: {"via_ref": "0003AB06"})
     out = skills.go_to(world, CHEST)
     assert out["outcome"] == ends, out
     assert ends == "arrived" or out["via_ref"] == "0003AB06" and world.pos == at(0, 0)
@@ -410,7 +410,7 @@ def test_under_a_roof_a_door_high_above_is_not_walked_at(monkeypatch, up):
     door = _row(CHEST, (0, 900))
     door["pos"][2] += up
     world = World(refs=[door], grid=network(_line((0, 0), (0, 900), 6)))
-    monkeypatch.setattr(skills.floorroute, "for_target", lambda s, o, t: {"via_ref": "0003AB06"})
+    monkeypatch.setattr(skills.ask, "by_doors", lambda s, o, t: {"via_ref": "0003AB06"})
     out = skills.go_to(world, CHEST)
     refused = out["outcome"] == "wrong_floor" and world.pos == at(0, 0)
     assert refused == (up > skills.floorroute.LAND_DZ), out

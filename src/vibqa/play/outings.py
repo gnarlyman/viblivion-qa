@@ -22,13 +22,10 @@ def _recent_cells(session) -> set[int]:
 
 
 def _wilderness_landings(world, cell, pos, blocked):
-    if world._space(cell) == _WILDERNESS:
-        return [(pos, 0.0)]
-    return [
-        (arrival.landing.approach or arrival.landing.pos, arrival.walk)
-        for arrival in world._routes(cell, pos, {_WILDERNESS}).get(_WILDERNESS, ())
-        if arrival.first.ref not in blocked and arrival.landing.pos is not None
-    ]
+    """Where one comes out into the open land from here, and after how long a walk."""
+    can = world.atlas.can
+    reach = world.atlas.reach(cell, pos, can._replace(shut=can.shut | blocked))
+    return [(stand.at, stand.walk) for stand in reach.stands(_WILDERNESS, [_TRAVEL_LIMIT])]
 
 
 def _landmark(world, door, room, name) -> bool:
@@ -69,6 +66,7 @@ def query(session: Any) -> dict:
     if not landings:
         return {}
 
+    land = world.atlas.walks(_WILDERNESS)
     visited = _recent_cells(session) | {cell}
     best = {}
     for destination, door in world._edges.get(_WILDERNESS, ()):
@@ -79,7 +77,9 @@ def query(session: Any) -> dict:
         if door.pos is None or landing.pos is None:
             continue
         point = door.approach or door.pos
-        distance = min(walk + math.dist(start[:3], point[:3]) for start, walk in landings)
+        near = [(start, walk) for start, walk in landings
+                if walk + math.dist(start[:3], point[:3]) <= _TRAVEL_LIMIT]
+        distance = min((walk + land.between(start, point) for start, walk in near), default=math.inf)
         if not math.isfinite(distance) or distance > _TRAVEL_LIMIT:
             continue
 
@@ -114,6 +114,6 @@ def query(session: Any) -> dict:
         "outings": [row for _, row in sorted(best.values())[:3]],
         "distance_units": "game units",
         "near_entry_radius": _ENTRY_RADIUS,
-        "source": "Mapped doors and placements. Distances sum straight-line legs. "
+        "source": "Mapped doors and placements. Distances follow the mapped paths. "
                   "Verify live access, threats and salvage at the site.",
     }

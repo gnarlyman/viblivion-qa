@@ -437,12 +437,12 @@ def test_someone_with_goods_who_offers_none_says_when_to_come_back(monkeypatch):
 def test_a_search_that_finds_nothing_is_tried_in_plainer_words(monkeypatch, query, tried):
     from vibqa.play import vision
 
-    asked = []
+    asked, nobody = [], SimpleNamespace(cur={})
     monkeypatch.setattr(vision, "_by_word", lambda session, q: [])
     monkeypatch.setattr(vision, "_survey", lambda session, q, near="": asked.append(q) or [])
-    assert vision.survey(None, query) == [] and asked == tried
+    assert vision.survey(nobody, query) == [] and asked == tried
     monkeypatch.setattr(vision, "_survey", lambda s, q, near="": [{"name": q}] if q == tried[-1] else [])
-    assert vision.survey(None, query) == [{"name": tried[-1], "i": 0}]
+    assert vision.survey(nobody, query) == [{"name": tried[-1], "i": 0}]
 
 
 def test_the_last_resort_is_what_is_here_and_has_one_of_the_words(monkeypatch):
