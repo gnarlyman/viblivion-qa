@@ -41,6 +41,8 @@ RULES = 2  # raised when `ask` learns to ask more: whoever was asked by older ru
 _SERVICE = re.compile(
     r"^(goodbye|persuasion|training|barter|repair|spells|buy spells|recharge|directions|services"
     r"|serve sentence|pay fine|go to jail|resist arrest|bed|drink|buy a horse|buy a house in town)$", re.I)
+# What people say who tell nothing until she sits: "Please, have a seat", "Sit down. Don't say anything."
+_SEAT = re.compile(r"\b(?:(?:have|take) a seat|(?:please,?|do|just) sit|sit down)\b", re.IGNORECASE)
 _RUMORS = {"rumors", "latest rumors"}
 # Kvatch comes last, and these lead there. Tutorial tips are not a job.
 NOT_YET = {"tutorial", "deliver the amulet", "find the heir", "breaking the siege of kvatch",
@@ -481,6 +483,16 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             return end("left", speaker={"ref": ref, "name": name}, asked=[],
                        hint=f"They went through {door or 'a door'} before you could speak.")
         session._asking = ref if choice else None
+        if opened and not choice and session.cur.get("mode") == 1 and _SEAT.search(" ".join(lines)) and (
+                not skills.seated(session.cur)):
+            # Haskill, Baurus and the sponsor say nothing else to whoever stands. batch1_neutral_118 asked
+            # Haskill twice, and left him (AI-910).
+            from vibqa.play import seats
+
+            sat = seats.sit(session, ref)
+            if sat["outcome"] != "no_free_seat":
+                return {**sat, "steps": run.steps + sat["steps"], "frames": run.frames + sat["frames"],
+                        "speaker": sat.get("speaker") or {"ref": ref, "name": name}, "offered_seat": lines}
         return end("choice" if choice else "greeting_only" if session.cur.get("mode") == 1 else "no_topics",
                    speaker={"ref": ref, "name": name}, asked=[], greeting=lines,
                    **({"choose": choice} if choice else {}),

@@ -1064,6 +1064,18 @@ def test_the_map_took_her_there(flying):
     assert [x.state for x in steps] == ["done", "open"] and not steps[1].tries and not p._wish
 
 
+@pytest.mark.parametrize("place, state", [("A Strange Door", "done"), ("Pell's Gate", "open")])
+def test_the_place_she_named_is_reached_with_the_map(flying, place, state):
+    """"Travel Strange Door" stayed open at A Strange Door, and led her out of it again (AI-910)."""
+    _, p = flying(_Mind("plan_1"))
+    steps = [_travel("Strange Door"), _travel("Haskill")]
+    p.plan = pilot.Plan("Go.", steps, journal=p._journal())
+    p._doing = "travel Strange Door", "travel", steps[0]
+    p._hear({"last": {"action": "travel", "result": {"outcome": "travelled", "place": place}}})
+    p._judge()
+    assert [x.state for x in steps] == [state, "open"] and not p._wish
+
+
 def test_a_hall_under_another_name_is_where_she_is(flying):
     s, p = flying(_Mind("plan_1"))
     s.world = SimpleNamespace(in_town=lambda name: ("Mages' Guild", "0002E545") if "Mages" in name else None)

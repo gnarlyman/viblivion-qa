@@ -15,6 +15,7 @@ from vibqa.play import (
     preparation,
     protocol,
     quest_log,
+    seats,
     skills,
     talk,
     tracker,
@@ -614,6 +615,31 @@ def test_whoever_did_not_hear_her_is_spoken_to_again(monkeypatch, deaf, outcome,
     out = talk.ask(s, REF)
     assert out["outcome"] == outcome and calls == ["talk_open"] * spoken
     assert ("no answer" in out.get("hint", "")) is (outcome == "greeting_only")
+
+
+@pytest.mark.parametrize("said, seats_free, outcome", [
+    ("Let's be civil, shall we? Please, have a seat.", True, "choice"),
+    ("Let's be civil, shall we? Please, have a seat.", False, "greeting_only"),
+    ("I'm being watched. Just sit down. Don't say anything.", True, "choice"),
+    ("The Arcane University is the seat of the Mages Guild.", True, "greeting_only")])
+def test_the_seat_that_is_offered_is_taken(monkeypatch, said, seats_free, outcome):
+    # batch1_neutral_118 asked Haskill twice, was offered a seat twice, and left him (AI-910).
+    s, sat = _session(monkeypatch, TOPICS, mode=1), []
+
+    def settle(run):
+        s.cur = {"mode": 1, "nearby": []}
+        return [said], []
+
+    def sit(session, ref):
+        sat.append(ref)
+        return {"outcome": "choice", "steps": 5, "frames": 90, "speaker": {"ref": ref}} if seats_free else {
+            "outcome": "no_free_seat", "steps": 0, "frames": 0}
+
+    monkeypatch.setattr(talk, "_settle", settle)
+    monkeypatch.setattr(seats, "sit", sit)
+    out = talk.ask(s, REF)
+    assert out["outcome"] == outcome and sat == ([] if "University" in said else [REF])
+    assert out["speaker"]["ref"] == REF
 
 
 @pytest.mark.parametrize("now, last, gold, held", [
