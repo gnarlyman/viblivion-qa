@@ -292,7 +292,9 @@ class World:
         self._link_by_quest()
         self._islands: dict[Space, Island] = {}
         self._on_island: dict[int, Space] = {}  # door by door
-        self._hangs: frozenset[int] = frozenset()
+        self._aloft: dict[int, _Record] = {}  # far above the land and the paths. Whether one gets at them...
+        self._stands: Callable[[int, Sequence[float]], bool] | None = None  # ...the floors tell
+        self._hangs: dict[int, bool] = {}
 
     def part(self, islands: Iterable[Island]) -> None:
         """Make places of their own of the islands of the open air: only their doors lead to them.
@@ -340,14 +342,16 @@ class World:
                     todo.append(to)
         return False
 
-    def hanging(self, grid: Any, land: Any) -> None:
-        """Note the things of the open world that hang in the air: far above the land and above every path.
+    def hanging(self, grid: Any, land: Any, stands: Callable[[int, Sequence[float]], bool]) -> None:
+        """Note the things of the open world that may hang in the air, far above the land and every path.
+        `stands` tells of a cell and a spot whether there is a floor in reach of it. A chest on top of a ruin
+        has one.
 
         The siege engine before Bruma has a Sigil Stone, 1,100 units up, long before it comes. In front of the
         open gate rt_life_12 was sent to it five times, and stood below it (AI-617)."""
         if grid is None or land is None:
             return
-        out = set()
+        self._stands, self._aloft, self._hangs = stands, {}, {}
         for kind, cells in self._by_type.items():
             for r in (r for cell, rows in cells.items() if self._space(cell) == (True, _OPEN_WORLDSPACE)
                       for r in rows) if kind not in ("DOOR", "PLACE", "CELL") else ():
@@ -355,8 +359,7 @@ class World:
                 if floor is not None and r.pos[2] - floor > _IN_THE_AIR and len(self._place(r)) == 2 and all(
                         abs(grid.pts[i][2] - r.pos[2]) > _IN_THE_AIR
                         for _, i in grid.near(*r.pos[:2], _UNDER_IT)):
-                    out.add(r.ref)
-        self._hangs = frozenset(out)
+                    self._aloft[r.ref] = r
 
     def no_walk(self, ref: Any, cell_id: Any, pos: Sequence[float] | None,
                 at: Sequence[float] | None = None) -> NoWay | None:
@@ -380,7 +383,16 @@ class World:
                      fmt_id(way.steps[0][0].ref) if way and way.steps and not way.unsure else None)
 
     def hangs(self, ref: Any) -> bool:
-        return parse_hex_id(ref) in self._hangs
+        """Whether that thing is out of reach in the air."""
+        return self._in_the_air(parse_hex_id(ref) or 0)
+
+    def _in_the_air(self, ref: int) -> bool:
+        """Looked at when it is asked for first."""
+        if (thing := self._aloft.get(ref)) is None or self._stands is None:
+            return False
+        if thing.ref not in self._hangs:
+            self._hangs[thing.ref] = not self._stands(thing.cell, thing.pos)
+        return self._hangs[thing.ref]
 
     def _place(self, record: _Record) -> Space:
         return self._at(record.cell, record.approach or record.pos)
@@ -1585,7 +1597,7 @@ class World:
 
         def rank(record: _Record, cost: float, doors: int) -> tuple:
             space, named = spaces[record.ref], (record.name, record.ref)
-            if record.ref in self._hangs:
+            if self._in_the_air(record.ref):
                 return (4, (), 0, *named)
             if space != origin and space not in nearest:
                 return (3, (), math.inf, *named)
@@ -1600,7 +1612,7 @@ class World:
         # Stone of a siege engine near Bruma led rt_shara_12 out of Oblivion twice (AI-586). Nor are those
         # that only the lot could lead her to, and things without any way.
         behind = {space for space, stand in nearest.items() if beyond_gate(space) or stand.unsure}
-        here = {self._name(r) for r in matches if r.ref not in self._hangs and (
+        here = {self._name(r) for r in matches if not self._in_the_air(r.ref) and (
             (space := spaces[r.ref]) == origin or space in nearest and space not in behind)}
 
         there = here | {self._name(r) for r in matches if spaces[r.ref] in behind}

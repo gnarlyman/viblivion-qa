@@ -229,6 +229,15 @@ def test_a_head_under_water_for_a_moment_is_no_dive(z, inside, level, dives):
     assert not footing._dives(session, {**obs, "body": {"in_water": 1, "swimming": 1, "underwater": 0}})
 
 
+@pytest.mark.parametrize("z, reached", [
+    (150.0, True), (300.0, True), (420.0, False), (-90.0, True), (-200.0, False)])
+def test_a_thing_is_in_reach_from_a_floor_or_not_at_all(known, z, reached):
+    known(_ground())
+    assert footing.in_reach(None, 1, [8.0, 8.0, z]) is reached
+    known(None)
+    assert footing.in_reach(None, 1, [8.0, 8.0, z])  # nothing is known of the place
+
+
 def test_every_square_of_the_land_has_a_water_of_its_own():
     levels = {(0, 0): 500.0, (-1, 0): None}
     world = SimpleNamespace(water_at=lambda space, square: levels.get(square, 0.0), water=lambda cell: 70.0)
