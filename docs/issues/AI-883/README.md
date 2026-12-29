@@ -36,3 +36,6 @@ One `repair` in `batch1_neutral_103` (turn 114, 1,220 frames, no hammer broken, 
 | Daedric Dagger | 107.7 | 125.0 |
 
 The staffs in the list and the spare Daedric Boots at 70 % were left alone. Not seen live yet: Urzara (Armorer 79, a hammer can break) and Elara.
+
+## Second live check: two copies that show the same number
+Elara (`batch1_good_100`, turn 233): six of seven worn pieces reached 125.0, the worn Daedric Boots stayed at 100.1. A second pair in the pack stood at exactly 100, both rows showed "100", and nothing in the row says which one is worn: the spare pair was mended to 125. Cost: four strikes, no hammer. `better_copies` should put that pair on at the next `repair` (more than 20 points better); this is being watched.
