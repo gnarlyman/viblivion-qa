@@ -1,0 +1,183 @@
+import struct
+import zlib
+from dataclasses import FrozenInstanceError, replace
+
+import pytest
+
+from vibqa.play.state import ItemCatalog, ItemRecord, WorldSnapshot
+from vibqa.play.ui import InventoryModel, value_for_me
+
+
+def field(tag, data):
+    return struct.pack("<4sH", tag, len(data)) + data
+
+
+def record(tag, fid, data, extra=b"", flags=0):
+    body = field(b"FULL", b"Caf\xe9\0") + field(b"DATA", data) + extra
+    if flags & 0x40000:
+        body = struct.pack("<I", len(body)) + zlib.compress(body)
+    return struct.pack("<4sIII4x", tag, len(body), flags, fid) + body
+
+
+def test_master_records(tmp_path):
+    path = tmp_path / "Oblivion.esm"
+    weapon = struct.pack("<IffIIIfH", 2, 1.5, 1, 0, 250, 400, 8.5, 12)
+    magic = field(b"ANAM", struct.pack("<H", 600)) + field(b"ENAM", struct.pack("<I", 7))
+    group = record(b"WEAP", 1, weapon, magic + field(b"FULL", b"Effect"), 0x40400)
+    group += record(b"WEAP", 2, weapon[:12] + b"\x01" + weapon[13:])
+    group += record(b"WEAP", 3, weapon, flags=0x20)
+    group = struct.pack("<4sI4s8x", b"GRUP", 20 + len(group), b"WEAP") + group
+    armor = struct.pack("<HIIf", 525, 77, 300, 6)
+    path.write_bytes(group + record(b"ARMO", 4, armor, field(b"BMDT", b"\x04\x00\x80\x00")))
+    c = ItemCatalog.load(path)
+    w = c.get("00000001")
+    assert (w.name, w.form_type, w.skill, w.slot) == ("Café", "WEAP", "Blunt", "melee")
+    assert (w.rating, w.weight, w.gold_value, w.max_health, w.max_charge) == (18, 8.5, 250, 400, 600)
+    assert w.quest_item and w.ghost_capable and w.enchanted and not w.ignores_resistance
+    silver = c.get("00000002")
+    assert silver.ghost_capable and silver.ignores_resistance and not silver.enchanted
+    assert c.get("00000003") is None
+    a = c.get("00000004")
+    assert (a.rating, a.skill, a.slot, a.max_health) == (5.25, "Heavy Armor", "torso", 300)
+    with pytest.raises(FrozenInstanceError):
+        w.name = "changed"
+    with pytest.raises(TypeError):
+        c.records[w.form_id] = a
+    path.write_bytes(group[:-1])
+    with pytest.raises(ValueError):
+        ItemCatalog.load(path)
+
+
+def test_supply_kinds_use_form_and_flags(tmp_path):
+    path = tmp_path / "Oblivion.esm"
+    misc = struct.pack("<If", 9, 0.25)
+    path.write_bytes(
+        record(b"MISC", 10, misc)
+        + record(b"MISC", 12, misc)
+        + record(b"SLGM", 0x193, misc)
+        + record(b"SLGM", 16, misc)
+        + record(b"KEYM", 17, misc)
+        + record(b"BOOK", 18, b"\0\0" + misc)
+        + record(b"BOOK", 19, b"\1\0" + misc)
+        + record(b"INGR", 20, misc[4:], field(b"ENIT", misc[:4]))
+        + record(b"ALCH", 21, misc[4:], field(b"ENIT", misc[:4]))
+        + record(b"AMMO", 22, bytes(8) + misc + b"\x04\0")
+    )
+    records = list(ItemCatalog.load(path).records.values())
+    assert [r.kind for r in records] == [
+        "lockpick",
+        "hammer",
+        "azuras_star",
+        "soul_gem",
+        "key",
+        "book",
+        "scroll",
+        "ingredient",
+        "potion",
+        "ammo",
+    ]
+    assert all((r.gold_value, r.weight) == (9, 0.25) for r in records)
+
+
+BLADE = ItemRecord(
+    "000000AD",
+    "Same name",
+    "WEAP",
+    weight=4,
+    gold_value=20,
+    rating=20,
+    slot="melee",
+    skill="Blade",
+    max_health=100,
+    kind="weapon",
+)
+BLUNT = replace(BLADE, form_id="000000BE", skill="Blunt", rating=8)
+MAGIC = replace(BLADE, form_id="000000CF", rating=9, enchanted=True, ghost_capable=True, max_charge=50)
+
+
+def evaluate(*pieces, **options):
+    catalog = ItemCatalog({r.form_id: r for r, _ in pieces})
+    rows = [dict(id=r.form_id, count=1) | extras for r, extras in pieces]
+    state = WorldSnapshot.from_obs({"possessions": dict(stacks=rows, stacks_complete=True)})
+    return InventoryModel.view(state, catalog=catalog, **options)
+
+
+def test_stack_identity_and_maintenance():
+    worn, best, broken, spare = evaluate(
+        (MAGIC, dict(worn=True, health=20, charge=4)),
+        (MAGIC, {}),
+        (MAGIC, dict(health=0)),
+        (MAGIC, dict(health=50, charge=0)),
+    )
+    assert [(r.stack_index, r.role) for r in (worn, best, broken, spare)] == [
+        (0, "worn"),
+        (1, "best(Blade)"),
+        (2, "spare_part"),
+        (3, "sell"),
+    ]
+    assert worn.to_repair and worn.to_recharge and not worn.to_sell
+    assert not best.to_repair and not best.to_recharge
+    assert broken.to_store and not broken.to_drop
+    assert spare.to_sell and not spare.to_recharge and not spare.to_repair
+    assert best.value > spare.value > broken.value == 0
+    assert value_for_me(best.stack, MAGIC, {"Blade": 100}) > best.value
+    assert value_for_me(replace(best.stack, charge=0), MAGIC, {}) < best.value
+
+
+def test_ghost_backup_needs_charge_or_intrinsic_bypass():
+    silver = replace(BLUNT, ghost_capable=True, ignores_resistance=True)
+    assert [r.role for r in evaluate((BLADE, {}), (MAGIC, {}), (silver, {}))] == [
+        "best(Blade)",
+        "ghosts",
+        "sell",
+    ]
+    assert [r.role for r in evaluate((BLADE, {}), (MAGIC, {"charge": 0}), (silver, {}))] == [
+        "best(Blade)",
+        "sell",
+        "ghosts",
+    ]
+    assert [r.role for r in evaluate((MAGIC, {}), (silver, {}))] == ["best(Blade)", "sell"]
+
+
+@pytest.mark.parametrize(
+    ("skills", "expected"), [({"Blunt": 99}, "practice"), ({"Blunt": 100}, "sell"), ({}, "sell")]
+)
+def test_training_requires_known_advancing_rank(skills, expected):
+    primary, trainer, duplicate = evaluate((BLADE, {}), (BLUNT, {}), (BLUNT, {}), skills=skills)
+    assert (primary.role, trainer.role, duplicate.role) == ("best(Blade)", expected, "sell")
+
+
+def test_protected_supplies_and_disposal():
+    junk = ItemRecord("000000AB", "Same name", "MISC", weight=10, gold_value=1)
+    protected = replace(junk, form_id="000000CD")
+    quest = replace(junk, form_id="000000DC", quest_item=True)
+    potion = replace(junk, form_id="000000EF", kind="potion")
+    rows = evaluate(
+        (junk, {}),
+        (protected, {}),
+        (quest, {}),
+        (potion, {"count": 4}),
+        protected_forms=frozenset({protected.form_id}),
+    )
+    assert [r.role for r in rows] == ["drop", "quest", "quest", "consumable(4)"]
+    assert rows[0].to_drop and not any(r.to_sell or r.to_drop for r in rows[1:])
+    state = WorldSnapshot.from_obs({"possessions": {"items": [{"id": "FF000001"}], "items_complete": True}})
+    assert InventoryModel.view(state, catalog=ItemCatalog({}))[0].role == "quest"
+
+
+def test_rank_changes_primary_and_tie_prefers_worn():
+    blunt = replace(BLUNT, rating=BLADE.rating)
+    rows = evaluate((BLADE, {}), (blunt, {}), (blunt, {"worn": True}), skills={"Blade": 50, "Blunt": 100})
+    assert [r.role for r in rows] == ["practice", "sell", "worn"]
+    rows = evaluate((BLADE, {}), (blunt, {}), skills={"Blade": 100, "Blunt": 50})
+    assert [r.role for r in rows] == ["best(Blade)", "practice"]
+
+
+def test_armor_uses_slot_and_condition():
+    helm = ItemRecord(
+        "00000001", "Helm", "ARMO", slot="head", skill="Heavy Armor", rating=4, gold_value=20, max_health=100
+    )
+    shoes = replace(helm, form_id="00000002", slot="feet")
+    rows = evaluate((helm, {"health": 25}), (helm, {"health": 95}), (shoes, {}))
+    assert [r.role for r in rows] == ["sell", "best(head)", "best(feet)"]
+    assert [r.to_repair for r in rows] == [False, True, False]

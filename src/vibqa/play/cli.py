@@ -33,8 +33,10 @@ def add_play_parser(sub: Any) -> None:
     inspect_turn.add_argument("--at", type=int, required=True, help="Journal turn number")
     bench = psub.add_parser("benchmark", help="Measure inventory and combat rules offline")
     bench.add_argument("--suite", choices=("all", "inventory", "combat"), default="all")
-    bench.add_argument("--candidate", choices=("legacy", "fight-model"), default="legacy",
-                       help="Combat model to score (inventory retains the legacy adapter)")
+    bench.add_argument("--candidate", choices=("legacy", "fight-model", "inventory-model"), default="legacy",
+                       help="Score one candidate, retaining the legacy adapter for the other suite")
+    bench.add_argument("--through-session", metavar="ID",
+                       help="Start at this session in newest-first order, then apply --recent")
     bench.add_argument("--recent", type=int, metavar="N", help="Newest N completed sessions with turn logs")
     bench.add_argument("--json-out", type=Path, help="Write a baseline report outside the session archive")
     gate = psub.add_parser("replay-gate", help="Check recorded play contracts offline")

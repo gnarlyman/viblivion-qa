@@ -272,3 +272,62 @@ def test_prior_comparison_uses_the_same_measured_observations():
     assert measured["within_factor"] == 0
     assert measured["prior_only"]["within_factor"] == measured["prior_only"]["timed"] == 1
     assert measured["prior_only"]["ttk_all_fraction"] == 0.5
+
+
+def test_keep_disposal_conflict_is_distinct_from_sell_drop():
+    result = inventory_gate([PACK], lambda _: [WORN, SELL, Assignment(SELL.form_id, 1, "practice")])
+    assert result["keep_sell_drop_conflicts"] == 1
+    assert not result["passed"] and not result["sell_drop_conflicts"]
+
+
+def test_inventory_candidate_compares_each_form_once_and_pins_archive(tmp_path, monkeypatch):
+    import os
+
+    from vibqa.play.soak import benchmarks
+    from vibqa.play.state import ItemCatalog, ItemRecord
+
+    fid = WORN.form_id
+    record = ItemRecord(fid, "Ring", "CLOT", weight=1, gold_value=100)
+    pack = dict(PACK["possessions"], items_complete=True, items=[{"id": fid, "count": 2}])
+    root = tmp_path / "ai_sessions"
+    for i, name in enumerate(("original", "newer"), 1):
+        folder = root / name
+        folder.mkdir(parents=True)
+        result = folder / "result.json"
+        result.write_text("{}")
+        os.utime(result, (i, i))
+        (folder / "turns.jsonl").write_text(json.dumps({"turn": 1, "after": {"possessions": pack}}))
+    monkeypatch.setattr(ItemCatalog, "load", lambda path: ItemCatalog({fid: record}))
+    monkeypatch.setattr(benchmarks, "_catalog", lambda *args: {})
+    monkeypatch.setattr(benchmarks, "legacy_roles", lambda *args: ({fid}, {fid}))
+    args = dict(root=root, esm=tmp_path / "master", suite="inventory", candidate="inventory-model")
+    data, cached = benchmarks.baseline(**args, through_session="original")
+    assert not cached and data["sessions"] == 1
+    score = data["inventory"]
+    assert score["passed"] and score["stacks"] == 2 and score["detailed_observations"] == 1
+    assert score["legacy_keep_drop_conflicts"] == 1
+    assert score["legacy_conflict_resolutions"] == {"keep+sell": 1}
+    assert score["roles_by_legacy_decision"] == {"both": {"worn": 1, "sell": 1}}
+    assert benchmarks.baseline(**args)[0]["inventory"]["observations"] == 2
+    assert benchmarks.baseline(**args, through_session="original") == (data, True)
+    with pytest.raises(ValueError, match="through-session"):
+        benchmarks.baseline(**args, through_session="absent")
+    with pytest.raises(ValueError, match="inventory-model"):
+        benchmarks.baseline(root, args["esm"], suite="combat", candidate="inventory-model")
+
+
+def test_inventory_qualification_rejects_protected_sale(monkeypatch):
+    from vibqa.play.soak import benchmarks
+    from vibqa.play.state import ItemCatalog
+    from vibqa.play.ui import EvaluatedStack, InventoryModel
+
+    monkeypatch.setattr(benchmarks, "legacy_roles", lambda *args: (set(), set()))
+
+    def unsafe(snapshot, **options):
+        return tuple(EvaluatedStack(stack, None, 0, "sell") for stack in snapshot.stacks)
+
+    monkeypatch.setattr(InventoryModel, "view", staticmethod(unsafe))
+    sessions = [{"nodes": 0, "inventories": [{"pack": PACK["possessions"]}]}]
+    result = benchmarks.qualify_inventory(sessions, ItemCatalog({}), {})
+    assert result["protected_disposals"] == 2 and not result["passed"]
+    assert result["unknown_by_form_prefix"] == {"00": 2}
