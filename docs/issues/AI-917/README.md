@@ -9,3 +9,14 @@ The house has a door at the ground (`000120B1`) and one on a balcony (`000120B2`
 
 ## Fix
 Doors of a house with no path at their height, while another door of the same house is at the ground, are used only when there is no other way, inward and outward. The game data has 14 of them, for instance at Benirus Manor, Weynon Priory, the Cheydinhal Fighters Guild and five houses in Skingrad.
+
+## Fixed in PR #175: a test for every door outside, not a list of balconies
+
+The door graph held each land outside as one place, whatever the height. So a landing on a balcony was joined to the street, and the walk's last stretch outdoors was always taken as possible.
+
+A door outside now has to stand on the land (within 250 units) or by a path at its height (within 500 units). 20 of 935 do not. They are left out of the ways between places. The walk refuses them without a step and names the door that can be reached. A door in the air stays where a house has no other way in.
+
+- Recorded play, 3,658 sessions: 351 doors were gone in by. The ones the rule rejects were only gone in by from the balcony itself.
+- Lab `labfringe_5` (build 406): out by the ground door 00012DD2; `go_to 000120B2` refused at once with "Use another door of the same place: 000120B1".
+
+Limit: the shapes of buildings are not in this test, so stairs without a path are not seen.

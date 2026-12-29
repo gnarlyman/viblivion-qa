@@ -1138,7 +1138,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-914](issues/AI-914/README.md)** | AI play / movement | Fix ready | The land map used a place's own heights; the game uses those of the world around it. Jumps also counted as having left the path. | batch1_neutral_120, PR follows |
 | **[AI-915](issues/AI-915/README.md)** | AI play / talk | Fix ready | Every Charm spell ended as cast_unconfirmed; the next step (ask) was dropped. | batch1_neutral_120 turn 47 |
 | **[AI-916](issues/AI-916/README.md)** | AI play / combat | Fix ready | 47 of 71 recorded escapes were in good health with no danger forecast; the Gatekeeper was called unbeatable with Jayred beside her. | batch1_neutral_120 turns 63-71 |
-| **[AI-917](issues/AI-917/README.md)** | AI play / movement | Fix ready | An upper door without a way down counted like the door at the ground. 14 such doors in the game. | batch1_neutral_120 turn 49 |
+| **[AI-917](issues/AI-917/README.md)** | AI play / movement | Fixed in PR #175; live confirmation due | An upper door without a way down counted like the door at the ground. 14 such doors in the game. | batch1_neutral_120 turn 49 · PR #175 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
