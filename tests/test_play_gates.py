@@ -378,6 +378,21 @@ def test_no_way_is_supposed_past_a_gate(monkeypatch):
     assert ledges.search(None, 1, grid) == []
 
 
+class _Pool:
+    """The workers, in this process."""
+
+    def __init__(self, _, initializer, initargs):
+        initializer(*initargs)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    map = staticmethod(map)
+
+
 def test_the_search_is_made_once(tmp_path, monkeypatch):
     master, looked = tmp_path / "game.esm", []
     master.write_bytes(b"x")
@@ -385,6 +400,7 @@ def test_the_search_is_made_once(tmp_path, monkeypatch):
     monkeypatch.setattr(solid, "load", lambda *_: None)
     row = [grid.pts[1], [[8.0, -10.0, 356.0]], [[8.0, 100.0, 0.0]], grid.pts[2]]
     monkeypatch.setattr(ledges, "search", lambda *a: looked.append(a[1]) or [row])
+    monkeypatch.setattr(ledges, "ProcessPoolExecutor", _Pool)
     first, again = (ledges.load(nav, master, tmp_path / "cache") for _ in range(2))
     assert looked == [1] and list(first) == list(again) == [1]
     ledges.add(nav, again)

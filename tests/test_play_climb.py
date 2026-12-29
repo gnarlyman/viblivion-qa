@@ -3,10 +3,12 @@
 import math
 from types import SimpleNamespace as NS
 
+import numpy as np
 import pytest
 
 from vibqa.play import career, chores, climb, duel, floorroute, skills, strand
 from vibqa.play import protocol as P
+from vibqa.play.nav import rooms
 
 
 class Grid:
@@ -134,18 +136,14 @@ def test_a_charge_does_not_turn_back_for_a_point_already_passed(monkeypatch):
 def test_a_door_far_from_the_only_path_of_its_floor_is_on_that_floor():
     # AI-621. The Chaos Stronghold: both doors of the ground floor are 450 units from its path, and the tower
     # has two more floors above. She was sent out of the tower again.
-    def grid(*pts):
-        return NS(pts=list(pts), adj=[[1], [0]] + [[] for _ in pts[2:]])
-
-    ground, upper = [[0.0, 0.0, -250.0], [400.0, 400.0, -250.0]], [0.0, 0.0, 700.0]
+    ground, upper = [(0.0, 0.0, -250.0), (400.0, 400.0, -250.0)], (0.0, 0.0, 700.0)
     door = (860.0, 860.0, -248.0)
-    tower = grid(*ground, upper)
+    tower = NS(pts=[*ground, upper], adj=[[1], [0], []])
     assert floorroute.part_at(tower, door) is None
-    assert floorroute._beside(tower, door) == floorroute.part_at(tower, ground[0])
-    assert floorroute._beside(tower, (3000.0, 0.0, -248.0)) is None  # too far from it
-    assert floorroute._beside(tower, (0.0, 0.0, 2000.0)) is None  # no path on that floor
-    two = grid(*ground, [1800.0, 0.0, -250.0])
-    assert floorroute._beside(two, door) is None  # another path on this floor: behind a wall?
+    rows = [(i, i, z, n) for i in range(15) for n, z in enumerate((-250.0, 700.0))]
+    floorroute.on_floors(tower, rooms.Floors(np.array(rows), {0: [0, 1], 1: [2]}))
+    assert floorroute.part_at(tower, door) == floorroute.part_at(tower, ground[0]) == 0
+    assert floorroute.part_at(tower, (*door[:2], 702.0)) == 2
 
 
 # ---- a step in her path that is too high to walk up (rt_shara_28, the Test of Perception) ----

@@ -185,13 +185,3 @@ def test_no_bridge_is_made_up(other):
     nav, world, grid = _plane((ONE, (500.0, 100.0, 2500.0)), other)
     floorroute.stand(nav, world, LAND, [0.0, 0.0, 0.0])
     assert len(grid.pts) == 9
-
-
-def test_a_place_with_one_path_is_all_on_it():
-    """Both doors of the Corridors of Dark Salvation lie up to 941 units from the end of the path."""
-    path = navgrid.NavGrid(pts=[(0.0, 0.0, 0.0), (200.0, 0.0, 0.0)], adj=[[1], [0]])
-    two = navgrid.NavGrid(pts=[(0.0, 0.0, 0.0), (0.0, 3000.0, 0.0)], adj=[[], []])
-    stand = [floorroute.stand(SimpleNamespace(for_cell=lambda c, g=g: g), None, 1, p)[1]
-             for g, p in ((path, [1100.0, 0.0, 0.0]), (path, [1500.0, 0.0, 0.0]), (two, [900.0, 0.0, 0.0]),
-                          (path, [1100.0, 0.0, 400.0]))]
-    assert stand == [0, None, None, None]
