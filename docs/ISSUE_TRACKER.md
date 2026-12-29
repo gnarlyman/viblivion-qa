@@ -490,7 +490,7 @@
 
 ---
 
-## Open AI Play Issues (123)
+## Open AI Play Issues (124)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1109,6 +1109,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-886](issues/AI-886/README.md)** | AI Play / Travel | Open, medium | Travel to a Sigil Stone leads to gates that are already destroyed: 0001E8A3 at Kvatch, 00026EBA near Bruma. Seen twice, 9 and 12 decisions. | incidents #17, #35; batch1_knight_068, batch1_neutral_098 |
 | **[AI-887](issues/AI-887/README.md)** | AI Play / Quests | Open, medium: happening now | Oreyn follows Elara to Arpenia, but travel for "Azani Blackheart" still goes to the Fighters Guild in Leyawiin. Twice inside Arpenia Elara was led back out. | incidents #40, #41; batch1_good_098, batch1_good_100 |
 | **[AI-888](issues/AI-888/README.md)** | AI Play / Fighting | Open, medium | The fight went over to another enemy and killed that one; the answer does not say whom. A second case: a Dremora Archer dead in one look, alive at full health later. | incidents #21, #30; batch1_good_076, batch1_knight_083 |
+| **[AI-889](issues/AI-889/README.md)** | AI Play / Fighting | Open, cause unknown | Veyra stood inside two calm Will-o-the-Wisps (21 and 6 units) and swung 172 times with a Daedric Dagger without a hit, until each fight timed out. | incidents #28, #29; batch1_neutral_089 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
