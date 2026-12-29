@@ -301,6 +301,8 @@ class Reach:
     def _leg(self, stand: _Stand, to: Any) -> float:
         """The walk from there to a spot on the same ground."""
         if (land := self._land(stand.node[0])) is not None:
+            if stand.door in land.index:
+                return float(land.from_spot(to)[land.index[stand.door]])  # as far as the other way round
             return land.between(stand.at, to)
         return math.dist(stand.at, to[:3])
 

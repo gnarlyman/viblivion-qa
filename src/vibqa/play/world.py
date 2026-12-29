@@ -1616,8 +1616,10 @@ class World:
             space = spaces[record.ref]
             if space == origin or space not in nearest:
                 return rank(record, self._distance(position, record), 0)
-            cost, doors = min(((stand.walk if details else stand.cost) + self._distance(stand.at, record),
-                               stand.long) for stand in reach.arrived[space])
+            # The map may take her near, but of two places she wants the one that is the shorter walk.
+            cost, doors = min((
+                (stand.walk if details else max(stand.cost, stand.walk)) + self._distance(stand.at, record),
+                stand.long) for stand in reach.arrived[space])
             return rank(record, cost, doors)
 
         out = []
@@ -1629,8 +1631,8 @@ class World:
             order = as_the_bird_flies(record)
             if way:
                 if math.isfinite(distance):
-                    order = rank(record, way.walk if details else way.cost if space != origin else distance,
-                                 len(way.steps))
+                    far = way.walk if details else max(way.cost, way.walk) if space != origin else distance
+                    order = rank(record, far, len(way.steps))
                 hit.update(self.told(way, math.isfinite(distance)) if way.steps else {})
             if details:
                 hit.update(details[record.ref])

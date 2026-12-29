@@ -50,6 +50,8 @@ def test_the_walks_are_measured_once_and_say_the_same(tmp_path, monkeypatch):
     for a in (*DOORS.values(), (0.0, 3000.0, 0.0)):
         for b in (*DOORS.values(), (3000.0, 4000.0, 0.0)):
             assert known.between(a, b) == pytest.approx(fresh.between(a, b))
+    monkeypatch.setattr(walks, "AROUND", 10.0)  # nor is any door so near: then the paths are followed on
+    assert _land(table=again[7]).between((0.0, 3000.0, 0.0), DOORS[2]) == 9000
     other = walks.Walks(known.grid, {**DOORS, 5: (0.0, 0.0, 0.0)}, again[7])
     assert not other.known  # the table is of other doors
 

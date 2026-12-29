@@ -22,6 +22,7 @@ import numpy as np
 VERSION = 2
 WORKERS = 8
 AROUND = 12000.0  # units of path that are followed from a spot that is no door, where the rest is measured
+ENDS = 8  # and on, until so many doors are found: in the hills there may be none for much longer
 ANCHOR = 1200.0  # so far from a path a place still belongs to it
 RISE = 2.0  # what a unit of height to the nearest path counts
 OFF = 2.0  # what a unit straight ahead counts where no path leads
@@ -38,20 +39,26 @@ def anchor(grid: Any, p: Any) -> tuple[int, float] | None:
     return None if near is None else (near[1], math.dist(grid.pts[near[1]], p[:3]))
 
 
-def follow(pts: Any, adj: Any, start: int, most: float = math.inf) -> dict[int, float]:
-    """The walks from a point of the paths to all others that are at most so far."""
-    far, todo = {start: 0.0}, [(0.0, start)]
+def follow(pts: Any, adj: Any, start: int, most: float = math.inf, ends: Any = frozenset()
+           ) -> dict[int, float]:
+    """The walks from a point of the paths to all others that are at most so far, and on from there until
+    enough of the `ends` are found."""
+    far, todo, done, left = {start: 0.0}, [(0.0, start)], {}, ENDS if ends else 0
     while todo:
         d, i = heapq.heappop(todo)
-        if d > far[i]:
+        if i in done:
             continue
+        if d > most and left <= 0:
+            break
+        done[i] = d
+        left -= i in ends
         p = pts[i]
         for j in adj[i]:
             to = d + math.dist(p, pts[j])
-            if to <= most and to < far.get(j, math.inf):
+            if to < far.get(j, math.inf):
                 far[j] = to
                 heapq.heappush(todo, (to, j))
-    return far
+    return done
 
 
 class Walks:
@@ -65,6 +72,7 @@ class Walks:
         self.index = {ref: n for n, ref in enumerate(self.refs)}
         self.at = np.array([doors[ref][:3] for ref in self.refs], dtype=float).reshape(-1, 3)
         self.anchors = [anchor(grid, doors[ref]) if grid is not None else None for ref in self.refs]
+        self._ends = frozenset(a[0] for a in self.anchors if a)
         known = table is not None and [int(ref) for ref in table[0]] == self.refs
         self.table = table[1].astype(float) if known else np.full((len(self.refs),) * 2, np.inf)
         self.known = known
@@ -99,7 +107,8 @@ class Walks:
         node, off = at
         kept = self._spots.pop(node, None)
         if kept is None:
-            around = follow(self.grid.pts, self.grid.adj, node, AROUND if self.known else math.inf)
+            most = AROUND if self.known else math.inf
+            around = follow(self.grid.pts, self.grid.adj, node, most, self._ends)
             walks = np.array([around.get(a[0], np.inf) + a[1] if a else np.inf for a in self.anchors])
             if self.known and (near := np.flatnonzero(np.isfinite(walks))).size:
                 walks = np.minimum(walks, (walks[near, None] + self.table[near]).min(axis=0))
