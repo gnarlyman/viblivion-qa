@@ -255,7 +255,12 @@ def report(root: Path, *, now=None):
                 end = max(end, _stamp(result.get("finished_at")) or start)
             count = len(rows)
             if info:
-                rows.append(dict(info.get("usage") or {}, loads=info.get("loads")))
+                rows.append(
+                    dict(info.get("usage") or {}, loads=info.get("loads"), cell_loads=info.get("cell_loads"))
+                )
+            parked = entry.get("parked_game")
+            if parked and _key(parked, sid) == key:
+                rows.append({k: parked.get(k) for k in ("loads", "cell_loads")})
             runs[key].append(
                 dict(
                     sid=sid,

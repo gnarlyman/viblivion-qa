@@ -81,3 +81,17 @@ def test_seals_rate_ledger_and_caching(tmp_path, monkeypatch):
             client.get("/api/ai/soak", headers={"If-None-Match": response.headers["etag"]}).status_code == 304
         )
     assert not ai_soak.report(root, now=now + 100)["runs"][0]["cooldowns"]
+
+
+def test_final_loads_from_result_and_parking_note_do_not_double_count(tmp_path, monkeypatch):
+    monkeypatch.setattr(ai_soak, "probe_process", lambda pid: ("dead", None))
+    game = dict(pid=5, born=55, since=100, build=406)
+    put(tmp_path / "a/result.json", dict(running=dict(game, loads=1, cell_loads=15), finished_at=201))
+    put(tmp_path / "a/proc_metrics.jsonl", dict(game, at=200, loads=1, cell_loads=12))
+    (run,) = ai_soak.report(tmp_path)["runs"]
+    assert (run["cell_loads"], run["loads"], run["samples"]) == (15, 1, 1)
+    put(tmp_path / "_careers/hero/game.json", dict(game, sessions=["a", "b"], loads=2, cell_loads=21))
+    put(tmp_path / "b/result.json", dict(running=dict(game, loads=2), finished_at=203))
+    (run,) = ai_soak.report(tmp_path)["runs"]
+    assert run["sessions"] == ["a", "b"]
+    assert (run["cell_loads"], run["loads"], run["samples"]) == (21, 2, 1)

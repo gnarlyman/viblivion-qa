@@ -266,6 +266,10 @@ class EngineProcessRun:
         for row in recording.legacy(folder / "proc_metrics.jsonl"):
             if self.observe(dict(row, session_id=folder.name, code=manifest.get("code"))):
                 count += 1
+        # Parking can outlast the final meter write, or the write may have failed.
+        if game:
+            self._cells = _counter(self._cells, game.get("cell_loads"))
+            self._saves = _counter(self._saves, game.get("save_loads", game.get("loads")))
         # A chapter seal or park receipt can arrive after the last meter sample.
         if self._session == folder.name:
             for chapter in recording._chapters(folder):
