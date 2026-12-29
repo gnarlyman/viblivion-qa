@@ -2,6 +2,7 @@
 
 import { apiGet, apiPost, badge, esc, openModal, parseHash, showToast, tag } from "../api.js";
 import { installMarkdownCopyHandler, renderMarkdown } from "../markdown.js";
+import { previewChatDocument } from "./ops_document.js";
 
 const STATE = {
   overview: null,
@@ -322,7 +323,7 @@ function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } =
             </details>` : ""}
           ${recentTools.map(renderToolChip).join("")}
         </div>` : ""}
-      <div class="ops-msg-body">${m.content ? `<div class="ops-md">${renderMarkdown(m.content, { streaming: isStreaming })}</div>` : isStreaming ? `<span class="muted small">Thinking / running initial tools…</span>` : ""}</div>
+      <div class="ops-msg-body">${m.content ? `<div class="ops-md">${renderMarkdown(m.content, { streaming: isStreaming, documents: m.role === "assistant" })}</div>` : isStreaming ? `<span class="muted small">Thinking / running initial tools…</span>` : ""}</div>
       ${isStreaming ? `
         <footer class="ops-live-activity"
           data-ops-heartbeat
@@ -1066,6 +1067,8 @@ function refreshVisibleSurfaces() {
 }
 
 async function handleOpsClick(ev) {
+  const documentLink = ev.target.closest(".ops-msg-body [data-doc-href]");
+  if (documentLink) return previewChatDocument(documentLink);
   const btn = ev.target.closest("[data-ops-do]");
   if (!btn) return;
   const action = btn.dataset.opsDo;

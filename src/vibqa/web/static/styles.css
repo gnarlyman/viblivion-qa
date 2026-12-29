@@ -2909,3 +2909,80 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 .bs-dumps p,.bs-dump { color:var(--text-2); line-height:1.5; }
 .bs-dump { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:3px 12px; padding:6px 0; border-top:1px solid var(--border-strong); overflow-wrap:anywhere; }
 .bs-dump .mono { color:var(--text); }
+
+/* Documents linked by the chat sidebar */
+.ops-md .ops-doc-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid rgba(76, 194, 255, 0.35);
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.ops-md .ops-doc-link:hover { border-bottom-color: currentColor; }
+.ops-doc {
+  width: min(960px, 95vw);
+  max-width: none;
+  padding: 0;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: 0 24px 80px #0009;
+}
+.ops-doc[open] { display: flex; flex-direction: column; max-height: 90dvh; }
+.ops-doc::backdrop { background: rgba(3, 5, 9, 0.72); backdrop-filter: blur(3px); }
+body:has(.ops-doc[open]) { overflow: hidden; }
+.ops-doc > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.ops-doc > header h2 {
+  margin: 0;
+  flex: 1;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ops-doc > header [hidden] { display: none; }
+.ops-doc-kind {
+  padding: 3px 6px;
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-size: 11px;
+  border-radius: 4px;
+}
+.ops-doc > section {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(16px, 3vw, 34px);
+  line-height: 1.6;
+}
+.ops-doc .ops-md { font-size: 15px; line-height: 1.65; }
+.ops-doc .ops-md h1 { font-size: 23px; padding-bottom: 12px; }
+.ops-doc .ops-md h2 { font-size: 19px; margin-top: 24px; }
+.ops-doc .ops-md h3 { font-size: 16px; margin-top: 20px; }
+.ops-doc-text { margin: 0; font: 13px/1.65 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.ops-doc > section:has(.ops-doc-image) { padding: 12px; background: var(--surface-sunk); }
+.ops-doc-image {
+  display: block;
+  margin: auto;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  max-width: 100%;
+  cursor: zoom-in;
+}
+.ops-doc-image img { display: block; max-width: 100%; max-height: calc(90dvh - 90px); }
+.ops-doc-image.actual { max-width: none; cursor: zoom-out; }
+.ops-doc-image.actual img { max-width: none; max-height: none; }

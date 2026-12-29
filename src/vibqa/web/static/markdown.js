@@ -16,7 +16,7 @@ function escAttr(str) {
 
 const baseRenderer = new Renderer();
 
-const mdInstance = new Marked({
+const options = {
   gfm: true,
   breaks: true,
   renderer: {
@@ -38,7 +38,35 @@ const mdInstance = new Marked({
       return `<div class="md-table-wrap">${html}</div>`;
     },
   },
+};
+
+const mdInstance = new Marked(options);
+const documentLinks = {
+  renderer: {
+    link(token) {
+      // Never grant file: navigation to the browser. Only the server can resolve a chat link.
+      const href = token.href;
+      if (/^(?:file:\/\/\/|[a-z]:[\\/])/i.test(href) ||
+          (!/^(?:[a-z]+:|\/\/)/i.test(href) && /\.(?:md|markdown|json|txt|py|png|jpe?g|gif|webp|log)(?:#.*)?$/i.test(href))) {
+        return `<button type="button" class="ops-doc-link" data-doc-href="${escAttr(href)}">` +
+          `${this.parser.parseInline(token.tokens)}</button>`;
+      }
+      return baseRenderer.link.call(this, token);
+    },
+  },
+};
+const documentInstance = new Marked(options, documentLinks);
+const previewInstance = new Marked(options, documentLinks, {
+  renderer: {
+    // Keep raw HTML and embedded resources in a file from acting as WebUI controls or requests.
+    html({ text }) { return escAttr(text); },
+    image({ text }) { return escAttr(text); },
+  },
 });
+
+export function renderDocument(text) {
+  return DOMPurify.sanitize(previewInstance.parse(text), PURIFY_CFG);
+}
 
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   if (node.tagName === "A") {
@@ -68,17 +96,17 @@ function closeStreamingCodeFence(raw) {
   return raw;
 }
 
-export function renderMarkdown(rawText, { streaming = false } = {}) {
+export function renderMarkdown(rawText, { streaming = false, documents = false } = {}) {
   const src = String(rawText ?? "");
   if (!src.trim()) return "";
-  const key = `${streaming ? "1" : "0"}:${src}`;
+  const key = `${documents ? "doc" : "md"}:${streaming ? "1" : "0"}:${src}`;
   const hit = CACHE.get(key);
   if (hit !== undefined) return hit;
 
   const prepared = streaming ? closeStreamingCodeFence(src) : src;
   let dirty = "";
   try {
-    dirty = String(mdInstance.parse(prepared) || "");
+    dirty = String((documents ? documentInstance : mdInstance).parse(prepared) || "");
   } catch {
     dirty = `<pre>${escAttr(src)}</pre>`;
   }

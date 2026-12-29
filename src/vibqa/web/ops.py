@@ -21,6 +21,7 @@ from vibqa.ops.cli_handlers import resolve_main_qa_repo
 from vibqa.ops.quotas import read_bridge_and_stack_status, read_quota_snapshot
 from vibqa.ops.store import VALID_QUEUES, certified_build_file, ops_db_path
 from vibqa.ops.tracker import TRACKER_PREFIXES, VALID_PREFIXES, IssueTrackerManager
+from vibqa.web.ops_documents import DocumentRequest, preview_document
 
 
 class ChatSendBody(BaseModel):
@@ -124,6 +125,10 @@ def register_ops_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
             },
             **read_bridge_and_stack_status(),
         }
+
+    @app.post("/api/ops/document")
+    def api_ops_document(body: DocumentRequest) -> dict[str, str]:
+        return preview_document(cfg, store, body)
 
     @app.get("/api/ops/chat/{lead_id}")
     def api_ops_chat_history(lead_id: str, limit: int = Query(default=80, ge=1, le=300)) -> dict[str, Any]:
