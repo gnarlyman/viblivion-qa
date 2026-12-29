@@ -128,21 +128,6 @@ def worst(session: Any, otherwise: int | None = None) -> int | None:
                default=otherwise)
 
 
-def shape(session: Any, item: dict[str, Any]) -> float:
-    """What this piece is worth as a share of a sound one: as of the last save, and 1 for one that she can
-    mend herself. Armor protects by its condition alone, down to nothing: the Helm of Ferocity at 5 percent
-    went on four times in the place of a helmet at 73, for its rating is higher (AI-868)."""
-    fid, catalog = item.get("id"), getattr(getattr(session, "training", None), "durability", None) or {}
-    top, magic = catalog[fid][2:4] if fid in catalog else (0, False)
-    if not top or has_hammers(session) and belongings.hammers_mend(session, magic):
-        return 1.0
-    worn, spare = getattr(session, "saved_wear", None) or {}, getattr(session, "saved_spare", None) or {}
-    # What went on or off since that save is still on the other list.
-    lists = (worn, spare) if item.get("equipped") is True else (spare, worn)
-    health = next((found[fid] for found in lists if fid in found), None)
-    return 1.0 if health is None else min(1.0, health / top)
-
-
 def has_hammers(session: Any) -> bool:
     return bool(belongings.item_count((getattr(session, "cur", None) or {}).get("possessions") or {}, 0xC))
 

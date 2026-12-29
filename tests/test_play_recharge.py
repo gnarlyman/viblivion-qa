@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import apparel, chores, field_repair, loot, recharge, staffs
+from vibqa.play.ui import holdings
 
 DAGGER, PLAIN, GRAND, COMMON, HOLLOW = (f"0000000{n}" for n in range(1, 6))
 ARMS = {DAGGER: apparel.Weapon("Dagger of Frost", "Blade", False, 15, 1.4, 400, 8, True, 0.6, True, 3150),
@@ -187,9 +188,15 @@ def test_a_weak_staff_only_when_she_holds_it():
     assert recharge.need(_with_staff(WEAK, 9.0, hand=WEAK)).weapon == WEAK
 
 
+def _kept(session):
+    """Staffs that have a use, by what is left in them or by a soul that is worth it."""
+    shoot, dry = holdings._staffs(session)
+    return shoot | dry
+
+
 def test_a_staff_that_waits_for_its_soul_is_not_sold():
-    assert staffs.useful(_with_staff(FIRE, 10.0)) == {FIRE}
-    assert staffs.useful(_with_staff(FIRE, 10.0, gems=())) == set()
+    assert _kept(_with_staff(FIRE, 10.0)) == {FIRE}
+    assert _kept(_with_staff(FIRE, 10.0, gems=())) == set()
 
 
 def test_a_filled_staff_shoots_again():

@@ -1,11 +1,13 @@
 """Putting weight down when a Burden pins her in a fight, and taking it back (AI-504)."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import chores, loot, shed, skills, staffs
+from vibqa.play import apparel, chores, loot, shed, skills, staffs
 from vibqa.play import protocol as P
+from vibqa.play.ui import holdings
 
 AXE, KATANA, BOOTS, WORN, BOOK, STAFF = "00035E6E", "000977C9", "00000B01", "00000B02", "00000B03", "00000B04"
 NAMES = {AXE: "Steel War Axe", KATANA: "Akaviri Katana", BOOTS: "Leather Boots", WORN: "Silver Shortsword",
@@ -14,13 +16,14 @@ WEIGHTS = {AXE: 16.0, KATANA: 20.0, BOOTS: 3.0, WORN: 12.0, BOOK: 1.0, STAFF: 30
 
 
 def _her(carried=291.0, effects=(), **more):
-    rating = {AXE: 14.0, KATANA: 17.0, WORN: 12.0, STAFF: 1.0}
+    arms = {f: apparel.Weapon(NAMES[f], skill, False, hit, 1.0, 100, WEIGHTS[f], False) for f, skill, hit in (
+        (AXE, "Blunt", 14), (KATANA, "Blade", 17), (WORN, "Blade", 12), (STAFF, "Staff", 1))}
+    boots = apparel.Piece(NAMES[BOOTS], 1 << 5, 2.0, WEIGHTS[BOOTS], False)
     items = [dict(id=f"0x{f}", count=1, equipped=f == WORN) for f in NAMES]
     return SimpleNamespace(
         weights=WEIGHTS, name_of=lambda ref, base: NAMES.get(base),
         staffs={STAFF: staffs.Staff(STAFF, "Staff of Lightning", 20, "shock", 0, 10)},
-        apparel=SimpleNamespace(
-            weapons={f: SimpleNamespace(rating=r) for f, r in rating.items()}, by_id={BOOTS: 1}),
+        apparel=apparel.Catalog({BOOTS: boots}, arms),
         cur={"mode": 1, "cell_id": "0x1", "possessions": {
             "items": items, "carry_weight": carried, "carry_capacity": 280.0, "effects": list(effects)}},
         **more)
@@ -101,6 +104,7 @@ def test_what_better_armor_replaced_is_left_only_when_it_is_too_much(monkeypatch
     """AI-508. She does not come back for it."""
     s = _her(carried)
     _bag(monkeypatch, s)
+    _spare_goods(monkeypatch, s, {"Leather Boots"})
 
     def select(session, i, drop=False):
         items = session.cur["possessions"]["items"]
@@ -112,9 +116,9 @@ def test_what_better_armor_replaced_is_left_only_when_it_is_too_much(monkeypatch
 
 
 def _spare_goods(monkeypatch, s, goods):
-    from vibqa.play import market
-
-    monkeypatch.setattr(market, "unused", lambda session: goods)
+    monkeypatch.setattr(holdings, "leaving", lambda pack: [
+        (replace(r, role="sell"), pack.name(r), False) for r in pack.rows
+        if pack.name(r) in goods and not r.stack.worn])
     s.commerce = {AXE: {"base_value": 35}, KATANA: {"base_value": 900}, BOOTS: {"base_value": 6}}
 
 
@@ -158,6 +162,7 @@ def test_what_goes_when_her_spare_gear_is_not_enough_to_walk():
     s = _her()
     s.name_of = lambda ref, base: names.get(base)
     s.weights = {**WEIGHTS, **{f: w for f, (_, _, w) in zip(ids, more, strict=True)}}
+    s.cur["possessions"]["items_complete"] = True
     s.cur["possessions"]["items"] += [
         dict(id=f"0x{f}", ft=ft, count=n) for f, (ft, n, _) in zip(ids, more, strict=True)]
     gear, hammers = [(1, "Steel War Axe"), (1, "Leather Boots")], (13 - chores.KEEP_HAMMERS, "Repair Hammer")
@@ -165,10 +170,11 @@ def test_what_goes_when_her_spare_gear_is_not_enough_to_walk():
     def gone(need):
         return sorted(row[:2] for row in shed.least(s, s.cur, need))
 
-    assert gone(18.5) == sorted(gear)  # 19 in all
-    assert gone(24.0) == sorted([*gear, (5, "Repair Hammer")])
-    assert gone(33.0) == sorted([*gear, hammers, (1, "Novice Calcinator")])  # she has a better one
-    assert gone(35.5) == sorted([*gear, hammers, (1, "Novice Calcinator"), (15, "Fly Amanita Cap")])
+    worse = (1, "Novice Calcinator")  # she has a better one, so it goes before any gear
+    assert gone(4.5) == [worse] and gone(18.5) == sorted([worse, gear[0]])
+    assert gone(24.0) == sorted([*gear, worse])
+    assert gone(33.0) == sorted([*gear, worse, (9, "Repair Hammer")])
+    assert gone(35.5) == sorted([*gear, worse, hammers, (15, "Fly Amanita Cap")])
     assert (1, "Apprentice Calcinator") in gone(41.0) and (3, "Ectoplasm") not in gone(41.0)  # no trifles
     assert (1, "Novice Mortar & Pestle") not in gone(48.0) and gone(60.0) == []
 
@@ -181,7 +187,7 @@ def test_a_heavy_thing_that_nothing_asks_for_any_more_is_left(monkeypatch):
     s = _her(280.0)
     s.weights = {**WEIGHTS, ring: 150.0}
     s.name_of = lambda ref, base: {**NAMES, ring: "Ring of Burden"}.get(base)
-    s.apparel.by_id[ring] = 1
+    s.apparel.by_id[ring] = apparel.Piece("Ring of Burden", 1 << 6, 0.0, 150.0, True)
     s.cur["possessions"]["items"].append(dict(id=f"0x{ring}", count=1))
     monkeypatch.setattr(errands, "at_stake", lambda session: wanted)
     assert shed.ballast(s, s.cur) == [] and shed.lighten(s)["outcome"] == "not_over_encumbered"
@@ -210,6 +216,7 @@ def test_in_a_fight_a_second_piece_of_what_she_wears_goes_too(monkeypatch):
     spare = "00000B09"
     monkeypatch.setitem(NAMES, spare, NAMES[WORN])
     monkeypatch.setitem(WEIGHTS, spare, 12.0)
+    s.apparel.weapons[spare] = s.apparel.weapons[WORN]
     items = s.cur["possessions"]["items"]
     items[:] = [i for i in items if i["id"][2:] == WORN] + [dict(id=f"0x{spare}", count=1, equipped=False)]
     assert shed.choose(s, s.cur, 3.0) == []

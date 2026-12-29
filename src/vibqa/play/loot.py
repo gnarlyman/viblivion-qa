@@ -37,6 +37,7 @@ from vibqa.play import (
     v3,
 )
 from vibqa.play import protocol as P
+from vibqa.play.ui import LIGHT_ARM, holdings
 
 TOWNS = (*(c.casefold() for c in free_gear.CITIES), "kvatch", "bliss", "crucible")
 REACH = 1500.0  # bodies and containers within this distance are visited
@@ -63,8 +64,7 @@ CLICKS = 40  # menu clicks at one place
 TABS = 6  # times it goes back to the whole list from one of its tabs
 KEEP_FREE = 20.0  # carry weight never used up by loot, but for what weighs next to nothing
 SWAP_FREE = 5.0  # and that stays when a better piece of armor takes the place of a lighter one
-SPARE_SHARE = 0.6  # of her weapon's damage, for one that is worth carrying as a spare
-PRACTICE_WEIGHT = 20.0  # the most a weapon for practice alone may weigh: a Steel Mace is 19, a Club 8
+PRACTICE_WEIGHT = LIGHT_ARM
 WORTH = 10.0  # gold per unit of weight at which a thing is worth carrying off to sell
 OWNED_LIMIT = 2  # owned containers met in a row before the rest are left: this is someone's home or shop
 TRY_AGAIN_HOURS = 24  # a place that could not be opened is left alone this long, unless it is named
@@ -82,18 +82,10 @@ BLOW_WAITS = 20  # tenths of a second
 GOLD, GOLD_ENOUGH = "0000000F", 1000  # until then a place in the wild is worth opening for money alone
 
 _SUPPLY = re.compile(r"^(gold$|lockpick|repair hammer)|\bkey$", re.IGNORECASE)
-_APPARATUS = ("mortar", "alembic", "retort", "calcinator")
-_GRADES = ("novice", "apprentice", "journeyman", "expert", "master")
 
 
 def _num(value: Any) -> float:
     return float(value) if isinstance(value, (int, float)) else 0.0
-
-
-def _apparatus(name: str) -> tuple[str, int] | None:
-    low = name.casefold()
-    kind = next((k for k in _APPARATUS if k in low), None)
-    return (kind, next((i for i, g in enumerate(_GRADES) if g in low), 0)) if kind else None
 
 
 WATCHED_HINT = "Somebody sees you here, so you left it. Come back when they are away or asleep, at night."
@@ -109,51 +101,36 @@ class _Pack:
         source = session.cur.get("possessions") or {}
         self.complete = source.get("items_complete") is True
         self.room = _num(source.get("carry_capacity")) - _num(source.get("carry_weight"))
-        self.tools: dict[str, int] = {}
-        self.arm = kit.weapon(session)  # the skill she fights with. Of the other, light ones to practice
-        self.best = {"Blade": 0.0, "Blunt": 0.0}
-        self.pure = False  # something against ghosts
-        self.hammers = 0
-        self.arms = 0  # whole one-handed weapons
-        self.armor: dict[int, float] = {}  # pieces of her kind by the slots they fill
-        self.covered = 0  # slots any armor carried can fill
-        self.worn: dict[int, Any] = {}  # those she has on
-        catalog = getattr(session, "apparel", None)
-        for item in source.get("items") or ():
-            fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
-            if P.parse_hex_id(fid) == 0xC and type(item.get("count")) is int:
-                self.hammers += item["count"]
-            if item.get("ft") == 19 and (tool := _apparatus(session.name_of(None, fid) or "")):
-                self.tools[tool[0]] = max(tool[1], self.tools.get(tool[0], -1))
-            if fid in (getattr(session, "broken_items", None) or ()) and not item.get("equipped"):
-                continue  # broken: it fills no slot, so another one is welcome
-            if catalog and (weapon := catalog.weapons.get(fid)) and not weapon.two_handed:
-                self.pure |= weapon.gets_through
-                self.arms += weapon.skill in self.best
-                if weapon.skill in self.best and self.light_enough(weapon):
-                    self.best[weapon.skill] = max(self.best[weapon.skill], weapon.rating)
-            if catalog and (piece := catalog.by_id.get(fid)) and piece.base:
-                self.covered |= piece.mask
-                if kit.suits(session, piece):
-                    self.armor[piece.mask] = max(piece.base, self.armor.get(piece.mask, 0.0))
-                    if item.get("equipped") is True:
-                        self.worn[piece.mask] = piece
-
-    def light_enough(self, weapon: Any) -> bool:
-        return weapon.skill == self.arm or weapon.weight <= PRACTICE_WEIGHT
+        self.held = holdings.Pack(session)
+        self.hammers = sum(s.count for s in self.held.stacks if P.parse_hex_id(s.form) == 0xC)
+        self.trained = {r.record.skill for r in self.held.rows if r.role == "practice"}
+        self.worn = {r.record.slot: r for r in self.held.rows
+                     if r.stack.worn and r.record and r.record.form_type == "ARMO"}
 
     def fits(self, weight: float) -> bool:
-        """A ring or a book always does. With seven free, life_01_035 left everything (AI-457)."""
+        """A ring or a book always does. With seven free, life_01_035 left everything."""
         return weight <= self.room - KEEP_FREE or weight <= belongings.A_THING <= self.room - weight
-
 
     def swaps(self, piece: Any) -> bool:
         """It is too heavy to add, and not to wear in place of what she has on. life_01_048 left a Dwarven
-        Cuirass (40) with room for 33, in a Steel Cuirass of 35 (AI-508). What is kept free of loot may go
-        into this: rt_shara_59 left an Ebony Cuirass 7.5 heavier than hers, with 23.5 free (AI-745)."""
-        old = self.worn.get(piece.mask) if piece else None
-        return bool(old) and piece.heavy == old.heavy and piece.base > self.armor[piece.mask] and (
-            piece.weight - old.weight <= max(0.0, self.room - SWAP_FREE))
+        Cuirass (40) with room for 33, in a Steel Cuirass of 35. What is kept free of loot may go into this:
+        rt_shara_59 left an Ebony Cuirass 7.5 heavier than hers, with 23.5 free."""
+        old = self.worn.get(piece.record.slot) if piece and piece.is_best else None
+        return bool(old) and piece.record.skill == old.record.skill and (
+            piece.record.weight - old.record.weight <= max(0.0, self.room - SWAP_FREE))
+
+
+# What a thing has to be for in her pack, to be taken along: not to have one more of what she has.
+def _use(piece: Any, pack: _Pack) -> str | None:
+    kind = piece.record.kind
+    if piece.role == "ghosts":
+        return "hurts ghosts"
+    if piece.role == "practice":
+        return "practice weapon" if kind == "weapon" and piece.record.skill not in pack.trained else None
+    if piece.is_best:
+        return {"apparatus": "alchemy tool", "clothing": "better jewelry"}.get(kind) or (
+            "spare weapon" if piece.role == "best(second)" else f"better {kind}")
+    return None
 
 
 def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False) -> str | None:
@@ -169,47 +146,26 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
     if _SUPPLY.search(name):
         return "supply"
     if name.casefold() in (getattr(session, "quest_names", None) or ()):
-        return "quest" if weight <= pack.room else None  # she could not take a step with it (AI-503)
+        return "quest" if weight <= pack.room else None  # she could not take a step with it
     if name in errands.short(session):
         return "errand"
-    catalog = session.apparel
-    pieces = catalog.by_name.get(name.casefold(), set()) if catalog and stats.get("condition") != 0 else set()
-    piece = next(iter(pieces)) if len(pieces) == 1 else None
+    piece = pack.held.judge(name, stats.get("condition")) if stats.get("condition") != 0 else None
     if not pack.fits(weight):
-        return "better armor" if pack.swaps(piece) and "Ceremonial" not in piece.name else None
+        return "better armor" if pack.swaps(piece) else None
     if body and row.get("category") == "Books":
         return "papers"
     if row.get("category") == "Books" and books.called(session, name):
         return "book"
-    magic = session.magic
-    if magic:
+    if magic := session.magic:
         if any(name.casefold() == i[0].casefold() for i in magic.ingredients.values()):
             return "ingredient" if name in preparation.useful_ingredients(session) else None
         if row.get("category") == "Potions":
-            effects = magic.lookup(name, potion=True)
             if poisons.worth(session, name):
                 return "poison"
-            return "potion" if effects and not any(e.get("detrimental") for e in effects) else None
-    if tool := _apparatus(name):
-        return "alchemy tool" if tool[1] > pack.tools.get(tool[0], -1) else None
-    if catalog and stats.get("condition") != 0:
-        weapons = catalog.weapons_by_name.get(name.casefold(), set())
-        if weapon := next((w for w in weapons if not w.two_handed), None):
-            best = pack.best.get(weapon.skill)
-            if best is not None and weapon.rating > best and pack.light_enough(weapon):
-                return "better weapon"
-            if weapon.gets_through and best is not None and not pack.pure and (
-                    weapon.weight <= PRACTICE_WEIGHT):
-                return "hurts ghosts"
-            if pack.arms == 1 and best is not None and weapon.weight <= PRACTICE_WEIGHT and (
-                    weapon.rating >= SPARE_SHARE * max(pack.best.values())):
-                return "spare weapon"  # for when hers breaks in a fight (AI-506)
-        if piece and piece.base and "Ceremonial" in piece.name:
-            return None  # for show: armor 1, whatever it is made of
-        if piece and kit.suits(session, piece) and piece.base > pack.armor.get(piece.mask, 0.0):
-            return "better armor"
-        if piece and piece.base and not piece.mask & pack.covered:
-            return "better armor"  # not her kind, but the slot is bare: something until that turns up
+            if holdings.drinks(magic.lookup(name, potion=True)):
+                return "potion"
+    if piece and (use := _use(piece, pack)):
+        return use
     if value >= WORTH and value >= WORTH * weight:
         return "valuable"
     return None
@@ -1113,12 +1069,12 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     if not found and not skipped and not opened and outcome == "done":
         outcome = "nothing_here"
         hint = {"hint": "Nothing here can hold what you need, or you have searched it. Go somewhere else."}
-    had = _Pack(session).worn
+    had = {slot: r.record.name for slot, r in _Pack(session).worn.items()}
     worn = run.dress(gear) if outcome == "done" else []
     if ref and outcome == "done" and skipped.get("locked"):
         outcome, hint = "locked", {"hint": locks.leave(session, ref, level)}
-    dropped = shed.let_go(session, [had[m].name for m, p in _Pack(session).worn.items()
-                                    if m in had and had[m].name != p.name]) if worn else []
+    dropped = shed.let_go(session, [had[slot] for slot, r in _Pack(session).worn.items()
+                                    if slot in had and had[slot] != r.record.name]) if worn else []
     if risky:
         # Shara was stopped by a fire bowl, a talk and an enemy. Then the dagger lay 34 units away, and her
         # three tries were used up. What comes up on the way says little about the way.

@@ -218,7 +218,8 @@ def test_it_is_taken_from_a_body_and_neither_brewed_nor_sold(monkeypatch):
     s = shopper(DUST, {"Glow Dust": 1, "Apple": 9})
     row = {"label": "Glow Dust", "category": "Ingredients", "stats": {"weight": 0.1, "value": 1}}
     s.magic, s.quest_names, s.apparel = None, set(), None
-    pack = SimpleNamespace(room=50, fits=lambda weight: True, hammers=0)
+    s.cur["possessions"].update(carry_weight=0.0, carry_capacity=100.0)
+    pack = loot._Pack(s)
     assert loot.wanted(s, row, pack) is None  # she has it
     s.cur["possessions"]["items"].pop(0)
     errands.take(s, "Another Glow Dust for Azura.")
@@ -235,6 +236,5 @@ def test_it_is_taken_from_a_body_and_neither_brewed_nor_sold(monkeypatch):
         assert [m for m, _ in preparation._batches(s, s.cur["possessions"])] == makes
     s.apparel, s.commerce, s.broken_items = SimpleNamespace(weapons={}, by_id={}), {}, set()
     s.cur["possessions"]["items_complete"] = True
-    monkeypatch.setattr(market, "kept", lambda session: set())
     monkeypatch.setattr(preparation, "useful_ingredients", lambda session: set())
     assert set(market.unused(s)) == {"Apple"}

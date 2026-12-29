@@ -86,6 +86,7 @@ def _shara(monkeypatch, *pack, base=WISP, hud=(), dist=80.0, hostile=1):
 
 def test_silver_is_drawn_for_a_wisp_and_the_katana_for_a_wolf(monkeypatch):
     s = _shara(monkeypatch, KATANA, SILVER, WITS)
+    s.saved_charge = {WITS: 0.0}  # with a charge it would be the best of the three
     assert chores.ready_weapon(s, REF) == "Silver Shortsword"
     assert chores.ready_weapon(s, REF) is None  # in hand already
     monkeypatch.setattr(chores, "practice_fight", lambda session, ref: False)
@@ -229,8 +230,9 @@ def test_the_card_names_what_helps_against_ghosts(monkeypatch, pack, told):
 def test_when_her_weapon_breaks_she_draws_another(monkeypatch, base, broke, carried, drawn):
     """AI-506: life_01_048 went on against three zombies with bare hands."""
     items = [dict(id=f"0x{f}", count=1, ft=33, equipped=False) for f in (broke, *carried)]
-    s = SimpleNamespace(apparel=SimpleNamespace(weapons=ARMS), unfeeling=frozenset({WISP}),
-                        broken_items=set(), saved_stats={}, cur={"mode": 1, "possessions": {"items": items}})
+    s = SimpleNamespace(apparel=apparel.Catalog({}, ARMS), unfeeling=frozenset({WISP}),
+                        broken_items=set(), saved_stats={}, cur={"mode": 1, "possessions": {"items": items}},
+                        saved_charge={WITS: 0.0 if base == WOLF else 200.0})
     assert immunity.in_hand(s.cur) is None
     monkeypatch.setattr(loot, "_Search", lambda session: SimpleNamespace(
         steps=3, frames=18, wear=lambda names, blunt=False: names))

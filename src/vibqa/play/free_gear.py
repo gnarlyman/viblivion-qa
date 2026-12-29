@@ -17,6 +17,7 @@ from typing import Any, NamedTuple
 from vibqa.play import esm_names as E
 from vibqa.play import kit
 from vibqa.play import world as atlas
+from vibqa.play.state import StackView
 
 HAMMER = 0x0C
 LEAST_ARMOR = 3.0
@@ -91,6 +92,7 @@ def offers(session: Any, limit: int | None = 3) -> list[dict[str, Any]]:
         return []
     ranks = (getattr(session, "saved_stats", None) or {}).get("faction_ranks") or {}
     pack = loot._Pack(session)
+    held = pack.held
     # Nor what was tried and not reached, for good: a thing lying under a shelf stays there. The Bruma hammer
     # does, and nat_01_zj went back to it once its three days were over.
     seen = {*loot.searched(session), *loot.unreached(session)}
@@ -107,7 +109,11 @@ def offers(session: Any, limit: int | None = 3) -> list[dict[str, Any]]:
         elif piece.base < LEAST_ARMOR:
             continue  # "Ebony Ceremonial Gauntlets" and the like are for show: armor 1
         else:
-            gain = piece.base - pack.armor.get(piece.mask, 0.0) if kit.suits(session, piece) else 0.0
+            gain = 0.0
+            if kit.suits(session, piece) and (record := held.records.resolve(StackView(
+                    spot.base, 0, None, 1, False))):
+                have = held.best(record)
+                gain = held.worth(record) - (have.value if have else 0.0)
             worth, name, mask = (1.0 + gain / 10 if gain > 0 else 0.0), piece.name, piece.mask
         if not worth:
             continue

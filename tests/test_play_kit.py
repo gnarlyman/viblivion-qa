@@ -4,21 +4,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import chores, immunity, kit, loot, market, readiness
+from vibqa.play import apparel, chores, immunity, kit, loot, market, readiness
 from vibqa.play import protocol as P
 
 TORSO, HAIR, HELM = 1 << 2, 1 << 1, 3
 
 
 def _piece(name, base, mask, heavy):
-    slots = {TORSO: ["torso"], HAIR: ["hair"], HELM: ["head", "hair"]}[mask]
-    return SimpleNamespace(name=name, base=base, mask=mask, heavy=heavy, weight=5.0, enchanted=False,
-                           slots=lambda: slots)
+    return apparel.Piece(name, mask, base, 5.0, False, heavy)
 
 
 def _arm(name, skill, rating, weight=20.0):
-    return SimpleNamespace(name=name, skill=skill, rating=rating, two_handed=False, weight=weight, pure=False,
-                           gets_through=False, enchanted=False)
+    return apparel.Weapon(name, skill, False, int(rating), 1.0, 100, weight, False)
 
 
 STEEL, CHAIN, DWARF, IRON = "00000A01", "00000A02", "00000A03", "00000A04"
@@ -68,8 +65,8 @@ def test_each_wears_its_own_kind(majors, wears, sells):
 
 def test_one_set_goes_on_when_all_was_taken():
     """rt_shara_35: the Dwarven Helmet, and then the Iron one over it."""
-    assert chores.better_carried(_session(KNIGHT, (IRON, False), (DWARF, False), (STEEL, False))) == [
-        "Steel Cuirass", "Dwarven Helmet"]
+    assert set(chores.better_carried(_session(KNIGHT, (IRON, False), (DWARF, False), (STEEL, False)))) == {
+        "Steel Cuirass", "Dwarven Helmet"}
     # The better one also goes on over the one that fills a slot less, and not the other way round.
     assert chores.better_carried(_session(KNIGHT, (IRON, True), (DWARF, False))) == ["Dwarven Helmet"]
     assert chores.better_carried(_session(KNIGHT, (IRON, False), (DWARF, True))) == []
@@ -98,7 +95,6 @@ def test_dressing_puts_the_weapon_in_hand_too(monkeypatch):
 
 
 def test_the_best_weapon_of_her_own_skill_is_kept(monkeypatch):
-    monkeypatch.setattr(market.staffs, "carried", lambda session: [])
     heavy = _arm("Heavy Mace", "Blunt", 20.0, 60.0)
     monkeypatch.setitem(ARMS, "00000B03", heavy)
     for majors, kept in ((KNIGHT, False), (SCOUT, True)):

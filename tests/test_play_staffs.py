@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from test_play_quest_spots import _group, _rec, _sub
 
 from vibqa.play import staffs
+from vibqa.play.ui import holdings
 
 BOLT, CALM, SWORD = 0x100, 0x101, 0x102
 
@@ -80,15 +81,21 @@ def test_without_a_staff_nothing_is_added(tmp_path):
     staffs.annotate(_session(_known(tmp_path), (BOLT, True)), {})
 
 
+def _kept(session):
+    """Staffs that have a use, by what is left in them or by a soul that is worth it."""
+    shoot, dry = holdings._staffs(session)
+    return shoot | dry
+
+
 def test_the_save_tells_what_somebody_else_has_left_in_it(tmp_path):
     """Mankar Camoran's Staff had 9 of 5,000 left when Veyra took it, and 19 are a shot (AI-900)."""
     s = _session(_known(tmp_path), (BOLT, True))
     s.saved_charge = {"00000100": 200.0}
     staff, left, _ = staffs.carried(s)[0]
-    assert left == 3 and staffs.useful(s) == {"00000100"}  # 200 / 65
+    assert left == 3 and _kept(s) == {"00000100"}  # 200 / 65
     staffs.fired(s, staff)
     assert staffs.carried(s)[0][1] == 2 and s.saved_charge == {"00000100": 135.0}
     s.saved_charge = {"00000100": 64.0}
-    assert staffs.carried(s) == [] and staffs.useful(s) == set()
+    assert staffs.carried(s) == [] and _kept(s) == set()
     s.saved_charge, s.cur["possessions"]["items"][0]["equipped"] = {"00000100": 135.0}, False
-    assert staffs.carried(s) and staffs.useful(s) == set()  # two shots: not worth carrying
+    assert staffs.carried(s) and _kept(s) == set()  # two shots: not worth carrying

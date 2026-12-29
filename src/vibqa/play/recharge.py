@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 import struct
+from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -21,7 +22,6 @@ from vibqa.play import (
     belongings,
     foes,
     immunity,
-    kit,
     leveling,
     loot,
     market,
@@ -32,9 +32,10 @@ from vibqa.play import (
 )
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
+from vibqa.play.ui import holdings
 
 KIND = "menu_1049"
-SOULS = 0, 150, 300, 800, 1200, 1600  # iSoulLevelValue: what each size gives
+SOULS = holdings.SOULS
 CHARGE = 0x2E  # of a thing in the save, when it is not full
 SOUL = 0x2F  # of a gem in the save, when she has filled it herself: its size
 STAR = "00000193"  # Azura's, which is not used up
@@ -126,6 +127,7 @@ def empty(obs: dict[str, Any]) -> bool:
 
 
 def observe(session: Any, obs: dict[str, Any], before: dict[str, Any] | None = None) -> None:
+    holdings.look(session, obs)
     # The line stays for a few looks, and by the last of them she may hold another weapon.
     if empty(obs) and not empty(before or {}) and (arm := immunity.in_hand(obs)):
         _charges(session)[arm] = 0.0
@@ -174,9 +176,9 @@ def _filled_in(session: Any) -> bool:
 
 
 def _arm(session: Any) -> tuple[float, str, Any]:
-    """(rating, ID, weapon) of the one she fights with."""
-    arms = [(w.rating, f, w) for f, w, _ in immunity._held(session) if w.skill == kit.weapon(session)]
-    return max(arms, key=lambda row: row[:2]) if arms else (0.0, "", None)
+    """(damage, ID, what it is) of the one she fights with."""
+    arm = holdings.main_arm(session)
+    return (arm.record.rating, arm.form, arm.record) if arm else (0.0, "", None)
 
 
 def lacks(session: Any) -> list[float]:
@@ -186,7 +188,7 @@ def lacks(session: Any) -> list[float]:
     if source.get("items_complete") is not True or _filled_in(session):
         return []
     rating, form, weapon = _arm(session)
-    rows = [(form, weapon.charge or UNKNOWN)] if weapon and weapon.enchanted else []
+    rows = [(form, weapon.max_charge or UNKNOWN)] if weapon and weapon.enchanted else []
     rows += [(rod.form, rod.charge) for rod in _staffs(session, rating)]
     known = _charges(session)
     return [full - known[f] for f, full in rows if f in known and known[f] <= LOW * full]
@@ -319,23 +321,32 @@ def to_fill(session: Any, obs: dict[str, Any]) -> str:
 
 def need(session: Any) -> Need | None:
     """The weapon she fights with, when a soul in her pack fits into what it is missing. Then her staffs."""
-    known, bound = _gems(session), market.bound(session)
+    return next(_needs(session), None)
+
+
+def staff_to_fill(session: Any) -> str | None:
+    """The staff that a soul in her pack is for, when her weapon has got its own."""
+    rods = getattr(session, "staffs", None) or {}
+    return next((n.weapon for n in _needs(session) if n.weapon in rods), None)
+
+
+def _needs(session: Any) -> Iterator[Need]:
+    known, bound = _gems(session), holdings.bound(session)
     source = (getattr(session, "cur", None) or {}).get("possessions") or {}
     if not known or source.get("items_complete") is not True:
-        return None
+        return
     held = {f: i.get("count") or 0 for f, i in sigil._carried(session)
             if f in known and f not in bound and (i.get("count") or 0) > 0}
     _, arm, weapon = _arm(session)
     if weapon and weapon.enchanted:
-        if now := _fits(session, arm, weapon.name, weapon.charge or UNKNOWN, held):
-            return now
+        if now := _fits(session, arm, weapon.name, weapon.max_charge or UNKNOWN, held):
+            yield now
         if held:  # one soul stays for it, the greatest
             best = max(held, key=known.get)
             held = {f: n - (f == best and f != STAR) for f, n in held.items()}
     for staff in _staffs(session, weapon.rating if weapon else 0.0):
         if now := _fits(session, staff.form, staff.name, staff.charge, {f: n for f, n in held.items() if n}):
-            return now
-    return None
+            yield now
 
 
 def _staffs(session: Any, blow: float) -> list[Any]:
@@ -346,12 +357,6 @@ def _staffs(session: Any, blow: float) -> list[Any]:
         if rod and rod.charge and (rod.damage > blow or item.get("equipped") is True):
             out.append(rod)
     return sorted(out, key=lambda rod: (-rod.damage, rod.form))
-
-
-def staff_to_fill(session: Any) -> str | None:
-    """The staff that a soul in her pack is for. It is no thing to sell or to leave."""
-    now = need(session)
-    return now.weapon if now and now.weapon in (getattr(session, "staffs", None) or {}) else None
 
 
 def _fits(session: Any, arm: str, name: str, full: int, gems: dict[str, int]) -> Need | None:

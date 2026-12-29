@@ -44,23 +44,33 @@ def _row(label, weight=1.0, value=0, category="Misc", **stats):
     (_row("Mine Key", 0), "supply"), (_row("Gold Trimmed Shoes", 2, 8), None),
     (_row("Lavender Sprig", 0.1, 1, "Ingredients"), "ingredient"),
     (_row("Rat Meat", 1, 1, "Ingredients"), None),  # it brews nothing good
-    (_row("Potion of Healing", 0.5, 20, "Potions"), "potion"), (_row("Poison", 0.5, 20, "Potions"), None),
-    (_row("Novice Mortar & Pestle", 1, 25), None),  # one is carried already
+    (_row("Potion of Healing", 0.5, 20, "Potions"), "potion"),
+    (_row("Poison", 0.5, 20, "Potions"), "valuable"),
+    (_row("Novice Mortar & Pestle", 1, 5), None),  # one is carried already
     (_row("Apprentice Alembic", 7, 100), "alchemy tool"),
     (_row("Steel Boots", 10.5, 25, "Armor"), "better armor"),  # iron ones are worn
     (_row("Steel Boots", 10.5, 0, "Armor", condition=0), None),  # broken
     (_row("Fur Boots", 2, 1, "Armor"), None),  # light armor on a heavy armor build, and the feet are covered
     (_row("Steel Longsword", 24, 45, "Weapons"), "better weapon"),
     (_row("Steel Claymore", 32, 70, "Weapons"), None),  # leaves no hand for the shield
-    (_row("Iron Mace", 20, 20, "Weapons"), "better weapon"),  # the first Blunt one: it trains Strength
+    (_row("Iron Mace", 20, 20, "Weapons"), "practice weapon"),  # the first Blunt one: it trains Strength
     (_row("Mythic Dawn Robe", 5, 2, "Apparel"), None),
     (_row("Pearl", 0.1, 50), "valuable"), (_row("Clay Pot", 2, 3), None),
     (dict(i=5, label="Take All"), None),
 ])
 def test_what_is_worth_taking(row, why):
     s = _session([dict(id="000105E3", ft=19, count=1), dict(id="00000034", ft=20, count=1),
-                  dict(id="00000042", ft=33, count=1)])
+                  dict(id="00000042", ft=33, count=1)], saved_stats={"skills": {"Blade": 40, "Blunt": 20}})
     assert loot.wanted(s, row, loot._Pack(s)) == why
+
+
+def test_a_skill_that_is_mastered_needs_no_practice_weapon():
+    club = apparel.Weapon("Club", "Blunt", False, 5, 0.9, 100, 8, False)
+    held = [dict(id="00000041", ft=33, count=1), dict(id="00000042", ft=33, count=1)]
+    for rank, why in ((99, "practice weapon"), (100, None)):
+        s = _session(held, saved_stats={"skills": {"Blade": 100, "Blunt": rank}})
+        s.apparel = apparel.Catalog(CATALOG.by_id, {**CATALOG.weapons, "00000046": club})
+        assert loot.wanted(s, _row("Club", 8, 3, "Weapons"), loot._Pack(s)) == why
 
 
 @pytest.mark.parametrize("carried, broken, found, why", [
@@ -85,11 +95,13 @@ def test_a_second_weapon_is_taken_for_when_the_first_breaks(carried, broken, fou
     (80.0, False, "better armor"),
 ])
 def test_armor_that_takes_the_place_of_what_she_wears_may_be_heavier_than_the_room(room, worn, why):
-    steel = apparel.Piece("Steel Cuirass", 4, 11.25, 35.0, False, True)
-    dwarven = apparel.Piece("Dwarven Cuirass", 4, 12.5, 40.0, False, True)
+    steel = apparel.Piece("Steel Cuirass", 4, 11.25, 35.0, False, True, 300)
+    dwarven = apparel.Piece("Dwarven Cuirass", 4, 12.5, 40.0, False, True, 400)
     s = _session([dict(id="00000051", ft=20, count=1, equipped=worn)], weight=225.0 - room)
     s.apparel = apparel.Catalog({"00000051": steel, "00000052": dwarven}, CATALOG.weapons)
-    assert loot.wanted(s, _row("Dwarven Cuirass", 40, 230, "Armor", condition=80), loot._Pack(s)) == why
+    assert loot.wanted(s, _row("Dwarven Cuirass", 40, 230, "Armor", condition=100), loot._Pack(s)) == why
+    worse = loot.wanted(s, _row("Dwarven Cuirass", 40, 230, "Armor", condition=80), loot._Pack(s))
+    assert worse is None  # as worn down as that it protects less than hers
     assert loot.wanted(s, _row("Dwarven Cuirass", 40, 0, "Armor", condition=0), loot._Pack(s)) is None
 
 
