@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from tests.walk_world import Rocks, network
-from vibqa.play import footing, nif, skills, solid, zones
+from vibqa.play import footing, lava, nif, skills, solid, zones
 
 CHEST = "00000001"
 
@@ -158,6 +158,87 @@ def test_a_block_across_the_path_ends_no_walk(known, walker):
     assert out["outcome"] == "arrived", (out, world.pos)
 
 
+@pytest.mark.parametrize("walker", ["go_to", "travel"])
+@pytest.mark.parametrize("swims", [False, True])
+def test_after_a_missed_jump_she_takes_the_way_on_foot(known, monkeypatch, walker, swims):
+    """The door of Infested Mine is on a shelf over a pool. She jumped at its face until the walk was over."""
+    tries = []
+
+    def onto(session, to):
+        tries.append(to)
+        return {"outcome": "missed", "steps": 1, "frames": 40}
+
+    monkeypatch.setattr(footing.climb, "onto", onto)
+    slope = _quad((300, 200, 88), (800, 200, 0), (800, 850, 0), (300, 850, 88))
+    top = [8.0, 700.0, 88.0]
+    paths = _path((8, 8, 0), (8, 100, 0))
+    world = _walk(known(_ground(_box(-900, 200, 300, 850, -10, 88), slope)), paths, top)
+    wet = ("in_water", "swimming")
+    world.each = lambda w: w.body.update(dict.fromkeys(wet, int(swims and w.pos[2] < 20)))
+    out = skills.go_to(world, CHEST) if walker == "go_to" else skills.travel(world, top)
+    assert out["outcome"] == "arrived" and len(tries) == (0 if swims else 1), (out, world.pos)
+
+
+def _pool(bank, deep=-300, level=0.0):
+    """Water in the south, from y = 200 on a ledge `bank` over the feet of a swimmer. In the west the
+    shore is flat."""
+    afloat = level - lava.AFLOAT
+    bed = _quad((-900, -900, deep), (900, -900, deep), (900, 200, deep), (-900, 200, deep))
+    high = _box(-300, 200, 900, 900, deep, afloat + bank)
+    shore = _box(-900, 200, -300, 900, deep, afloat + 20)
+    ramp = _quad((-900, 500, afloat + 20), (-300, 500, afloat + 20), (-300, 800, afloat + bank),
+                 (-900, 800, afloat + bank))
+    n = len(solid.middles([0.0, 0.0], 800.0)[0])
+    water = np.full((n, n), afloat)
+    water[:, solid.middles([0.0, 0.0], 800.0)[1] > 850.0] = -math.inf  # another cell, and dry
+    return solid.Surfaces(np.array([*bed, *high, *shore, *ramp], float), 0.0, 0.0, 800.0, swim=water), afloat
+
+
+@pytest.mark.parametrize("deep", [-300, -95])  # over her depth, or touching the bottom: she swims in both
+def test_out_of_the_water_only_over_a_shore(deep):
+    """Below the door of Infested Mine she pushed at a rock 150 over the pool. The map took the bed for ground
+    to stand on and to jump from."""
+    ground, afloat = _pool(80, deep)
+    start, ledge = [8.0, 0.0, max(afloat, deep)], [8.0, 400.0, afloat + 80]
+    assert ground.heights(8.0, 0.0) == [pytest.approx(start[2])]
+    by = ground.way(start, [(ledge, 0.0)])[1]
+    assert min(p[0] for p in by) < -300 and ground.clear(start, ledge) is False
+    assert ground.way(start, [(ledge, 0.0)], avoid=[], leaps=False)
+
+
+def test_under_a_rock_she_ducks_no_deeper_than_a_step():
+    def tunnel(roof):
+        afloat = -lava.AFLOAT
+        bed = _quad((-900, -900, -300), (900, -900, -300), (900, 900, -300), (-900, 900, -300))
+        rock = _box(-900, 100, 900, 300, afloat + roof, afloat + 400)
+        return solid.Surfaces(np.array([*bed, *rock], float), 0.0, 0.0, 800.0, swim=afloat)
+
+    start, beyond = [8.0, 0.0, -lava.AFLOAT], [([8.0, 500.0, -lava.AFLOAT], 0.0)]
+    assert tunnel(solid.BODY - 20).way(start, beyond) and tunnel(solid.BODY - 60).way(start, beyond) is None
+
+
+@pytest.mark.parametrize("z, inside, level, dives", [
+    (-114.0, False, 0.0, False), (-150.0, False, 0.0, True), (-114.0, True, 0.0, True),
+    (-114.0, False, None, True)])
+def test_a_head_under_water_for_a_moment_is_no_dive(z, inside, level, dives):
+    """Elara was on the way out of the pool, dipped 10 units under a rock, and the way was given up."""
+    session = SimpleNamespace(world=SimpleNamespace(water=lambda cell: level))
+    obs = {"pos": [0.0, 0.0, z], "cell_id": "0x1", "cflags": int(inside), "body": {
+        "in_water": 1, "swimming": 1, "underwater": 1}}
+    assert footing._dives(session, obs) is dives
+    assert not footing._dives(session, {**obs, "body": {"in_water": 1, "swimming": 1, "underwater": 0}})
+
+
+def test_every_square_of_the_land_has_a_water_of_its_own():
+    levels = {(0, 0): 500.0, (-1, 0): None}
+    world = SimpleNamespace(water_at=lambda space, square: levels.get(square, 0.0), water=lambda cell: 70.0)
+    rows = footing._afloat(world, 0x3C, 1, [0.0, 0.0, 0.0], 32.0)
+    west, east = [-102.0, -102.0, -math.inf, -math.inf], [-102.0, -102.0, 398.0, 398.0]
+    assert rows.tolist() == [west, west, east, east]
+    assert footing._afloat(world, None, 1, [0.0, 0.0, 0.0], 32.0) == -32.0
+    assert footing._afloat(object(), None, 1, [0.0, 0.0, 0.0], 32.0) is None
+
+
 def test_she_looks_at_a_stretch_of_the_path_before_she_walks_it(known):
     """rt_life_36 turned to the next point 120 units before it was at the corner, and the rail of the stairs
     stood between the two."""
@@ -235,7 +316,7 @@ def test_pushed_off_a_leg_she_does_not_go_back_to_it(known):
 def test_what_held_her_up_a_while_ago_still_does(known):
     """Two calls at one place: the second does not start from nothing."""
     world, avoided = _walk(known(_block(300.0)), _path((8, 8, 0), (8, 700, 0)), THERE), []
-    world.surfaces.way = lambda at, ends, fall=0.0, avoid=(): avoided.append(list(avoid))
+    world.surfaces.way = lambda at, ends, fall=0.0, avoid=(), **_: avoided.append(list(avoid))
     cell = world.cur["cell_id"]
     world._held_up = [(world.seq, cell, [8, 90, 0]), (world.seq - 400, cell, [8, 60, 0]), (
         world.seq, "0x00000777", [8, 70, 0])]

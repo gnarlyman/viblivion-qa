@@ -41,6 +41,15 @@ def test_who_swims_in_a_lake_swims_straight_on_and_who_wades_keeps_to_the_path()
     assert near.path(SimpleNamespace(), grid, ford, [0, 900, 0]).points == [[0, 400, 0]]
 
 
+@pytest.mark.parametrize("goal, by_path", [(1160.0, True), (1040.0, False), (700.0, False)])
+def test_who_swims_and_wants_something_on_land_takes_the_paths(goal, by_path):
+    """Elara swam at the rock below the door of Infested Mine, and the paths led round to it."""
+    grid = SimpleNamespace(route=lambda here, goal, **_: [[0, 400, 1000], goal])
+    session = SimpleNamespace(world=SimpleNamespace(water=lambda cell: 1000.0))
+    lake = _at((0, 0, 898), inside=False, body={"swimming": 1, "in_water": 1, "underwater": 0})
+    assert bool(near.path(session, grid, lake, [0, 900, goal]).points) == by_path
+
+
 def test_a_shut_gate_is_gone_round_only_from_the_side_it_was_met_on():
     asked, round_it = [], [[300.0, 300.0, 0.0]]
     grid = SimpleNamespace(route=lambda here, goal, **_: [goal],
@@ -51,3 +60,19 @@ def test_a_shut_gate_is_gone_round_only_from_the_side_it_was_met_on():
     back = near.path(SimpleNamespace(), grid, _at((90, 900, 0)), [90, 40, 0], shut=shut)
     at_it = near.path(SimpleNamespace(), grid, _at((90, 40, 0)), [90, 350, 0], shut=shut)
     assert not back.round and not at_it.round and len(asked) == 1
+
+
+@pytest.mark.parametrize("above, floors, on_it", [
+    (10.0, [], True), (92.0, [1092.0], False), (92.0, [], True),  # nothing is known: as if it were
+    (92.0, [1001.0, 1300.0], True),  # the data says it a little high
+    (200.0, [1000.0], False)])
+def test_a_spot_on_a_shelf_of_rock_is_not_on_the_land(monkeypatch, above, floors, on_it):
+    """At Infested Mine the way over the land ended inside the rock below the door."""
+    monkeypatch.setattr(near.footing, "floors", lambda *_: floors)
+    assert near._on_land(None, {}, [0.0, 0.0, 1000.0 + above], 1000.0) is on_it
+    assert not near._on_land(None, {}, [0.0, 0.0, 1000.0], None)
+
+
+def test_who_floats_on_the_sea_is_on_the_way_over_the_land():
+    assert near._on_land(None, {}, [0.0, 0.0, -100.0], -900.0)
+    assert not near._on_land(None, {}, [0.0, 0.0, 40.0], -900.0)  # on a pier

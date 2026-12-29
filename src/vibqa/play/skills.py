@@ -1980,9 +1980,9 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         routed = (
             grid is not None
             and obs.get("pos")
-            and (w.indoors or (
+            and (w.indoors or w.exact and w.points or (
                 (door_anchor or d > OUTDOOR_ROUTE_MIN or on_path or w.walled or other_floor)
-                and _can_walk_path(obs)
+                and not near.in_a_lake(session, obs, door_anchor or ent["pos"])
             ))
         )
         if routed:

@@ -46,7 +46,7 @@ def test_it_keeps_to_the_path_round_a_wall():
 
 def test_a_barred_link_is_left_for_another_one_before_any_blind_step():
     grid = network([(0, 0), (0, 300), (0, 600), (0, 900)], [(0, 300), (250, 300), (250, 600), (0, 600)])
-    world = World(walls=[((-200, 450), (200, 450))], grid=grid)
+    world = World(walls=[((-200, 340), (200, 340))], grid=grid)
     kinds, step = [], world.step
     world.step = lambda turn, kind: kinds.append(kind) or step(turn, kind)
     w, end = _walk(world, grid, at(0, 900))

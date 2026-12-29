@@ -297,6 +297,8 @@ class Walker:
         self.gains.clear()
         if way["outcome"] == "past":
             self.rung, self.goal = 0, None
+            if points := way.get("points"):
+                self.lay(self.session.cur, points, goal)
         return way["outcome"] == "past" or bool(way.get("over"))
 
     def _get_loose(self, obs: dict[str, Any], goal: list[float]) -> ActionResult | None:

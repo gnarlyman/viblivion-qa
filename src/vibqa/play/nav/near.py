@@ -12,7 +12,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
-from vibqa.play import ground
+from vibqa.play import footing, ground, solid
 from vibqa.play import protocol as P
 from vibqa.play.nav import Way, ask
 from vibqa.play.nav.motor import WAYPOINT_ARRIVE, body_of, can_walk_path, dist_xy, swimming
@@ -39,12 +39,13 @@ def path(session: Any, grid: Any, obs: dict[str, Any], goal: Sequence[float],
 
     `shut`: gates that do not open for her, each with its spot and the side she met it from."""
     avoid, goal, indoors = list(avoid), [float(v) for v in goal[:3]], P.is_interior(obs)
-    if grid is None or not (indoors or can_walk_path(obs)):  # who swims in a lake swims straight on
+    if grid is None or in_a_lake(session, obs, goal):
         return None if _falls(obs["pos"], goal, BLIND_DROP_SLOPE) and not swimming(obs) else Near([])
     to = to_level(session, grid, obs, goal)
     way = _round_gates(grid, obs["pos"], to, avoid, shut or {}) or _down(session, grid, obs, to, avoid)
     if way is None:
-        among = indoors or not hasattr(grid, "near") or grid.near(to[0], to[1], LAND_GOAL_NODE)
+        among = indoors or can_walk_path(obs) and (
+            not hasattr(grid, "near") or grid.near(to[0], to[1], LAND_GOAL_NODE))
         way = Near(route(grid, from_level(grid, obs), to, avoid, **(
             {"off_factor": OFF_GRID_LAND} if among else {})))
     if indoors:
@@ -59,6 +60,15 @@ def path(session: Any, grid: Any, obs: dict[str, Any], goal: Sequence[float],
         if any(_falls(*leg, steep) for leg in ends):
             return None
     return way._replace(points=points)
+
+
+def in_a_lake(session: Any, obs: dict[str, Any], goal: Sequence[float]) -> bool:
+    """She swims outdoors, and what she wants is in the water as well, or nobody knows: straight there. To
+    the land she needs a shore. Elara swam at the rock below the door of Infested Mine."""
+    if P.is_interior(obs) or can_walk_path(obs):
+        return False
+    level = getattr(getattr(session, "world", None), "water", lambda cell: None)(obs.get("cell_id"))
+    return level is None or goal[2] <= level + FLOATS
 
 
 def route(grid: Any, start: Sequence[float], goal: Sequence[float], avoid: list[list[float]] | tuple = (),
@@ -147,8 +157,7 @@ def _over_land(session: Any, obs: dict[str, Any], way: list[list[float]], goal: 
     rows, sure = [], True
     for a, b in legs:
         floors = [land.height(space, *p[:2]) for p in (a, b)]
-        on_it = None not in floors and all(
-            abs(p[2] - h) < ground.ON_LAND for p, h in zip((a, b), floors, strict=True))
+        on_it = all(_on_land(session, obs, p, h) for p, h in zip((a, b), floors, strict=True))
         if not on_it or land.clear(space, a, b, dry):
             sure &= on_it
             rows.append([])
@@ -156,7 +165,7 @@ def _over_land(session: Any, obs: dict[str, Any], way: list[list[float]], goal: 
             more = land.way(space, [(a, 0.0)], b, avoid, dry)
             sure &= bool(more)
             rows.append(more[1][:-1] if more else [])
-        elif more := land.way(space, (starts := _leaves(land, space, points[:-1])), b, avoid, dry):
+        elif more := land.way(space, (starts := _leaves(session, obs, space, points[:-1])), b, avoid, dry):
             # Off the paths where that is best, and not always at their end: that may be a dead end.
             at = next(k for k, p in enumerate(points) if p is starts[more[0]][0])
             if at == 0:
@@ -169,13 +178,26 @@ def _over_land(session: Any, obs: dict[str, Any], way: list[list[float]], goal: 
     return [*rows[0], *way, *(rows[1] if len(rows) > 1 else [])], sure
 
 
-def _leaves(land: ground.Ground, space: int, points: list[list[float]]) -> list[tuple[list[float], float]]:
+def _on_land(session: Any, obs: dict[str, Any], p: Sequence[float], land: float | None) -> bool:
+    """Whether that spot is on the land itself, and not on a rock, a stair or a bridge over it. The door of
+    Infested Mine is on a shelf 92 above the land, and the way over the land ended inside the rock. The land
+    knows the sea, and who floats on it is on the land's way too."""
+    if land is not None and land < ground.DEEP and abs(p[2] - ground.AFLOAT) <= solid.STEP:
+        return True
+    if land is None or abs(p[2] - land) >= ground.ON_LAND:
+        return False
+    if abs(p[2] - land) <= solid.STEP or not (floors := footing.floors(session, obs, p)):
+        return True
+    return abs(min(floors, key=lambda z: abs(z - p[2])) - land) <= solid.STEP
+
+
+def _leaves(session: Any, obs: dict[str, Any], space: int, points: list[list[float]]
+            ) -> list[tuple[list[float], float]]:
     """The points of a way along the paths that stand on the land, each with what it costs to be there. The
     paths go round what the land does not know of, so their units count for less."""
     out, far = [], 0.0
     for k, p in enumerate(points):
         far += ground.PATHS * dist_xy(p, points[k - 1]) if k else 0.0
-        h = land.height(space, *p[:2])
-        if h is not None and abs(p[2] - h) < ground.ON_LAND:
+        if _on_land(session, obs, p, session.ground.height(space, *p[:2])):
             out.append((p, far))
     return out
