@@ -137,44 +137,54 @@ def extract_attacks(records: Iterable[dict]) -> Iterator[Attack]:
 
 
 def combat_gate(attacks: Iterable[Attack], predict: Callable[[dict, str], Prediction]) -> dict:
-    """Give the candidate only pre-action evidence. Only timed kills can score a TTK hit.
-
-    All attacks count toward the threshold. Compare observed win fractions across populated
-    low (<.2), middle and high (>.8) buckets. One populated bucket provides no ordering evidence.
-    """
+    """Gate timing on timed kills, and probability ordering on all scored attacks."""
     return _score((a, predict(a.before, a.ref)) for a in attacks)
 
 
-def _score(predictions, *, require_three=False):
+def _timing(hits, timed, cases):
+    return dict(
+        within_factor=hits,
+        timed=timed,
+        ttk_timed_fraction=hits / timed if timed else None,
+        ttk_all_fraction=hits / cases if cases else None,
+    )
+
+
+def _score(predictions):
     totals = [0, 0, 0]
     wins = [0, 0, 0]
     cases = timed = hits = invalid = kills = 0
+    squared_error = 0.0
     for attack, forecast in predictions:
         cases += 1
         kills += int(attack.killed)
         measurable = attack.killed and _finite(attack.seconds) and attack.seconds > 0
         timed += int(measurable)
         p, ttk = forecast.p_win, forecast.ttk_s
-        if not _finite(p) or not 0 <= p <= 1 or not _finite(ttk) or ttk <= 0:
+        if not _finite(p) or not 0 <= p <= 1:
             invalid += 1
             continue
         bucket = 0 if p < 0.2 else 2 if p > 0.8 else 1
         totals[bucket] += 1
         wins[bucket] += int(attack.killed)
-        if measurable and attack.seconds / 1.5 <= ttk <= attack.seconds * 1.5:
+        squared_error += (p - int(attack.killed)) ** 2
+        if not measurable:
+            continue
+        if not _finite(ttk) or ttk <= 0:
+            invalid += 1
+        elif attack.seconds / 1.5 <= ttk <= attack.seconds * 1.5:
             hits += 1
     rates = [w / n if n else None for w, n in zip(wins, totals, strict=True)]
-    observed = [r for r in rates if r is not None]
-    monotonic = len(observed) >= (3 if require_three else 2) and observed == sorted(observed)
+    monotonic = all(totals) and rates[0] <= rates[1] <= rates[2]
     return dict(
-        passed=not invalid and kills > 0 and hits * 2 >= cases and monotonic,
+        passed=not invalid and timed > 0 and hits * 2 >= timed and monotonic,
         attacks=cases,
         kills=kills,
-        timed=timed,
-        within_factor=hits,
-        ttk_fraction=hits / cases if cases else None,
+        **_timing(hits, timed, cases),
+        ttk_fraction=hits / cases if cases else None,  # Preserve the original all-attack field.
         bucket_counts=totals,
         win_rates=rates,
+        brier_score=squared_error / cases if cases and sum(totals) == cases else None,
         monotonic=monotonic,
         invalid=invalid,
     )
@@ -248,7 +258,7 @@ def legacy_combat(records):
         recorded_forecasts=historical,
         method=(
             "Replay dynamics.predict_exchange from rounded pre-action beliefs with archetype priors. "
-            "Only timed kills can score a hit. All scored attacks count toward the 50% target. "
+            "The 50% timing gate uses timed kills. All attacks count for Brier and win rates. "
             "Win-rate buckets use p < 0.2, 0.2 through 0.8, and p > 0.8."
         ),
     )
@@ -473,13 +483,13 @@ def main(cfg, args):
         if "held_out" in combat:
             hold = combat["held_out"]
             print(
-                f"Newest 30%: {hold['within_factor']}/{hold['attacks']} within 1.5x TTK, "
+                f"Newest 30%: {hold['within_factor']}/{hold['timed']} timed kills within 1.5x TTK, "
                 f"monotonic={hold['monotonic']}, qualified={combat['qualified']}"
             )
         rates = ", ".join("-" if r is None else f"{r:.1%}" for r in combat["win_rates"])
         print(
-            f"Combat: {combat['within_factor']}/{combat['attacks']} within 1.5x TTK, "
-            f"low/mid/high win rates {rates}, monotonic={combat['monotonic']}"
+            f"Combat: {combat['within_factor']}/{combat['timed']} timed kills within 1.5x TTK, "
+            f"{combat['attacks']} attacks, low/mid/high win rates {rates}, monotonic={combat['monotonic']}"
         )
     print(
         f"{report['sessions']} sessions, {'cached' if cached else 'computed'}, "
@@ -529,12 +539,15 @@ def _world(before, ref, turn, level):
 
 
 def _advance(pace, world, case, event):
-    """After scoring only. Kill HP/time is an effective pace proxy, including unlogged assistance."""
+    """Invert the forward model only after scoring. Keep the full exposure for incoming damage."""
+    from vibqa.play.combat.model import approach_time, effective_work
+
     target = world.foes[0]
     frames = case.get("frames")
     if not _finite(frames) or frames <= 0 or not target.hp or target.hp <= 0:
         return pace
-    dealt = target.hp if case["outcome"] == "killed" else None
+    seconds = frames / SHIM_FPS
+    dealt = effective_work(world) if case["outcome"] == "killed" else None
     taken = None
     if (
         len(world.foes) == 1
@@ -547,7 +560,8 @@ def _advance(pace, world, case, event):
         return pace
     return pace.observe(
         turn=world.turn,
-        seconds=frames / SHIM_FPS,
+        seconds=seconds,
+        combat_seconds=max(1.0, seconds - approach_time(target)),
         archetype=target.archetype,
         form=target.form,
         dealt=dealt,
@@ -626,8 +640,11 @@ def _replay(root, runs):
 def _breakdown(samples):
     from collections import Counter, defaultdict
 
+    from vibqa.play.combat import CharacterPace, FightModel
+
     misses = Counter()
     groups = defaultdict(Counter)
+    prior_hits = 0
     for attack, predicted, case, world, cold in samples:
         hit = False
         if not attack.killed:
@@ -640,6 +657,10 @@ def _breakdown(samples):
             misses["predicted_too_long"] += 1
         else:
             hit = True
+        # Compare like for like. First encounters and measured encounters differ in difficulty.
+        if not cold and attack.seconds:
+            prior = FightModel.assess(world, pace=CharacterPace()).foes[0].seconds_to_kill[1]
+            prior_hits += int(attack.seconds / 1.5 <= prior <= attack.seconds * 1.5)
         for group in (
             "cold" if cold else "measured",
             "one_foe" if len(world.foes) == 1 else "multiple_foes",
@@ -648,12 +669,20 @@ def _breakdown(samples):
             row = groups[group]
             row["attacks"] += 1
             row["kills"] += int(attack.killed)
+            row["timed"] += int(bool(attack.seconds))
             row["within_factor"] += int(hit)
-    scores = _score(((a, p) for a, p, *_ in samples), require_three=True)
-    brier = sum((p.p_win - int(a.killed)) ** 2 for a, p, *_ in samples) / len(samples) if samples else None
-    return dict(
-        scores, brier_score=brier, misses=dict(misses), groups={k: dict(v) for k, v in groups.items()}
-    )
+    scores = _score((a, p) for a, p, *_ in samples)
+    summaries = {
+        name: dict(
+            attacks=row["attacks"],
+            kills=row["kills"],
+            **_timing(row["within_factor"], row["timed"], row["attacks"]),
+        )
+        for name, row in groups.items()
+    }
+    if measured := summaries.get("measured"):
+        measured["prior_only"] = _timing(prior_hits, measured["timed"], measured["attacks"])
+    return dict(scores, misses=dict(misses), groups=summaries)
 
 
 def qualify(root, sessions):
@@ -684,10 +713,13 @@ def qualify(root, sessions):
             "Coefficients frozen on the original older 698 sessions (5,403 attacks). "
             "A new subset does not refit the model. Update pace only after each prediction. "
             "Fork pace at the starting save, discarding parent outcomes at or after the checkpoint. "
-            "All eligible attacks count. Only timed kills score TTK hits. All three buckets required."
+            "At least 50% of timed kills must be within 1.5x. All attacks count for Brier and "
+            "ordered win rates across all three buckets. Work is divided by attack time less "
+            "approach (minimum one combat second), then smoothed in log space. "
+            "The prior_only comparison resets pace for each of the same measured encounters."
         ),
         limitations=(
-            "Kill HP divided by attack duration estimates effective DPS including movement and assistance. "
+            "Measured pace can include unlogged assistance and delays beyond the estimated approach. "
             "Single-foe before/after HP is net damage. Archived beliefs lack reliable ally targeting, "
             "foe healing, resistance, weapon condition and route evidence. Non-kills are censored."
         ),

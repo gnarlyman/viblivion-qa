@@ -24,6 +24,29 @@ class _Rate:
 
 
 @dataclass(frozen=True, slots=True)
+class _LogRate:
+    """Positive work per combat second. Smooth multiplicative errors symmetrically."""
+
+    mean: float = 0
+    count: int = 0
+
+    def sample(self, value: float) -> _LogRate:
+        if value == 0:
+            return self  # No completed work from which to estimate a positive rate.
+        if not self.count:
+            return _LogRate(value, 1)
+        weight = 1 / min(self.count + 1, 6)
+        log_mean = (1 - weight) * math.log(self.mean) + weight * math.log(value)
+        return _LogRate(math.exp(log_mean), self.count + 1)
+
+    def estimate(self, prior: float, strength: float) -> float:
+        if not self.count:
+            return prior
+        n = min(12, self.count)
+        return math.exp((strength * math.log(prior) + n * math.log(self.mean)) / (strength + n))
+
+
+@dataclass(frozen=True, slots=True)
 class _Opponent:
     key: str
     taken: _Rate = _Rate()
@@ -33,7 +56,7 @@ class _Opponent:
 @dataclass(frozen=True, slots=True)
 class CharacterPace:
     last_turn: int = -1
-    dealt: _Rate = _Rate()
+    dealt: _LogRate = _LogRate()
     opponents: tuple[_Opponent, ...] = ()
 
     def fork(self) -> CharacterPace:
@@ -48,21 +71,27 @@ class CharacterPace:
         archetype: str,
         form: str | None = None,
         dealt: float | None = None,
+        combat_seconds: float | None = None,
         taken: float | None = None,
         healed: float | None = None,
     ) -> CharacterPace:
-        """Use measured amounts over the interval. None means unobserved, zero means observed zero."""
+        """Measure incoming damage and healing over the whole exposure, dealt work after approach."""
         if turn <= self.last_turn:
             raise ValueError("measurements must advance the turn")
         if not math.isfinite(seconds) or seconds <= 0:
             raise ValueError("invalid observation duration")
 
-        def update(rate, amount):
+        if combat_seconds is None:
+            combat_seconds = seconds
+        if not math.isfinite(combat_seconds) or combat_seconds <= 0:
+            raise ValueError("invalid combat duration")
+
+        def update(rate, amount, duration=seconds):
             if amount is None:
                 return rate
-            if not math.isfinite(amount) or amount < 0 or not math.isfinite(amount / seconds):
+            if not math.isfinite(amount) or amount < 0 or not math.isfinite(amount / duration):
                 raise ValueError("invalid measured amount")
-            return rate.sample(amount / seconds)
+            return rate.sample(amount / duration)
 
         rows = list(self.opponents)
         if taken is not None or healed is not None:
@@ -71,7 +100,7 @@ class CharacterPace:
                 if row in rows:
                     rows.remove(row)
                 rows.append(_Opponent(key, update(row.taken, taken), update(row.healing, healed)))
-        return CharacterPace(turn, update(self.dealt, dealt), tuple(rows[-128:]))
+        return CharacterPace(turn, update(self.dealt, dealt, combat_seconds), tuple(rows[-128:]))
 
     def rates(self, archetype: str, form: str | None, incoming: float) -> tuple[float, float]:
         """Pool sparse base-form observations toward their archetype. Never key on actor references."""
@@ -85,7 +114,7 @@ class CharacterPace:
         return incoming, healing
 
     def dps(self, *, level: int | None, max_hp: float, weapon_out: bool, mp: float) -> float:
-        """Effective damage per combat second, including time lost to blocks and movement."""
+        """Effective work per combat second after approach, including time lost to blocks."""
         rank = level if level is not None else max(1, (max_hp - 90) / 12)
         prior = (0.45 + 0.21 * rank + 0.004 * max_hp) * (0.8 + min(0.5, mp / 480))
         prior *= 1.05 if weapon_out else 1

@@ -100,6 +100,23 @@ def _chance(world: FightWorld, target: FoeView) -> float:
     return 1 / (1 + math.exp(-max(-30, min(30, logit))))
 
 
+def effective_work(world: FightWorld, index: int = 0) -> float:
+    """Health-equivalent work for the indexed foe, shared by prediction and pace updates."""
+    foe = world.foes[index]
+    hp = foe.hp if foe.hp is not None else world.max_hp / 3
+    # Rounded effects from log-duration fits on the older calibration sessions.
+    wounded = max(0, 1 - world.hp / max(1, world.max_hp))
+    effort = (
+        0.75 * wounded - 0.45 * (min(1, world.mp / 200) - 0.5) + 0.08 * min(5, len(world.foes) - index - 1)
+    )
+    return 60 * (max(1, hp) / 60) ** 0.82 * math.exp(effort)
+
+
+def approach_time(foe: Opponent) -> float:
+    """Seconds spent closing to attack range before effective damage begins."""
+    return max(0, foe.distance - 150) / 240
+
+
 def _duration(work, personal, healing, helpers, start):
     """Integrate allied damage up to each ally's survival horizon after reaching the foe."""
     elapsed = damage = 0.0
@@ -153,18 +170,8 @@ class FightModel:
                 reason = "immune"
             elif foe.reachable is False:
                 reason = "out_of_reach"
-            # Approach time and sublinear health scaling account for finishing blows and fixed delays.
-            hp = foe.hp if foe.hp is not None else world.max_hp / 3
-            # Rounded effects from log-duration fits on the older calibration sessions.
-            # Wounds and extra attackers cost attack time. Available magic reduces it.
-            wounded = max(0, 1 - world.hp / max(1, world.max_hp))
-            effort = (
-                0.75 * wounded
-                - 0.45 * (min(1, world.mp / 200) - 0.5)
-                + 0.08 * min(5, len(world.foes) - i - 1)
-            )
-            work = 60 * (max(1, hp) / 60) ** 0.82 * math.exp(effort)
-            approach = max(0, foe.distance - 150) / 240 if personal else 0
+            work = effective_work(world, i)
+            approach = approach_time(foe) if personal else 0
             duration, ally = _duration(work, personal, healing, helpers, elapsed + approach)
             mid = approach + duration
             if not math.isfinite(mid):

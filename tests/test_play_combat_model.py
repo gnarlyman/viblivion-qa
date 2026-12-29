@@ -101,3 +101,42 @@ def test_heal_and_choke():
     assert assess(replace(WORLD, hp=30, can_heal=True)).verdict == "heal_first"
     crowd = replace(WORLD, foes=(FOE, replace(FOE, ref="other", incoming_dps=10)), choke_available=True)
     assert assess(crowd).verdict == "fight_at_choke"
+
+
+def test_geometric_work_rate_symmetric_and_zero_safe():
+    pace = CharacterPace()
+    for turn, value in enumerate((2, 32)):
+        pace = pace.observe(turn=turn, seconds=1, archetype="a", dealt=value, taken=0, healed=0)
+    assert pace.dealt.mean == pytest.approx(8)
+    assert pace.dealt.estimate(prior=2, strength=2) == pytest.approx(4)
+    assert pace.rates("a", None, 5) == (3, 0)
+    zero = pace.observe(turn=2, seconds=1, archetype="a", dealt=0)
+    assert zero.dealt == pace.dealt
+    for turn in range(3, 7):
+        pace = pace.observe(turn=turn, seconds=1, archetype="a", dealt=8)
+    pace = pace.observe(turn=7, seconds=1, archetype="a", dealt=8 * 64)
+    assert pace.dealt.mean == pytest.approx(16)
+    with pytest.raises(ValueError):
+        pace.observe(turn=8, seconds=1, combat_seconds=0, archetype="a", dealt=1)
+
+
+def test_forward_and_observed_work_match_at_range():
+    from vibqa.play.combat.model import approach_time, effective_work
+    from vibqa.play.soak.benchmarks import _advance
+
+    foe = replace(FOE, distance=630, hp=160)
+    world = replace(WORLD, hp=140, foes=(foe,))
+    pace = CharacterPace()
+    assert approach_time(foe) == 2
+    work = effective_work(world)
+    assert work != foe.hp
+    dps = pace.dps(level=world.level, max_hp=world.max_hp, weapon_out=world.weapon_out, mp=world.mp)
+    duration = assess(world, pace).foes[0].seconds_to_kill[1]
+    assert duration == pytest.approx(work / dps + 2)
+    observed = _advance(
+        pace, world, dict(frames=duration * 60, outcome="killed"), dict(outcome="killed", hp=120)
+    )
+    assert observed.dealt.mean == pytest.approx(dps)
+    assert observed.rates("melee", None, 0)[0] == pytest.approx(20 / duration / 4)
+    quick = _advance(pace, world, dict(frames=60, outcome="killed"), None)
+    assert quick.dealt.mean == pytest.approx(work)
