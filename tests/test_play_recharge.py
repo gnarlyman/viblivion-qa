@@ -159,3 +159,65 @@ def test_the_model_reads_what_is_left_in_each():
     assert told({}, "FF0060D3")["charge_at_last_save"] == {"Daedric Dagger of Frost": "full"}
     assert told({"FF0060D3": 0.0}, "FF0060D3")["charge_at_last_save"] == {
         "Daedric Dagger of Frost": "0 of 3150: empty, it strikes without magic"}
+
+
+FIRE, WEAK = "000000F1", "000000F2"
+RODS = {FIRE: staffs.Staff(FIRE, "Greater Staff of Fire", 80, "fire", 0, 20, 80, 1600),
+        WEAK: staffs.Staff(WEAK, "Mankar Camoran's Staff", 7, "shock", 0, 263, 19, 5000)}
+
+
+def _with_staff(form, left, blade=None, gems=(GRAND, COMMON), hand=DAGGER):
+    s = _her(blade, gems, hand=hand, staffs=dict(RODS), _stash={"staff_shots": {form: 20}})
+    s.cur["possessions"]["items"].append(dict(id=form, ft=33, count=1, equipped=hand == form))
+    s.saved_charge[form] = left
+    s.name_of = lambda ref, base: {**NAMES, recharge.STAR: "Azura's Star"}.get(base)
+    return s
+
+
+def test_a_good_staff_is_filled_when_the_blade_needs_no_soul():
+    now = recharge.need(_with_staff(FIRE, 140.0))
+    assert now.weapon == FIRE and now.gems == ["Common Soul Gem"]  # the great one stays for the blade
+    assert recharge.need(_with_staff(FIRE, 140.0, blade=0.0)).weapon == DAGGER  # the blade comes first
+    assert recharge.need(_with_staff(FIRE, 140.0, gems=(GRAND,))) is None
+
+
+def test_a_weak_staff_only_when_she_holds_it():
+    assert recharge.need(_with_staff(WEAK, 9.0)) is None
+    assert recharge.need(_with_staff(WEAK, 9.0, hand=WEAK)).weapon == WEAK
+
+
+def test_a_staff_that_waits_for_its_soul_is_not_sold():
+    assert staffs.useful(_with_staff(FIRE, 10.0)) == {FIRE}
+    assert staffs.useful(_with_staff(FIRE, 10.0, gems=())) == set()
+
+
+def test_a_filled_staff_shoots_again():
+    s = _with_staff(FIRE, 0.0)
+    assert staffs.carried(s) == []
+    recharge._filled(s, recharge.need(s), 800)
+    assert staffs.carried(s)[0][1] == 10
+
+
+def test_azuras_star_counts_by_what_the_save_says_and_stays(monkeypatch):
+    s = _her(0.0, gems=(recharge.STAR,))
+    s.name_of = lambda ref, base: {**NAMES, recharge.STAR: "Azura's Star"}.get(base)
+    assert recharge.need(s) is None  # nothing in it
+    s.saved_souls = {recharge.STAR: 1600}
+    now, run = recharge.need(s), recharge._Work(s)
+    assert now.gems == ["Azura's Star"]
+    menu = {"kind": recharge.KIND}
+    monkeypatch.setattr(run, "gem", lambda name: True)
+    monkeypatch.setattr(run, "scroll_to", lambda kind, name: {"i": 1})
+    monkeypatch.setattr(run, "pick", lambda i: menu.update(kind="inventory") or "clicked")
+    monkeypatch.setattr(run, "row", lambda *_: None)
+    monkeypatch.setattr(run, "wait_for", lambda kind: kind)
+    monkeypatch.setattr(recharge.sigil.loot, "_menu", lambda session: menu)
+    assert run.fill(now) == "done" and s.saved_charge == {DAGGER: 1600.0} and s.saved_souls == {}
+
+
+def test_the_souls_she_caught_herself_are_read_from_the_save(monkeypatch):
+    rows = [(0x193, 1, [[(0x2F, 5)]]), (0x15B8E, 2, [[(0x2F, 3)]]), (0x23D69, 1, []),
+            (0x10, 1, [[(0x2F, 0)]])]
+    monkeypatch.setattr(recharge.probe_saves, "_read_record", lambda *_: (None, None))
+    monkeypatch.setattr(recharge.probe_saves, "_player_contents", lambda *_, **__: (rows, ()))
+    assert recharge.souls("x") == {"00000193": 1600, "00015B8E": 800}

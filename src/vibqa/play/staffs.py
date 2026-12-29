@@ -80,6 +80,11 @@ def fired(session: Any, staff: Staff, shots: int = 1) -> None:
         charges[staff.form] = max(0.0, charges[staff.form] - shots * staff.cost)
 
 
+def filled(session: Any, form: str) -> None:
+    """A soul has gone into it: from here on the charge counts."""
+    _used(session).pop(form, None)
+
+
 def carried(session: Any) -> list[tuple[Staff, int, bool]]:
     """(staff, shots left, whether in hand) of those with a shot left, the one that can do the most first."""
     known, used = getattr(session, "staffs", None), _used(session)
@@ -100,7 +105,10 @@ def carried(session: Any) -> list[tuple[Staff, int, bool]]:
 
 def useful(session: Any) -> set[str]:
     """Those that stay in her pack."""
-    return {staff.form for staff, left, held in carried(session) if held or left >= FEW}
+    from vibqa.play import recharge  # it imports this module
+
+    keep = {staff.form for staff, left, held in carried(session) if held or left >= FEW}
+    return keep | {form for form in [recharge.staff_to_fill(session)] if form}
 
 
 def annotate(session: Any, view: dict[str, Any]) -> None:
