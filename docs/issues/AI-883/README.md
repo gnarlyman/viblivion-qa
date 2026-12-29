@@ -39,3 +39,8 @@ The staffs in the list and the spare Daedric Boots at 70 % were left alone. Not 
 
 ## Second live check: two copies that show the same number
 Elara (`batch1_good_100`, turn 233): six of seven worn pieces reached 125.0, the worn Daedric Boots stayed at 100.1. A second pair in the pack stood at exactly 100, both rows showed "100", and nothing in the row says which one is worn: the spare pair was mended to 125. Cost: four strikes, no hammer. `better_copies` should put that pair on at the next `repair` (more than 20 points better); this is being watched.
+
+## All three careers confirmed
+- Elara: the pair of Daedric Boots at 125 went on by itself (`batch1_good_100_t00517`); all seven worn pieces at 125.0.
+- Urzara (Armorer 79): all seven worn pieces at 125.0 in `batch1_knight_099_t00105`.
+- Veyra: after fights the lowest piece was at 108.6 (`batch1_neutral_103_t00970`), still above full.
