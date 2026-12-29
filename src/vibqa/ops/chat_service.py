@@ -2,6 +2,21 @@
 
 Web processes submit short commands through ops.sqlite. There is no extra network listener.
 A separate SQLite lock file enforces a single owner without locking the Ops DB during inference.
+
+One-time cutover from a legacy owner (missing or null code_sha):
+1. Stage matching web and chat exports, including the scheduled task entry points. Pause new
+   submissions and automatic starts. Leave the old owner running while existing turns drain.
+2. From a separate maintenance process, pin the owner's process handle and verify its start
+   time, command line and home. Take BEGIN IMMEDIATE on ops.sqlite with zero busy timeout.
+   Recheck that chat_service still has that PID with a fresh heartbeat and legacy capabilities,
+   no chat_leads row has status='running' or an active_turn_id, and chat_requests is empty.
+   On contention, uncertainty or a failed check, roll back and defer. Never wait for idle
+   under this lock. It blocks new submissions and heartbeat writes.
+3. While holding the lock, stop only that verified idle legacy process. Confirm exit promptly
+   before clearing its own chat_service row and committing. Roll back if exit is uncertain.
+   Never delete chat-owner.lock or clear requests to force a cutover.
+4. Start the staged chat owner and verify the new PID, heartbeat, steering and matching code_sha
+   in the web overview before reopening submissions. Subsequent upgrades retire cooperatively.
 """
 
 from __future__ import annotations
