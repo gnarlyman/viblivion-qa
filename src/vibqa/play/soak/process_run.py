@@ -274,7 +274,7 @@ class EngineProcessRun:
         if self._session == folder.name:
             for chapter in recording._chapters(folder):
                 self.chapter(int(metadata(chapter)["chapter"]))
-            self._parked = bool(result.get("handover"))
+            self._parked = bool(game.get("parked") or result.get("handover"))
         return count
 
     def summary(self) -> SoakHealthSummary:

@@ -14,7 +14,7 @@ from typing import Any
 
 from vibqa.compare.ess_diff import parse_ess
 from vibqa.play import quest_log, records
-from vibqa.web.ai import _checkpoint, _local_file, _sig
+from vibqa.web.ai import _checkpoint, _current_status, _local_file, _sig
 from vibqa.web.ai_lifetime import Row, _attempt, _cut, _dict, _list, _num, _parent
 from vibqa.web.ai_reports import _read, _scan
 
@@ -137,7 +137,7 @@ def _is_lab(sid: str, manifest: Row) -> bool:
 
 def _row(root: Path, sid: str, cache: Row) -> Row:
     manifest = _read(_local_file(root, sid, "manifest.json"))
-    st = _read(_local_file(root, sid, "status.json"))
+    st = _current_status(root / sid) or {}
     result = _read(_local_file(root, sid, "result.json"))
     if not manifest or any(doc.get("session_id", sid) != sid for doc in (manifest, st, result)):
         return {}
@@ -247,7 +247,8 @@ def history(root: Path, cache: Row, progress, master: Path | None = None) -> lis
             p["seed"] = _text(manifest.get("seed_save_sha256")) if not p["start"] else ""
     by_id = {p["sid"]: p for p in rows}
     origins = _origins(by_id)
-    cuts = cache.setdefault("cuts", {})
+    # Retry old misses once per refresh, including saves now visible in a chapter.
+    cuts = cache["cuts"] = {k: v for k, v in cache.get("cuts", {}).items() if v is not None}
 
     def streak(row: Row, *, same_group: bool = False) -> int | None:
         # Follow the save actually loaded. A death after that save belongs to

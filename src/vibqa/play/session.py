@@ -2047,7 +2047,8 @@ class PlaySession:
 
     def _take_over(self, game: dict[str, Any]) -> bool:
         """Load this session's save in the game the last session left running. False: a new one is needed."""
-        why = "no save to load" if self.node is None else running.differs(
+        # A seeded lab has a real save even without a career node. Only New Game starts at boot.
+        why = "no save to load" if self.fresh or not self.seed_save().is_file() else running.differs(
             game, build=self.build.get("id"), shim=_sha256_file(self.cfg.shim_dll), env=self._env(),
             ini=self._ini_overrides(), size=(self.opt.width, self.opt.height))
         if why is None and not running.alive(game):
@@ -2281,6 +2282,22 @@ class PlaySession:
                       no_bmp=False, timeout_s=self.opt.obs_timeout_s)
         self.seq = 0
         return self._wait_obs(0, self.opt.obs_timeout_s)
+
+    def _opening_frame(self) -> None:
+        video = self._video
+        if video and not (self.cur.get("capture") or {}).get("shm"):
+            video.detach()  # older shim still writes BMP
+        if video and video.tap and self.manifest.get("take_over", {}).get("ok"):
+            # The shim is holding the loaded game. Its latest presentation can
+            # still belong to the loading mailbox (even the previous cell).
+            # Consume it once, then let the first real step publish a new frame.
+            if video.tap.poll_jpeg() is not None:
+                self.frame0 = None
+                return
+        self.frame0 = self._frame_png(0)
+        if video and video.tap and not self.frame0:
+            self.cur = self._restore_bmp()
+            self.frame0 = self._frame_png(0)
 
     def _frame_later(self, seq: int) -> str | None:
         """Real time: the picture is for the record, so it is converted while the game goes on."""
@@ -5937,12 +5954,8 @@ class PlaySession:
                 try:
                     self._launch()
                     obs0 = self.cur = self._wait_obs(0, self.opt.obs_timeout_s)
-                    if self._video and not (obs0.get("capture") or {}).get("shm"):
-                        self._video.detach()  # older shim still writes BMP
-                    self.frame0 = self._frame_png(0)
-                    if self._video and self._video.tap and not self.frame0:
-                        obs0 = self.cur = self._restore_bmp()
-                        self.frame0 = self._frame_png(0)
+                    self._opening_frame()
+                    obs0 = self.cur
                     self._derive_body(self.cur)
                     reach.observe(self, self.cur)
                     attackers.observe(self, self.cur)  # a foe already swinging on the loaded frame
