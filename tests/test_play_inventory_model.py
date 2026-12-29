@@ -249,3 +249,63 @@ def test_dynamic_type_is_per_observation_and_other_gear_stays_safe():
     for ft in (20, 22, 33, None):
         assert view(ft).role == "quest" and view(ft).record is None
     assert not catalog.records
+
+
+def runtime(*items):
+    state = WorldSnapshot.from_obs({"possessions": dict(stacks_complete=True, stacks=list(items))})
+    return InventoryModel.view(state, catalog=ItemCatalog({BLADE.form_id: BLADE}))
+
+
+GEAR = dict(
+    id="FF000012",
+    ft=33,
+    slot="weapon",
+    name="Moonlight",
+    weight=3,
+    gold_value=100,
+    skill="Blade",
+    rating=10,
+    enchanted=True,
+    max_health=100,
+    max_charge=50,
+    count=1,
+)
+
+
+def test_player_enchantment_competes_by_stack_and_charge():
+    equipped = dict(id=BLADE.form_id, count=1)
+    main, ghost, empty, broken = runtime(equipped, GEAR, dict(GEAR, charge=0), dict(GEAR, health=0))
+    assert main.role == "best(Blade)" and ghost.role == "ghosts"
+    assert ghost.record.ghost_capable and ghost.record.form_type == "WEAP"
+    assert ghost.record.name == "Moonlight" and ghost.value > empty.value
+    assert empty.to_sell and broken.to_store
+    assert (ghost.stack_index, empty.stack_index, broken.stack_index) == (0, 1, 2)
+    best, other = runtime(dict(GEAR, rating=40, charge=20, health=80), equipped)
+    assert best.role == "best(Blade)" and best.to_repair and best.to_recharge
+    assert other.to_sell
+
+
+@pytest.mark.parametrize("missing", ["slot", "weight", "gold_value", "rating"])
+def test_partial_dynamic_traits_cannot_authorize_disposal(missing):
+    incomplete = GEAR.copy()
+    del incomplete[missing]
+    row = runtime(incomplete)[0]
+    assert row.record is None and row.role == "quest" and not row.to_sell and not row.to_drop
+
+
+def test_runtime_armor_protection_and_catalog_priority():
+    armor = dict(GEAR, ft=20, slot="torso", skill="Light Armor")
+    best, spare = runtime(armor, dict(armor, rating=1))
+    assert best.record.form_type == "ARMO" and best.role == "best(torso)"
+    assert spare.to_sell
+    protected, unknown, potion, master = runtime(
+        dict(armor, quest_item=True),
+        dict(GEAR, id="01000002"),
+        dict(GEAR, ft=40),
+        dict(GEAR, id=BLADE.form_id, rating=10000),
+    )
+    assert protected.role == unknown.role == "quest"
+    assert potion.role == "consumable(1)"
+    assert master.record is BLADE
+    assert runtime(dict(GEAR, worn=True))[0].role == "worn"
+    assert runtime(dict(id=GEAR["id"], ft=33))[0].record is None
