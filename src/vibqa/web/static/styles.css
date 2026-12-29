@@ -2972,3 +2972,17 @@ body:has(.ops-doc[open]) { overflow: hidden; }
 .ops-doc .ops-md h2 { font-size: 19px; margin-top: 24px; }
 .ops-doc .ops-md h3 { font-size: 16px; margin-top: 20px; }
 .ops-doc-text { margin: 0; font: 13px/1.65 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.ops-doc > section:has(.ops-doc-image) { padding: 12px; background: var(--surface-sunk); }
+.ops-doc-image {
+  display: block;
+  margin: auto;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  max-width: 100%;
+  cursor: zoom-in;
+}
+.ops-doc-image img { display: block; max-width: 100%; max-height: calc(90dvh - 90px); }
+.ops-doc-image.actual { max-width: none; cursor: zoom-out; }
+.ops-doc-image.actual img { max-width: none; max-height: none; }

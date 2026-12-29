@@ -49,17 +49,34 @@ export function previewChatDocument(link) {
         signal: request.signal,
       });
       if (!res.ok) {
-        view.textContent = res.status === 413 ? "This document exceeds the 2 MiB preview limit."
-          : "Preview unavailable. The file may have moved or be outside the shared document folders.";
+        const problem = await res.json().catch(() => null);
+        view.textContent = typeof problem?.detail === "string" ? problem.detail
+          : `Unable to load this preview (HTTP ${res.status}).`;
         return;
       }
       const doc = await res.json();
       if (request.signal.aborted) return;
       entry.name = doc.name;
       entry.kind = doc.kind;
-      view.className = "ops-md";
-      view.innerHTML = doc.kind === "markdown" ? renderDocument(doc.content)
-        : `<pre class="ops-doc-text">${esc(doc.content)}</pre>`;
+      if (doc.kind === "image") {
+        const image = new Image();
+        image.alt = doc.name;
+        image.onerror = () => { view.textContent = "The browser could not display this image."; };
+        const zoom = document.createElement("button");
+        zoom.type = "button";
+        zoom.className = "ops-doc-image";
+        zoom.title = "View at actual size";
+        zoom.onclick = () => {
+          zoom.title = zoom.classList.toggle("actual") ? "Fit image" : "View at actual size";
+        };
+        zoom.append(image);
+        view.replaceChildren(zoom);
+        image.src = doc.content;
+      } else {
+        view.className = "ops-md";
+        view.innerHTML = doc.kind === "markdown" ? renderDocument(doc.content)
+          : `<pre class="ops-doc-text">${esc(doc.content)}</pre>`;
+      }
       display(entry);
     } catch {
       if (!request.signal.aborted) view.textContent = "Couldn’t load this document. Try opening it again.";

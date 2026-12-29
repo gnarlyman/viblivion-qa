@@ -47,7 +47,7 @@ const documentLinks = {
       // Never grant file: navigation to the browser. Only the server can resolve a chat link.
       const href = token.href;
       if (/^(?:file:\/\/\/|[a-z]:[\\/])/i.test(href) ||
-          (!/^(?:[a-z]+:|\/\/)/i.test(href) && /\.(?:md|markdown|json|txt|py)(?:#.*)?$/i.test(href))) {
+          (!/^(?:[a-z]+:|\/\/)/i.test(href) && /\.(?:md|markdown|json|txt|py|png|jpe?g|gif|webp|log)(?:#.*)?$/i.test(href))) {
         return `<button type="button" class="ops-doc-link" data-doc-href="${escAttr(href)}">` +
           `${this.parser.parseInline(token.tokens)}</button>`;
       }

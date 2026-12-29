@@ -1,10 +1,12 @@
 """Check chat document permissions and navigation without running a provider."""
 
+import base64
 from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from vibqa.config import AppConfig
 from vibqa.db import Database
@@ -73,8 +75,8 @@ def test_preview_confined_even_when_linked(preview, tmp_path):
         ("reviews/%2e%2e/private.json", 404),
         ("file://server/share/report.md", 404),
         ("reviews/binary.txt", 415),
-        ("reviews/bad.md", 404),
-        ("reviews/config.ini", 404),
+        ("reviews/bad.md", 415),
+        ("reviews/config.ini", 415),
         ("reviews/large.md", 413),
         ("reviews/absent.md", 404),
     ):
@@ -84,6 +86,36 @@ def test_preview_confined_even_when_linked(preview, tmp_path):
     doc.write_text("ok")
     assert send("[guide](docs/guide.md)")("docs/guide.md").json()["content"] == "ok"
     assert send(f"[guide]({doc.as_posix()})")(doc.as_posix()).json()["content"] == "ok"
+
+
+def test_linked_image_evidence_and_rollout_paths(preview):
+    reviews, send = preview
+    root = reviews.parent
+    shot = root / "runtime" / "preview-12345678" / "ui" / "live-blueprint.png"
+    shot.parent.mkdir(parents=True)
+    Image.new("RGB", (120, 80)).save(shot)
+    for href in (shot.as_posix(), shot.as_uri()):
+        get = send(f"[Preview screenshot]({href})")
+        doc = get(href).json()
+        assert doc["kind"] == "image"
+        assert doc["content"].startswith("data:image/png;base64,")
+        assert base64.b64decode(doc["content"].split(",", 1)[1]) == shot.read_bytes()
+        assert get(href, "other.md").status_code == 404
+    shot.write_text("bad image")
+    assert send(f"[bad]({href})")(href).status_code == 415
+
+    for relative in ("runtime/web-12345678/cutover.py", "logs/chat-rollover.log"):
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("text")
+        uri = path.as_uri()
+        assert send(f"[report]({uri})")(uri).json() == {"name": path.name, "kind": "text", "content": "text"}
+    for relative in ("runtime/web-12345678/config.json", "logs/private.log", "reviews/private.log"):
+        path = root / relative
+        path.write_text("private")
+        uri = path.as_uri()
+        result = send(f"[private]({uri})")(uri)
+        assert result.status_code == 404 and "outside" in result.json()["detail"]
 
 
 def test_document_preview_in_chromium():
@@ -104,7 +136,8 @@ def test_document_preview_in_chromium():
         ]}))
         uri = "file:///E:/ViblivionQA/reviews/report.md"
         message = dict(id=12, role="assistant", lead_id="agy-lead", status="done",
-                       content=f"[Report]({uri}) [External](https://example.org/notes.md)")
+                       content=f"[Report]({uri}) [External](https://example.org/notes.md) "
+                               "[Screenshot](E:/QA/runtime/check/ui/report.png) [Missing](reviews/gone.md)")
         page.route("**/api/ops/chat/*", lambda r: r.fulfill(json={"messages": [message]}))
         calls = []
 
@@ -113,6 +146,12 @@ def test_document_preview_in_chromium():
             if len(calls) == 1:
                 route.fulfill(json=dict(name="report.md", kind="markdown",
                                         content="# Results\n\n[Audit](audit.json)\n\n<input autofocus>"))
+            elif len(calls) == 3:
+                shot = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42m"
+                        "Nk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+                route.fulfill(json=dict(name="report.png", kind="image", content=shot))
+            elif len(calls) == 4:
+                route.fulfill(status=404, json={"detail": "Missing report."})
             else:
                 route.fulfill(json=dict(name="audit.json", kind="json", content='{"a":"<button>"}'))
 
@@ -134,6 +173,16 @@ def test_document_preview_in_chromium():
         pw.expect(modal.locator("h1")).to_have_text("Results")
         page.keyboard.press("Escape")
         pw.expect(modal).to_have_count(0)
+        page.get_by_text("Screenshot", exact=True).click()
+        shot = modal.locator("img")
+        pw.expect(shot).to_be_visible()
+        assert shot.evaluate("e => e.naturalWidth") == 1
+        shot.click()
+        pw.expect(modal.locator(".ops-doc-image.actual")).to_be_visible()
+        page.keyboard.press("Escape")
+        page.get_by_text("Missing", exact=True).click()
+        pw.expect(modal.locator("section")).to_have_text("Missing report.")
+        page.keyboard.press("Escape")
         assert page.url == "http://qa/#overview"
         assert page.locator(".ops-md a").first.get_attribute("target") == "_blank"
         assert not errors
