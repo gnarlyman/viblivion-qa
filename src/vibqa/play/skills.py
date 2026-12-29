@@ -752,6 +752,8 @@ def rummage(session: Any, ref: str) -> dict[str, Any]:
                 return done(end)
             if _dist_xy(session.cur["pos"], at) < 5.0:
                 break
+        if abs(spot[2] - session.cur["pos"][2]) >= OFF_LEVEL:
+            return None  # right below it: it is not on this floor
         for pitch in STREWN_PITCHES:
             if end := tilt(pitch, "rummage"):
                 return done(end)
@@ -780,6 +782,10 @@ def rummage(session: Any, ref: str) -> dict[str, Any]:
     for spot in (row["point"], mid, *(ring if out else ())):
         if found := search(spot):
             return found
+        # Up on a wall, with no way there: the rest of it is not on this floor either. Veyra looked for a
+        # skeleton on the ramparts of Fort Grief in four places on the ground below (AI-904).
+        if spot is row["point"] and spot and abs(spot[2] - session.cur["pos"][2]) >= OFF_LEVEL:
+            break
     tilt(0.0, "level")
     return done("arrived_no_target")
 

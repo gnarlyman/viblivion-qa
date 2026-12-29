@@ -105,6 +105,18 @@ def test_what_is_left_of_a_wisp_is_smaller_than_its_glow(monkeypatch):
     assert skills.rummage(alive, f"{BODY:08X}")["outcome"] == "arrived_no_target" and not alive.kinds
 
 
+@pytest.mark.parametrize("outcome", ["arrived", "stuck"])
+def test_a_body_up_on_a_wall_is_not_looked_for_on_the_ground(monkeypatch, outcome):
+    """batch1_neutral_115: 277 units above her, and she looked in four places for 36 seconds (AI-904)."""
+    monkeypatch.setattr(skills, "travel", lambda s, pos, **_: (
+        {"outcome": "stuck", "steps": 9, "frames": 90} if pos[2] > 200.0 and outcome == "stuck"
+        else _travel(s, pos)))
+    hall = _Hall([(226.0, -32.0)], rock=0.0, rad=337.0)
+    hall.cur["nearby"][0] |= {"pos": [226.0, -32.0, 277.0], "mid": [100.0, 0.0, 70.0]}
+    assert skills.rummage(hall, f"{BODY:08X}")["outcome"] == "arrived_no_target"
+    assert "rummage" not in hall.kinds
+
+
 def test_a_body_she_names_is_walked_to_from_anywhere():
     # shara_after_061 stood by the gate, 1,700 units from the body with its key, and was told: nothing here.
     session = SimpleNamespace(cur={"pos": [0.0, 0.0, 0.0], "mode": 1, "nearby": [
