@@ -722,6 +722,92 @@ def _ruin(path, plate_x=1200.0, *masters):
     return levers.load(path) if not masters else levers.load(path.parent / masters[0], [path])
 
 
+NEXUS_GATE = """scn SE03RuinsGATEclosedSCRIPT
+begin onActivate
+    enableLinkedPathPoints
+end"""
+NEXUS = """scn SE03JudgmentNexusScript02
+begin onActivate
+    if ( Player.GetItemCount SE03FocusCrystal > 0 ) && ( Activated == 0 )
+        set target to getParentRef
+        Player.RemoveItem SE03FocusCrystal, 1
+        target.activate mySelf 1
+    endif
+end"""
+CRYSTAL = 0x30
+
+
+def _nexus(tmp_path):
+    """The hall with a gate that a Nexus on her side opens once a Focus Crystal is in it."""
+    def thing(ref, script, name):
+        return _rec(b"ACTI", ref, _sub(b"FULL", name) + _sub(b"MODL", b"a.nif\0")
+                    + _sub(b"SCRI", struct.pack("<I", script)))
+
+    grid = _rec(b"PGRD", 0x50, _sub(b"PGRP", b"".join(struct.pack("<3fB3x", *p, 0) for p in POINTS))
+                + _sub(b"PGRL", struct.pack("<II", 0xF00, 4)))
+    path = tmp_path / "Oblivion.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"SCPT", _rec(b"SCPT", 0x10, _sub(b"SCTX", NEXUS_GATE.encode())),
+                 _rec(b"SCPT", 0x11, _sub(b"SCTX", NEXUS.encode())))
+        + _group(0, b"ACTI", thing(0x20, 0x10, b"Metal Gate\0"), thing(0x21, 0x11, b"Judgment Nexus\0"))
+        + _group(0, b"MISC", _rec(b"MISC", CRYSTAL, _sub(b"EDID", b"SE03FocusCrystal\0")
+                                  + _sub(b"FULL", b"Focus Crystal\0")))
+        + _group(0, b"CELL", _cell(
+            1, "Xedilian", _placed(0xF00, 0x20, (800.0, 0.0, 0.0)),
+            _placed(0xA01, 0x21, (420.0, 60.0, 90.0), extra=_sub(b"XESP", struct.pack("<II", 0xF00, 0))),
+            grid)))
+    hall = _Hall(NEAR)
+    hall.levers = levers.load(path, [])
+    return hall
+
+
+def _carries(hall, *forms):
+    hall.cur["possessions"] = {"max_hp": 100.0, "items_complete": True,
+                               "items": [{"id": P.fmt_id(form), "count": 1} for form in forms]}
+
+
+def test_a_switch_without_what_it_takes_opens_nothing(tmp_path):
+    """Veyra used the Nexus before she had the crystal. From then on it counted as used and the gate as open,
+    and with the crystal in hand she looked for another Nexus for half an hour."""
+    hall = _nexus(tmp_path)
+    gate = hall.levers.cells[1][0]
+    assert [s.needs for s in gate.switches] == [(CRYSTAL, "Focus Crystal")]
+    _carries(hall)
+    note = {"opens": "Metal Gate", "needs": "Focus Crystal"}
+    assert levers.row_note(hall, NEAR.ref) == {**note, "carried": False}
+    out = hall.go()
+    assert out["outcome"] == levers.SHUT and hall.walks == [None]
+    assert "once a Focus Crystal is put into it" in out["hint"]
+    hall.cur["target"] = {"ref": f"0x{NEAR.ref}"}
+    levers.observe(hall, hall.cur, P.compile_action({"type": "activate"}, 0).text())
+    assert not levers.is_open(hall, gate) and "used" not in levers.row_note(hall, NEAR.ref)
+    _carries(hall, CRYSTAL)
+    assert levers.row_note(hall, NEAR.ref) == {**note, "carried": True}
+    assert hall.go()["outcome"] == "arrived" and hall.walks[-2:] == [NEAR.ref, None]
+    assert levers.row_note(hall, NEAR.ref) == {"opens": "Metal Gate", "used": True}
+
+
+@pytest.mark.parametrize("x, point, reach", [(950.0, 3, [NEAR]), (1050.0, 6, [])])
+def test_between_the_two_points_that_a_gate_closes_the_bars_tell_the_side(x, point, reach):
+    hall = _Hall(NEAR, x=x)
+    gate = hall.levers.cells[1][0]._replace(points=(POINTS[4], POINTS[5]), leaf=(1000.0, 0.0, 0.0))
+    hall.levers = levers.Levers({1: (gate,)}, {NEAR.ref: (gate,)})
+    levers._note(hall, GATE, False)
+    assert levers._floor(hall).spot(hall.cur["pos"]) == point and levers.in_reach(hall, gate) == reach
+
+
+def test_a_gate_she_is_stuck_before_is_shut_whatever_was_known_of_it():
+    hall = _Hall(NEAR, x=740.0)
+    gate, off_the_paths = hall.levers.cells[1][0], [1600.0, 900.0, 0.0]
+    levers._opened(hall, gate)
+    assert levers.met(hall, {"outcome": "stuck"}, off_the_paths) is None and levers.is_open(hall, gate)
+    hall.cur["target"] = {"ref": f"0x{GATE}"}
+    assert levers.met(hall, {"outcome": "timeout"}, off_the_paths) is None  # she was taken back from there
+    assert levers.met(hall, {"outcome": "stuck"}, off_the_paths) is gate
+    assert levers.is_open(hall, gate) is False
+
+
 def test_the_ruin_of_an_add_on_has_its_walls_too(tmp_path):
     (tmp_path / "Oblivion.esm").write_bytes(_rec(b"TES4", 0))
     found = _ruin(tmp_path / "Ruin.esp", 1200.0, "Oblivion.esm")
