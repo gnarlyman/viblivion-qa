@@ -494,7 +494,7 @@
 
 ---
 
-## Open AI Play Issues (197)
+## Open AI Play Issues (198)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1187,6 +1187,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-960](issues/AI-960/README.md)** | AI Play / rt-play | Fixed by #256 and #258, live check. The cost of one look around (about 1 s outdoors, twice per move) is still to be cut | Standing still under fire: choices are thrown away at every hit, and a trap ends the flight | #256 #258 |
 | **[AI-961](issues/AI-961/README.md)** | AI Play / levers | Fixed by #259, live check | A handle behind the drawbridge that it opens is offered as a move | #259 |
 | **[AI-962](issues/AI-962/README.md)** | AI Play / Quests | Fixed by the PR of 2026-12-30, seen in lab962_a (stage 50 to 60), live check | A quest's spell for somebody else is never cast (Lay Hands on Kellen) | lab962_a |
+| **[AI-963](issues/AI-963/README.md)** | AI Play / Quests | **OPEN** | A trial of not fighting back is failed, and not found again | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
