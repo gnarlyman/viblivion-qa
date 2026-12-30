@@ -1297,6 +1297,9 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
     from vibqa.web.build_stability import build_report, stability
 
     heroes = Report(root, "hall", lambda *args: history(*args, master=master))
+    heroes.warm()
+    hall_cache: OrderedDict[tuple[Any, ...], tuple[str, bytes]] = OrderedDict()
+    hall_cache_lock = threading.Lock()
     cfg = getattr(app.state, "cfg", None)
     exits = Report(root, "stability-exits-kept", lambda *args: stability(*args, cfg=cfg))
 
@@ -1310,15 +1313,46 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
     @app.get("/api/ai/hall")
     def ai_hall(request: Request) -> Response:
         data, status = heroes.snapshot()
-        report = hall(data, dict(request.query_params)) if data is not None else None
-        if report is not None:
-            report["map"] = ai_map.bounds(master)
-        body = dict(status=status, report=report)
-        return _json(request, body, _etag(body))
+        if data is None or status.get("error"):
+            body = dict(status=status, report=None)
+            return _json(request, body, _etag(body))
+        params = dict(request.query_params)
+        map_bounds = ai_map.bounds(master)
+        cache_key = (
+            id(data),
+            status.get("updated"),
+            map_bounds is not None,
+            tuple(sorted((k, v) for k, v in params.items() if v)),
+        )
+        with hall_cache_lock:
+            cached = hall_cache.get(cache_key)
+            if cached is not None:
+                hall_cache.move_to_end(cache_key)
+        if cached is None:
+            report = hall(data, params)
+            report["map"] = map_bounds
+            clean_status = {"updated": status["updated"]} if "updated" in status else {}
+            payload = json.dumps(
+                {"status": clean_status, "report": report},
+                separators=(",", ":"),
+                allow_nan=False,
+            ).encode("utf-8")
+            tag = '"' + hashlib.blake2s(payload, digest_size=10).hexdigest() + '"'
+            cached = (tag, payload)
+            with hall_cache_lock:
+                hall_cache[cache_key] = cached
+                hall_cache.move_to_end(cache_key)
+                while len(hall_cache) > 32:
+                    hall_cache.popitem(last=False)
+        tag, payload = cached
+        headers = {"ETag": tag, "Cache-Control": "no-cache"}
+        if request.headers.get("if-none-match") == tag:
+            return Response(status_code=304, headers=headers)
+        return Response(content=payload, media_type="application/json", headers=headers)
 
     @app.get("/api/ai/hall/cyrodiil.jpg")
     def cyrodiil() -> Response:
-        image = ai_map.backdrop(master)
+        image = ai_map.backdrop(master, root.parent / "db")
         if not image:
             raise HTTPException(404, "Cyrodiil map unavailable")
         return Response(image, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})

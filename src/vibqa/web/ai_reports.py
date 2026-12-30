@@ -60,23 +60,57 @@ def _scan(root: Path, cache: Row, progress, extract, *, career=False) -> list[Ro
     return [e["data"] for e in rows.values() if e["data"]]
 
 
+def _write_atomic(path: Path, payload: object) -> None:
+    path.parent.mkdir(exist_ok=True, parents=True)
+    raw = json.dumps(payload, separators=(",", ":"), allow_nan=False).encode()
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+        temp_name = temp.name
+        temp.write(raw)
+    try:
+        os.replace(temp_name, path)
+    except BaseException:
+        Path(temp_name).unlink(missing_ok=True)
+        raise
+
+
 class Report:
     """Refresh on demand, serving the previous snapshot while the next one is prepared."""
 
     def __init__(self, root: Path, name: str, collect):
         self.root = root
         self.path = root.parent / "db" / f"web-{name}-v1.json"
+        self.snapshot_path = root.parent / "db" / f"web-{name}-snapshot-v1.json"
         self.collect = collect
         self.lock = threading.Lock()
         self.next = 0.0
         self.info = {}
         self.data = None
+        self._loaded_disk = False
+
+    def _load_snapshot_locked(self) -> None:
+        if self._loaded_disk or self.data is not None:
+            return
+        self._loaded_disk = True
+        snap = _read(self.snapshot_path)
+        if "data" in snap and snap["data"] is not None:
+            self.data = snap["data"]
+            if isinstance(snap.get("updated"), int):
+                self.info = dict(updated=snap["updated"])
+
+    def warm(self) -> None:
+        if self.snapshot_path.is_file() or self.path.is_file():
+            self.snapshot()
 
     def snapshot(self):
         with self.lock:
+            self._load_snapshot_locked()
             if time.monotonic() >= self.next:
                 self.next = float("inf")
-                self.info = dict(refreshing=True)
+                prev_updated = self.info.get("updated")
+                self.info = dict(
+                    refreshing=True,
+                    **({"updated": prev_updated} if isinstance(prev_updated, int) else {}),
+                )
                 threading.Thread(target=self._refresh, name=self.path.stem, daemon=True).start()
             return self.data, dict(self.info)
 
@@ -88,13 +122,13 @@ class Report:
         try:
             cache = _read(self.path)
             data = self.collect(self.root, cache, self._progress)
+            updated = int(time.time())
             with self.lock:
+                self._loaded_disk = True
                 self.data = data
-                self.info = dict(updated=int(time.time()))
-            self.path.parent.mkdir(exist_ok=True, parents=True)
-            with tempfile.NamedTemporaryFile(dir=self.path.parent, delete=False) as temp:
-                temp.write(json.dumps(cache, separators=(",", ":"), allow_nan=False).encode())
-            os.replace(temp.name, self.path)
+                self.info = dict(updated=updated)
+            _write_atomic(self.path, cache)
+            _write_atomic(self.snapshot_path, dict(updated=updated, data=data))
         except Exception:
             log.exception("Error refreshing %s", self.path.name)
             with self.lock:
