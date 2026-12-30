@@ -12,3 +12,6 @@
 One action "carry <thing> to <places>", with the places from the triggers that name the thing in their script. No list of refs.
 
 Until then the quest should be left alone without tries at the chest (see the issue on refusals of chests).
+
+## Until there is such an action
+The guide of "The Coming Storm" says that the chest cannot be opened with what a character can do now. Without that `batch1_neutral_171` to `_173` came back to the torch again and again.
