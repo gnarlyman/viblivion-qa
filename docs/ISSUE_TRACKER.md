@@ -498,7 +498,7 @@
 
 ---
 
-## Open AI Play Issues (228)
+## Open AI Play Issues (229)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1222,6 +1222,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-991](issues/AI-991/README.md)**~~ | AI play / navigation | FIXED (#287, seen live in vanilla_new_knight_003) | Every new character gets stuck in The Sanctum: the map has no way through the wall the assassins opened | #287 |
 | **[AI-992](issues/AI-992/README.md)** | AI play / decisions | IN SOAK (#288, unverified live) | A lock is chosen to be picked, and the lock menu is closed again | #288 |
 | **[AI-993](issues/AI-993/README.md)** | AI play / one running game | IN SOAK (#289, unverified live) | A save is not loaded in the running game while a notice is open, and the game is started anew | #289 |
+| **[AI-994](issues/AI-994/README.md)** | AI play / navigation | **OPEN** | Root gates of the Shivering Isles always count as open | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
