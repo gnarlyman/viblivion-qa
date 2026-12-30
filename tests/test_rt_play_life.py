@@ -1052,6 +1052,20 @@ def test_an_hour_that_has_just_begun_is_not_waited_for(flying, hour, waits):
     assert action["type"] == ("wait_hour" if waits else "travel")
 
 
+@pytest.mark.parametrize("written, hour, until, waits", [
+    ((1.8, 100.0), 1.9, 23, True), ((1.8, 100.0), 1.9, 0, True),  # tonight (AI-952)
+    ((1.8, 100.0), 1.9, 1, False),  # it is that hour
+    ((22.0, 96.0), 1.9, 23, False),  # it came while the plan was being carried out
+])
+def test_an_hour_over_before_the_plan_was_written_is_the_next_one(flying, written, hour, until, waits):
+    s, p = flying(_Mind("plan_1"))
+    s.cur["game_hour"], s._stash = hour, {"hours": 100.1}
+    p.plan = pilot.Plan("Watch.", [pilot.Step({"type": "wait_hour", "until": until}, ""), _travel("Gunder")],
+                        journal=p._journal(), clock=written)
+    action = p.consult({}, 1, "", nearby_refs=set())[0]["action"]
+    assert action["type"] == ("wait_hour" if waits else "travel")
+
+
 def test_the_map_took_her_there(flying):
     """"Travelled" passed for a failure, and each journey brought a new plan (AI-543)."""
     s, p = flying(_Mind("plan_1", "plan_1"))
