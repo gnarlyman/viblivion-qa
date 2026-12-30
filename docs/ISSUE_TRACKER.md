@@ -498,7 +498,7 @@
 
 ---
 
-## Open AI Play Issues (230)
+## Open AI Play Issues (231)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1224,6 +1224,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-993](issues/AI-993/README.md)** | AI play / one running game | IN SOAK (#289, unverified live) | A save is not loaded in the running game while a notice is open, and the game is started anew | #289 |
 | **[AI-994](issues/AI-994/README.md)** | AI play / navigation | IN SOAK (#290, unverified live) | Root gates of the Shivering Isles always count as open | #290 |
 | **[AI-995](issues/AI-995/README.md)** | AI play / menus | IN SOAK (#291, unverified live) | A menu that ignores Tab cannot be left (smith, lock, book) | #291 |
+| **[AI-996](issues/AI-996/README.md)** | AI play / combat | **OPEN** | No character can shoot a bow: every fight is fought with the blade | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
