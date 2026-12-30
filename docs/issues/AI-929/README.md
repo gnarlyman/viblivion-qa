@@ -5,3 +5,7 @@ Urzara looked for "Sigil Stone" to close the gate at Skingrad. The search offere
 **Cause:** `Atlas._link_by_quest` (AI-680) lets a door that comes only with its quest count as a way "when there is no other". Nothing asks whether the door is there yet.
 
 **Rule wanted:** a door that comes with its quest is a way only when the game says it is there. The quest stage that switches it on is in the scripts; standing at its place, the list of things around tells.
+
+## 2026-12-29: fixed in #229
+
+`quest_spots.doors_to_come`: the save holds the game's own on/off mark for every placed thing, whatever switched it (quest stage, script, talk or parent). A door that only a quest brings is a way when that mark says it is there, or when the game lists it around the character. Checked on real saves: the Great Gate is off for Urzara and on for Elara during its quest; the Painted World is on during its quest and off after it. No list of doors and no quest names in the code.
