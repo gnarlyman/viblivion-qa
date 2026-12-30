@@ -401,10 +401,25 @@
   },
   {
    "at": [
-    55,
+    55
+   ],
+   "do": "Ask citizens of Crucible about Ma'zaddha."
+  },
+  {
+   "at": [
+    60,
     65
    ],
-   "do": "Ask citizens of Crucible; then listen unseen when Ma'zaddha meets Nelrene in Crucible, from midnight to four. Speak to neither before."
+   "do": "Ma'zaddha meets Nelrene in an alley of Crucible, often not before two at night. By midnight travel with this quest's title to the walkway above it, listen unseen there, and again until you heard them. Go to neither of them and ask neither.",
+   "spot": {
+    "ref": "0002065D",
+    "cell": "000122F0",
+    "pos": [
+     42718,
+     14147,
+     1694
+    ]
+   }
   },
   {
    "at": [

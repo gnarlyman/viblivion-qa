@@ -21,7 +21,7 @@ from typing import Any, NamedTuple
 
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
-from vibqa.play import quest_targets
+from vibqa.play import quest_guide, quest_targets
 from vibqa.play.quests.memory import quest_memory
 
 CLOSE = 6000.0  # units from which on she is told of a spot
@@ -459,8 +459,14 @@ def aiming(session: Any) -> list[tuple[str, Spot]]:
     """(title, place) of the quests in the log that point at a place without a name as they stand now."""
     known = getattr(session, "quest_spots", None)
     return [(title, s) for form, title, stage in (open_stages(session) if isinstance(known, dict) else ())
-            for s in known.get(form, ()) if s.aim and holds(s.asks, math.inf, stage)
+            for s in (*known.get(form, ()), *_guided(form, stage)) if s.aim and holds(s.asks, math.inf, stage)
             and not quest_targets.not_now(session, form, P.parse_hex_id(s.ref))]
+
+
+def _guided(form: int, stage: int) -> Iterator[Spot]:
+    """Where the guide has her stand now, for what no script and no map marks: a place to overhear a talk."""
+    for ref, cell, pos in quest_guide.spots(form, stage):
+        yield Spot(ref, pos, cell, AIM, 0, (), aim=True)
 
 
 def aims(master: Path, plugins: Iterable[str | Path] | None = None) -> Targets:

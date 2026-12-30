@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import mmap
 import struct
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -107,14 +107,14 @@ def read(kind: bytes, subs: dict[bytes, bytes]) -> Piece | Weapon | None:
                  int.from_bytes(raw[6:10], "little") if kind == b"ARMO" else 0)
 
 
-def load(path: Path) -> Catalog:
+def load(path: Path, plugins: Iterable[str | Path] | None = None) -> Catalog:
+    """Of all active files. The Boots of the Crusader come with a plugin, and counted as bare feet."""
     by_id = {}
     weapons = {}
-    with path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records({b"ARMO", b"CLOT", b"WEAP"}, buf, 0, len(buf)):
-                if gear := read(kind, dict(E._subrecords(data))):
-                    (weapons if kind == b"WEAP" else by_id)[f"{fid:08X}"] = gear
+    kinds = {b"ARMO", b"CLOT", b"WEAP"}
+    for kind, flags, fid, _, _, data in E.IndexRecords(E.load_order(path, plugins), kinds).select(kinds):
+        if not flags & E.DELETED and (gear := read(kind, dict(E._subrecords(data)))):
+            (weapons if kind == b"WEAP" else by_id)[f"{fid:08X}"] = gear
     return Catalog(by_id, weapons)
 
 

@@ -3930,6 +3930,8 @@ SEEN_EYE = 3  # what the sneak eye shows when somebody sees her
 IN_VIEW = ("You crouched, and still somebody saw you. People who must not notice you do not speak freely "
            "then. Go behind a corner or a wall, out of their sight and still within about 13 m of where they "
            "meet, and listen unseen again. Do not go up to them or speak to them before.")
+NOT_YET = ("Nobody spoke, and somebody saw you meanwhile. If those you wait for have not come yet, listen "
+           "unseen here again. If they stood here and said nothing, they saw you: hide out of their sight.")
 
 
 def overhear(session: Any) -> dict[str, Any]:
@@ -3942,7 +3944,9 @@ def overhear(session: Any) -> dict[str, Any]:
     crouch(True)
     out = listen(session, OVERHEAR_S, looks=60, rest=PAUSES_S)
     crouch(False)
-    return {**out, "seen": True, "hint": IN_VIEW} if out.pop("eyed", 0) > 1 else out  # the eye lags at first
+    eyed, spoke = out.pop("eyed", 0), out.pop("spoke", False)
+    # The eye lags at first.
+    return {**out, "seen": True, "hint": IN_VIEW if spoke else NOT_YET} if eyed > 1 else out
 
 
 def listen(session: Any, silence: float = QUIET_S, looks: int = 15, rest: float = QUIET_S) -> dict[str, Any]:
@@ -3959,7 +3963,10 @@ def listen(session: Any, silence: float = QUIET_S, looks: int = 15, rest: float 
     eyed = 0
 
     def done(outcome: str) -> dict[str, Any]:
-        return {"outcome": outcome, "steps": steps, "frames": frames, **({"eyed": eyed} if eyed else {})}
+        # Once the journal moves the talk was heard, whoever saw her.
+        spoiled = eyed and outcome not in ("menu_opened", "instruction_changed")
+        return {"outcome": outcome, "steps": steps, "frames": frames,
+                **({"eyed": eyed, "spoke": bool(seen)} if spoiled else {})}
 
     while steps < looks:
         patience = rest if seen else silence
@@ -3985,7 +3992,6 @@ def listen(session: Any, silence: float = QUIET_S, looks: int = 15, rest: float 
             return done("repeated_line")
         seen.update(lines)
         quiet = 0.0 if lines else quiet + look
-        eyed = 0 if lines else eyed  # they speak all the same
         if quiet >= patience:
             return done("quiet")
     return done("time_limit")

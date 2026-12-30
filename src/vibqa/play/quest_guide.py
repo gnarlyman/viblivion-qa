@@ -4,8 +4,9 @@ The prose guides are searched by words: "Manual of Spellcraft" found a passage c
 17 of the game's quest titles had a passage of their own. An entry is found by its quest's title, or by the
 name of a person, place or thing in it, and says nothing about a quest it does not name.
 
-An entry: title, form, start, steps of {"at": [first, last] journal stage, "do", "branch"?}, watch (text, or
-{"at", "do"} to drop it after those stages), reward?, people, places, things.
+An entry: title, form, start, steps of {"at": [first, last] journal stage, "do", "branch"?, "spot"?}, watch
+(text, or {"at", "do"} to drop it after those stages), reward?, people, places, things. A spot is where to
+stand for it, when nothing in the game marks it: {"ref": something close by, "cell", "pos"} (`quest_spots`).
 `python -m vibqa.play.quest_guide` lists the quests that have none.
 """
 
@@ -150,6 +151,13 @@ def _standing(session: Any, entry: dict[str, Any]) -> tuple[str, int | None]:
 def _span(step: dict[str, Any]) -> tuple[int, int]:
     at = step["at"]
     return at[0], at[-1]
+
+
+def spots(form: int, stage: int) -> list[tuple[str, int, tuple[float, float, float]]]:
+    """(reference, cell, position) of the spots that the steps of this quest name at this stage."""
+    now = [step["spot"] for entry in entries() if int(entry["form"], 16) == form for step in entry["steps"]
+           if "spot" in step and _span(step)[0] <= stage <= _span(step)[1]]
+    return [(s["ref"], int(s["cell"], 16), tuple(s["pos"])) for s in now]
 
 
 def _said(step: dict[str, Any]) -> str:

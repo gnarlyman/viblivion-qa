@@ -167,7 +167,7 @@ from vibqa.play.drivers import (
 )
 from vibqa.play.esm_names import NameIndex, load_index, sandbox_plugins
 from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, judge_ready, load_goal
-from vibqa.play.nav import ask, jumps, outside, rooms, walks
+from vibqa.play.nav import ask, drawn, jumps, outside, rooms, walks
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
 from vibqa.play.quests import DialogueOwner, QuestIndex
 from vibqa.play.quests.memory import QuestMemory
@@ -1762,7 +1762,7 @@ class PlaySession:
                             self.saved_journal = quest_log.snapshot(
                                 Path(self.node["save"]), expected_sha256=self.node.get("save_sha256"),
                                 ends=self.gate_ends, states=levers.load(esm, plugins).states)
-                        self.apparel = apparel.load(esm)
+                        self.apparel = apparel.load(esm, plugins)
                         self.holders = contents.load(esm)
                         self.bodies = bodies.load(esm)
                         self.eyes = self._eyes(Path(self.node["save"])) if self.node else None
@@ -1781,6 +1781,7 @@ class PlaySession:
                         levers.learn(self)
                         ledges.add(self.nav, ledges.load(self.nav, esm, self.cache, plugins))
                         jumps.add(self.nav, jumps.load(self.nav, esm, self.cache, plugins))
+                        drawn.add(self.nav)
                         outside.add(self.nav, self.world, outside.load(
                             self.nav, self.world, esm, self.cache, plugins))
                         self.world.atlas.walk_on(self.nav)

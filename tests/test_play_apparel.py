@@ -1,4 +1,10 @@
-from vibqa.play.apparel import Catalog, Piece, changes
+from pathlib import Path
+
+import pytest
+
+from vibqa.play.apparel import Catalog, Piece, changes, load
+
+MASTER = Path("C:/Program Files (x86)/Steam/steamapps/common/Oblivion/Data/Oblivion.esm")
 
 
 def _catalog():
@@ -197,3 +203,9 @@ def test_weapon_rows_in_loot_and_barter_are_compared_with_the_wielded_weapon():
     assert hammer["replaces"] == "Steel Shortsword" and hammer["rating_change"] == 1.8
     assert "no shield" in hammer["two_handed"] and "Blade is 40" in hammer["weaker_skill"]
     assert sword["rating_change"] == 1.2 and "smith" in sword["broken"]
+
+
+@pytest.mark.skipif(not MASTER.with_name("Knights.esp").is_file(), reason="needs the game")
+def test_the_pieces_of_a_plugin_are_known():
+    boots = load(MASTER, ["Knights.esp"]).by_id["01000EBB"]
+    assert boots.name == "Boots of the Crusader" and boots.slots() == ["feet"] and boots.base > 0
