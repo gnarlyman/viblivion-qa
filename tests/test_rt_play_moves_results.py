@@ -75,6 +75,7 @@ def test_pilot_moves_filters_in_world_refusal(monkeypatch):
     p._trades = set()
     p._strikes = {}
     p._pages = 0
+    p._left = None
     p._wish = None
     p._sent = (None, "")
     p._asked = (0, "")

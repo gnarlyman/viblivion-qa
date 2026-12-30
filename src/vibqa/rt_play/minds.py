@@ -204,11 +204,11 @@ Actions for `steps`:
   or a fight cannot be won. They may come after her. So to get away name a place outside or a town, never one
   deeper in: there are more of them there. With `"outside": true` she stops before the door of a building and
   stays out, for somebody or something in front of it. Without it she goes in. A bed, rented or free:
-  `"query": "bed"`. To rent one, ask the innkeeper by name first and take the topic Bed.
+  `"query": "bed"`. To rent one, `ask` the innkeeper with `"topic": "Bed"` first and say yes.
 - `fast_travel {"query"}` leaves the building and goes to a town or place she has found before.
 - `survey {"query"}` looks for a thing, a kind of thing or a person near and far ("bed", "Glow Dust").
 - `ask {"query"}` goes to a person by name and asks about everything. With `ref` instead it is somebody
-  listed in `nearby`. Always say whom. `follow {"ref"}`,
+  listed in `nearby`. Always say whom. With `"topic"` she says only that line of their list. `follow {"ref"}`,
   `charm {"ref"}`, `sit {"ref"}`, `attack {"ref", "style": "tactical"}`, `go_to {"ref"}` also take a ref
   from there. `carry {"ref"}` takes hold of a thing whose row says `carry_it` and holds it into every place
   around it that waits for it, one after the other.
@@ -271,7 +271,7 @@ PLAN_SCHEMA: dict[str, Any] = {
                     "type": "object",
                     "properties": {
                         "type": {"type": "string", "enum": list(STEPS)},
-                        **{k: {"type": "string"} for k in ("query", "ref", "style", "item")},
+                        **{k: {"type": "string"} for k in ("query", "ref", "style", "item", "topic")},
                         "until": {"type": "integer"},
                         "count": {"type": "integer"},
                         **{k: {"type": "boolean"} for k in (*V3.WALKS, "unseen", "endure")},
@@ -315,6 +315,8 @@ SHAPES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     ((), ("ask", "listen", "loot", "gather", "brew", "repair", "practice", "spar", "sell", "heal",
           "recover_magicka", "stash")),
     (("query",), ("travel", "fast_travel", "survey", "ask", "drink")),
+    (("query", "topic"), ("ask",)),
+    (("ref", "topic"), ("ask",)),
     (("query", "on_foot"), ("travel",)),
     (("query", "past_enemies"), ("travel",)),
     (("query", "outside"), ("travel",)),

@@ -109,6 +109,20 @@ def test_ask_walks_up_asks_everything_new_and_leaves(monkeypatch):
         assert talk.topics(s, {"options": [dict(i=0, label=topic)]}, "00000002", set())
 
 
+def test_one_line_of_theirs_is_asked_by_name_also_a_bed(monkeypatch):
+    """Veyrala had to rent a room for a quest and asked the innkeeper four times, but never for the bed."""
+    lines = {"Rumors": ("Mice.", None, "list"), "Bed": ("10 gold.", None, "choice")}
+    s = _session(monkeypatch, lines, mode=1)
+    out = talk.ask(s, REF)
+    assert s.clicked == ["Rumors", "Goodbye"] and '"topic": "Bed"' in out["hint"]
+    s = _session(monkeypatch, lines, mode=1)
+    out = talk.ask(s, REF, "bed")
+    assert s.clicked == ["Bed"] and out["outcome"] == "choice" and out["choose"] == ["Yes, I'll help.", "No."]
+    s = _session(monkeypatch, {"Rumors": ("Mice.", None, "list")}, mode=1)
+    out = talk.ask(s, REF, "Bed")
+    assert s.clicked == ["Goodbye"] and out["outcome"] == "no_topics" and out["not_offered"] == "Bed"
+
+
 def test_a_ring_for_a_reward_goes_on_after_the_talk(monkeypatch):
     # AI-459: life_01_035 opened the inventory, its tab, the list and the ring, and closed it: five decisions.
     s, put_on = _session(monkeypatch, TOPICS, mode=1), []

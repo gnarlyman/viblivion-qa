@@ -428,18 +428,24 @@ def _stood_before(session: Any, ref: str | None, shown: str | None) -> str | Non
                  and session.name_of(r["ref"], r["base"]) == shown), None)
 
 
-def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
-    """Ask the speaker in an open conversation, or walk up to `ref`, ask and leave."""
+def ask(session: Any, ref: str | None = None, topic: str | None = None) -> dict[str, Any]:
+    """Ask the speaker in an open conversation, or walk up to `ref`, ask and leave. With `topic` nothing but
+    that line of their list, which may be a service: a bed for the night has no counter of its own."""
     run = loot._Search(session)
     try:
-        return _ask(session, ref, run)
+        return _ask(session, ref, run, topic)
     except _DialogueInterrupted as stop:
         result = stop.args[0]
         return {"outcome": result.status.value, "cause": result.cause.value, "retry": result.retry.value,
                 "steps": run.steps, "frames": run.frames, "rules": RULES}
 
 
-def _ask(session: Any, ref: str | None, run: Any) -> dict[str, Any]:
+def _line(menu: dict[str, Any], topic: str) -> list[dict[str, Any]]:
+    return [row for row in menu.get("options") or ()
+            if " ".join(str(row.get("label")).split()).casefold() == topic.casefold()]
+
+
+def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> dict[str, Any]:
     _guard(run)
     heard: list[str] = []
     cut, session._asking = getattr(session, "_asking", None), None
@@ -551,9 +557,11 @@ def _ask(session: Any, ref: str | None, run: Any) -> dict[str, Any]:
                        "stand still or are awake."} if opened and not lines and not choice else {}))
     before, asked, seen = _pending(session), [], set()
     outcome, choice = "done", []
-    while len(asked) < MOST:
+    if topic and not _line(menu, topic):
+        missed["not_offered"] = topic
+    while len(asked) < (1 if topic else MOST):
         _guard(run)
-        rows = topics(session, menu, ref, seen)
+        rows = _line(menu, topic) if topic else topics(session, menu, ref, seen)
         if not rows:
             break
         label = " ".join(rows[0]["label"].split())
@@ -640,7 +648,11 @@ def _ask(session: Any, ref: str | None, run: Any) -> dict[str, Any]:
         hint = ("They have another answer for whoever carries this. It is not in your pack: get it, then ask "
                 "again.")
     elif told:
-        hint = "Nothing new. To ask for one of these again, activate them and choose it."
+        hint = 'Nothing new. To ask for one of these again, name it: ask with "topic".'
+    if "Bed" in offers and not hint:
+        hint = 'To rent a bed here: ask with "topic": "Bed".'
+    if missed.get("not_offered") and outcome == "done":
+        outcome, hint = "no_topics", f"{topic!r} is not in their list now."
     return end(outcome, speaker={"ref": ref, "name": name}, asked=asked,
                **({"greeting": lines} if lines else {}), **({"quest_news": news} if news else {}),
                **({"put_on": worn} if worn else {}),

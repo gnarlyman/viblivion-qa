@@ -5517,7 +5517,7 @@ class PlaySession:
         if typ == "buy":
             return lambda: self._chore(market.buy(self, action.get("item"), action.get("count", 1)))
         if typ == "ask":
-            return lambda: self._chore(talk.ask(self, action.get("ref")))
+            return lambda: self._chore(talk.ask(self, action.get("ref"), action.get("topic")))
         if typ == "sit":
             return lambda: seats.sit(self, action.get("ref"))
         if typ == "carry":

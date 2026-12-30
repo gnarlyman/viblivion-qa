@@ -141,7 +141,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "brew": {"type": True, "query": False},
     "repair": {"type": True},
     "enchant": {"type": True},
-    "ask": {"type": True, "ref": False},
+    "ask": {"type": True, "ref": False, "topic": False},
     "sit": {"type": True, "ref": False},
     "carry": {"type": True, "ref": True},
     "practice": {"type": True},
@@ -511,6 +511,10 @@ def validate_reply_v3(
             raise P.ActionError("ask works in a conversation, or in the world with a ref")
         if not menu_kind:
             out["ref"] = _ref(action.get("ref"), nearby_refs)
+        if "topic" in action:
+            if not isinstance(action["topic"], str) or not 1 <= len(action["topic"].strip()) <= 60:
+                raise P.ActionError("ask topic must be one line of their list")
+            out["topic"] = " ".join(action["topic"].split())
     elif typ == "buy":
         if menu_kind not in ("container", "spell_shop"):
             raise P.ActionError("buy works in a merchant's open trade menu: choose Barter first, or "
