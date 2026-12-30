@@ -17,6 +17,7 @@ from tests.test_play_magic import _effect, _group, _name, _rec, _spell, _sub
 from vibqa.compare.ess_diff import ATTRIBUTE_NAMES, SKILL_NAMES, parse_ess
 from vibqa.config import DEFAULT_REPO_ROOT
 from vibqa.play import advancement, belongings, checkpoints, cli, magic, protocol
+from vibqa.play import session as play_session
 from vibqa.play.drivers import MockDriver
 from vibqa.play.session import PlayOptions, PlaySession, sessions_root
 
@@ -850,6 +851,26 @@ def _skill_consult(session: PlaySession, term: str) -> dict:
     }
     clean = protocol.validate_reply(reply, senses=3, clean=True)
     return session._skill_for(clean["action"])()
+
+
+def test_the_goals_are_worked_out_for_a_choice_and_not_after_an_action(tmp_path, monkeypatch) -> None:
+    """They take half of the time of a look, and she stands there meanwhile (AI-960)."""
+    session = _session(checkpoint_fixtures._cfg(tmp_path))
+    session.goal, session._entered_world = {**session.goal, "success": {"ready": True}}, True
+    session.model_world0 = 0
+    asked = []
+    monkeypatch.setattr(play_session.afoot, "note", lambda *_: None)
+    monkeypatch.setattr(play_session.stash, "summary", lambda *_: None)
+    monkeypatch.setattr(play_session.errands, "view", lambda *_: None)
+    monkeypatch.setattr(play_session.preparation, "view",
+                        lambda *_: asked.append("readiness") or {"score": 1})
+    monkeypatch.setattr(play_session.tracker, "view", lambda *_: asked.append("goals") or ["a goal"])
+    obs = checkpoint_fixtures._obs([10])
+    seen = session._model_obs(obs, 1, None)
+    assert seen["readiness"] == {"score": 1} and seen["your_goals"] == ["a goal"]
+    done = {"action": {"type": "wait"}, "model_obs": seen, "result": {"outcome": "completed"}}
+    after = session._model_obs(obs, 2, {"result": done["result"]}, decision_turn=done)
+    assert asked == ["readiness", "goals"] and "readiness" not in after and "your_goals" not in after
 
 
 def test_checkpoint_publishes_saved_ranks_and_model_only_gets_stamped_summary(tmp_path, monkeypatch) -> None:

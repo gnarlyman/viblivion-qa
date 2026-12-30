@@ -5258,20 +5258,7 @@ class PlaySession:
                 self.progress.observe(rec)
                 if preparation.develops(self.goal):
                     self.progress.development.observe(rec, self.saved_stats)
-                if (
-                    not self._ck_event
-                    and action["type"] == "attack"
-                    and last["result"].get("outcome") in ("killed", "other_killed")
-                    and not self.progress.alert
-                    and model_turn - self._last_save_turn >= 10
-                ):
-                    self._ck_event = "encounter_ended"
-                elif (
-                    not self._ck_event and preparation.career(self) and not self.progress.alert
-                    and model_turn - self._last_save_turn >= ROUTINE_SAVE and self.cur.get("mode") == 1
-                ):
-                    # The user: save checkpoints often. nat_01_zze went 1,260 steps without one.
-                    self._ck_event = "routine"
+                self._ck_event = self._ck_event or self._reason_to_save(action["type"], last, model_turn)
                 if over := self._game_over():
                     reached = over
                 elif (self.progress.stalled or self.gains.stuck or self.strand.lost) and not reached:
@@ -5320,6 +5307,20 @@ class PlaySession:
                 continue
             if reached is not None:
                 return reached
+
+    def _reason_to_save(self, act: str, last: dict[str, Any], turn: int) -> str | None:
+        """Why this is a turn to save, when nothing in the world gives a reason."""
+        if self._handover_from is not None:
+            # Going round in circles too: the newer code may be what helps, and the game goes on from here.
+            return "handover"
+        if self.progress.alert:
+            return None
+        since = turn - self._last_save_turn
+        if act == "attack" and last["result"].get("outcome") in ("killed", "other_killed") and since >= 10:
+            return "encounter_ended"
+        if preparation.career(self) and since >= ROUTINE_SAVE and self.cur.get("mode") == 1:
+            return "routine"  # The user: save checkpoints often. nat_01_zze went 1,260 steps without one.
+        return None
 
     GOAL_WAITS, GOAL_TURNS = 40, 10
     _goal_unsaved = 0
