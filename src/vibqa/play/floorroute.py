@@ -270,6 +270,7 @@ def lay(grid: Any, rows: list[Any]) -> set[int]:
                 _link(grid, i, j, extra)
             elif hop:
                 grid.drops[i] = j
+                grid.found.add((i, j))
                 met += 1
             if p and 0 < met < hops:
                 between.add(j)
@@ -288,6 +289,7 @@ def _link(grid: Any, i: int, j: int, extra: float) -> None:
     for a, b in ((i, j), (j, i)):
         grid.adj[a].append(b)
         grid.gaps.add((a, b))
+        grid.found.add((a, b))
         if extra:
             grid.risk[a, b] = extra
 

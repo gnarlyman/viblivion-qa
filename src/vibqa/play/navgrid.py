@@ -91,6 +91,8 @@ class NavGrid:
     risk: dict[tuple[int, int], float] = field(default_factory=dict)
     gaps: set[tuple[int, int]] = field(default_factory=set)  # links that are only supposed (see _join_gaps)
     drops: dict[int, int] = field(default_factory=dict)  # one way down off a ledge, supposed too (_add_drops)
+    # ...and those of both that were found on the floors as they are: one stumble there proves nothing.
+    found: set[tuple[int, int]] = field(default_factory=set)
     gates: tuple[Any, ...] = ()  # that stand across its links (see levers.split)
     told: dict[str, bool | None] = field(default_factory=dict)  # of them all: whether they are open
     _buckets: dict[tuple[int, int], list[int]] = field(default_factory=dict)
@@ -145,6 +147,10 @@ class NavGrid:
         """The way from `a` to the node at `b` was barred: routes go round it from now on, where there is a
         way round. `a` is a node, or near one. False when no link joins the two, or it has its full price.
 
+        A way that was only supposed is given up at once, one that was found on the floors when its price is
+        full. On a broken edge in the Shrine of the Crusader Elara took two short steps and then was up. By
+        then the way was gone, the only one to the Lost Catacombs.
+
         In Undertow Cavern a plank wall runs across three links of one node. onward_try_023 left the nodes
         behind the wall out of her plans, one after the other, and with them the open way past its end."""
         j = next((n for _, n in self.near(b[0], b[1], 1.0) if abs(self.pts[n][2] - b[2]) <= 1.0), None)
@@ -154,6 +160,10 @@ class NavGrid:
              and abs(self.pts[n][2] - a[2]) <= START_Z_TOL), None)
         if i is None:
             return False
+        price = next((p for p in BLOCKED if p > self.risk.get((i, j), 0.0)), None)
+        if (i, j) in self.found and price is not None:
+            self.risk[i, j] = self.risk[j, i] = price
+            return True
         if self.drops.get(i) == j:
             del self.drops[i]
             return True
@@ -162,7 +172,6 @@ class NavGrid:
             self.adj[i].remove(j)
             self.adj[j].remove(i)
             return True
-        price = next((p for p in BLOCKED if p > self.risk.get((i, j), 0.0)), None)
         if price is None:
             return False
         self.risk[i, j] = self.risk[j, i] = price

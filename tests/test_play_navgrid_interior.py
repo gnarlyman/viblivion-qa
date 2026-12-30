@@ -687,6 +687,22 @@ def test_a_supposed_passage_is_given_up_when_she_is_stopped_there():
     assert floorroute.part_at(grid, here) != floorroute.part_at(grid, there)
 
 
+def test_a_way_found_on_the_floors_gets_dearer_before_it_is_given_up():
+    # One stumble on a broken edge cost batch1_good_133 the only way out of the Shrine of the Crusader.
+    from vibqa.play import floorroute
+
+    pts = [(0.0, 0.0, 0.0), (200.0, 0.0, 0.0), (600.0, 0.0, 60.0), (900.0, 0.0, -200.0)]
+    grid = navgrid.NavGrid(pts=list(pts), adj=[[1], [0], [], []], z_tol=navgrid.START_Z_TOL)
+    floorroute.lay(grid, [[pts[1], pts[2], 500.0, []],
+                          [pts[2], pts[3], 500.0, [[(800.0, 0.0, -200.0), True]]]])
+    (edge, land), = grid.drops.items()
+    for a, b in ((1, 2), (edge, land)):
+        for there in (True, True, False):
+            assert grid.block(list(grid.pts[a]), list(grid.pts[b]))
+            assert (b in grid.adj[a] or grid.drops.get(a) == b) is there
+    assert not grid.block(list(grid.pts[1]), list(grid.pts[2]))
+
+
 def _ledge(out=274.0, down=221.0, turn=0.0):
     """The balcony in Scales of the Serpent, and the hall below that leads outside."""
     pts = [(-400.0, 0.0, 624.0), (-200.0, 0.0, 624.0), (0.0, 0.0, 624.0),
