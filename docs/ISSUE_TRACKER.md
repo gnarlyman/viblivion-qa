@@ -495,7 +495,7 @@
 
 ---
 
-## Open AI Play Issues (203)
+## Open AI Play Issues (204)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1194,6 +1194,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-966](issues/AI-966/README.md)** | AI play / survey, plan | fixed (#266), live check open | Merchants found by service are listed though dead or gone, and trips to trade with them go on | #266, incident 103 |
 | **[AI-967](issues/AI-967/README.md)** | AI play / traps, safety | fixed (#267), live check open | A dart trap that keeps firing is taken for an enemy, and the character heals inside its area until dead | #267 |
 | **[AI-968](issues/AI-968/README.md)** | AI play / quests, planner | fixed (#268), live check open | A quest whose scene does not begin is visited again and again | #268 |
+| **[AI-969](issues/AI-969/README.md)** | AI Play / Navigation | **OPEN** | Floor plates that must be trodden in order are never solved | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
