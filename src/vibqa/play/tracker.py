@@ -556,9 +556,11 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     last = preparation.only_weight(rep)
     if sick := preparation.diseases(session, obs):
         carried = potions.find(obs, getattr(session, "magic", None), potions.CURE)
-        rest = 0 if carried else care.next_blessing(session)
+        away = care.turned_away(session)
+        rest = 0 if carried or away else care.next_blessing(session)
         add("cure", f"Cure {' and '.join(sick)}", None, None,
-            f"Use drink with query \"{potions.CURE}\": you carry {carried['count']}." if carried else
+            f"Use drink with query \"{potions.CURE}\": you carry {carried['count']} {carried['name']}."
+            if carried else care.other_cure(session) if away else
             "Pray at the main altar of a town chapel: use travel with query \"Great Chapel of Stendarr\", in "
             "Chorrol, and inside with query \"Altar of the Nine\". Activate it. It gives "
             "one blessing a day: if it refuses, wait until after midnight and pray again.",

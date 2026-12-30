@@ -47,15 +47,24 @@ def carried(obs: dict[str, Any], catalog: Any) -> list[dict[str, Any]]:
 
 
 def _to_eat(obs: dict[str, Any], catalog: Any, want: set[str]) -> dict[str, Any] | None:
-    """The ingredient of this very name. Never for what it does: most of them do harm as well."""
+    """The ingredient of this very name, or one that cures. Whoever eats one gets its first effect and no
+    other (`MagicCaster` stops there), whatever harm the rest would do in a potion."""
+    cures = {name for name, _ in eaten_cures(catalog)}
     for item in ((obs.get("possessions") or {}).get("items") or ()) if want and catalog is not None else ():
         count = item.get("count")
         if item.get("ft") != 25 or type(count) is not int or count < 1:
             continue
         name = (catalog.describe(P.fmt_id(P.parse_hex_id(item.get("id"))) or "") or {}).get("name")
-        if name and _words(name) == want:
-            return {"id": item["id"], "name": name, "count": count, "effects": [], "eaten": True}
+        if name and (_words(name) == want or name in cures and want == _words(CURE)):
+            return {"id": item["id"], "name": name, "count": count, "eaten": True,
+                    "effects": [CURE] if name in cures else []}
     return None
+
+
+def eaten_cures(catalog: Any) -> list[tuple[str, list[str]]]:
+    """The ingredients that cure a disease when eaten, each with the plants that bear it."""
+    return [(name, plants) for name, effects, plants in (getattr(catalog, "ingredients", None) or {}).values()
+            if effects and effects[0].get("effect") == CURE]
 
 
 def find(obs: dict[str, Any], catalog: Any, query: Any) -> dict[str, Any] | None:
@@ -88,7 +97,7 @@ def cure_due(session: Any, obs: dict[str, Any]) -> bool:
         return True
     where = getattr(getattr(session, "world", None), "location_label", None)
     here = str(where(obs.get("cell_id"), obs.get("pos"))) if where else ""
-    if "Chapel" in here and not care.next_blessing(session):
+    if "Chapel" in here and not care.next_blessing(session) and not care.turned_away(session):
         return False  # the altar does it for nothing
     return bool(loot._indoors_in_town(session))
 

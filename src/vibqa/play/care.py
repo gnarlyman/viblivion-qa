@@ -104,16 +104,26 @@ def annotate_altar(menu: dict | None) -> None:
 
 
 BLESSED = ("your afflictions are banished", "already received your blessing this day")
+WICKED = "repent your crimes"
+SINS = ("The Altar of the Nine turned you away: you have a bounty, or more infamy than fame. To wait and "
+        "pray again changes nothing, and every chapel answers the same. A paid bounty or a finished good "
+        "quest can change it. What cures you now is a Cure Disease potion, which an alchemist may sell")
+STUNTED = ("Your magicka is stunted: it does not come back, not even while you wait or sleep. Do not wait "
+           "for it. It returns when what stunts it is gone.")
 
 
 def note_blessing(session: Any, menu: dict | None, hour: float | None) -> None:
     """The altar has blessed today, or says that it did. Its script (`AltaroftheNine`) compares the day of the
-    week, so it blesses again after midnight. Saved with the storage state, in hours played."""
+    week, so it blesses again after midnight. Saved with the storage state, in hours played. It turns away
+    whoever has a bounty or more infamy than fame, on any day."""
     state = getattr(session, "_stash", None)
-    if not menu or hour is None or not isinstance(state, dict):
+    if not menu or not isinstance(state, dict):
         return
     text = " ".join(str(t) for t in menu.get("text") or ()).casefold()
-    if any(words in text for words in BLESSED):
+    if WICKED in text:
+        state["wicked"] = _finished(session)
+    if hour is not None and any(words in text for words in BLESSED):
+        state.pop("wicked", None)
         state["blessing"] = float(state.get("hours") or 0.0) + 24.0 - float(hour)
 
 
@@ -126,12 +136,36 @@ def next_blessing(session: Any) -> int:
     return max(0, math.ceil(float(state.get("blessing") or 0.0) - float(state.get("hours") or 0.0)))
 
 
+def _finished(session: Any) -> int:
+    return len(getattr(session, "completed_quests", None) or ())
+
+
+def turned_away(session: Any) -> bool:
+    """Whether the altar will not bless her at all. Only deeds change its mind, so it is worth another
+    try once she has finished a quest."""
+    return (getattr(session, "_stash", None) or {}).get("wicked") == _finished(session)
+
+
+def other_cure(session: Any) -> str:
+    """What cures a disease when the altar does not."""
+    cures = potions.eaten_cures(getattr(session, "magic", None))
+    grows = next((name for name, plants in cures if plants), "")
+    return SINS + (f", or a {grows}: gather with query \"{grows}\", then drink with query "
+                   f"\"{potions.CURE}\" eats one." if grows else ".")
+
+
+def stunted(obs: dict[str, Any]) -> bool:
+    """Whether magicka does not come back by itself (Astral Vapors, or the sign of the Atronach)."""
+    return any(isinstance(e, dict) and e.get("active") and e.get("code") == "STMA"
+               for e in (obs.get("possessions") or {}).get("effects") or ())
+
+
 PORPHYRIC_HEMOPHILIA = "0003DB3D"
 _SOURCE_KINDS = {"disease": "disease", "poison": "poison", "ability": "ability", "potion": "potion",
                  "food": "food", "spell": "spell", "power": "power", "lesser_power": "power"}
 
 
-def conditions(obs: dict[str, Any], catalog: Any) -> dict[str, Any] | None:
+def conditions(obs: dict[str, Any], catalog: Any, cure: str = "") -> dict[str, Any] | None:
     """What is on the player now, grouped by source, with diseases called out.
 
     AI-301: DeepSeek caught Porphyric Hemophilia (a disease that turns into Vampirism) and became a
@@ -166,10 +200,12 @@ def conditions(obs: dict[str, Any], catalog: Any) -> dict[str, Any] | None:
     if diseases:
         out["diseases"] = diseases
         carried = potions.find(obs, catalog, potions.CURE)
-        out["cure"] = DISEASE_CURE if not carried else (
+        out["cure"] = cure or DISEASE_CURE if not carried else (
             f"You carry {carried['count']} {carried['name']}: `drink` with query \"{potions.CURE}\".")
         if carried:
             out["cure_carried"] = carried["count"]
+    if stunted(obs):
+        out["magicka"] = STUNTED
     if PORPHYRIC_HEMOPHILIA in groups:
         out["warning"] = potions.SLEEPLESS + ", or you become a vampire (Vampirism)."
     return out
@@ -1226,6 +1262,8 @@ def _refill(session: Any, *, advance_hour: bool) -> dict[str, Any]:
             reason = worker.recover_magicka(maximum, None, after_heal=True) or "restored"
     if reason == "unsafe" and not worker.hint and skills.swims(session.cur):
         worker.hint = AFLOAT  # onward_try_053 looked for an enemy, twice
+    if reason in ("low_magicka", "no_gain") and stunted(session.cur):
+        worker.hint = STUNTED
     return dict(
         outcome=reason,
         steps=worker.steps,

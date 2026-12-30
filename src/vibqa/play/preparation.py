@@ -795,8 +795,14 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
         offer("steel_shield", *errand, ["gear"], 60)
     sick = diseases(session, obs)
     if sick and (mine := potions.find(obs, getattr(session, "magic", None), potions.CURE)):
-        offer("cure", f"Cure {' and '.join(sick)}: drink one of the {mine['count']} {mine['name']} you carry",
+        offer("cure", f"Cure {' and '.join(sick)}: {'eat' if mine.get('eaten') else 'drink'} one of "
+              f"the {mine['count']} {mine['name']} you carry",
               {"type": "drink", "query": potions.CURE}, ["health"], 5)
+    elif sick and care.turned_away(session):
+        if grows := next((name for name, plants in potions.eaten_cures(session.magic) if plants), ""):
+            offer("cure", f"Cure {' and '.join(sick)}: the altars turn you away, but a {grows} cures whoever "
+                  "eats it. This goes to where it grows and picks it",
+                  {"type": "gather", "query": grows}, ["health"], 120)
     elif sick and not care.next_blessing(session):
         where = getattr(getattr(session, "world", None), "location_label", None)
         inside = bool(where) and "Chapel" in str(where(obs.get("cell_id"), obs.get("pos")))
