@@ -1,7 +1,8 @@
 """How far one walks between two places of the open air, by its paths.
 
 The straight line tells little: the door of a cave on the far side of a lake is near only for a bird. So
-the walks between all doors of each land are measured along its paths once for each master file, and kept.
+the walks between all doors of each land are measured along its paths once for each set of game files, and
+kept.
 From any other spot the paths are followed to the doors around it, and the measured walks lead on.
 """
 
@@ -182,12 +183,13 @@ def _bake(lands: dict[int, Walks]) -> dict[int, Table]:
     return {space: (np.array(lands[space].refs), table) for space, table in tables.items()}
 
 
-def load(lands: Callable[[], dict[int, Walks]], master: Path, cache_dir: Path, *versions: int
+def load(lands: Callable[[], dict[int, Walks]], files: str, cache_dir: Path, *versions: int
          ) -> dict[int, Table]:
-    """The measured tables of these lands. `versions` are those of what the paths were made with."""
-    stat = Path(master).stat()
+    """The measured tables of these lands. `files` is the signature of all game files whose doors they have:
+    a table with other doors is of no use, and each walk would be measured anew while the game waits.
+    `versions` are those of what the doors and paths were made with."""
     made = "_".join(map(str, (VERSION, *versions)))
-    cache = Path(cache_dir) / f"walks_{Path(master).name}_{stat.st_size}_{int(stat.st_mtime)}_v{made}.npz"
+    cache = Path(cache_dir) / f"walks_{files}_v{made}.npz"
     if not cache.is_file():
         found = _bake(lands())
         cache.parent.mkdir(parents=True, exist_ok=True)
