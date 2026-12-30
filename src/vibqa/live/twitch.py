@@ -371,12 +371,12 @@ def refresh_oauth_stream_key(
 class SingleInstanceLock:
     """Windows named mutex preventing two Twitch broadcaster daemons from colliding."""
 
-    def __init__(self, name: str = MUTEX_NAME) -> None:
-        self.name = name
+    def __init__(self, name: str | None = None) -> None:
+        self.name = MUTEX_NAME if name is None else name
         self._handle = None
         if live_frames._k32 is None:
             return
-        handle = live_frames._k32.CreateMutexW(None, False, name)
+        handle = live_frames._k32.CreateMutexW(None, False, self.name)
         err = ctypes.get_last_error()
         if not handle or err == _ERROR_ALREADY_EXISTS:
             if handle:
