@@ -1697,7 +1697,7 @@
  ],
  "watch": [
   "Taking the ring from the museum is theft.",
-  "The Diligence Crux is frozen shut until the Ritual Torch, held in the hand, has lit three braziers within ten seconds. None of your actions can hold a thing, so you cannot open it: leave the amulet, and do not go to the torch, the braziers or the chest."
+  "The Diligence Crux is frozen shut until the Ritual Torch, held in the hand, has lit three braziers within ten seconds. Go to the torch and `carry` it with its ref: that lights all three. Then loot the crux."
  ],
  "people": [
   "Ahjazda",

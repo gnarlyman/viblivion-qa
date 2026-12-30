@@ -225,8 +225,8 @@ _ROWS = (
     _means(_S.FAILED, _C.UNCONFIRMED, Retry.NOW, """
         attempted cast_failed cast_unconfirmed condition_unconfirmed effects_unknown inconclusive
         mixture_failed name_unconfirmed no_gain no_input no_progress not_bought not_drunk not_put_on
-        nothing_made travel_unconfirmed unconfirmed unconfirmed_aim unconfirmed_hostile
-        unconfirmed_spell unknown wait_unconfirmed"""),
+        not_held nothing_made slipped too_late travel_unconfirmed unconfirmed unconfirmed_aim
+        unconfirmed_hostile unconfirmed_spell unknown wait_unconfirmed"""),
 )
 _MEANING: dict[str, _Meaning] = {word: meaning for row in _ROWS for word, meaning in row.items()}
 # Words that mean something else after this action.

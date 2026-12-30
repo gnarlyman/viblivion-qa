@@ -29,7 +29,8 @@ def _staged(tmp_path, monkeypatch) -> list[str]:
     ses = object.__new__(S.PlaySession)
     ses.sandbox, ses.exe, ses.fresh, ses.new_game = tmp_path / "sb", exe, False, False
     ses.seed_save = lambda: seed
-    ses.opt = type("O", (), dict(width=640, height=480, max_active_ms=1000, allow_console=False))()
+    ses.opt = type("O", (), dict(width=640, height=480, max_active_ms=1000, allow_console=False,
+                                 music_enabled=False))()
     ses.cfg = type("C", (), dict(sandbox_config_dir=config, shim_dll=shim, game_dir=tmp_path))()
     ses._stage_sandbox()
     out = write_instance_ini(BASE.parent, tmp_path, **seen["kw"])

@@ -136,19 +136,20 @@ RUNS = frozenset({"travel", "go_to"})  # and can run past enemies
 IN_A_FIGHT = frozenset({"attack", "heal", "follow", "spar", "practice", "recover_magicka"})
 # While one of these is under way the next plan can be written, and those of the second kind are over at once.
 # rt_shara_41 stood still for 200 of 3,143 seconds, mostly behind a plan that ended with a search (AI-664).
-TAKES_TIME = FOLLOWED | {"brew", "loot", "practice", "wait_hour", "repair", "sell"}
+TAKES_TIME = FOLLOWED | {"brew", "loot", "carry", "practice", "wait_hour", "repair", "sell"}
 AT_ONCE = frozenset({"survey", "heal", "drink"})
 # And these often are, where there is nothing to do: rt_life_48 stood still for 67 of 1,000 seconds behind
 # plans that ended with "travel, gather, brew". They stay in front of what the next plan says (AI-724).
 MAY_BE_OVER = frozenset({"gather", "brew", "loot", "repair"})
 RESTS_ON = GOES | {"go_to", "ask", "attack", "activate"}  # when one fails, the steps behind it make no sense
 ON_THE_SPOT = frozenset({  # a step for the place the step before it went to
-    "loot", "gather", "ask", "sell", "buy", "sit", "listen", "charm", "follow", "attack", "go_to", "drop"})
+    "loot", "gather", "ask", "sell", "buy", "sit", "listen", "charm", "follow", "attack", "go_to", "drop",
+    "carry"})
 PERSONAL = frozenset({"ask", "follow", "charm"})  # a step with somebody
-OF_THE_PLACE = frozenset({"loot", "gather", "listen", "go_to", "attack", "activate"})  # for where she is now
+OF_THE_PLACE = frozenset({"loot", "gather", "listen", "go_to", "attack", "activate", "carry"})  # for here
 ANYWHERE = frozenset({"brew", "repair", "survey", "heal", "drink", "wait_hour", "wear", "cast"})
 # What may be worth more than the next step of the plan. Barrels, guards and her own pack are not
-AT_HAND = ("loot_", "ask_", "fight_", "take_", "use_", "heal", "lighten")
+AT_HAND = ("loot_", "ask_", "fight_", "take_", "carry_", "use_", "heal", "lighten")
 WHILE_WAITING = (*AT_HAND, "open_", "prepare_", "activate_target")  # and what fills the time without a plan
 WELL = 0.6  # share of full health with which she goes on without a thought
 MOVED_ON = "the journal has moved on"

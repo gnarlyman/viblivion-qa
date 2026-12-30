@@ -13,7 +13,6 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -283,38 +282,6 @@ def _extract_level(*docs: dict[str, Any]) -> int | None:
     return None
 
 
-@lru_cache(maxsize=4)
-def _saved_level(path: Path, signature: tuple[int, int], seed_hash: str | None) -> int | None:
-    """Cache only the level, not an ever-growing history of checkpoint documents."""
-    try:
-        node = json.loads(path.read_bytes())
-    except (OSError, ValueError):
-        return None
-    if not isinstance(node, dict) or node.get("node_id") != path.parent.name:
-        return None
-    if seed_hash is not None and node.get("save_sha256") != seed_hash:
-        return None
-    return _extract_level(node)
-
-
-def _checkpoint_level(root: Path, session: str, status: dict, manifest: dict) -> int | None:
-    # Before the first save the checkpoint may be the previous session's pinned seed.
-    nid = status.get("checkpoint_id") or manifest.get("from_node")
-    if not isinstance(nid, str):
-        return None
-    match = re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9_.-]{0,79})_t[0-9]{5,12}", nid)
-    if not match:
-        return None
-    seed_hash = None
-    if match[1] != session:
-        seed_hash = manifest.get("seed_save_sha256")
-        if nid != manifest.get("from_node") or not isinstance(seed_hash, str) or not seed_hash:
-            return None
-    path = root / "ai_sessions" / "_nodes" / nid / "node.json"
-    signature = _stat_sig(path)
-    return _saved_level(path, signature, seed_hash) if signature else None
-
-
 def _extract_hp(*docs: dict[str, Any]) -> tuple[float | None, float | None]:
     hp: float | None = None
     max_hp: float | None = None
@@ -535,12 +502,12 @@ class DecisionFeed:
             if turns_tail and isinstance(turns_tail[-1].get("after"), dict)
             else {}
         )
-        # A career loss records the level at that encounter, possibly many sessions ago.
-        level = _extract_level(status, last_turn_after, last_obs)
-        if level is None and session_dir is not None:
-            level = _checkpoint_level(self.root, session_dir.name, status, manifest)
+        level = _extract_level(status, last_obs, last_turn_after)
         if level is None:
-            level = _extract_level(last_obs.get("last_checkpoint"))
+            for loss in reversed(career_doc.get("losses") or ()):
+                if isinstance(loss, dict) and isinstance(loss.get("level"), int):
+                    level = loss["level"]
+                    break
 
         hp, max_hp = _extract_hp(status, last_ev, last_obs, last_turn_after)
         if hp is None:

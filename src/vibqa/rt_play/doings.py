@@ -24,7 +24,7 @@ _ACTIONS = {
     TALK: ("ask", "listen", "charm", "cast"),
     GATHER: ("loot", "gather", "drop", "wear", "stash"),
     WORK: ("practice", "spar", "brew", "repair", "enchant", "sell", "buy", "wait_hour", "set_hours",
-           "set_quantity", "name_character", "bind_hotkey"),
+           "set_quantity", "name_character", "bind_hotkey", "carry"),
     STAND_BY: ("wait", "stand"),
 }
 _OF = {action: group for group, actions in _ACTIONS.items() for action in actions}
