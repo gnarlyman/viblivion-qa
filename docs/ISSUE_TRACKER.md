@@ -499,7 +499,7 @@
 
 ---
 
-## Open AI Play Issues (235)
+## Open AI Play Issues (236)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1230,6 +1230,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-998](issues/AI-998/README.md)** | AI Play / Safety | IN SOAK (#297, unverified live) | Hanging in a rock counts as a long fall: she only waits | #297 |
 | **[AI-999](issues/AI-999/README.md)** | AI Play / Dialogue | IN SOAK (#298, unverified live) | No action takes the bed that an innkeeper offers | #298 |
 | **[AI-1000](issues/AI-1000/README.md)** | AI Play / rt-play | IN SOAK (#299): pauses 21-28 % -> 14 % in the first session, one over 4 s left | Characters stand still while the harness works things out | #299 · #300 |
+| **[AI-1001](issues/AI-1001/README.md)** | AI Play / Planner | **OPEN** | Characters run from a foe whose cure is in the pack, and plan with dead people | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
