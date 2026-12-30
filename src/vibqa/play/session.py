@@ -1757,6 +1757,7 @@ class PlaySession:
                         self.door_asks = told.load(esm, plugins)
                         self.door_seals = told.load_seals(esm, plugins)
                         self.door_holds = told.load_holds(esm, plugins)
+                        self.keys_lying = locks.load(esm, plugins)
                         self.staffs = staffs.load(esm, plugins)
                         self.partners = partner.load(esm, plugins)
                         self.books = books.load(esm, plugins)

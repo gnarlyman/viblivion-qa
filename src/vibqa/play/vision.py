@@ -12,6 +12,7 @@ from vibqa.play import (
     hearsay,
     lava,
     levers,
+    locks,
     quest_log,
     quest_spots,
     quest_things,
@@ -964,6 +965,7 @@ def _where_it_goes_on(session: Any, term: str) -> list[dict[str, Any]]:
     return (quest_spots.rows(session, term) or quest_uses.rows(session, term)
             or quest_things.rows(session, term)
             or quest_things.rows(session, quest_things.named(session, term)) or hearsay.rows(session, term)
+            or locks.rows(session, term)
             or quest_spots.rows(session, term, quest_spots.aiming))
 
 

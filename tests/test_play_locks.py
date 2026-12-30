@@ -143,6 +143,42 @@ def test_the_note_at_a_locked_door_says_who_has_its_key():
     assert locks.whereabouts(SimpleNamespace(), {}, key) is None
 
 
+KEY = "00052252"
+
+
+def _by_the_armory(owner=None, carried=0, **row):
+    """Veyra before the locked armory of Vitharn, whose key lies on the other side of the keep."""
+    return SimpleNamespace(
+        keys_lying={KEY: (locks.Lying("00095269", 0x10343, (-11362.0, -8058.0, -198.0)),)},
+        names_index=SimpleNamespace(names={}, lock_keys={"00053025": KEY}), holders={},
+        name_of=lambda ref, base: "Vitharn Armory Key" if base == KEY else None,
+        cur={"cell_id": "0x00010343", "pos": [-7649, -4695, 2], "possessions": {
+            "items": [{"id": "0x00052252", "count": carried}], "items_complete": True}},
+        world=SimpleNamespace(
+            owner_match=lambda ref, cell, ranks: owner, location_label=lambda cell, pos: "Vitharn Keep",
+            spots=lambda places, cell, pos: [
+                {"type": kind, "name": name, "ref": ref, "cell": "00010343", "pos": list(at), **row}
+                for kind, name, ref, _, at in places]))
+
+
+def test_a_key_that_lies_about_is_named_and_found():
+    s = _by_the_armory()
+    assert locks.whereabouts(s, {}, KEY) == (
+        'One lies in Vitharn Keep: travel with query "Vitharn Armory Key" goes there and takes it.')
+    hit, = locks.rows(s, "vitharn armory key")
+    assert hit["ref"] == "00095269" and hit["take"] == "Vitharn Armory Key"
+    assert locks.rows(s, "armory") == [] and locks.to_fetch(s, "00053025") == "Vitharn Armory Key"
+    assert locks.to_fetch(_by_the_armory(carried=1), "00053025") is None
+    for gone in (_by_the_armory(owner=False), _by_the_armory(cell="00054766")):  # no theft, and no test room
+        assert locks.whereabouts(gone, {}, KEY) is None is locks.to_fetch(gone, "00053025")
+
+
+def test_a_lock_that_is_a_crime_to_pick_says_so():
+    door = {"type": "DOOR", "lock_prompt": "Hard", "crime_warning": True}
+    assert "crime" in locks.note(_session(security=19, picks=63), door)
+    assert "81 in 100" in locks.note(_session(security=19, picks=63), {**door, "crime_warning": False})
+
+
 def _chest(security=5, picks=0):
     s = _session(CHEST, picks, security, new_game=True, _stash={}, name_of=lambda *ids: None)
     s.names_index = SimpleNamespace(lock_keys={"00159857": "00011111"}, reciprocal_lock_keys={})

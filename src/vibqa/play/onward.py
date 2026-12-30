@@ -44,6 +44,7 @@ from vibqa.play import (
     leveling,
     levers,
     liking,
+    locks,
     loot,
     potions,
     quest_log,
@@ -631,6 +632,8 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         plan["next"] = "take"  # what the whole way was for
         return {"action": {"type": "loot", "ref": plan["to"]["ref"]}, "why": f"for the {plan['to'][TAKEN]}"}
     if plan["next"] == "take":
+        if (back := plan.get("back")) and last.get("took"):
+            return {"action": asked(session, back, obs), "why": "with the key, on to where she was going"}
         return None  # she has it, or cannot get it. She went there six times for a locked one (AI-589)
     if (plan["next"], last.get("outcome")) in (("walk", "arrived"), ("cure", "drunk")) and plan["to"].get(
             "sleep") and _free(session, obs, plan["to"]["ref"]) and (
@@ -651,6 +654,11 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     if plan["next"] == "walk" and last.get("outcome") == "arrived" and (whom := _to_ask(session, obs, plan)):
         plan.update(next="ask", whom=whom)
         return {"action": {"type": "ask", "ref": whom}, "why": f"asking {plan['to']['name']}"}
+    if plan["next"] == "walk" and last.get("outcome") == "locked_door" and not plan.get("back") and (
+            key := locks.to_fetch(session, last.get("blocked_by"))):
+        on = {"type": "travel", "query": plan["to"]["query"]} if plan["to"] else plan["asked"]
+        plan.update(to={"query": key}, back={**on, **plan["foot"]}, floors=[], passed=[], cells=[cell])
+        return _look(plan)
     if plan["next"] == "walk" and last.get("outcome") == "locked_door" and plan["to"]:
         ref = last.get("blocked_by")
         if ref == plan.get("tried") or not (key := skills.key_held(session, obs, ref)):
@@ -874,8 +882,6 @@ def _may_pick(session: Any, obs: dict[str, Any], seen: dict[str, Any], ref: str)
     """Only a lock keeps her out: no law, and enough picks for it. Burd had allowed the search of Jearl's
     house. rt_life_11 came to its door three times, with 72 picks, and went to report that there was nothing
     to report (AI-609)."""
-    from vibqa.play import locks
-
     if skills.locked_target(obs) != ref or not skills.is_load_door(session, ref):
         return False
     forbidden = obs.get("crime_warning") or ref in vision.access_warnings(session, obs)
