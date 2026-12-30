@@ -50,3 +50,12 @@ Muurine is no longer essential after the button (`SetEssential SEMuurine 0`), an
 - Also note **Case A & B**: on both engines, staying at the entrance or re-entering after `~14.5 s` pauses `SESylRef` at `SEHerdirLeverMark` with `Speech=3.0` (`0x00081736`).
 - **AI-play trigger (`batch1_neutral_152` `mturn=55`):** `survey "Torture Chamber"` while already inside `House of Dementia` returned exit door `00013080` (`Door to Palace Grounds`), causing Veyra to leave for `14 s` and trigger the bad sequence. Since `SEMuurine` is already non-essential (`0x91`), killing `SEMuurineRef` completes `SE05` (per `SESylScript` `EndGreetTrigger`).
 - Artifacts: `scratch/g214_out/{retail,vib}_{stay_entrance,exit_reenter,palace_28s_reenter,chamber_direct}/` (`summary.json` + `.ess` saves + logs).
+
+## Unofficial Shivering Isles Patch (USIP v1.6.2) Binary `.esp` Audit (2026-12-30)
+
+- **Classification:** **Vanilla Data Issue (`SE05` scripting) / Original Oblivion `1.2.0416` Bug — NOT confirmed solved by USIP v1.6.2 for Case C.**
+- **Changelog claim (USIP v1.5.4, 2014-06-30):** *"Muurine would not be killed by the spell during The Lady of Paranoia (SE05) because the game never removes her essential status before trying to kill her."*
+- **Binary `.esp` diff (`Unofficial Shivering Isles Patch.esp` vs `Oblivion.esm`):**
+  - `SCPT 0x00081738` (`SE05ButtonScript`): **Unchanged / absent from USIP.**
+  - `SCPT 0x00019EC9` (`SEMuurineScript`): USIP added `SetEssential SEMuurine 0` **inside** `if ( IsSpellTarget SE05ShockSpell == 1 )` (and added `RemoveItem WeapClub 32767` for the separate Fight Club bug).
+- **Implication for Case C:** In our Retail `1.2.0416` vs Build `#407` parity repro (exit to `Palace Grounds` ~28 s -> re-enter `3,840 u` from cage), `SE05ButtonScript` had **already** cleared `SEMuurine`'s essential flag (`0x93 -> 0x91`) and all 3 `SE05SpellMarker1..3` refs had cast (`flags=0x00200000`), yet `SEMuurineRef` never received `SE05ShockSpell`. Because USIP's `SetEssential` sits behind `IsSpellTarget SE05ShockSpell == 1`, **Case C is NOT assumed solved until re-tested live with USIP enabled.**
