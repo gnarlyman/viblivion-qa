@@ -16,3 +16,14 @@ night it says to wait until 9.
 
 **Left for later, not seen yet:** in a private house at night she IS trespassing, and there the game opens a locked
 door to the street (unless its level is 100). The walks take such a door for shut.
+
+## Resolved by PR #245
+
+**Corrected:** Elara was not locked in. The lab (`lab948_a`, 03:00) opened the "locked" door. It belongs to the Fighters
+Guild, Elara is a member, and the game takes no notice of a lock on such a door. Since #241 the walks took it for shut.
+
+**Fix:** `levers._hers`, asked by `_unlocks`. `locked_in` stays, for the places where every way out really is locked.
+
+**Checked:** `lab948_b`: from the hall at 03:00, `travel` to Fort Irony goes to the door and out.
+
+**Left for later, not seen yet:** the trespasser's rule (a private house at night, lock below 100).
