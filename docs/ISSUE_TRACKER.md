@@ -492,7 +492,7 @@
 
 ---
 
-## Open AI Play Issues (161)
+## Open AI Play Issues (162)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1149,6 +1149,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-924](issues/AI-924/README.md)**~~ | AI Play / Harness | Fixed (PR #223) | The search for an item does not know which containers hold it | PR #223 |
 | **[AI-925](issues/AI-925/README.md)** | AI Play / Harness | **OPEN** | Table of walking distances ignored once add-on doors are known: starts take 6 to 8 minutes | - |
 | ~~**[AI-926](issues/AI-926/README.md)**~~ | AI Play / menus | Fixed (PR #224) | ask opened a body, Escape brought up the pause menu, and Tab was pressed there until the session stalled | PR #224 |
+| **[AI-927](issues/AI-927/README.md)** | AI play / navigation | **OPEN** | No way is known across the Shrine of the Crusader: its paths lie in pieces | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
