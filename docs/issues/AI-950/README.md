@@ -16,3 +16,6 @@
 1. One function in `care.py` says whether the altar will bless. A refusal is remembered until a quest is finished or the altar blesses. All advice to pray asks it.
 2. `drink` with "Cure Disease" also finds an ingredient whose first effect is that cure.
 3. No offer to wait for magicka while magicka is stunted.
+
+## Fixed in #247 (`fb1b4e83`)
+The altar's refusal is remembered until a quest is finished; all advice then names another cure. `drink` "Cure Disease" also eats an ingredient whose first effect is the cure. No offer to wait for stunted magicka. Checked by replaying the recorded session. The raw behaviour (a Mandrake Root cures) was seen live at t7310.
