@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import mmap
 import re
 import struct
 from collections import defaultdict
@@ -299,8 +298,7 @@ def _merge(variants: list[_Item]) -> list[Effect]:
 
 
 @lru_cache(maxsize=4)
-def _load(path: Path, size: int, mtime_ns: int) -> Catalog:
-    # The fingerprint keys this bounded process cache. mmap skips unrelated world data without copying it.
+def _load(paths: E.Files, _: str) -> Catalog:
     bases: dict[bytes, _BaseEffect | None] = {}
     spell_ids: dict[str, int | None] = {}
     harvests: dict[str, tuple[str, str]] = {}
@@ -308,58 +306,51 @@ def _load(path: Path, size: int, mtime_ns: int) -> Catalog:
     pending: list[tuple[int, str, str, str, list[_EffectEntry]]] = []
     scrolls: dict[int, tuple[str, int]] = {}
     enchantments: dict[int, list[_EffectEntry]] = {}
-    with path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            if len(buf) < E._REC.size:
-                raise ValueError("Truncated TES4 header")
-            signature, header, _, _ = E._REC.unpack_from(buf)
-            if signature != b"TES4" or E._REC.size + header > len(buf):
-                raise ValueError("Expected a TES4 master file")
-            for kind, form_id, data in E.group_records(_TYPES, buf, E._REC.size + header, len(buf)):
-                subs = list(E._subrecords(data))
-                name = next((E._zstr(raw) for field, raw in subs if field == b"FULL"), "")
-                if kind == b"BOOK":
-                    fields = dict(subs)
-                    book, link = fields.get(b"DATA", b""), fields.get(b"ENAM", b"")
-                    if name and len(book) == 10 and book[0] & 1 and len(link) == 4:
-                        scrolls[form_id] = name, struct.unpack("<I", link)[0]
-                    continue
-                if kind == b"ENCH":
-                    enit = next((raw for field, raw in subs if field == b"ENIT"), b"")
-                    if len(enit) == 16 and struct.unpack_from("<I", enit)[0] == 0:
-                        enchantments[form_id] = _effect_entries(subs)
-                    continue
-                if kind == b"APPA":
-                    apparatus = next((raw for field, raw in subs if field == b"DATA"), b"")
-                    if len(apparatus) == 13 and apparatus[0] == 0:
-                        mortars.add(f"{form_id:08X}")
-                    continue
-                if kind == b"FLOR":
-                    harvest = next((raw for field, raw in subs if field == b"PFIG"), b"")
-                    if name and len(harvest) == 4:
-                        ingredient = struct.unpack("<I", harvest)[0]
-                        harvests[f"{form_id:08X}"] = (f"{ingredient:08X}", name)
-                    continue
-                if kind == b"SPEL":
-                    editor_id = next((E._zstr(raw).casefold() for field, raw in subs if field == b"EDID"), "")
-                    if editor_id:
-                        spell_ids[editor_id] = form_id if editor_id not in spell_ids else None
-                if kind == b"MGEF":
-                    tag = next((raw for field, raw in subs if field == b"EDID"), b"")
-                    raw_flags = next((raw for field, raw in subs if field == b"DATA"), b"")
-                    if len(tag.rstrip(b"\0")) != 4:
-                        continue
-                    code = tag[:4]
-                    base = (
-                        _BaseEffect(name, struct.unpack_from("<I", raw_flags)[0])
-                        if name and len(raw_flags) >= 4
-                        else None
-                    )
-                    bases[code] = base if code not in bases or bases[code] == base else None
-                elif name:
-                    pending.append(
-                        (form_id, name, kind.decode("ascii"), _item_kind(kind, subs), _effect_entries(subs))
-                    )
+    for kind, form_id, data in E.records(paths, _TYPES):
+        subs = list(E._subrecords(data))
+        name = next((E._zstr(raw) for field, raw in subs if field == b"FULL"), "")
+        if kind == b"BOOK":
+            fields = dict(subs)
+            book, link = fields.get(b"DATA", b""), fields.get(b"ENAM", b"")
+            if name and len(book) == 10 and book[0] & 1 and len(link) == 4:
+                scrolls[form_id] = name, struct.unpack("<I", link)[0]
+            continue
+        if kind == b"ENCH":
+            enit = next((raw for field, raw in subs if field == b"ENIT"), b"")
+            if len(enit) == 16 and struct.unpack_from("<I", enit)[0] == 0:
+                enchantments[form_id] = _effect_entries(subs)
+            continue
+        if kind == b"APPA":
+            apparatus = next((raw for field, raw in subs if field == b"DATA"), b"")
+            if len(apparatus) == 13 and apparatus[0] == 0:
+                mortars.add(f"{form_id:08X}")
+            continue
+        if kind == b"FLOR":
+            harvest = next((raw for field, raw in subs if field == b"PFIG"), b"")
+            if name and len(harvest) == 4:
+                ingredient = struct.unpack("<I", harvest)[0]
+                harvests[f"{form_id:08X}"] = (f"{ingredient:08X}", name)
+            continue
+        if kind == b"SPEL":
+            editor_id = next((E._zstr(raw).casefold() for field, raw in subs if field == b"EDID"), "")
+            if editor_id:
+                spell_ids[editor_id] = form_id if editor_id not in spell_ids else None
+        if kind == b"MGEF":
+            tag = next((raw for field, raw in subs if field == b"EDID"), b"")
+            raw_flags = next((raw for field, raw in subs if field == b"DATA"), b"")
+            if len(tag.rstrip(b"\0")) != 4:
+                continue
+            code = tag[:4]
+            base = (
+                _BaseEffect(name, struct.unpack_from("<I", raw_flags)[0])
+                if name and len(raw_flags) >= 4
+                else None
+            )
+            bases[code] = base if code not in bases or bases[code] == base else None
+        elif name:
+            pending.append(
+                (form_id, name, kind.decode("ascii"), _item_kind(kind, subs), _effect_entries(subs))
+            )
     by_id: dict[int, _Item] = {}
     # Resolve the exact book after the full scan. A scroll can share its
     # displayed name with a learned spell of different potency or range.
@@ -381,8 +372,6 @@ def _load(path: Path, size: int, mtime_ns: int) -> Catalog:
     )
 
 
-def catalog(path: Path) -> Catalog:
-    """Load the static effect catalog, reusing it while the file's path, size and time match."""
-    master = Path(path).resolve()
-    st = master.stat()
-    return _load(master, st.st_size, st.st_mtime_ns)
+def catalog(path: Path, plugins: E.Plugins = None) -> Catalog:
+    """Load the static effect catalog, reusing it while the files' path, size and time match."""
+    return _load(*E.active(Path(path).resolve(), plugins))

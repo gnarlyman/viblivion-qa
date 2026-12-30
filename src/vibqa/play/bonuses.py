@@ -6,7 +6,6 @@ count."""
 
 from __future__ import annotations
 
-import mmap
 import struct
 from functools import lru_cache
 from pathlib import Path
@@ -35,32 +34,29 @@ WHEN = {
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> dict[str, list[dict[str, Any]]]:
+def _load(paths: E.Files, _: str) -> dict[str, list[dict[str, Any]]]:
     bases, entries, links = {}, {}, {}
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records({b"MGEF", b"ENCH", b"ARMO", b"CLOT"}, buf, 0, len(buf)):
-                subs = list(E._subrecords(data))
-                fields = dict(subs)
-                if kind == b"MGEF":
-                    flags = fields.get(b"DATA", b"")
-                    tag, name = fields.get(b"EDID", b"").rstrip(b"\0"), E._zstr(fields.get(b"FULL", b""))
-                    if len(tag) == 4 and name and len(flags) >= 4:
-                        bases[tag] = M._BaseEffect(name, struct.unpack_from("<I", flags)[0])
-                elif kind == b"ENCH":
-                    kit = fields.get(b"ENIT", b"")
-                    if len(kit) == 16 and struct.unpack_from("<I", kit)[0] == CONSTANT:
-                        entries[fid] = M._effect_entries(subs)
-                elif len(link := fields.get(b"ENAM", b"")) == 4:
-                    links[f"{fid:08X}"] = struct.unpack("<I", link)[0]
+    for kind, fid, data in E.records(paths, {b"MGEF", b"ENCH", b"ARMO", b"CLOT"}):
+        subs = list(E._subrecords(data))
+        fields = dict(subs)
+        if kind == b"MGEF":
+            flags = fields.get(b"DATA", b"")
+            tag, name = fields.get(b"EDID", b"").rstrip(b"\0"), E._zstr(fields.get(b"FULL", b""))
+            if len(tag) == 4 and name and len(flags) >= 4:
+                bases[tag] = M._BaseEffect(name, struct.unpack_from("<I", flags)[0])
+        elif kind == b"ENCH":
+            kit = fields.get(b"ENIT", b"")
+            if len(kit) == 16 and struct.unpack_from("<I", kit)[0] == CONSTANT:
+                entries[fid] = M._effect_entries(subs)
+        elif len(link := fields.get(b"ENAM", b"")) == 4:
+            links[f"{fid:08X}"] = struct.unpack("<I", link)[0]
     return {fid: found for fid, link in links.items()
             if (found := M._describe_entries(entries.get(link, []), bases))}
 
 
-def load(master: Path) -> dict[str, list[dict[str, Any]]]:
+def load(master: Path, plugins: E.Plugins = None) -> dict[str, list[dict[str, Any]]]:
     """Base ID of each enchanted piece to its effects. A piece with an unknown effect is left out."""
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+    return _load(*E.active(master, plugins))
 
 
 def _raises(effect: dict[str, Any]) -> str:

@@ -345,6 +345,5 @@ def test_the_game_data_gives_what_a_gem_is_worth():
     rows = [(b"SLGM", 1, gem(b"Grand Soul Gem", 200, 0)), (b"SLGM", 2, gem(b"Grand Soul Gem", 500, 5)),
             (b"SLGM", 3, gem(b"Soul Tomato", 250, 0))]
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(recharge.E, "group_records", lambda kinds, buf, at, end: iter(rows))
-        path = SimpleNamespace(read_bytes=lambda: b"", stat=None)
-        assert recharge._values.__wrapped__(path, 0, 0) == {"grand soul gem": {200: 0, 500: 1600}}
+        patch.setattr(recharge.E, "records", lambda paths, kinds: iter(rows))
+        assert recharge._values.__wrapped__((), "") == {"grand soul gem": {200: 0, 500: 1600}}

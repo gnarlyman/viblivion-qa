@@ -18,12 +18,15 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import mmap
 import re
 import struct
 import zlib
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Container, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import lru_cache, partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -203,6 +206,14 @@ def group_records(
     kinds: set[bytes], buf: memoryview, start: int, end: int, flag: int = 0
 ) -> Iterator[tuple[bytes, int, bytes]]:
     """Read selected top-level TES4 groups, ignoring deleted records. `flag`: only those that have it."""
+    for kind, flags, form_id, body, size in _top(kinds, buf, start, end):
+        if not flags & DELETED and flags & flag == flag:
+            yield kind, form_id, _record_data(buf, body, size, flags)
+
+
+def _top(kinds: Container[bytes], buf: memoryview, start: int, end: int
+         ) -> Iterator[tuple[bytes, int, int, int, int]]:
+    """(kind, flags, form, where its data begins, how long it is) of all records in these groups."""
     off = start
     while off + _REC.size <= end:
         if buf[off : off + 4] == b"GRUP":
@@ -211,15 +222,15 @@ def group_records(
             if not body <= next_off <= end:
                 raise ValueError("Invalid TES4 group size")
             if group == 0 and label in kinds:
-                yield from group_records(kinds, buf, body, next_off, flag)
+                yield from _top(kinds, buf, body, next_off)
         else:
             kind, size, flags, form_id = _REC.unpack_from(buf, off)
             body = off + _REC.size
             next_off = body + size
             if next_off > end:
                 raise ValueError("Invalid TES4 record size")
-            if kind in kinds and not flags & 0x20 and flags & flag == flag:  # 0x20: deleted
-                yield kind, form_id, _record_data(buf, body, size, flags)
+            if kind in kinds:
+                yield kind, flags, form_id, body, size
         off = next_off
 
 
@@ -299,8 +310,12 @@ def _runtime_id(fid: int, slots: tuple[int, ...]) -> int:
     return slots[fid >> 24] << 24 | (fid & 0xFFFFFF)
 
 
+_ENCHANTED = {b"ARMO", b"CLOT", b"WEAP", b"BOOK", b"AMMO"}  # ENAM is something else in other kinds
+_WITH_EFFECTS = {b"SPEL", b"ENCH", b"ALCH", b"INGR", b"SGST"}  # SCIT begins with the script of an effect
+
+
 def _remap_body(kind: bytes, raw: bytes, slots: tuple[int, ...]) -> bytes:
-    """Translate only form-valued fields used by either index, never coordinates or flags."""
+    """Translate the form-valued fields that are read anywhere, never coordinates or flags."""
     body = bytearray(raw)
     for tag, start, end in _fields(raw):
         size = end - start
@@ -313,12 +328,16 @@ def _remap_body(kind: bytes, raw: bytes, slots: tuple[int, ...]) -> bytes:
         elif (tag in (b"CTDA", b"CTDT") and kind == b"PACK" and size == 24
               and struct.unpack_from("<I", raw, start + 8)[0] == 58):
             offsets = (start + 12,)
+        elif tag == b"LVLO" and size in (8, 12):  # the short form has no gap behind the level
+            offsets = (start + (4 if size == 12 else 2),)
         elif size >= 4 and (
             tag in (b"XOWN", b"XESP", b"XTEL", b"XCWT", b"PKID", b"SPLO", b"SCRI", b"CNTO",
-                    b"XMRC")
+                    b"XMRC", b"XGLB")
             or (tag == b"NAME" and kind in _PLACED)
             or (tag, kind) in ((b"NAM2", b"WRLD"), (b"WNAM", b"WRLD"), (b"TNAM", b"DOOR"), (b"QSTA", b"QUST"),
-                            (b"PGRL", b"PGRD"))
+                            (b"PGRL", b"PGRD"), (b"PFIG", b"FLOR"))
+            or (tag == b"ENAM" and kind in _ENCHANTED)
+            or (tag == b"SCIT" and kind in _WITH_EFFECTS)
         ):
             offsets = (start,)
         else:
@@ -327,6 +346,106 @@ def _remap_body(kind: bytes, raw: bytes, slots: tuple[int, ...]) -> bytes:
             fid = struct.unpack_from("<I", raw, offset)[0]
             struct.pack_into("<I", body, offset, _runtime_id(fid, slots))
     return bytes(body)
+
+
+def _plugins(paths: tuple[Path, ...], groups: Container[bytes]) -> tuple[list[memoryview], dict[int, Any]]:
+    """What the files behind the master hold, and the last definition of each form in them."""
+    files, found = [], {}
+    loaded = {paths[0].name.casefold(): 0}
+    for index, path in enumerate(paths[1:], 1):
+        buf = memoryview(path.read_bytes())
+        files.append(buf)
+        kind, size, _, _ = _REC.unpack_from(buf)
+        start = _REC.size + size
+        if kind != b"TES4" or start > len(buf):
+            raise ValueError(f"Invalid TES4 header in {path.name}")
+        masters = [_zstr(v).casefold() for tag, v in _subrecords(bytes(buf[_REC.size:start]))
+                   if tag == b"MAST"]
+        if any(m not in loaded for m in masters):
+            raise ValueError(f"Missing or out-of-order master in {path.name}")
+        slots = tuple(loaded[m] for m in masters) + (index,)
+        for kind, flags, fid, world, cell, off, size in record_offsets(buf, start, len(buf), groups):
+            ref = _runtime_id(fid, slots)
+            world = _runtime_id(world, slots) if world is not None else None
+            cell = _runtime_id(cell, slots) if cell is not None else None
+            found[ref] = kind, flags, ref, world, cell, _remap_body(
+                kind, _record_data(buf, off, size, flags), slots)
+        loaded[path.name.casefold()] = index
+    return files, found
+
+
+# --- The game's data as the active files leave it, for the tables that ask one thing of it ---
+
+# Every kind that a table reads. The form IDs in their fields are translated in `_remap_body`.
+_READ = frozenset({
+    b"ALCH", b"AMMO", b"APPA", b"ARMO", b"BOOK", b"CELL", b"CLOT", b"CONT", b"CREA", b"ENCH", b"FLOR",
+    b"GMST", b"INGR", b"KEYM", b"LVLI", b"MGEF", b"MISC", b"NPC_", b"SCPT", b"SGST", b"SLGM", b"SPEL",
+    b"WEAP", b"WRLD"})
+Files = tuple[Path, ...]
+Plugins = Iterable[str | Path] | None
+
+
+def active(master: Path, plugins: Plugins = None) -> tuple[Files, str]:
+    """The files to read and what tells them from others: what a table is kept under. Without `plugins` it
+    is the master alone, whatever is active on this machine."""
+    paths = (Path(master),) if plugins is None else load_order(Path(master), plugins)
+    return paths, signature(paths)
+
+
+@lru_cache(maxsize=2)
+def _overlay(paths: Files, signature: str) -> dict[bytes, dict[int, Any]]:
+    """What the plugins add and change, by kind. Read once for all tables."""
+    out: dict[bytes, dict[int, Any]] = {}
+    for ref, row in _plugins(paths, _READ)[1].items():
+        out.setdefault(row[0], {})[ref] = row
+    return out
+
+
+@contextmanager
+def _mapped(master: Path) -> Iterator[memoryview]:
+    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
+        with memoryview(mapping) as buf:
+            if len(buf) < _REC.size or _REC.unpack_from(buf)[0] != b"TES4":
+                raise ValueError("Expected a TES4 master file")
+            yield buf
+
+
+def _changed(paths: Files, kinds: set[bytes]) -> dict[int, Any]:
+    if unknown := kinds - _READ - _PLACED:
+        raise ValueError(f"form IDs of these kinds are not translated: {sorted(unknown)}")
+    rows = _overlay(paths, signature(paths)) if len(paths) > 1 else {}
+    return {ref: row for kind in kinds for ref, row in rows.get(kind, {}).items()}
+
+
+def records(paths: Files, kinds: set[bytes], flag: int = 0) -> Iterator[tuple[bytes, int, bytes]]:
+    """(kind, form, data) of the forms of these kinds, each as the last active file has it. The IDs are those
+    of the running game. `flag`: only those that have it."""
+    changed = _changed(paths, kinds)
+    with _mapped(paths[0]) as buf:
+        for kind, flags, form, body, size in _top(kinds, buf, 0, len(buf)):
+            row = changed.pop(form, None)
+            flags = row[1] if row else flags
+            if not flags & DELETED and flags & flag == flag:
+                yield kind, form, row[5] if row else _record_data(buf, body, size, flags)
+    for kind, flags, form, _, _, data in changed.values():
+        if not flags & DELETED and flags & flag == flag:
+            yield kind, form, data
+
+
+def placed(paths: Files, kinds: set[bytes]
+           ) -> Iterator[tuple[bytes, int, int, int | None, int | None, Callable[[], bytes]]]:
+    """(kind, flags, reference, worldspace, cell, how to read it) of the cells and of what stands in them."""
+    changed = _changed(paths, kinds)
+    with _mapped(paths[0]) as buf:
+        for kind, flags, ref, world, cell, body, size in record_offsets(buf, 0, len(buf), {b"CELL", b"WRLD"}):
+            if kind not in kinds:
+                continue
+            if row := changed.pop(ref, None):
+                yield *row[:5], partial(bytes, row[5])
+            else:
+                yield kind, flags, ref, world, cell, partial(_record_data, buf, body, size, flags)
+    for row in changed.values():
+        yield *row[:5], partial(bytes, row[5])
 
 
 class IndexRecords:
@@ -339,27 +458,8 @@ class IndexRecords:
         if kind != b"TES4" or _REC.size + size > len(self.master):
             raise ValueError("Expected a TES4 master file")
         self.start = _REC.size + size
-        self.overrides = {}
-        loaded = {paths[0].name.casefold(): 0}
-        for index, path in enumerate(paths[1:], 1):
-            buf = memoryview(path.read_bytes())
-            self.files.append(buf)
-            kind, size, _, _ = _REC.unpack_from(buf)
-            start = _REC.size + size
-            if kind != b"TES4" or start > len(buf):
-                raise ValueError(f"Invalid TES4 header in {path.name}")
-            masters = [_zstr(v).casefold() for tag, v in _subrecords(bytes(buf[_REC.size:start]))
-                       if tag == b"MAST"]
-            if any(m not in loaded for m in masters):
-                raise ValueError(f"Missing or out-of-order master in {path.name}")
-            slots = tuple(loaded[m] for m in masters) + (index,)
-            for kind, flags, fid, world, cell, off, size in record_offsets(buf, start, len(buf), groups):
-                ref = _runtime_id(fid, slots)
-                world = _runtime_id(world, slots) if world is not None else None
-                cell = _runtime_id(cell, slots) if cell is not None else None
-                raw = _remap_body(kind, _record_data(buf, off, size, flags), slots)
-                self.overrides[ref] = kind, flags, ref, world, cell, raw
-            loaded[path.name.casefold()] = index
+        files, self.overrides = _plugins(paths, groups)
+        self.files += files
 
     def select(self, groups: set[bytes]) -> Iterator:
         buf = memoryview(self.master)

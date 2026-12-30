@@ -7,7 +7,6 @@ decides."""
 
 from __future__ import annotations
 
-import mmap
 import re
 import struct
 from functools import lru_cache
@@ -35,9 +34,8 @@ class Spot(NamedTuple):
     rank: int
 
 
-def load(master: Path) -> list[Spot]:
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+def load(master: Path, plugins: E.Plugins = None) -> list[Spot]:
+    return _load(*E.active(master, plugins))
 
 
 def _word(subs: dict[bytes, bytes], tag: bytes, fmt: str = "<I") -> int | None:
@@ -46,25 +44,22 @@ def _word(subs: dict[bytes, bytes], tag: bytes, fmt: str = "<I") -> int | None:
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> list[Spot]:
+def _load(paths: E.Files, _: str) -> list[Spot]:
     armor: set[int] = {HAMMER}
     cells: dict[int, tuple[str, str, int | None, int | None]] = {}
     found: list[tuple[int, int, int, int | None, int | None]] = []
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for _, fid, _ in E.group_records({b"ARMO"}, buf, 0, len(buf)):
-                armor.add(fid)
-            for kind, flags, ref, world, cell, body, length in atlas._records(buf, 0, len(buf)):
-                if kind not in (b"CELL", b"REFR") or flags & 0x20 or world is not None:
-                    continue
-                subs = dict(E._subrecords(E._record_data(buf, body, length, flags)))
-                owner = None if b"XGLB" in subs else _word(subs, b"XOWN")
-                rank = _word(subs, b"XRNK", "<i")
-                if kind == b"CELL":
-                    cells[ref] = (E._zstr(subs.get(b"EDID", b"")), E._zstr(subs.get(b"FULL", b"")),
-                                  owner, rank)
-                elif not flags & atlas._DISABLED and (base := _word(subs, b"NAME")) in armor:
-                    found.append((ref, base, cell, owner, rank))
+    armor.update(fid for _, fid, _ in E.records(paths, {b"ARMO"}))
+    for kind, flags, ref, world, cell, read in E.placed(paths, {b"CELL", b"REFR"}):
+        if flags & E.DELETED or world is not None:
+            continue
+        subs = dict(E._subrecords(read()))
+        owner = None if b"XGLB" in subs else _word(subs, b"XOWN")
+        rank = _word(subs, b"XRNK", "<i")
+        if kind == b"CELL":
+            cells[ref] = (E._zstr(subs.get(b"EDID", b"")), E._zstr(subs.get(b"FULL", b"")),
+                          owner, rank)
+        elif not flags & atlas._DISABLED and (base := _word(subs, b"NAME")) in armor:
+            found.append((ref, base, cell, owner, rank))
     out = []
     for ref, base, cell, owner, rank in found:
         if cell not in cells or _TEST.search(cells[cell][0]):

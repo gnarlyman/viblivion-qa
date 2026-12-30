@@ -39,7 +39,7 @@ from starlette.concurrency import run_in_threadpool
 
 from vibqa.live import state as live_state
 from vibqa.play import advancement, agenda, apparel, checkpoints, journal, protocol, retention, store
-from vibqa.play.esm_names import NameIndex, load_index
+from vibqa.play.esm_names import NameIndex, load_index, load_order
 from vibqa.play.judge import is_new_game_lineage
 from vibqa.play.situation_v1 import watch
 from vibqa.play.soak.chapters import SEAL, metadata, read_chapter
@@ -921,7 +921,7 @@ class _ThumbCache:
 
 @lru_cache(maxsize=1)
 def _apparel_catalog() -> apparel.Catalog | None:
-    """Load Oblivion.esm weapon/armor catalog once for live equipped-gear readouts."""
+    """Load the weapon/armor catalog of the active files once for live equipped-gear readouts."""
     for esm in (
         Path(r"C:\Program Files (x86)\Steam\steamapps\common\Oblivion\Data\Oblivion.esm"),
         Path(r"E:\SteamLibrary\steamapps\common\Oblivion\Data\Oblivion.esm"),
@@ -929,7 +929,7 @@ def _apparel_catalog() -> apparel.Catalog | None:
     ):
         if esm.is_file():
             try:
-                return apparel.load(esm)
+                return apparel.load(esm, load_order(esm, None)[1:])
             except Exception:
                 return None
     return None

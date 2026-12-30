@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import mmap
 import re
 import struct
 from collections import Counter
@@ -34,75 +33,72 @@ def _tutorial_only(source: bytes) -> bool:
         _NOTES.fullmatch(line.strip()) for line in source.decode("latin1").rstrip("\0").splitlines())
 
 
-def catalog(esm: Path) -> dict[str, dict]:
+def catalog(esm: Path, plugins: E.Plugins = None) -> dict[str, dict]:
     """Index named master-file gear and modeled misc goods; exclude permanent tools and currency."""
+    paths, _ = E.active(esm, plugins)
     result = {}
     scrolls, enchantments = {}, set()
     scripts: dict[str, int] = {}
     notes = set()
     seen = set()
-    with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            if len(buf) < E._REC.size or E._REC.unpack_from(buf)[0] != b"TES4":
-                raise ValueError("commerce catalog requires a TES4 master")
-            kinds = set(_LAYOUTS) | {b"BOOK", b"ENCH", b"SCPT"}
-            for kind, fid, data in E.group_records(kinds, buf, 0, len(buf)):
-                key = f"{fid:08X}"
-                if key in seen:
-                    result.pop(key, None)
-                    scrolls.pop(key, None)
-                    enchantments.discard(fid)
-                    continue
-                seen.add(key)
-                if not fid or fid >> 24 or fid in _KEEP:
-                    continue
-                pairs = list(E._subrecords(data))
-                counts = Counter(k for k, _ in pairs)
-                subs = dict(pairs)
-                if kind == b"SCPT":
-                    if _tutorial_only(bytes(subs.get(b"SCTX", b""))):
-                        notes.add(fid)
-                    continue
-                if kind == b"ENCH":
-                    enit = subs.get(b"ENIT", b"")
-                    if (counts[b"ENIT"] == 1 and len(enit) == 16 and b"SCRI" not in subs
-                            and struct.unpack_from("<I", enit)[0] == 0 and magic._effect_entries(pairs)):
-                        enchantments.add(fid)
-                    continue
-                if any(counts[k] != 1 for k in (b"FULL", b"DATA")):
-                    continue
-                name, raw = E._zstr(subs[b"FULL"]), subs[b"DATA"]
-                if kind == b"BOOK":
-                    link = subs.get(b"ENAM", b"")
-                    if (not name or len(raw) != 10 or raw[0] != 1 or raw[1] != 255
-                            or b"SCRI" in subs or counts[b"ENAM"] != 1 or len(link) != 4):
-                        continue
-                    weight = struct.unpack_from("<f", raw, 6)[0]
-                    if not math.isfinite(weight) or not 0 <= weight < 1e5:
-                        continue
-                    scrolls[key] = (struct.unpack("<I", link)[0], dict(
-                        name=name, type="BOOK", kind="scroll", consumable=True, base_value=None,
-                        weight=round(weight, 2), enchanted=True, scripted=False,
-                        price_check="Consumable. Verify the shop offer before selling.",
-                    ))
-                    continue
-                size, value_at, weight_at = _LAYOUTS[kind]
-                if not name or len(raw) != size:
-                    continue
-                if kind == b"MISC" and (b"SCRI" in subs or not E._zstr(subs.get(b"MODL", b""))):
-                    continue
-                value = struct.unpack_from("<i" if kind == b"MISC" else "<I", raw, value_at)[0]
-                weight = struct.unpack_from("<f", raw, weight_at)[0]
-                if not 0 < value < 1e8 or not math.isfinite(weight) or not 0 <= weight < 1e5:
-                    continue
-                if kind == b"MISC" and weight == 0:
-                    continue
-                result[key] = dict(
-                    name=name, type=kind.decode(), base_value=value, weight=round(weight, 2),
-                    enchanted=b"ENAM" in subs, scripted=b"SCRI" in subs,
-                )
-                if len(link := subs.get(b"SCRI", b"")) == 4:
-                    scripts[key] = struct.unpack("<I", link)[0]
+    kinds = set(_LAYOUTS) | {b"BOOK", b"ENCH", b"SCPT"}
+    for kind, fid, data in E.records(paths, kinds):
+        key = f"{fid:08X}"
+        if key in seen:
+            result.pop(key, None)
+            scrolls.pop(key, None)
+            enchantments.discard(fid)
+            continue
+        seen.add(key)
+        if not fid or fid in _KEEP:
+            continue
+        pairs = list(E._subrecords(data))
+        counts = Counter(k for k, _ in pairs)
+        subs = dict(pairs)
+        if kind == b"SCPT":
+            if _tutorial_only(bytes(subs.get(b"SCTX", b""))):
+                notes.add(fid)
+            continue
+        if kind == b"ENCH":
+            enit = subs.get(b"ENIT", b"")
+            if (counts[b"ENIT"] == 1 and len(enit) == 16 and b"SCRI" not in subs
+                    and struct.unpack_from("<I", enit)[0] == 0 and magic._effect_entries(pairs)):
+                enchantments.add(fid)
+            continue
+        if any(counts[k] != 1 for k in (b"FULL", b"DATA")):
+            continue
+        name, raw = E._zstr(subs[b"FULL"]), subs[b"DATA"]
+        if kind == b"BOOK":
+            link = subs.get(b"ENAM", b"")
+            if (not name or len(raw) != 10 or raw[0] != 1 or raw[1] != 255
+                    or b"SCRI" in subs or counts[b"ENAM"] != 1 or len(link) != 4):
+                continue
+            weight = struct.unpack_from("<f", raw, 6)[0]
+            if not math.isfinite(weight) or not 0 <= weight < 1e5:
+                continue
+            scrolls[key] = (struct.unpack("<I", link)[0], dict(
+                name=name, type="BOOK", kind="scroll", consumable=True, base_value=None,
+                weight=round(weight, 2), enchanted=True, scripted=False,
+                price_check="Consumable. Verify the shop offer before selling.",
+            ))
+            continue
+        size, value_at, weight_at = _LAYOUTS[kind]
+        if not name or len(raw) != size:
+            continue
+        if kind == b"MISC" and (b"SCRI" in subs or not E._zstr(subs.get(b"MODL", b""))):
+            continue
+        value = struct.unpack_from("<i" if kind == b"MISC" else "<I", raw, value_at)[0]
+        weight = struct.unpack_from("<f", raw, weight_at)[0]
+        if not 0 < value < 1e8 or not math.isfinite(weight) or not 0 <= weight < 1e5:
+            continue
+        if kind == b"MISC" and weight == 0:
+            continue
+        result[key] = dict(
+            name=name, type=kind.decode(), base_value=value, weight=round(weight, 2),
+            enchanted=b"ENAM" in subs, scripted=b"SCRI" in subs,
+        )
+        if len(link := subs.get(b"SCRI", b"")) == 4:
+            scripts[key] = struct.unpack("<I", link)[0]
     for key, script in scripts.items():
         if key in result and script in notes:
             result[key]["scripted"] = False
@@ -126,27 +122,25 @@ def _fixed(script: str) -> bool:
     return bool(block) and all(_ONLY_TALK.fullmatch(line) for line in block.group(1).splitlines())
 
 
-def quest_items(esm: Path) -> set[str]:
+def quest_items(esm: Path, plugins: E.Plugins = None) -> set[str]:
     """Things the game lets nobody drop, sell or store. Burz lends three weapons for The Desolate Mine, and
     nat_01_zzzb spent twenty decisions on putting them in a chest. Not what nobody can pick up: rt_life_03
     walked back for the crystal she had just set into its nexus (AI-577)."""
-    with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            fixed = {fid for _, fid, data in E.group_records({b"SCPT"}, buf, 0, len(buf))
-                     if _fixed(E._zstr(dict(E._subrecords(data)).get(b"SCTX", b"")))}
-            return {f"{fid:08X}" for _, fid, data in E.group_records(GOODS, buf, 0, len(buf), QUEST_ITEM)
-                    if len(link := dict(E._subrecords(data)).get(b"SCRI", b"")) != 4
-                    or struct.unpack("<I", link)[0] not in fixed}
+    paths, _ = E.active(esm, plugins)
+    fixed = {fid for _, fid, data in E.records(paths, {b"SCPT"})
+             if _fixed(E._zstr(dict(E._subrecords(data)).get(b"SCTX", b"")))}
+    return {f"{fid:08X}" for _, fid, data in E.records(paths, GOODS, QUEST_ITEM)
+            if len(link := dict(E._subrecords(data)).get(b"SCRI", b"")) != 4
+            or struct.unpack("<I", link)[0] not in fixed}
 
 
-def goods_names(esm: Path) -> set[str]:
+def goods_names(esm: Path, plugins: E.Plugins = None) -> set[str]:
     """The names of everything that can be carried, but gold, and keys and papers of one word: Guard, Warrior
     and Shield are scrolls and books, and in a sentence they are something else."""
-    with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            names = {(E._zstr(dict(E._subrecords(data)).get(b"FULL", b"")).strip(), kind)
-                     for kind, fid, data in E.group_records(GOODS | {b"SGST"}, buf, 0, len(buf))
-                     if fid != 0xF}
+    paths, _ = E.active(esm, plugins)
+    names = {(E._zstr(dict(E._subrecords(data)).get(b"FULL", b"")).strip(), kind)
+             for kind, fid, data in E.records(paths, GOODS | {b"SGST"})
+             if fid != 0xF}
     return {n for n, kind in names if n and not n.startswith(("aaa", "Test"))
             and (" " in n or kind not in (b"BOOK", b"KEYM"))}
 
@@ -156,38 +150,36 @@ _WEIGHT_AT = {b"ARMO": 10, b"CLOT": 4, b"WEAP": 24, b"MISC": 4, b"BOOK": 6, b"IN
               b"ALCH": 0, b"KEYM": 4, b"AMMO": 12, b"SLGM": 4}
 
 
-def weights(esm: Path) -> dict[str, float]:
+def weights(esm: Path, plugins: E.Plugins = None) -> dict[str, float]:
     """What each thing weighs. Loose food counted as weightless, so life_01_037 picked up two watermelons and
     two pumpkins, 20 in all, with 17 to spare, and could not walk any more (AI-471)."""
+    paths, _ = E.active(esm, plugins)
     out = {}
-    with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records(GOODS, buf, 0, len(buf)):
-                raw = dict(E._subrecords(data)).get(b"DATA", b"")
-                if len(raw) >= _WEIGHT_AT[kind] + 4:
-                    out[f"{fid:08X}"] = round(struct.unpack_from("<f", raw, _WEIGHT_AT[kind])[0], 2)
+    for kind, fid, data in E.records(paths, GOODS):
+        raw = dict(E._subrecords(data)).get(b"DATA", b"")
+        if len(raw) >= _WEIGHT_AT[kind] + 4:
+            out[f"{fid:08X}"] = round(struct.unpack_from("<f", raw, _WEIGHT_AT[kind])[0], 2)
     return out
 
 
-def quest_names(esm: Path) -> set[str]:
+def quest_names(esm: Path, plugins: E.Plugins = None) -> set[str]:
     """What a quest is after, by name: quest items, and things whose taking sets a quest stage. Names that
     ordinary things have too are left out. onward_try_008 left the book it had come for on the body."""
+    paths, _ = E.active(esm, plugins)
     names: dict[int, str] = {}
     scripts: dict[int, int] = {}
     moving = set()
-    wanted = {int(fid, 16) for fid in quest_items(esm)}
-    with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records(GOODS | {b"SCPT"}, buf, 0, len(buf)):
-                subs = dict(E._subrecords(data))
-                if kind == b"SCPT":
-                    text = bytes(subs.get(b"SCTX", b"")).decode("latin-1")
-                    if _ON_TAKING.search(text) and _SETS_STAGE.search(text):
-                        moving.add(fid)
-                    continue
-                names[fid] = E._zstr(subs.get(b"FULL", b"")).casefold()
-                if len(link := subs.get(b"SCRI", b"")) == 4:
-                    scripts[fid] = struct.unpack("<I", link)[0]
+    wanted = {int(fid, 16) for fid in quest_items(esm, plugins)}
+    for kind, fid, data in E.records(paths, GOODS | {b"SCPT"}):
+        subs = dict(E._subrecords(data))
+        if kind == b"SCPT":
+            text = bytes(subs.get(b"SCTX", b"")).decode("latin-1")
+            if _ON_TAKING.search(text) and _SETS_STAGE.search(text):
+                moving.add(fid)
+            continue
+        names[fid] = E._zstr(subs.get(b"FULL", b"")).casefold()
+        if len(link := subs.get(b"SCRI", b"")) == 4:
+            scripts[fid] = struct.unpack("<I", link)[0]
     wanted |= {fid for fid, script in scripts.items() if script in moving}
     ordinary = {name for fid, name in names.items() if fid not in wanted}
     return {names[fid] for fid in wanted if names.get(fid)} - ordinary

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import mmap
 import re
 import struct
 from bisect import bisect_right
@@ -11,6 +10,7 @@ from pathlib import Path
 
 from vibqa.play import esm_names as E
 
+MADE = 0xFF000000  # from here on the forms are made in play, and no file has them
 _CODES = {"REHE": "healing", "RESP": "magicka"}
 _KINDS = {b"CONT", b"LVLI", b"ALCH", b"MISC"}
 
@@ -21,26 +21,22 @@ class SupplyLists:
         self._items: dict[str, tuple[str, str]] = {}
 
     @classmethod
-    def load(cls, master: Path, magic) -> SupplyLists:
+    def load(cls, master: Path, magic, plugins: E.Plugins = None) -> SupplyLists:
         """Read strict CNTO/LVLO layouts and compile only relevant threshold-dependent names."""
         result = cls()
         records = {}
         seen = set()
-        with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-            with memoryview(mapping) as buf:
-                if len(buf) < E._REC.size or E._REC.unpack_from(buf)[0] != b"TES4":
-                    raise ValueError("supply lists require a TES4 master")
-                for kind, fid, data in E.group_records(_KINDS, buf, 0, len(buf)):
-                    if fid in seen:
-                        records.pop(fid, None)
-                        continue
-                    seen.add(fid)
-                    if not 0 < fid < 0x1000000:
-                        continue
-                    pairs = list(E._subrecords(data))
-                    if sum(6 + len(raw) for _, raw in pairs) != len(data):
-                        continue
-                    records[fid] = kind, pairs
+        for kind, fid, data in E.records(E.active(master, plugins)[0], _KINDS):
+            if fid in seen:
+                records.pop(fid, None)
+                continue
+            seen.add(fid)
+            if not 0 < fid < MADE:
+                continue
+            pairs = list(E._subrecords(data))
+            if sum(6 + len(raw) for _, raw in pairs) != len(data):
+                continue
+            records[fid] = kind, pairs
         items, containers, lists = {}, {}, {}
         for fid, (kind, pairs) in records.items():
             subs = dict(pairs)
@@ -75,7 +71,7 @@ class SupplyLists:
                 rows = [raw for tag, raw in pairs if tag == b"CNTO"]
                 if rows and all(len(raw) == 8 for raw in rows):
                     entries = [struct.unpack("<Ii", raw) for raw in rows]
-                    if all(0 < ref < 0x1000000 and count > 0 for ref, count in entries):
+                    if all(0 < ref < MADE and count > 0 for ref, count in entries):
                         containers[fid] = [ref for ref, _ in entries]
             elif kind == b"LVLI":
                 chance, flags = subs.get(b"LVLD", b""), subs.get(b"LVLF", b"\0")
@@ -84,7 +80,7 @@ class SupplyLists:
                         or not rows or any(len(raw) != 12 for raw in rows)):
                     continue
                 entries = [struct.unpack("<H2xIH2x", raw) for raw in rows]
-                if any(not 0 < ref < 0x1000000 or count == 0 for _, ref, count in entries):
+                if any(not 0 < ref < MADE or count == 0 for _, ref, count in entries):
                     continue
                 lists[fid] = chance[0], flags[0], entries
 

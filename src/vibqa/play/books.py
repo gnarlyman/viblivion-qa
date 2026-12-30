@@ -9,7 +9,6 @@ Opening one where it lies is no crime, whoever owns it. Taking it is.
 
 from __future__ import annotations
 
-import mmap
 import re
 import struct
 from dataclasses import dataclass
@@ -38,32 +37,29 @@ class Book:
     weight: float
 
 
-def load(master: Path) -> dict[str, Book]:
+def load(master: Path, plugins: E.Plugins = None) -> dict[str, Book]:
     """The books that do something: form ID to what."""
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+    return _load(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> dict[str, Book]:
+def _load(paths: E.Files, _: str) -> dict[str, Book]:
     from vibqa.play.advancement import SKILL_NAMES
 
     rows, scripts = [], {}
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records({b"BOOK", b"SCPT"}, buf, 0, len(buf)):
-                subs = dict(E._subrecords(data))
-                if kind == b"SCPT":
-                    text = bytes(subs.get(b"SCTX", b"")).decode("latin-1")
-                    blocks = {m[1].casefold() for m in _BLOCK.finditer(text) if _DOES.search(m[2])}
-                    if blocks:
-                        scripts[fid] = blocks
-                    continue
-                raw, link = bytes(subs.get(b"DATA", b"")), subs.get(b"SCRI", b"")
-                if len(raw) == 10:
-                    _, teaches, value, weight = struct.unpack("<BBIf", raw)
-                    rows.append((fid, E._zstr(subs.get(b"FULL", b"")), teaches, value, weight,
-                                 struct.unpack("<I", link)[0] if len(link) == 4 else 0))
+    for kind, fid, data in E.records(paths, {b"BOOK", b"SCPT"}):
+        subs = dict(E._subrecords(data))
+        if kind == b"SCPT":
+            text = bytes(subs.get(b"SCTX", b"")).decode("latin-1")
+            blocks = {m[1].casefold() for m in _BLOCK.finditer(text) if _DOES.search(m[2])}
+            if blocks:
+                scripts[fid] = blocks
+            continue
+        raw, link = bytes(subs.get(b"DATA", b"")), subs.get(b"SCRI", b"")
+        if len(raw) == 10:
+            _, teaches, value, weight = struct.unpack("<BBIf", raw)
+            rows.append((fid, E._zstr(subs.get(b"FULL", b"")), teaches, value, weight,
+                         struct.unpack("<I", link)[0] if len(link) == 4 else 0))
     out = {}
     for fid, name, teaches, value, weight, script in rows:
         skill = SKILL_NAMES[teaches] if teaches < len(SKILL_NAMES) else None
