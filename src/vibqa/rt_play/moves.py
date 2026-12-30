@@ -102,13 +102,15 @@ def listed(
     wanted: str = "",
     lost: bool = False,
     emptied: Container[str] = (),
+    in_vain: dict[str, Any] | None = None,
     most: int = MOST,
 ) -> list[Move]:
     """Each action once, the plan's first. `plan` holds (key, text, action), `quests` the titles that `travel`
     finds the way for, `unasked` the people she has not asked everything yet, `wanted` the words of the plan.
-    `lost`: she has turned pages for a while and nothing came of it. `emptied`: what she has searched."""
+    `lost`: she has turned pages for a while and nothing came of it. `emptied`: what she has searched.
+    `in_vain`: what she did last, when the menu looks as it did before."""
     rows = [Move(key, text, action, "plan") for key, text, action in plan]
-    rows += _menu(seen, wanted.casefold(), lost) if seen.get("menu") else _world(
+    rows += _menu(seen, wanted.casefold(), lost, in_vain) if seen.get("menu") else _world(
         seen, quests, unasked, wanted.casefold(), emptied)
     if question(seen.get("menu") or {}):
         rows = [r for r in rows if r.action["type"] == "menu_select"]
@@ -160,7 +162,14 @@ def question(menu: dict[str, Any]) -> bool:
     return menu.get("kind") == "dialogue" and bool(rows) and all(r.get("label") != "Goodbye" for r in rows)
 
 
-def _menu(seen: dict[str, Any], wanted: str, lost: bool) -> list[Move]:
+def face(seen: dict[str, Any]) -> tuple[Any, ...] | None:
+    """What the open menu looks like. The same twice: whatever she did in between did nothing."""
+    menu = seen.get("menu")
+    return (menu.get("kind"), str(menu.get("text")), *(str(r.get("label")) for r in menu.get("options") or ())
+            ) if menu else None
+
+
+def _menu(seen: dict[str, Any], wanted: str, lost: bool, in_vain: dict[str, Any] | None = None) -> list[Move]:
     menu = seen["menu"]
     kind = menu.get("kind")
     if kind == "pause":  # to load, to save and to quit are the harness's business
@@ -198,10 +207,14 @@ def _menu(seen: dict[str, Any], wanted: str, lost: bool) -> list[Move]:
                      {"type": "set_hours", "hours": n}, "menu") for n in (1, 4, 8)]
     bye = kind == "dialogue" and any(row.get("label") == "Goodbye" for row in menu.get("options") or ())
     if kind not in ("message", "generic", "level_up") and not bye:  # one way to leave is enough
-        # Tab does nothing at a lock, a book and the list of a smith. Their own button always works.
+        # Tab does nothing at a lock, a book and the list of a smith. Their own button always works. What has
+        # just left the menu as it was is not done again: Mograsha pressed Tab six times before a smith.
+        ways = [{"type": "press", "key": "tab"}]
+        if leave is not None:
+            ways.insert(0, {"type": "menu_select", "option": leave})
+        n = ways.index(in_vain) + 1 if in_vain in ways else 0
         out.append(Move("close", "Close this menu and go on in the world: nothing here is needed",
-                        {"type": "press", "key": "tab"} if leave is None else
-                        {"type": "menu_select", "option": leave}, "menu"))
+                        ways[n % len(ways)], "menu"))
     return out
 
 

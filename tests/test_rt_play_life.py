@@ -149,6 +149,19 @@ def test_a_menu_is_left_by_its_own_button_and_by_tab_when_it_has_none():
     assert leave("inventory", "All tab") == [{"type": "press", "key": "tab"}]
 
 
+def test_a_way_out_that_did_nothing_is_not_tried_twice(flying):
+    """vanilla_new_knight_006 pressed Tab six times before a smith's list, and that ended the session."""
+    smith = {"kind": "item_selection", "options": [{"i": 0, "label": "Exit"}]}
+    tab, button = {"type": "press", "key": "tab"}, {"type": "menu_select", "option": 0}
+
+    def leave(menu, in_vain=None):
+        return next(row.action for row in M.listed({"menu": menu}, in_vain=in_vain) if row.key == "close")
+
+    assert leave(smith) == button and leave(smith, button) == tab and leave(smith, tab) == button
+    assert M.face({"menu": smith}) == M.face({"menu": dict(smith)}) != M.face({"menu": {"kind": "book"}})
+    assert M.face({}) is None
+
+
 def test_a_shop_is_left_to_sell_and_buy_but_for_what_the_plan_names():
     goods = [
         {"i": 0, "label": "Witsplinter", "stats": {"value": 331}},
@@ -561,7 +574,8 @@ def test_what_there_is_nothing_of_to_do_is_settled_after_one_look(flying):
 
 @pytest.mark.parametrize(("action", "end"), [
     ({"type": "practice"}, "gained"), ({"type": "heal"}, "restored"),
-    ({"type": "ask", "ref": SMITH["ref"]}, "closed"), ({"type": "practice"}, "too_slow")])
+    ({"type": "ask", "ref": SMITH["ref"]}, "closed"), ({"type": "practice"}, "too_slow"),
+    ({"type": "ask", "ref": SMITH["ref"], "topic": "Bed"}, "choice")])
 def test_what_went_well_is_no_failed_step(flying, action, end):
     # "a step failed: practice (gained)": a new plan for three cents, and seconds of standing around (AI-580).
     s, p = flying(_Mind("plan_1"))

@@ -456,6 +456,7 @@ class RtPilot(SituationController):
         self._strikes: dict[tuple[str, str, str], Strike] = {}
         self._diagnosing: VisualJob | None = None
         self._detour: deque[PlanStep] = deque()
+        self._left: Any = None  # the menu that was open when she chose last
         self._aloft: tuple[float, Any, bool] = (0.0, None, False)  # how long in the air, where, whether stuck
         self._place = ""  # where the map has taken her with it
         self._spoke: str | None = None  # whom `onward` asked on the way of this move
@@ -965,8 +966,11 @@ class RtPilot(SituationController):
         if isinstance(result, ActionResult):
             result = result.detail
         self._pages = self._pages + 1 if kind in M.PAGES and not result.get("inventory_change") else 0
+        face, before = M.face(seen), self._left
+        self._left = face
         rows = M.listed(seen, plan=steps, quests=quests, unasked=unasked, allowed=allowed, wanted=wanted,
-                        lost=self._pages > PAGES, emptied=loot.emptied(s))
+                        lost=self._pages > PAGES, emptied=loot.emptied(s),
+                        in_vain=self.last_action if face and face == before else None)
         if kind == "dialogue" and seen["menu"].get("options") and not talk.more(
                 s, seen["menu"], getattr(talk._memory(s), "_speaker", None)):
             rows = [row for row in rows if row.action["type"] != "ask"]  # they have said it all (AI-778)
@@ -1303,8 +1307,9 @@ class RtPilot(SituationController):
             return "they hold her where she is: fight, drink, or take a door beside her"  # (AI-819)
         if kind in ("go_to", "travel") and self._no_way(M.same(x.action)):
             return "she got stuck on the way there twice, and nothing has changed since: look for another way"
-        if kind == "ask" and (whom := self._heard_out(self._meant(x, seen)[0].get("ref")) or self._heard_from(
-                x.action.get("query"))):
+        if kind == "ask" and not x.action.get("topic") and (
+                whom := self._heard_out(self._meant(x, seen)[0].get("ref")) or self._heard_from(
+                    x.action.get("query"))):
             return f"{whom} has told all they had, just now"
         if kind in GOES and (whom := self._heard_of(x)):
             return f"{whom} has told all they had, just now"
@@ -1891,7 +1896,7 @@ class RtPilot(SituationController):
             step.cut += 1  # through a door or two on the way there, and stopped behind it (AI-731)
         elif step.action["type"] == "ask" and self._spoke not in (None, step.action.get("ref", self._spoke)):
             step.cut += 1  # she has asked somebody else on the way there (AI-839)
-        elif success:
+        elif success or end == "choice" and step.action.get("topic"):  # she has asked: the answer is next
             step.state = "done"
             self.plan.went_on = turn
             if self._wish in (NOT_FIT, NO_MOVE):
