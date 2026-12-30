@@ -21,6 +21,7 @@ from typing import Any
 from vibqa.play import locks, onward, potions, vision
 from vibqa.play.combat.movement import WalkResult
 from vibqa.play.skills import KEY_NOTE
+from vibqa.play.ui import menus
 
 MOST = 60  # of one list
 SURVEYED = 6
@@ -177,8 +178,11 @@ def _menu(seen: dict[str, Any], wanted: str, lost: bool) -> list[Move]:
     if kind == "dialogue" and any(not row.get("already_heard") for row in menu.get("options") or ()):
         out.append(Move("ask_all", "Ask about everything new here, in one action, and then take leave",
                         {"type": "ask"}, "menu"))
+    leave = menus.option(menu, "Exit", "Close")
     for row in menu.get("options") or ():
         i, label = row.get("i"), str(row.get("label") or "")
+        if i == leave and kind != "level_up":
+            continue  # below, as the one way to leave
         # `sell` and `buy` go through a whole shop. By hand only what the plan names: left alone with the
         # list, the decision model sold the best sword she had, one unsure click after the other.
         goods = menu.get("barter") and isinstance(row.get("stats"), dict)
@@ -194,8 +198,10 @@ def _menu(seen: dict[str, Any], wanted: str, lost: bool) -> list[Move]:
                      {"type": "set_hours", "hours": n}, "menu") for n in (1, 4, 8)]
     bye = kind == "dialogue" and any(row.get("label") == "Goodbye" for row in menu.get("options") or ())
     if kind not in ("message", "generic", "level_up") and not bye:  # one way to leave is enough
+        # Tab does nothing at a lock, a book and the list of a smith. Their own button always works.
         out.append(Move("close", "Close this menu and go on in the world: nothing here is needed",
-                        {"type": "press", "key": "tab"}, "menu"))
+                        {"type": "press", "key": "tab"} if leave is None else
+                        {"type": "menu_select", "option": leave}, "menu"))
     return out
 
 
