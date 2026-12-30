@@ -12,7 +12,6 @@ of Conjuration.
 from __future__ import annotations
 
 import math
-import mmap
 import struct
 from dataclasses import dataclass
 from functools import lru_cache
@@ -68,32 +67,29 @@ class Partner:
     rank: int  # Conjuration it needs
 
 
-def load(master: Path) -> dict[str, Partner]:
+def load(master: Path, plugins: E.Plugins = None) -> dict[str, Partner]:
     """Every spell that summons a creature she can train on: spell form ID to the creature's numbers."""
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+    return _load(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> dict[str, Partner]:
+def _load(paths: E.Files, _: str) -> dict[str, Partner]:
     summons: dict[bytes, int] = {}
     creatures: dict[int, tuple[str, int, int, list[int]]] = {}
     spells: dict[int, tuple[str, tuple[int, int, int], list[bytes]]] = {}
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records({b"MGEF", b"CREA", b"SPEL"}, buf, 0, len(buf)):
-                pairs = list(E._subrecords(data))
-                subs = dict(pairs)
-                name, raw = E._zstr(subs.get(b"FULL", b"")), subs.get(b"DATA", b"")
-                if kind == b"MGEF" and len(raw) >= 12:
-                    summons[bytes(subs.get(b"EDID", b"")[:4])] = struct.unpack_from("<I", raw, 8)[0]
-                elif kind == b"CREA" and len(raw) >= 12:
-                    health, _, damage = struct.unpack_from("<HHH", raw, 6)
-                    creatures[fid] = name, health, damage, [
-                        struct.unpack("<I", v)[0] for tag, v in pairs if tag == b"SPLO" and len(v) == 4]
-                elif kind == b"SPEL" and len(subs.get(b"SPIT", b"")) >= 12:
-                    spells[fid] = name, struct.unpack_from("<III", subs[b"SPIT"]), [
-                        bytes(v) for tag, v in pairs if tag == b"EFIT" and len(v) >= 16]
+    for kind, fid, data in E.records(paths, {b"MGEF", b"CREA", b"SPEL"}):
+        pairs = list(E._subrecords(data))
+        subs = dict(pairs)
+        name, raw = E._zstr(subs.get(b"FULL", b"")), subs.get(b"DATA", b"")
+        if kind == b"MGEF" and len(raw) >= 12:
+            summons[bytes(subs.get(b"EDID", b"")[:4])] = struct.unpack_from("<I", raw, 8)[0]
+        elif kind == b"CREA" and len(raw) >= 12:
+            health, _, damage = struct.unpack_from("<HHH", raw, 6)
+            creatures[fid] = name, health, damage, [
+                struct.unpack("<I", v)[0] for tag, v in pairs if tag == b"SPLO" and len(v) == 4]
+        elif kind == b"SPEL" and len(subs.get(b"SPIT", b"")) >= 12:
+            spells[fid] = name, struct.unpack_from("<III", subs[b"SPIT"]), [
+                bytes(v) for tag, v in pairs if tag == b"EFIT" and len(v) >= 16]
 
     def fair(known: list[int]) -> bool:
         """It fights with its hands alone, and a plain sword hurts it. A Scamp throws fire, a Ghost feels

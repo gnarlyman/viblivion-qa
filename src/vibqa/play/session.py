@@ -750,6 +750,7 @@ class PlaySession:
         self.quest_names: set[str] = set()
         self.goods_names: set[str] = set()
         self.weights: dict[str, float] = {}
+        self.plugins: list[Path] | None = None
         self.eyes: float | None = None  # above her feet, by race and sex
         self.shelves = None
         self.training = None
@@ -1721,7 +1722,7 @@ class PlaySession:
                     self.nav = navgrid.load(esm, sessions_root(self.cfg) / "_cache", plugins)
                     if self.new_game:
                         self.world = world.load(esm, sessions_root(self.cfg) / "_cache", plugins)
-                        self.world.evil = affiliations.evil(esm)
+                        self.world.evil = affiliations.evil(esm, plugins)
                         self.lands = lands.load(esm)
                         self.world.ranks = lambda: (self.saved_stats or {}).get("faction_ranks") or {}
                         if risk := falls.apply_retry(self, sessions_root(self.cfg)):
@@ -1751,9 +1752,9 @@ class PlaySession:
                         self.overheard = smalltalk.Overheard(smalltalk.load_told(esm), self.small_talk)
                         self.door_asks, self.door_seals = told.load(esm), told.load_seals(esm)
                         self.staffs = staffs.load(esm, plugins)
-                        self.partners = partner.load(esm)
+                        self.partners = partner.load(esm, plugins)
                         self.books = books.load(esm, plugins)
-                        self.outlaws = keeper.outlaws(esm)
+                        self.outlaws = keeper.outlaws(esm, plugins)
                         self.ground = ground.load(esm, sessions_root(self.cfg) / "_cache", plugins)
                         self.master, self.cache = esm, sessions_root(self.cfg) / "_cache"
                         self.dialogue_gates = dialogue_gates.catalog(esm)
@@ -1764,14 +1765,14 @@ class PlaySession:
                                 ends=self.gate_ends, states=levers.load(esm, plugins).states)
                         self.apparel = apparel.load(esm, plugins)
                         self.holders = contents.load(esm, plugins)
-                        self.bodies = bodies.load(esm)
+                        self.bodies = bodies.load(esm, plugins)
                         self.eyes = self._eyes(Path(self.node["save"])) if self.node else None
-                        self.lairs = foes.load(esm)
-                        self.enemies = foes.enemies(esm)
-                        self.tempers = foes.tempers(esm)
-                        self.unfeeling = immunity.load(esm)
-                        self.poisons = poisons.load(esm)
-                        bestiary.use(bestiary.load(esm))
+                        self.lairs = foes.load(esm, plugins)
+                        self.enemies = foes.enemies(esm, plugins)
+                        self.tempers = foes.tempers(esm, plugins)
+                        self.unfeeling = immunity.load(esm, plugins)
+                        self.poisons = poisons.load(esm, plugins)
+                        bestiary.use(bestiary.load(esm, plugins))
                         self.levers = levers.load(esm, plugins)
                         floorroute.gated(self.nav, self.levers.walls)
                         crossings.add(self.nav, self.world,
@@ -1802,7 +1803,7 @@ class PlaySession:
 
     def _eyes(self, save: Path) -> float | None:
         race, sex, *_ = affiliations._identity(save)
-        return bodies.eyes(self.cfg.game_dir / "Data" / "Oblivion.esm", race, sex)
+        return bodies.eyes(self.cfg.game_dir / "Data" / "Oblivion.esm", race, sex, self.plugins)
 
     def _ini_overrides(self) -> list[tuple[str, str, str]]:
         base = self.cfg.sandbox_config_dir / "Oblivion_default.ini"

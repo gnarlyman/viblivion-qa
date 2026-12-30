@@ -10,7 +10,6 @@ weapon carries the flag for silver, Daedric and bound ones, or its enchantment h
 
 from __future__ import annotations
 
-import mmap
 import struct
 from functools import lru_cache
 from pathlib import Path
@@ -30,27 +29,24 @@ NONE = "you carry none, so keep away from it"
 _ABILITY = 4  # SPIT type: always on
 
 
-def load(master: Path) -> frozenset[str]:
+def load(master: Path, plugins: E.Plugins = None) -> frozenset[str]:
     """Base IDs of everyone who feels no plain weapon."""
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+    return _load(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> frozenset[str]:
+def _load(paths: E.Files, _: str) -> frozenset[str]:
     helps: dict[int, int] = {}
     actors: list[tuple[int, list[int]]] = []
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records({b"SPEL", b"NPC_", b"CREA"}, buf, 0, len(buf)):
-                pairs = [(tag, bytes(raw)) for tag, raw in E._subrecords(data) if tag in (
-                    b"SPIT", b"EFIT", b"SPLO")]
-                if kind != b"SPEL":
-                    actors.append((fid, [struct.unpack("<I", raw)[0] for tag, raw in pairs
-                                         if tag == b"SPLO" and len(raw) == 4]))
-                elif struct.unpack_from("<I", dict(pairs).get(b"SPIT", b"\0" * 4))[0] == _ABILITY:
-                    helps[fid] = sum(struct.unpack_from("<I", raw, 4)[0] for tag, raw in pairs
-                                     if tag == b"EFIT" and raw[:4] == b"RSNW")
+    for kind, fid, data in E.records(paths, {b"SPEL", b"NPC_", b"CREA"}):
+        pairs = [(tag, bytes(raw)) for tag, raw in E._subrecords(data) if tag in (
+            b"SPIT", b"EFIT", b"SPLO")]
+        if kind != b"SPEL":
+            actors.append((fid, [struct.unpack("<I", raw)[0] for tag, raw in pairs
+                                 if tag == b"SPLO" and len(raw) == 4]))
+        elif struct.unpack_from("<I", dict(pairs).get(b"SPIT", b"\0" * 4))[0] == _ABILITY:
+            helps[fid] = sum(struct.unpack_from("<I", raw, 4)[0] for tag, raw in pairs
+                             if tag == b"EFIT" and raw[:4] == b"RSNW")
     return frozenset(P.fmt_id(fid) for fid, known in actors if sum(helps.get(s, 0) for s in known) >= FULL)
 
 

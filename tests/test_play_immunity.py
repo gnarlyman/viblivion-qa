@@ -46,7 +46,8 @@ def _who(kind, fid, *spells):
 def test_who_feels_nothing_is_read_from_the_game(tmp_path):
     esm = tmp_path / "Oblivion.esm"
     esm.write_bytes(
-        _group(b"SPEL", _spell(1, 4, 100), _spell(2, 4, 50), _spell(3, 0, 100), _spell(4, 4, 100, b"REFR"))
+        _rec(b"TES4", 0)
+        + _group(b"SPEL", _spell(1, 4, 100), _spell(2, 4, 50), _spell(3, 0, 100), _spell(4, 4, 100, b"REFR"))
         + _group(b"CREA", _who(b"CREA", 0xC5401, 4, 1), _who(b"CREA", 0x11, 2), _who(b"CREA", 0x12, 3),
                  _who(b"CREA", 0x13, 4), _who(b"CREA", 0x14))
         + _group(b"NPC_", _who(b"NPC_", 0x21, 2, 2)))

@@ -15,7 +15,6 @@ Will-o-the-Wisp 22 and 22, and the touch of Gable the Traitor 8 and 9.
 
 from __future__ import annotations
 
-import mmap
 import struct
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -110,13 +109,12 @@ def use(book: Book) -> Book:
     return book
 
 
-def load(master: Path) -> Book:
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+def load(master: Path, plugins: E.Plugins = None) -> Book:
+    return _load(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> Book:
+def _load(paths: E.Files, _: str) -> Book:
     actors: dict[int, tuple] = {}
     races: dict[int, tuple[int, ...]] = {}
     spells: dict[int, tuple] = {}
@@ -129,37 +127,35 @@ def _load(master: Path, size: int, mtime_ns: int) -> Book:
     def links(pairs: list, want: bytes) -> tuple[int, ...]:
         return tuple(struct.unpack_from("<I", raw)[0] for tag, raw in pairs if tag == want and len(raw) >= 4)
 
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records(kinds, buf, 0, len(buf)):
-                pairs = [(tag, bytes(raw)) for tag, raw in E._subrecords(data)]
-                subs = dict(pairs)
-                raw = subs.get(b"DATA", b"")
-                if kind == b"WEAP":
-                    weapons.add(fid)
-                elif kind == b"MGEF":
-                    code = subs.get(b"EDID", b"")[:4].decode("latin-1")
-                    if code.startswith("Z") and len(raw) >= 12:
-                        conjured[code] = P.fmt_id(struct.unpack_from("<I", raw, 8)[0]) or ""
-                elif kind == b"SPEL":
-                    spells[fid] = (struct.unpack_from("<I", subs.get(b"SPIT", b"\0" * 4))[0], tuple(
-                        (v[:4].decode("latin-1"), *struct.unpack_from("<I", v, 4),
-                         *struct.unpack_from("<II", v, 12)) for tag, v in pairs
-                        if tag == b"EFIT" and len(v) >= 20))
-                elif kind in (b"LVSP", b"LVLI"):
-                    rows = tuple((struct.unpack_from("<H", v)[0], struct.unpack_from("<I", v, 4)[0])
-                                 for tag, v in pairs if tag == b"LVLO" and len(v) >= 8)
-                    if kind == b"LVLI":
-                        items[fid] = tuple(f for _, f in rows)
-                    else:
-                        lists[fid] = bool((subs.get(b"LVLF") or b"\0")[0] & 1), rows
-                elif kind == b"RACE":
-                    races[fid] = links(pairs, b"SPLO")
-                else:
-                    person, own = kind == b"NPC_", links(pairs, b"SPLO")
-                    blow = struct.unpack_from("<H", raw, 10)[0] if not person and len(raw) >= 12 else 0
-                    actors[fid] = (E._zstr(subs.get(b"FULL", b"")), person, float(blow), own,
-                                   links(pairs, b"CNTO"), links(pairs, b"RNAM") if person else ())
+    for kind, fid, data in E.records(paths, kinds):
+        pairs = [(tag, bytes(raw)) for tag, raw in E._subrecords(data)]
+        subs = dict(pairs)
+        raw = subs.get(b"DATA", b"")
+        if kind == b"WEAP":
+            weapons.add(fid)
+        elif kind == b"MGEF":
+            code = subs.get(b"EDID", b"")[:4].decode("latin-1")
+            if code.startswith("Z") and len(raw) >= 12:
+                conjured[code] = P.fmt_id(struct.unpack_from("<I", raw, 8)[0]) or ""
+        elif kind == b"SPEL":
+            spells[fid] = (struct.unpack_from("<I", subs.get(b"SPIT", b"\0" * 4))[0], tuple(
+                (v[:4].decode("latin-1"), *struct.unpack_from("<I", v, 4),
+                 *struct.unpack_from("<II", v, 12)) for tag, v in pairs
+                if tag == b"EFIT" and len(v) >= 20))
+        elif kind in (b"LVSP", b"LVLI"):
+            rows = tuple((struct.unpack_from("<H", v)[0], E.level_form(v))
+                         for tag, v in pairs if tag == b"LVLO" and len(v) in (8, 12))
+            if kind == b"LVLI":
+                items[fid] = tuple(f for _, f in rows)
+            else:
+                lists[fid] = bool((subs.get(b"LVLF") or b"\0")[0] & 1), rows
+        elif kind == b"RACE":
+            races[fid] = links(pairs, b"SPLO")
+        else:
+            person, own = kind == b"NPC_", links(pairs, b"SPLO")
+            blow = struct.unpack_from("<H", raw, 10)[0] if not person and len(raw) >= 12 else 0
+            actors[fid] = (E._zstr(subs.get(b"FULL", b"")), person, float(blow), own,
+                           links(pairs, b"CNTO"), links(pairs, b"RNAM") if person else ())
     arms = set(weapons)
     while more := {f for f, holds in items.items() if f not in arms and arms.intersection(holds)}:
         arms |= more
