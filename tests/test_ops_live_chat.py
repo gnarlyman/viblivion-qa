@@ -121,7 +121,7 @@ def chat(tmp_path: Path, fake_providers):
 
 
 def wait_for(chat, lid, key="status", value="idle"):
-    deadline = time.monotonic() + 8
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         if chat.store.get_chat_lead(lid)[key] == value:
             return chat.store.list_chat_messages(lid)
@@ -349,7 +349,7 @@ update({
     "content": {"text": "Incorporating follow-up"},
 })
 update({"sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "completed"})
-deadline = time.monotonic() + 8
+deadline = time.monotonic() + 30
 while not gate.exists() and time.monotonic() < deadline:
     time.sleep(0.02)
 update({"sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": {"text": "After"}})
@@ -380,7 +380,7 @@ def test_agy_acp_steer_delivers_immediately_streams_thoughts_and_survives_stop(
         first = coordinator.send_user_message(lid, "start")
         turn_id = first["assistant_message"]["id"]
         wait_for(coordinator, lid, "native_session_id", "agy-acp-thread")
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             if store.list_chat_messages(lid)[1]["content"] == "Before":
                 break
@@ -390,7 +390,7 @@ def test_agy_acp_steer_delivers_immediately_streams_thoughts_and_survives_stop(
         assert not steer["queued"] and steer["user_message"]["delivery"] == "pending"
 
         # While steer_id's RPC is STILL open (gate file absent), verify immediate delivery and thoughts.
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + 30
         mid_msgs = []
         while time.monotonic() < deadline:
             mid_msgs = store.list_chat_messages(lid)

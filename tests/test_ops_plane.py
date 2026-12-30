@@ -62,6 +62,20 @@ def test_ops_store_leases_dedupe_and_receipt_gates(tmp_path: Path) -> None:
     )
     assert w1["id"] == w2["id"] and w2["deduplicated"] is True and w2["hit_count"] == 2
 
+    # An incident that has its issue is counted there, until another build shows it again
+    def incident(**more):
+        return store.record_raw_incident(
+            source="planner", kind="engine_bug", summary="s", dedupe_key="k", **more)
+
+    first = incident()
+    store.mark_incident(first["id"], status="promoted", promoted_issue_id="G-214")
+    again = incident()
+    assert again["id"] == first["id"] and again["hit_count"] == 2 and again["status"] == "promoted"
+    on_build = incident(build_id=407)
+    assert on_build["id"] != first["id"]
+    store.mark_incident(on_build["id"], status="promoted", promoted_issue_id="G-214")
+    assert incident(build_id=407)["id"] == on_build["id"] and incident(build_id=408)["id"] != on_build["id"]
+
     # Claim + Layer-3 receipt verification
     claimed = store.claim_work_order(owner="agy-fixer", queue="queue:engineering", slot_name="vib-fix-1")
     assert claimed is not None and "VIBQA OPS CLAIM HEADER" in claimed["situational_header"]

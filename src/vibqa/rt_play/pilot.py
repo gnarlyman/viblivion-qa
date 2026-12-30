@@ -2109,13 +2109,18 @@ class RtPilot(SituationController):
             **issue,
         }
         self._log("suspected_issues.jsonl", row)
+        quest = self.focus.quest if self.focus else ""
+        about = issue.get("ref") or issue["summary"][:48]
+        if issue["kind"] == "engine_bug" and quest:  # one fault of a scene, whomever of it she names
+            quest_spots.broken(self.session, quest)
+            about = quest
         if ops_db := self._ops_db_path():
             try:
                 from vibqa.ops.store import OpsStore
 
                 sid = getattr(getattr(self.session, "dir", None), "name", "") or ""
                 evidence = str(getattr(self.session, "dir", "") or "")
-                dk = f"planner:{issue['kind']}:{cell}:{issue.get('ref') or issue['summary'][:48]}"
+                dk = f"planner:{issue['kind']}:{cell}:{about}"
                 inc = OpsStore(ops_db).record_raw_incident(
                     source="planner",
                     kind=issue["kind"],
@@ -2126,7 +2131,8 @@ class RtPilot(SituationController):
                     evidence_path=evidence,
                     meta=row,
                 )
-                if issue["kind"] == "engine_bug" or int(inc.get("hit_count") or 1) >= 2:
+                if inc.get("status") != "promoted" and (
+                        issue["kind"] == "engine_bug" or int(inc.get("hit_count") or 1) >= 2):
                     notify_play_incident(
                         ops_db,
                         dedupe_key=dk,

@@ -3734,10 +3734,14 @@ class PlaySession:
         for row in visible.get("nearby") or ():
             if row.get("type") == "DOOR" and row.get("ref") in barred:
                 row["no_way"] = True
+        at = {r["ref"]: r["pos"] for r in P.nearby_raw(self.cur)}
+        for row in visible.get("nearby") or ():
+            if row.get("type") != "DOOR" and not row.get("hostile") and levers.locked_off(
+                    self, at.get(row.get("ref"))):
+                row["no_way"] = True
         far = [r for r in visible.get("nearby") or () if (r.get("dist") or 0) > floorroute.OTHER_LEVEL]
         if not far:
             return
-        at = {r["ref"]: r["pos"] for r in P.nearby_raw(self.cur)}
         for row in far:
             if ask.cut_off(self, self.cur, at.get(row.get("ref"))):
                 row["no_way"] = True

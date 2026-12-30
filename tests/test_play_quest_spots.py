@@ -465,13 +465,20 @@ def test_a_quest_that_stays_silent_after_five_visits_is_left_alone_for_a_day():
     assert quest_spots.silent(s, "Legacy Lost") is None and "goes to that spot" in quest_spots.aim(
         s, "Legacy Lost")
     visit(10.0)
-    assert "5 times" in quest_spots.silent(s, "Legacy Lost")
+    assert "in 24 hours" in quest_spots.silent(s, "Legacy Lost")
     assert "24 hours" in quest_spots.aim(s, "Legacy Lost")
     s._stash["hours"] = 10.0 + quest_spots.REST
     assert quest_spots.silent(s, "Legacy Lost") is None  # one look a day
     visit(40.0)
-    assert quest_spots.silent(s, "Legacy Lost")
-    s._stash["quest_calls"]["Legacy Lost"].update(times=0)
+    assert "in 48 hours" in quest_spots.silent(s, "Legacy Lost")
+    s._stash["quest_calls"]["Legacy Lost"].update(times=1)
+    quest_spots.broken(s, "Legacy Lost")  # the planner says so on the spot
+    quest_spots.broken(s, "Legacy Lost")
+    assert "in 24 hours" in quest_spots.silent(s, "Legacy Lost")
+    s._stash["quest_calls"]["Legacy Lost"].update(times=1, here=False)
+    quest_spots.broken(s, "Legacy Lost")  # from afar it says nothing
+    assert quest_spots.silent(s, "Legacy Lost") is None
+    s._stash["quest_calls"]["Legacy Lost"].update(times=0, here=True)
     for n in range(4 * quest_spots.CALLS):  # she never leaves, and sets out for it again and again
         assert quest_spots.silent(s, "Legacy Lost") is None or n >= 2 * quest_spots.CALLS - 2
         s._stash["hours"] += quest_spots.VISIT / 2
