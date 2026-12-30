@@ -1,4 +1,4 @@
-"""Display names from the master file (`Oblivion.esm`), for the `nearby` list (spec section 14.2, tier P).
+"""Display names from the master and active plugins, for the `nearby` list (spec section 14.2, tier P).
 
 The shim reports form IDs only. This module maps them to the names a player sees on the HUD:
 
@@ -10,27 +10,29 @@ The shim reports form IDs only. This module maps them to the names a player sees
   cell's `FULL`. Where several map regions cover a cell, the highest priority one is taken; the engine
   asks the region list for derived data at the exact point, so on region borders the two can differ.
 
-Only `Oblivion.esm` (load index 00) is indexed. Forms from plugins (index 01 and up) get no name: the
-plugin load order is decided by file times at run time and is not read here. The index is built once
-(about 270 MB read, under a minute) and cached as JSON next to the session artifacts.
+The cached index follows runtime load order. Plugin form IDs are local to their TES4 master lists.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
 import struct
 import zlib
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
+
+from vibqa.play.state.catalog import ItemCatalog
 
 # 4: load_doors; 5: door_approach; 6: lock_keys; 7: reciprocal_lock_keys; 8: open_by_default (removed);
 # 9: door_rot; 11: load_doors with those that lead somewhere by chance; 12: without the sealed ones
-INDEX_VERSION = 13
+INDEX_VERSION = 14
 # Base record types whose FULL a player can see under the crosshair or in a list.
 NAMED_TYPES = {
     b"ACTI",
@@ -70,7 +72,8 @@ def lock_state(subs: dict[bytes, bytes]) -> tuple[str, bytes]:
 
 
 def sealed_doors(state: dict[int, tuple[str, bytes]], links: dict[int, int], base_of: Any, scripted: set[int],
-                 data: Any, folder: Path, guild_doors: frozenset[int] | set[int] = frozenset()) -> set[int]:
+                 data: Any, folder: Path | None,
+                 guild_doors: frozenset[int] | set[int] = frozenset()) -> set[int]:
     """The doors nobody can ever open: the lock is dead, no script speaks of them and no add-on in the folder
     changes them, as the one for the Orrery does. Two doors that lead to each other share one lock. The ghosts
     of Sancre Tor come through such a door, behind a wall of the Catacombs. rt_life_14 aimed at it for five
@@ -96,7 +99,7 @@ def sealed_doors(state: dict[int, tuple[str, bytes]], links: dict[int, int], bas
 
     shut = {ref for ref in state if any(state[r][0] == "dead" for r in pair(ref))
             and state[ref][0] != "lock" and all(map(alone, pair(ref)))}
-    for path in folder.glob("*.esp") if shut else ():
+    for path in folder.glob("*.esp") if shut and folder else ():
         addon = path.read_bytes()
         shut -= {ref for ref in shut
                  if re.search(b"REFR.{8}" + re.escape(struct.pack("<I", ref)), addon, re.S)}
@@ -159,6 +162,11 @@ def reciprocal_key(index: NameIndex | None, ref: str) -> str | None:
 
 
 def _subrecords(data: bytes) -> Iterator[tuple[bytes, bytes]]:
+    for tag, start, end in _fields(data):
+        yield tag, data[start:end]
+
+
+def _fields(data: bytes) -> Iterator[tuple[bytes, int, int]]:
     i, n, big = 0, len(data), None
     while i + 6 <= n:
         typ = data[i : i + 4]
@@ -170,7 +178,7 @@ def _subrecords(data: bytes) -> Iterator[tuple[bytes, bytes]]:
             big = struct.unpack_from("<I", data, i)[0]
             i += size
             continue
-        yield typ, data[i : i + size]
+        yield typ, i, i + size
         i += size
 
 
@@ -209,15 +217,159 @@ def group_records(
         off = next_off
 
 
-def build_index(esm_path: Path) -> NameIndex:
-    """Walk the master file once. Reads FULL of named base forms, cells and worldspaces, and the XTEL of
-    every reference so that load doors can be captioned by their destination."""
-    data = Path(esm_path).read_bytes()
-    buf = memoryview(data)
+_PLACED = {b"REFR", b"ACHR", b"ACRE"}
+
+
+def sandbox_plugins(data_dir: Path, plugins_file: Path) -> list[Path] | None:
+    """Plugins.txt selects files. Match the sandbox's timestamp order and tie break."""
+    if not plugins_file.is_file():
+        return None
+    names = {line.strip().lstrip("*").casefold()
+             for line in plugins_file.read_text(encoding="utf-8-sig", errors="replace").splitlines()}
+    active = sorted((p for p in data_dir.iterdir() if p.name.casefold() in names
+                     and p.suffix.lower() in (".esm", ".esp") and p.is_file()),
+                    key=lambda p: p.name.casefold(), reverse=True)
+    active.sort(key=lambda p: (p.suffix.lower() != ".esm", p.stat().st_mtime_ns))
+    return active
+
+
+def load_order(master: Path, plugins: Iterable[str | Path] | None) -> tuple[Path, ...]:
+    if master.name.casefold() != "oblivion.esm" and plugins is None:
+        return (master,)
+    return (master, *ItemCatalog.load_order(master.parent, plugins)[1:])
+
+
+def signature(paths: tuple[Path, ...]) -> str:
+    digest = hashlib.sha256()
+    for path in paths:
+        st = path.stat()
+        digest.update(f"{path.resolve()}\0{st.st_size}\0{st.st_mtime_ns}\0".encode())
+    return digest.hexdigest()[:24]
+
+
+def record_offsets(
+    buf: memoryview, off: int, end: int, groups: set[bytes],
+    world: int | None = None, cell: int | None = None
+) -> Iterator:
+    """Walk TES4 record groups while retaining the world and cell context of placed records."""
+    while off + _REC.size <= end:
+        if buf[off : off + 4] == b"GRUP":
+            _, size, label, group = _GRP.unpack_from(buf, off)
+            start, stop = off + _GRP.size, off + size
+            if not start <= stop <= end:
+                raise ValueError("Invalid ESM group size")
+            lab = struct.unpack("<I", label)[0]
+            if group == 0 and label in groups:
+                yield from record_offsets(buf, start, stop, groups)
+            elif group == 1:
+                yield from record_offsets(buf, start, stop, groups, world=lab)
+            elif group in _CELL_CHILD_GROUPS:
+                yield from record_offsets(buf, start, stop, groups, world, lab)
+            elif group in (2, 3, 4, 5):
+                yield from record_offsets(buf, start, stop, groups, world)
+            off = stop
+            continue
+        kind, size, flags, ref = _REC.unpack_from(buf, off)
+        body = off + _REC.size
+        off = body + size
+        if off > end:
+            raise ValueError("Invalid ESM record size")
+        if kind in groups or (kind in _PLACED and cell is not None):
+            yield kind, flags, ref, world, cell, body, size
+
+
+def _runtime_id(fid: int, slots: tuple[int, ...]) -> int:
+    if not fid:
+        return 0
+    if fid >> 24 >= len(slots):
+        raise ValueError(f"Invalid local TES4 form ID {fid:08X}")
+    return slots[fid >> 24] << 24 | (fid & 0xFFFFFF)
+
+
+def _remap_body(kind: bytes, raw: bytes, slots: tuple[int, ...]) -> bytes:
+    """Translate only form-valued fields used by either index, never coordinates or flags."""
+    body = bytearray(raw)
+    for tag, start, end in _fields(raw):
+        size = end - start
+        if tag == b"XCLR" and kind == b"CELL":
+            offsets = range(start, end - 3, 4)
+        elif tag == b"XLOC" and size >= 8:
+            offsets = (start + 4,)
+        elif (tag == b"PLDT" and size == 12 and struct.unpack_from("<i", raw, start)[0] in (0, 1)):
+            offsets = (start + 4,)
+        elif (tag in (b"CTDA", b"CTDT") and kind == b"PACK" and size == 24
+              and struct.unpack_from("<I", raw, start + 8)[0] == 58):
+            offsets = (start + 12,)
+        elif size >= 4 and (
+            tag in (b"XOWN", b"XESP", b"XTEL", b"XCWT", b"PKID", b"SPLO", b"SCRI")
+            or (tag == b"NAME" and kind in _PLACED)
+            or (tag, kind) in ((b"NAM2", b"WRLD"), (b"TNAM", b"DOOR"), (b"QSTA", b"QUST"))
+        ):
+            offsets = (start,)
+        else:
+            continue
+        for offset in offsets:
+            fid = struct.unpack_from("<I", raw, offset)[0]
+            struct.pack_into("<I", body, offset, _runtime_id(fid, slots))
+    return bytes(body)
+
+
+class IndexRecords:
+    """Keep the master as bytes and overlay the last active definition of each form."""
+
+    def __init__(self, paths: tuple[Path, ...], groups: set[bytes]):
+        self.master = paths[0].read_bytes()
+        kind, size, _, _ = _REC.unpack_from(self.master)
+        if kind != b"TES4" or _REC.size + size > len(self.master):
+            raise ValueError("Expected a TES4 master file")
+        self.start = _REC.size + size
+        self.overrides = {}
+        loaded = {paths[0].name.casefold(): 0}
+        for index, path in enumerate(paths[1:], 1):
+            buf = memoryview(path.read_bytes())
+            kind, size, _, _ = _REC.unpack_from(buf)
+            start = _REC.size + size
+            if kind != b"TES4" or start > len(buf):
+                raise ValueError(f"Invalid TES4 header in {path.name}")
+            masters = [_zstr(v).casefold() for tag, v in _subrecords(bytes(buf[_REC.size:start]))
+                       if tag == b"MAST"]
+            if any(m not in loaded for m in masters):
+                raise ValueError(f"Missing or out-of-order master in {path.name}")
+            slots = tuple(loaded[m] for m in masters) + (index,)
+            for kind, flags, fid, world, cell, off, size in record_offsets(buf, start, len(buf), groups):
+                ref = _runtime_id(fid, slots)
+                world = _runtime_id(world, slots) if world is not None else None
+                cell = _runtime_id(cell, slots) if cell is not None else None
+                raw = _remap_body(kind, _record_data(buf, off, size, flags), slots)
+                self.overrides[ref] = kind, flags, ref, world, cell, raw
+            loaded[path.name.casefold()] = index
+
+    def select(self, groups: set[bytes]) -> Iterator:
+        buf = memoryview(self.master)
+        remaining = self.overrides.copy()
+        for kind, flags, ref, world, cell, off, size in record_offsets(buf, self.start, len(buf), groups):
+            if ref in self.overrides:
+                if ref in remaining:
+                    yield remaining.pop(ref)
+            else:
+                yield kind, flags, ref, world, cell, _record_data(buf, off, size, flags)
+        for row in remaining.values():
+            if row[0] in groups or row[0] in _PLACED and b"CELL" in groups:
+                yield row
+
+
+def build_index(esm_path: Path, plugins: Iterable[str | Path] | None = None) -> NameIndex:
+    return _build_index(load_order(Path(esm_path), plugins))
+
+
+def _build_index(paths: tuple[Path, ...]) -> NameIndex:
+    esm_path = paths[0]
+    groups = NAMED_TYPES | {b"CELL", b"WRLD", b"REGN", b"QUST"}
+    records = IndexRecords(paths, groups)
+    actors = {}
     names: dict[str, str] = {}
     cell_names: dict[int, str] = {}
     cell_world: dict[int, int] = {}
-    world_names: dict[int, str] = {}
     ref_cell: dict[int, int] = {}
     ref_xtel: dict[int, int] = {}
     lock_keys: dict[str, str] = {}
@@ -238,112 +390,93 @@ def build_index(esm_path: Path) -> NameIndex:
     region_map: dict[int, tuple[int, str]] = {}  # region -> (priority, map name)
     quests: dict[str, dict] = {}
 
-    def walk(off: int, end: int, world: int | None, cell: int | None) -> None:
-        while off + 20 <= end:
-            typ = bytes(buf[off : off + 4])
-            if typ == b"GRUP":
-                _, gsize, label, gtype = _GRP.unpack_from(buf, off)
-                gend = off + gsize
-                lab = struct.unpack("<I", label)[0]
-                if gtype == 0:
-                    if label in (b"CELL", b"WRLD", b"REGN", b"QUST") or label in NAMED_TYPES:
-                        walk(off + 20, gend, None, None)
-                elif gtype == 1:
-                    walk(off + 20, gend, lab, None)
-                elif gtype in _CELL_CHILD_GROUPS:
-                    walk(off + 20, gend, world, lab)
-                elif gtype in (2, 3, 4, 5):
-                    walk(off + 20, gend, world, None)
-                off = gend
-                continue
-            rtype, size, flags, fid = _REC.unpack_from(buf, off)
-            body_off = off + 20
-            off = body_off + size
-            if rtype == b"QUST":
-                rec = _record_data(buf, body_off, size, flags)
-                qname, logs, stage = "", {}, None
-                for k, v in _subrecords(rec):
-                    if k == b"FULL":
-                        qname = _zstr(v)
-                    elif k == b"INDX" and len(v) >= 2:
-                        stage = struct.unpack_from("<h", v)[0]
-                    elif k == b"CNAM" and stage is not None and stage not in logs:
-                        logs[stage] = _zstr(v)
-                if qname:
-                    quests[f"{fid:08X}"] = {"name": qname, "logs": {str(k): t for k, t in logs.items()}}
-            elif rtype == b"REGN":
-                rec = _record_data(buf, body_off, size, flags)
-                cur_type, cur_prio = -1, 0
-                for k, v in _subrecords(rec):
-                    if k == b"RDAT" and len(v) >= 6:
-                        cur_type, cur_prio = struct.unpack_from("<I", v)[0], v[5]
-                    elif k == b"RDMP" and cur_type == 4:
-                        name = _zstr(v)
-                        if name and (fid not in region_map or cur_prio > region_map[fid][0]):
-                            region_map[fid] = (cur_prio, name)
-            elif rtype in NAMED_TYPES or rtype in (b"CELL", b"WRLD"):
-                rec = _record_data(buf, body_off, size, flags)
-                subs = list(_subrecords(rec))
-                full = next((_zstr(v) for k, v in subs if k == b"FULL"), "")
-                if not flags & 0x20:  # Deleted forms give no advisory evidence.
-                    if rtype == b"DOOR":
-                        door_bases.add(fid)
-                        if any(k == b"SCRI" for k, _ in subs):
-                            scripted.add(fid)
-                        if any(k == b"TNAM" for k, _ in subs):
-                            by_chance.add(fid)
-                    elif rtype == b"KEYM":
-                        key_forms.add(f"{fid:08X}")
-                if rtype == b"CELL":
-                    if full:
-                        cell_names[fid] = full
-                    if world is not None:
-                        cell_world[fid] = world
-                        at = next((v for k, v in subs if k == b"XCLC"), None)
-                        if square := grid_of(at, flags):
-                            if at or (world, *square) not in cell_grid:
-                                cell_grid[(world, *square)] = fid
-                        for k, v in subs:
-                            if k == b"XCLR":
-                                cell_regions[fid] = list(struct.unpack_from(f"<{len(v) // 4}I", v))
-                elif rtype == b"WRLD":
-                    if full:
-                        world_names[fid] = full
-                elif full:
-                    names[f"{fid:08X}"] = full
-            elif rtype == b"REFR" and cell is not None:
-                rec = _record_data(buf, body_off, size, flags)
-                if fid in ref_cell or flags & 0x20:
-                    ambiguous_refs.add(fid)
-                ref_cell[fid] = cell
-                lock_states[fid] = lock_state(dict(_subrecords(rec)))
-                for k, v in _subrecords(rec):
-                    if k == b"NAME":
-                        if fid in ref_base or len(v) < 4:
-                            ambiguous_refs.add(fid)
-                        if len(v) >= 4:
-                            ref_base[fid] = struct.unpack_from("<I", v)[0]
-                    elif k == b"XLOC":
-                        lock_counts[fid] += 1
-                        if len(v) >= 8:
-                            key_id = struct.unpack_from("<I", v, 4)[0]
-                            if key_id:
-                                lock_keys[f"{fid:08X}"] = f"{key_id:08X}"
-                    elif k == b"XTEL":
-                        xtel_counts[fid] += 1
-                        if len(v) >= 4:
-                            ref_xtel[fid] = struct.unpack_from("<I", v)[0]
-                        if len(v) >= 28:  # destination ref, x y z, rotation x y z
-                            x, y, z, _rx, _ry, rz = struct.unpack_from("<6f", v, 4)
-                            ref_xtel_pos[fid] = (x, y, z, rz)
-                    elif k == b"DATA" and len(v) >= 8:
-                        ref_pos[fid] = struct.unpack_from("<ff", v)
-                        if len(v) >= 24:
-                            ref_rot[fid] = struct.unpack_from("<f", v, 20)[0]
+    for rtype, flags, fid, world, cell, rec in records.select(groups):
+        if flags & 0x20:
+            continue
+        if rtype in (b"ACHR", b"ACRE"):
+            base = dict(_subrecords(rec)).get(b"NAME", b"")
+            if len(base) == 4:
+                actors[fid] = struct.unpack("<I", base)[0]
+        elif rtype == b"QUST":
+            qname, logs, stage = "", {}, None
+            for k, v in _subrecords(rec):
+                if k == b"FULL":
+                    qname = _zstr(v)
+                elif k == b"INDX" and len(v) >= 2:
+                    stage = struct.unpack_from("<h", v)[0]
+                elif k == b"CNAM" and stage is not None and stage not in logs:
+                    logs[stage] = _zstr(v)
+            if qname:
+                quests[f"{fid:08X}"] = {"name": qname, "logs": {str(k): t for k, t in logs.items()}}
+        elif rtype == b"REGN":
+            cur_type, cur_prio = -1, 0
+            for k, v in _subrecords(rec):
+                if k == b"RDAT" and len(v) >= 6:
+                    cur_type, cur_prio = struct.unpack_from("<I", v)[0], v[5]
+                elif k == b"RDMP" and cur_type == 4:
+                    name = _zstr(v)
+                    if name and (fid not in region_map or cur_prio > region_map[fid][0]):
+                        region_map[fid] = (cur_prio, name)
+        elif rtype in NAMED_TYPES or rtype in (b"CELL", b"WRLD"):
+            subs = list(_subrecords(rec))
+            full = next((_zstr(v) for k, v in subs if k == b"FULL"), "")
+            if full:
+                names[f"{fid:08X}"] = full
+            if rtype == b"DOOR":
+                door_bases.add(fid)
+                if any(k == b"SCRI" for k, _ in subs):
+                    scripted.add(fid)
+                if any(k == b"TNAM" for k, _ in subs):
+                    by_chance.add(fid)
+            elif rtype == b"KEYM":
+                key_forms.add(f"{fid:08X}")
+            if rtype == b"CELL":
+                if full:
+                    cell_names[fid] = full
+                if world is not None:
+                    cell_world[fid] = world
+                    at = next((v for k, v in subs if k == b"XCLC"), None)
+                    if square := grid_of(at, flags):
+                        if at or (world, *square) not in cell_grid:
+                            cell_grid[(world, *square)] = fid
+                    for k, v in subs:
+                        if k == b"XCLR":
+                            cell_regions[fid] = list(struct.unpack_from(f"<{len(v) // 4}I", v))
+        elif rtype == b"REFR" and cell is not None:
+            if fid in ref_cell:
+                ambiguous_refs.add(fid)
+            ref_cell[fid] = cell
+            fields = list(_subrecords(rec))
+            lock_states[fid] = lock_state(dict(fields))
+            for k, v in fields:
+                if k == b"NAME":
+                    if fid in ref_base or len(v) < 4:
+                        ambiguous_refs.add(fid)
+                    if len(v) >= 4:
+                        ref_base[fid] = struct.unpack_from("<I", v)[0]
+                elif k == b"FULL" and (label := _zstr(v)):
+                    names[f"{fid:08X}"] = label
+                elif k == b"XLOC":
+                    lock_counts[fid] += 1
+                    if len(v) >= 8:
+                        key_id = struct.unpack_from("<I", v, 4)[0]
+                        if key_id:
+                            lock_keys[f"{fid:08X}"] = f"{key_id:08X}"
+                elif k == b"XTEL":
+                    xtel_counts[fid] += 1
+                    if len(v) >= 4:
+                        ref_xtel[fid] = struct.unpack_from("<I", v)[0]
+                    if len(v) >= 28:  # destination ref, x y z, rotation x y z
+                        x, y, z, _rx, _ry, rz = struct.unpack_from("<6f", v, 4)
+                        ref_xtel_pos[fid] = (x, y, z, rz)
+                elif k == b"DATA" and len(v) >= 8:
+                    ref_pos[fid] = struct.unpack_from("<ff", v)
+                    if len(v) >= 24:
+                        ref_rot[fid] = struct.unpack_from("<f", v, 20)[0]
 
-    # Skip the TES4 header record, then walk the top-level groups.
-    _, hsize, _, _ = _REC.unpack_from(buf, 0)
-    walk(20 + hsize, len(data), None, None)
+    for ref, base in actors.items():
+        if label := names.get(f"{base:08X}"):
+            names[f"{ref:08X}"] = label
 
     def map_name(dest: int) -> str:
         dcell = ref_cell.get(dest)
@@ -362,7 +495,7 @@ def build_index(esm_path: Path) -> NameIndex:
         return best[1] if best else cell_names.get(ext, "")
 
     sealed = sealed_doors({ref: lock_states[ref] for ref in ref_xtel}, ref_xtel, ref_base.get, scripted,
-                          data, Path(esm_path).parent)
+                          records.master, None)
     ref_xtel = {ref: dest for ref, dest in ref_xtel.items()
                 if ref_base.get(ref) != PRISON_MARKER and ref not in sealed}
     door_names: dict[str, str] = {}
@@ -409,11 +542,10 @@ def build_index(esm_path: Path) -> NameIndex:
     )
 
 
-def load_index(esm_path: Path, cache_dir: Path) -> NameIndex:
-    """The cached index for this master file (rebuilt when the file's size or time changes)."""
-    p = Path(esm_path)
-    st = p.stat()
-    key = f"{p.name}_{st.st_size}_{int(st.st_mtime)}_v{INDEX_VERSION}"
+def load_index(esm_path: Path, cache_dir: Path, plugins: Iterable[str | Path] | None = None) -> NameIndex:
+    """Cache separately for each ordered set of active files."""
+    paths = load_order(Path(esm_path), plugins)
+    key = f"{signature(paths)}_v{INDEX_VERSION}"
     cache = Path(cache_dir) / f"esm_names_{key}.json"
     if cache.is_file():
         doc = json.loads(cache.read_text(encoding="utf-8"))
@@ -428,24 +560,26 @@ def load_index(esm_path: Path, cache_dir: Path) -> NameIndex:
             reciprocal_lock_keys=doc.get("reciprocal_lock_keys", {}),
             door_rot=doc.get("door_rot", {}),
         )
-    idx = build_index(p)
+    idx = _build_index(paths)
     cache.parent.mkdir(parents=True, exist_ok=True)
-    tmp = cache.with_suffix(".tmp")
-    tmp.write_text(
-        json.dumps(
-            {
-                "names": idx.names,
-                "door_names": idx.door_names,
-                "source": idx.source,
-                "quests": idx.quests,
-                "load_doors": sorted(idx.load_doors),
-                "door_approach": idx.door_approach,
-                "lock_keys": idx.lock_keys,
-                "reciprocal_lock_keys": idx.reciprocal_lock_keys,
-                "door_rot": idx.door_rot,
-            }
-        ),
-        encoding="utf-8",
-    )
-    tmp.replace(cache)
+    doc = {
+        "names": idx.names,
+        "door_names": idx.door_names,
+        "source": idx.source,
+        "quests": idx.quests,
+        "load_doors": sorted(idx.load_doors),
+        "door_approach": idx.door_approach,
+        "lock_keys": idx.lock_keys,
+        "reciprocal_lock_keys": idx.reciprocal_lock_keys,
+        "door_rot": idx.door_rot,
+    }
+    # Concurrent sessions may build the same index. Only publish a complete file.
+    with TemporaryDirectory(dir=cache.parent) as staging:
+        tmp = Path(staging) / cache.name
+        tmp.write_text(json.dumps(doc), encoding="utf-8")
+        try:
+            tmp.replace(cache)
+        except PermissionError:
+            if not cache.is_file():
+                raise
     return idx

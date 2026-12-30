@@ -165,7 +165,7 @@ from vibqa.play.drivers import (
     DecisionRequest,
     Driver,
 )
-from vibqa.play.esm_names import NameIndex, load_index
+from vibqa.play.esm_names import NameIndex, load_index, sandbox_plugins
 from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, judge_ready, load_goal
 from vibqa.play.nav import ask, outside, rooms, walks
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
@@ -1703,10 +1703,10 @@ class PlaySession:
         if self.opt.senses >= 2:
             esm = self.cfg.game_dir / "Data" / "Oblivion.esm"
             if esm.is_file():  # without it only the goal's reviewed names are shown
-                self.names_index = load_index(esm, sessions_root(self.cfg) / "_cache")
+                plugins = sandbox_plugins(esm.parent, self.cfg.sandbox_config_dir / "Plugins.txt")
+                self.names_index = load_index(esm, sessions_root(self.cfg) / "_cache", plugins)
                 if self.opt.senses >= 3 or self.opt.decision_mode == "rt-play":
-                    self.quest_index = QuestIndex.load_sandbox(
-                        esm.parent, self.cfg.sandbox_config_dir / "Plugins.txt")
+                    self.quest_index = QuestIndex.load_data_dir(esm.parent, plugins)
                     self.quest_updates.index = self.quest_index
                     self.quest_catalog = quest_log.SessionCatalog(quest_log.catalog(esm), self.quest_updates)
                     for key, record in self.quest_index.records.items():
@@ -1716,7 +1716,7 @@ class PlaySession:
                 if self.opt.senses >= 3:  # pathgrid routes for go_to {marker}
                     self.nav = navgrid.load(esm, sessions_root(self.cfg) / "_cache")
                     if self.new_game:
-                        self.world = world.load(esm, sessions_root(self.cfg) / "_cache")
+                        self.world = world.load(esm, sessions_root(self.cfg) / "_cache", plugins)
                         self.world.evil = affiliations.evil(esm)
                         self.lands = lands.load(esm)
                         self.world.ranks = lambda: (self.saved_stats or {}).get("faction_ranks") or {}

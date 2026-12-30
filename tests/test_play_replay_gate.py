@@ -8,8 +8,11 @@ from copy import deepcopy
 
 import pytest
 
+from tests import test_rt_play_life as life
 from vibqa.play import cli
 from vibqa.play import replay_gate as gate
+
+flying = life.flying
 
 
 def run(*args):
@@ -174,3 +177,53 @@ def test_no_private_log_fields(cases):
             assert ":\\" not in obj and "/Users/" not in obj and "/home/" not in obj
 
     inspect(cases)
+
+
+def _decision_menus(data):
+    if isinstance(data, list):
+        for item in data:
+            yield from _decision_menus(item)
+    elif isinstance(data, dict):
+        if data.get("mode") == 2 and data.get("menu_tiles"):
+            yield data, gate.view(data)
+        else:
+            for item in data.values():
+                yield from _decision_menus(item)
+
+
+def test_recorded_decision_menus_stay_with_the_driver(cases, flying):
+    """Exercise real screen identification and Arbiter ownership at the pilot boundary."""
+    session, pilot = flying(life._Mind())
+    pages = list(_decision_menus(cases))
+    # Minimal decision projections from batch1_neutral_123 t18, _106 t481 and _072 t361.
+    for top, page, kind, text, label in [
+        (1011, 1011, "generic", "I've discovered the first of the three Focus Crystals.", "Continue"),
+        (1, 1022, "magic", "Spells", "Dragon Skin"),
+        (1, 1023, "map", "Blackwood", "Local map tab"),
+    ]:
+        obs = dict(mode=2, top_menu=top, menu_class=page)
+        menu = dict(kind=kind, text=[text], options=[dict(i=0, label=label)])
+        pages.append((obs, menu))
+    checked = set()
+    for obs, menu in pages:
+        session.cur = obs.copy()
+        assert pilot._preempt({"menu": menu}, 0, "") is None, (obs.get("seq"), menu["kind"])
+        checked.add(obs["menu_class"])
+    assert {1001, 1011, 1002, 1009, 1008, 1022, 1023} <= checked
+    assert any(m["kind"] == "container" and "Buy All" in m["text"] for _, m in pages)
+
+
+@pytest.mark.parametrize("prompt", [
+    "Are you sure you want to load this game? All unsaved progress will be lost.",
+    "Return to the main menu? Unsaved data will be lost.",
+])
+@pytest.mark.parametrize("labels", [("Yes", "No"), ("No", "Yes")])
+def test_menu_sweep_declines_only_exit_prompts(flying, prompt, labels):
+    session, pilot = flying(life._Mind())
+    session.cur.update(mode=2, top_menu=1001, menu_class=1001)
+    options = [dict(i=i, label=label) for i, label in enumerate(labels)]
+    menu = dict(kind="message", text=["Travel to Bruma East Gate?"], options=options)
+    assert pilot._preempt({"menu": menu}, 0, "") is None
+    menu["text"] = [prompt]
+    reply, _ = pilot._preempt({"menu": menu}, 0, "")
+    assert reply["action"] == {"type": "menu_select", "option": labels.index("No")}
