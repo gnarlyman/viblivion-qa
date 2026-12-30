@@ -21,3 +21,5 @@ Lab `lab_carry37` from `batch1_knight_167_t18162`, Urzara's own save at the gate
 The save reader cannot decode 447 of 2,948 actor records in that save, Jayred's among them, so a death the character did not see can still be missed.
 
 **Verified live, 2026-12-30 13:46, `batch1_knight_169`:** first visit after the handover. The plan read "Relmyna's Tears automatically stop its regeneration. [...] Jayred is dead; do not seek him." Three attacks on `000435B7` (two ended by the time limit, the third killed it), health 445 at the end, no death.
+
+**Live follow-up, `batch1_knight_170`:** took both keys, opened the Mania door and entered the Shivering Isles (journal: "I've entered the Shivering Isles. I should seek out Sheogorath.").
