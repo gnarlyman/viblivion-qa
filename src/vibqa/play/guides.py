@@ -42,18 +42,16 @@ class Lead(NamedTuple):
     asks: tuple[Ask, ...]
 
 
-def load(master: Path) -> dict[str, tuple[Lead, ...]]:
+def load(master: Path, plugins: E.Plugins = None) -> dict[str, tuple[Lead, ...]]:
     """Who leads her when, by the form of the person. Only where a quest's stage says so, and nothing that
     cannot be seen from outside: a variable of a script would leave it open whether they have begun."""
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+    return _load(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, _size: int, _mtime: int) -> dict[str, tuple[Lead, ...]]:
-    data = memoryview(master.read_bytes())
+def _load(paths: E.Files, signature: str) -> dict[str, tuple[Lead, ...]]:
     leads: dict[int, Lead] = {}
-    for _, form, record in E.group_records({b"PACK"}, data, 0, len(data)):
+    for _, form, record in E.records(paths, {b"PACK"}):
         kind, whom, asks = None, None, []
         for tag, raw in E._subrecords(record):
             if tag == b"PKDT" and len(raw) >= 4:
@@ -68,7 +66,7 @@ def _load(master: Path, _size: int, _mtime: int) -> dict[str, tuple[Lead, ...]]:
                 a.function in (GET_STAGE, IN_CELL) and a.op in _IS for a in asks):
             leads[form] = Lead(quests.pop(), tuple(asks))
     out: dict[str, tuple[Lead, ...]] = {}
-    for _, form, record in E.group_records({b"NPC_"}, data, 0, len(data)):
+    for _, form, record in E.records(paths, {b"NPC_"}):
         theirs = tuple(leads[pack] for tag, raw in E._subrecords(record) if tag == b"PKID" and len(raw) == 4
                        and (pack := struct.unpack("<I", raw)[0]) in leads)
         if theirs:

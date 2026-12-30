@@ -485,8 +485,6 @@ def _aims(source: Records) -> Targets:
             elif tag == b"CTDA" and found and len(raw) >= 16:
                 kind, limit, asks, whose = struct.unpack_from("<B3xfII", raw)
                 # Its variables are not read, and "or" is left out: then it counts as something she is after.
-                if asks == GET_STAGE and form in source.owner:
-                    whose = E._runtime_id(whose, source.slots[source.owner[form]])
                 if asks == GET_STAGE and whose == form and not kind & 1 and kind >> 5 < len(_IS):
                     found[-1][1].append((_IS[kind >> 5], int(limit)))
         if found:

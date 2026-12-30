@@ -368,11 +368,10 @@ def line_of(edid: str) -> str:
     return next((line for start, line in LINES if edid.startswith(start)), "Other")
 
 
-def quests(master: Path) -> list[tuple[int, str, str]]:
+def quests(master: Path, plugins: esm_names.Plugins = None) -> list[tuple[int, str, str]]:
     """(form, editor ID, title) of every quest that has a name and a journal."""
-    data = memoryview(master.read_bytes())
     out = []
-    for _, form, record in esm_names.group_records({b"QUST"}, data, 0, len(data)):
+    for _, form, record in esm_names.records(esm_names.active(master, plugins)[0], {b"QUST"}):
         row = dict(esm_names._subrecords(record))
         quest = quest_log._read_quest(record)
         if quest and any(text for _, text in quest.entries):
@@ -380,11 +379,11 @@ def quests(master: Path) -> list[tuple[int, str, str]]:
     return out
 
 
-def coverage(master: Path) -> dict[str, dict[str, Any]]:
+def coverage(master: Path, plugins: esm_names.Plugins = None) -> dict[str, dict[str, Any]]:
     """{line: {"have": n, "missing": [titles]}} for the quests that can be played."""
     have = {int(entry["form"], 16) for entry in entries()}
     out: dict[str, dict[str, Any]] = {}
-    for form, edid, title in quests(master):
+    for form, edid, title in quests(master, plugins):
         if edid in EXCLUDED:
             continue
         row = out.setdefault(line_of(edid), {"have": 0, "missing": []})
@@ -402,7 +401,7 @@ def main() -> None:
     parser.add_argument("--master", type=Path, default=Path(
         "C:/Program Files (x86)/Steam/steamapps/common/Oblivion/Data/Oblivion.esm"))
     args = parser.parse_args()
-    rows = coverage(args.master)
+    rows = coverage(args.master, esm_names.load_order(args.master, None)[1:])
     for line, row in sorted(rows.items()):
         print(f"{line}: {row['have']} of {row['have'] + len(row['missing'])}")
         for name in sorted(row["missing"]):

@@ -273,7 +273,8 @@ def record_offsets(
     buf: memoryview, off: int, end: int, groups: set[bytes],
     world: int | None = None, cell: int | None = None
 ) -> Iterator:
-    """Walk TES4 record groups while retaining the world and cell context of placed records."""
+    """Walk TES4 record groups while retaining the world and cell context of placed records. For an answer
+    the last one is its topic."""
     while off + _REC.size <= end:
         if buf[off : off + 4] == b"GRUP":
             _, size, label, group = _GRP.unpack_from(buf, off)
@@ -288,7 +289,7 @@ def record_offsets(
             elif group in _CELL_CHILD_GROUPS:
                 yield from record_offsets(buf, start, stop, groups, world, lab)
             elif group == _TOPIC_CHILDREN:
-                yield from record_offsets(buf, start, stop, groups)
+                yield from record_offsets(buf, start, stop, groups, cell=lab)
             elif group in (2, 3, 4, 5):
                 yield from record_offsets(buf, start, stop, groups, world)
             off = stop
@@ -312,6 +313,16 @@ def _runtime_id(fid: int, slots: tuple[int, ...]) -> int:
 
 _ENCHANTED = {b"ARMO", b"CLOT", b"WEAP", b"BOOK", b"AMMO"}  # ENAM is something else in other kinds
 _WITH_EFFECTS = {b"SPEL", b"ENCH", b"ALCH", b"INGR", b"SGST"}  # SCIT begins with the script of an effect
+
+
+_CONDITIONS = (b"CTDA", b"CTDT")
+# The functions of conditions whose first parameter is a form, by the engine's own table of them, and those
+# whose second one is. The rest take a number, or four letters as `HasMagicEffect` (214) does.
+_ASKS_FORM = frozenset({
+    1, 27, 32, 42, 43, 44, 45, 47, 53, 56, 58, 59, 60, 66, 67, 68, 69, 71, 72, 73, 74, 76, 79, 84, 99, 122,
+    129, 130, 132, 136, 149, 161, 162, 163, 172, 180, 182, 193, 195, 197, 199, 201, 223, 224, 228, 230, 246,
+    278, 280, 288, 310})
+_ASKS_TWO = frozenset({60, 230, 280})
 
 
 def _level_form_offset(entry: bytes) -> int:
@@ -338,11 +349,13 @@ def _remap_body(kind: bytes, raw: bytes, slots: tuple[int, ...]) -> bytes:
             offsets = (start + 8,)
         elif tag == b"XLOC" and size >= 8:
             offsets = (start + 4,)
-        elif (tag == b"PLDT" and size == 12 and struct.unpack_from("<i", raw, start)[0] in (0, 1)):
+        elif (tag in (b"PLDT", b"PTDT") and size >= 8
+              and struct.unpack_from("<i", raw, start)[0] in (0, 1)):
             offsets = (start + 4,)
-        elif (tag in (b"CTDA", b"CTDT") and kind == b"PACK" and size == 24
-              and struct.unpack_from("<I", raw, start + 8)[0] == 58):
-            offsets = (start + 12,)
+        elif tag in _CONDITIONS and size >= 20:
+            asks = struct.unpack_from("<H", raw, start + 8)[0]
+            offsets = (*((start + 12,) if asks in _ASKS_FORM else ()),
+                       *((start + 16,) if asks in _ASKS_TWO else ()))
         elif tag == b"LVLO" and size in (8, 12):
             offsets = (start + _level_form_offset(raw[start:end]),)
         elif size >= 4 and (
@@ -355,6 +368,7 @@ def _remap_body(kind: bytes, raw: bytes, slots: tuple[int, ...]) -> bytes:
             or (kind, tag) in ((b"FACT", b"XNAM"), (b"NPC_", b"RNAM"), (b"CREA", b"ZNAM"))
             or (tag == b"ENAM" and kind in _ENCHANTED)
             or (tag == b"SCIT" and kind in _WITH_EFFECTS)
+            or (kind == b"INFO" and tag in (b"QSTI", b"TCLT", b"PNAM"))
         ):
             offsets = (start,)
         else:
@@ -395,9 +409,10 @@ def _plugins(paths: tuple[Path, ...], groups: Container[bytes]) -> tuple[list[me
 
 # Every kind that a table reads. The form IDs in their fields are translated in `_remap_body`.
 _READ = frozenset({
-    b"ACTI", b"ALCH", b"AMMO", b"APPA", b"ARMO", b"BOOK", b"CELL", b"CLOT", b"CONT", b"CREA", b"ENCH",
-    b"FACT", b"FLOR", b"GMST", b"INGR", b"KEYM", b"LVLC", b"LVLI", b"LVSP", b"MGEF", b"MISC", b"NPC_",
-    b"RACE", b"SCPT", b"SGST", b"SLGM", b"SPEL", b"WEAP", b"WRLD"})
+    b"ACTI", b"ALCH", b"AMMO", b"APPA", b"ARMO", b"BOOK", b"CELL", b"CLOT", b"CONT", b"CREA", b"DIAL",
+    b"DOOR", b"ENCH", b"FACT", b"FLOR", b"GMST", b"INFO", b"INGR", b"KEYM", b"LIGH", b"LVLC", b"LVLI",
+    b"LVSP", b"MGEF", b"MISC", b"NPC_", b"PACK", b"QUST", b"RACE", b"SCPT", b"SGST", b"SLGM", b"SPEL",
+    b"WEAP", b"WRLD"})
 Files = tuple[Path, ...]
 Plugins = Iterable[str | Path] | None
 
@@ -463,6 +478,95 @@ def placed(paths: Files, kinds: set[bytes]
                 yield kind, flags, ref, world, cell, partial(_record_data, buf, body, size, flags)
     for row in changed.values():
         yield *row[:5], partial(bytes, row[5])
+
+
+def standing(paths: Files, bases: Container[int]) -> Iterator[tuple[int, int, int | None, bytes]]:
+    """(base, reference, cell, data) of what stands in the world of these things. Only those are read: a
+    million others stand there too."""
+    changed = _changed(paths, {b"REFR"})
+    with _mapped(paths[0]) as buf:
+        for kind, flags, ref, _, cell, body, size in record_offsets(buf, 0, len(buf), {b"CELL", b"WRLD"}):
+            if kind != b"REFR":
+                continue
+            if row := changed.pop(ref, None):
+                _, flags, _, _, cell, data = row
+                base = _base(data, 0)
+            else:
+                data = _record_data(buf, body, size, flags) if flags & _COMPRESSED else None
+                base = _base(buf, body) if data is None else _base(data, 0)
+            if base in bases and not flags & DELETED:
+                yield base, ref, cell, bytes(buf[body:body + size]) if data is None else data
+    for _, flags, ref, _, cell, data in changed.values():
+        if (base := _base(data, 0)) in bases and not flags & DELETED:
+            yield base, ref, cell, data
+
+
+def _base(buf: Any, at: int) -> int | None:
+    """What a placed thing is one of. Nothing but its own name comes before that."""
+    if buf[at:at + 4] == b"EDID":
+        at += 6 + struct.unpack_from("<H", buf, at + 4)[0]
+    return struct.unpack_from("<I", buf, at + 6)[0] if buf[at:at + 4] == b"NAME" else None
+
+
+def talk(paths: Files) -> Iterator[tuple[bytes, int, int, bytes]]:
+    """(kind, form, topic, data) of every topic, each followed by the answers to it, in the order in which
+    the game tries them. A plugin adds answers to a topic of the master, or changes some. The others stay."""
+    changed = _changed(paths, {b"DIAL", b"INFO"})
+    heads = {ref: row for ref, row in changed.items() if row[0] == b"DIAL"}
+    more: dict[int, list[Any]] = {}
+    for row in changed.values():
+        if row[0] == b"INFO":
+            more.setdefault(row[4] or 0, []).append(row)
+
+    def answers(topic: int, said: list[Any]) -> Iterator[tuple[bytes, int, int, bytes]]:
+        kept = [row for row in said if row[0] not in changed or changed[row[0]][4] == topic]
+        for form, flags, read in _in_order(kept, more.pop(topic, ())):
+            if not flags & DELETED:
+                yield b"INFO", form, topic, read()
+
+    with _mapped(paths[0]) as buf:
+        topic, said = 0, []
+        for kind, flags, form, _, about, body, size in record_offsets(
+                buf, 0, len(buf), {b"DIAL", b"INFO"}):
+            read = partial(_record_data, buf, body, size, flags)
+            if kind == b"INFO":
+                said.append((form, flags, read))
+                topic = about or 0
+                continue
+            yield from answers(topic, said)
+            topic, said = form, []
+            if row := heads.pop(form, None):
+                flags, read = row[1], partial(bytes, row[5])
+            if not flags & DELETED:
+                yield kind, form, form, read()
+        yield from answers(topic, said)
+    for form, row in heads.items():
+        if not row[1] & DELETED:
+            yield b"DIAL", form, form, row[5]
+        yield from answers(form, [])
+    for topic in list(more):  # of a topic that no active file has
+        yield from answers(topic, [])
+
+
+def _in_order(rows: list[Any], new: Iterable[Any]) -> list[Any]:
+    """Where the game puts the answers of a plugin: after the one that they name, first of their quest when
+    they name none, and last or in their old place when they do not say (`TESTopic::InsertInfo`)."""
+    for _, flags, form, _, _, data in new:
+        row, fields = (form, flags, partial(bytes, data)), dict(_subrecords(data))
+        at = next((i for i, other in enumerate(rows) if other[0] == form), None)
+        if b"PNAM" not in fields or flags & DELETED:
+            rows[slice(at, at + 1) if at is not None else slice(len(rows), None)] = [row]
+            continue
+        if at is not None:
+            del rows[at]
+        before = struct.unpack("<I", fields[b"PNAM"])[0]
+        after = next((i + 1 for i, other in enumerate(rows) if other[0] == before), None)
+        if after is None:
+            quest = fields.get(b"QSTI")
+            after = next((i for i, other in enumerate(rows)
+                          if dict(_subrecords(other[2]())).get(b"QSTI") == quest), len(rows))
+        rows.insert(after, row)
+    return rows
 
 
 class IndexRecords:

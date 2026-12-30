@@ -25,19 +25,17 @@ ACTED = {"attack", "loot", "gather", "ask", "wait_hour", "fast_travel"}  # after
 Wants = tuple[tuple[tuple[str, str], ...], ...]  # any one of these, and each is all of (item, name)
 
 
-def load(master: Path) -> dict[str, Wants]:
+def load(master: Path, plugins: E.Plugins = None) -> dict[str, Wants]:
     """What a door, a shrine or a lever asks for when it is used, by base ID."""
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+    return _load(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> dict[str, Wants]:
-    buf = memoryview(master.read_bytes())
+def _load(paths: E.Files, signature: str) -> dict[str, Wants]:
     scripts: dict[int, list[tuple[str, ...]]] = {}
     goods: dict[str, tuple[str, str]] = {}
     used: dict[int, int] = {}
-    for tag, form, record in E.group_records({b"SCPT"} | USED | quest_things.GOODS, buf, 0, len(buf)):
+    for tag, form, record in E.records(paths, {b"SCPT"} | USED | quest_things.GOODS):
         row = dict(E._subrecords(record))
         name = E._zstr(row.get(b"EDID", b"")).lower()
         if tag == b"SCPT":
@@ -117,20 +115,17 @@ def seals(script: str) -> list[tuple[str, ...]]:
 Sealed = tuple[tuple[tuple[str, str, bool], ...], ...]  # like Wants, and whether she has to wear it
 
 
-def load_seals(master: Path) -> dict[str, Sealed]:
+def load_seals(master: Path, plugins: E.Plugins = None) -> dict[str, Sealed]:
     """Every door that never opens for her without a thing, by its own ID."""
-    stat = master.stat()
-    return _load_seals(master, stat.st_size, stat.st_mtime_ns)
+    return _load_seals(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _load_seals(master: Path, size: int, mtime_ns: int) -> dict[str, Sealed]:
-    data = master.read_bytes()
-    buf = memoryview(data)
+def _load_seals(paths: E.Files, signature: str) -> dict[str, Sealed]:
     scripts: dict[int, tuple[list[tuple[str, ...]], set[str]]] = {}
     goods: dict[str, tuple[str, str]] = {}
     doors: dict[int, int] = {}
-    for tag, form, record in E.group_records({b"SCPT", b"DOOR"} | quest_things.GOODS, buf, 0, len(buf)):
+    for tag, form, record in E.records(paths, {b"SCPT", b"DOOR"} | quest_things.GOODS):
         row = dict(E._subrecords(record))
         if tag == b"SCPT":
             text = E._zstr(row.get(b"SCTX", b""))
@@ -142,25 +137,12 @@ def _load_seals(master: Path, size: int, mtime_ns: int) -> dict[str, Sealed]:
                 doors[form] = struct.unpack("<I", script)[0]
         elif label := E._zstr(row.get(b"FULL", b"")).strip():
             goods[E._zstr(row.get(b"EDID", b"")).lower()] = P.fmt_id(form), label
-    out: dict[str, Sealed] = {}
+    asks: dict[int, Sealed] = {}
     for form, script in doors.items():
         ways, worn = scripts.get(script, ([], set()))
         if ways and all(name in goods for way in ways for name in way):
-            asks = tuple(tuple((*goods[name], name in worn) for name in way) for way in ways)
-            out.update((P.fmt_id(ref), asks) for ref in _placed(data, form))
-    return out
-
-
-def _placed(data: bytes, base: int) -> list[int]:
-    """The placed ones of this form."""
-    out = []
-    for match in re.finditer(re.escape(b"NAME\x04\x00" + struct.pack("<I", base)), data):
-        head = data.rfind(b"REFR", max(0, match.start() - 512), match.start())
-        if head >= 0:
-            _, length, _, form = E._REC.unpack_from(data, head)
-            if match.start() < head + E._REC.size + length:
-                out.append(form)
-    return out
+            asks[form] = tuple(tuple((*goods[name], name in worn) for name in way) for way in ways)
+    return {P.fmt_id(ref): asks[form] for form, ref, _, _ in E.standing(paths, asks)}
 
 
 def shut(session: Any) -> dict[str, str]:

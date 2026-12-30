@@ -129,9 +129,8 @@ def without_old_rule(text: str) -> str:
 
 # --- What a quest serves ---
 
-def load(master: Path) -> dict[int, str]:
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+def load(master: Path, plugins: E.Plugins = None) -> dict[int, str]:
+    return _load(*E.active(master, plugins))
 
 
 def side(editor_id: str, scripts: list[str]) -> str | None:
@@ -150,9 +149,9 @@ def side(editor_id: str, scripts: list[str]) -> str | None:
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> dict[int, str]:
-    buf, out = memoryview(master.read_bytes()), {}
-    for _, form, record in E.group_records({b"QUST"}, buf, 0, len(buf)):
+def _load(paths: E.Files, signature: str) -> dict[int, str]:
+    out = {}
+    for _, form, record in E.records(paths, {b"QUST"}):
         rows = list(E._subrecords(record))
         names = dict(rows)
         if names.get(b"FULL") and (serves := side(E._zstr(names.get(b"EDID", b"")), [

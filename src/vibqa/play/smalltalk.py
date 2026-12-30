@@ -4,9 +4,8 @@ greetings, rumors, and the topics of non-quest dialogue, which carry NQD in thei
 from __future__ import annotations
 
 import re
-import struct
 from collections import deque
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -26,48 +25,29 @@ def _plain(line: str) -> str:
     return " ".join(line.casefold().split())
 
 
-def _lines(buf: memoryview, start: int, end: int, topic: int, topics: dict[int, bool]) -> Iterator[
-        tuple[str, bool]]:
-    off = start
-    while off + 20 <= end:
-        if buf[off:off + 4] == b"GRUP":
-            _, size, label, kind = E._GRP.unpack_from(buf, off)
-            if kind != 0 or label == b"DIAL":
-                yield from _lines(buf, off + 20, off + size,
-                                  struct.unpack("<I", label)[0] if kind == 7 else topic, topics)
-            off += size
-            continue
-        tag, size, flags, fid = E._REC.unpack_from(buf, off)
-        body, off = off + 20, off + 20 + size
-        if tag == b"DIAL":
-            subs = dict(E._subrecords(E._record_data(buf, body, size, flags)))
-            topics[fid] = bytes(subs.get(b"DATA", b""))[:1] == bytes((_CONVERSATION,)) and bool(
-                _IDLE.search(E._zstr(subs.get(b"EDID", b""))))
-        elif tag == b"INFO" and not flags & 0x20:
-            for name, data in E._subrecords(E._record_data(buf, body, size, flags)):
-                if name == b"NAM1":
-                    yield _plain(E._zstr(data)), topics.get(topic, False)
-
-
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> tuple[frozenset[str], frozenset[str]]:
-    buf = memoryview(master.read_bytes())
+def _load(paths: E.Files, signature: str) -> tuple[frozenset[str], frozenset[str]]:
     said: dict[bool, set[str]] = {True: set(), False: set()}
-    for line, idle in _lines(buf, 20 + E._REC.unpack_from(buf, 0)[1], len(buf), 0, {}):
-        said[idle].add(line)
+    idle: dict[int, bool] = {}
+    for kind, _, topic, record in E.talk(paths):
+        fields = list(E._subrecords(record))
+        if kind == b"DIAL":
+            subs = dict(fields)
+            idle[topic] = subs.get(b"DATA", b"")[:1] == bytes((_CONVERSATION,)) and bool(
+                _IDLE.search(E._zstr(subs.get(b"EDID", b""))))
+            continue
+        said[idle.get(topic, False)].update(_plain(E._zstr(raw)) for tag, raw in fields if tag == b"NAM1")
     return frozenset(said[True] - said[False]), frozenset(said[False])
 
 
-def load(master: Path) -> frozenset[str]:
+def load(master: Path, plugins: E.Plugins = None) -> frozenset[str]:
     """The lines that nobody says for a quest or to the player."""
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)[0]
+    return _load(*E.active(master, plugins))[0]
 
 
-def load_told(master: Path) -> frozenset[str]:
+def load_told(master: Path, plugins: E.Plugins = None) -> frozenset[str]:
     """All the others: what is said to the player or for a quest."""
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)[1]
+    return _load(*E.active(master, plugins))[1]
 
 
 def meant(lines: Iterable[str], small: frozenset[str] | None) -> set[str]:

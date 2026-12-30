@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import mmap
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -372,23 +371,17 @@ def over(session: Any) -> set[int]:
     return closed
 
 
-def catalog(master_path: Path) -> dict[int, Quest]:
-    """Index the base master once. Duplicate quest form definitions are omitted."""
-    quests = {}
-    seen = set()
-    with master_path.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as mapped:
-        with memoryview(mapped) as buf:
-            if buf[:4] != b"TES4":
-                raise ValueError("Expected an Oblivion master file")
-            for _, form, record in esm_names.group_records({b"QUST"}, buf, 0, len(buf)):
-                if not 0 < form < 0x01000000:
-                    continue
-                if form in seen:
-                    quests.pop(form, None)
-                    continue
-                seen.add(form)
-                if quest := _read_quest(record):
-                    quests[form] = quest
+def catalog(master_path: Path, plugins: esm_names.Plugins = None) -> dict[int, Quest]:
+    """The quests of the active files. A form that one file defines twice is left out."""
+    paths, _ = esm_names.active(master_path, plugins)
+    quests, seen = {}, set()
+    for _, form, record in esm_names.records(paths, {b"QUST"}):
+        if form in seen:
+            quests.pop(form, None)
+        elif form and form >> 24 < len(paths):
+            if quest := _read_quest(record):
+                quests[form] = quest
+        seen.add(form)
     return quests
 
 
