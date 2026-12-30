@@ -80,3 +80,8 @@ with tempfile.TemporaryDirectory() as tmp:
 ~~~
 
 </details>
+
+## Unofficial Oblivion DLC Patches (UODP v27) Binary `.esp` Audit (2026-12-30)
+
+- **Classification:** **Vanilla Data Issue — Fixed by UODP (24th Release, 2016-08-13), assumed solved on modded runs.**
+- **Binary `.esp` confirmation (`DLCHorseArmor - Unofficial Patch.esp`):** `SCPT 0x02000CED` (`DLCHorseArmorScript`) adds `(Player.GetInCell ImperialDungeon03 == 0)` alongside `(GetStage CharacterGen >= 88)`. Changelog also covers `DLCThievesDen` v1.0.15 and `DLCOrrery` v1.0.7.
