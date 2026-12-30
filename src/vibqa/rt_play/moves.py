@@ -33,7 +33,7 @@ LIGHTEN = "Drop the spare things worth least until you can walk again, in one ac
 PAGES = {"inventory", "container", "item_selection", "magic"}
 LEAVES = {"go_to", "travel", "fast_travel", "rejoin_path", "retreat", "evade"}  # a fight behind her
 WALKS = {"go_to", "travel", "fast_travel", "rejoin_path", "retreat", "follow", "ask", "loot", "gather",
-         "spar"}
+         "spar", "carry"}
 PACK, AROUND = 3, 600.0  # so many enemies this near, and a step back from one of them is a step to the next
 
 Allowed = Callable[[dict[str, Any]], dict[str, Any] | None]
@@ -419,6 +419,9 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_h
                      "here")]
     if kind == "CONT":
         return [Move(f"open_{key}", f"Search {called}, {_far(row)}", {"type": "loot", "ref": ref}, "here")]
+    if row.get("carry_it"):
+        return [Move(f"carry_{key}", f"Take hold of {called}, {_far(row)}, and hold it into the places "
+                     "around here that wait for it", {"type": "carry", "ref": ref}, "here")]
     if row.get("take_it"):
         return [Move(f"take_{key}", f"Take {called}, {_far(row)}: a quest waits for it",
                      {"type": "loot", "ref": ref}, "here")]

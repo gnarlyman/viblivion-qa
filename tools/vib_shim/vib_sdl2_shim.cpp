@@ -7203,7 +7203,11 @@ static void TurnGate() {
         // fall through: this pass may already be settled
     case TS_SETTLE: {
         // The loading menu (eLoadingMenu, 1007) is not interactive: settle through it like a fade.
-        bool transitional = t.im.hasIm && (t.im.mode == 3 || t.im.mode == 4 || t.im.mode == 5 || t.im.fade ||
+        // In real time the world does not wait for a menu that fades in mode 1: that is a label of the HUD, such
+        // as the name of the thing under the crosshair, and the keys she holds would go up for it.
+        const bool label = t.im.mode == 1 && !g_turnHoldNext;
+        bool transitional = t.im.hasIm && (t.im.mode == 3 || t.im.mode == 4 || t.im.mode == 5 ||
+                                           (t.im.fade && !label) ||
                                            t.im.top == 1007);
         if (transitional && g_turnSettle < kTurnSettleCap) {
             ++g_turnSettle;

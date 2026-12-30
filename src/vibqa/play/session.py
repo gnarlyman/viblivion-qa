@@ -8,6 +8,7 @@ kills it if it does not quit, writes a terminal result.json and removes the sand
 from __future__ import annotations
 
 import contextlib
+import gc
 import hashlib
 import json
 import math
@@ -167,7 +168,7 @@ from vibqa.play.drivers import (
 )
 from vibqa.play.esm_names import NameIndex, load_index, sandbox_plugins
 from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, judge_ready, load_goal
-from vibqa.play.nav import ask, drawn, jumps, outside, rooms, traps, walks
+from vibqa.play.nav import ask, carry, drawn, jumps, outside, rooms, traps, walks
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
 from vibqa.play.quests import DialogueOwner, QuestIndex
 from vibqa.play.quests.memory import QuestMemory
@@ -225,7 +226,7 @@ _STATIC_MANIFEST_KEYS = frozenset(
         "opportunity_references",
     )
 )
-GOALS_S = 10.0  # during one long action the goals on the web page are at most this old
+GOALS_S = 10.0  # while the game stands still the goals on the web page are at most this old
 SPOKEN_LATELY_MS, SPOKEN_LATELY = 60_000, 6  # what people said around her: how far back, how many lines
 STATUS_MIN_S = 0.25  # status.jsonl lines without a state or turn change: at most 4 a second (live view)
 PID_STARTED = own_process_identity()[1]  # with pid: a reused pid is not this session's owner
@@ -983,7 +984,8 @@ class PlaySession:
         now = time.monotonic()
         if not force and key == self._status_key and now - self._status_at < STATUS_MIN_S:
             return
-        if key != self._status_key or now - self._goals_at >= GOALS_S:
+        # Working them out takes 0.3 s. In a fight or on a run nobody would be at the controls for so long.
+        if key != self._status_key or not self._running and now - self._goals_at >= GOALS_S:
             self._goals_shown = None
         self._status_key, self._status_at = key, now
         st = {
@@ -1396,6 +1398,7 @@ class PlaySession:
         if self_directed:
             belongings.annotate_pickup(visible, obs)
             quest_things.mark(self, visible)
+            carry.mark(self, visible)
         if self.new_game:
             if self_directed and visible.get("menu"):
                 opportunities.mark_magic_repairs(self, obs, visible["menu"])
@@ -1785,6 +1788,7 @@ class PlaySession:
                         self.poisons = poisons.load(esm, plugins)
                         bestiary.use(bestiary.load(esm, plugins))
                         self.levers = levers.load(esm, plugins)
+                        self.carried = carry.load(esm, plugins)
                         floorroute.gated(self.nav, self.levers.walls)
                         crossings.add(self.nav, self.world,
                                       crossings.load(self.nav, self.world, esm, self.cache, plugins))
@@ -1810,6 +1814,10 @@ class PlaySession:
                         if self.node:
                             made_gear.adopt(self, made_gear.from_save(
                                 Path(self.node["save"]), self.magic._bases))
+            # The world stays for the whole session. Each time Python looked through it for garbage the
+            # game ran on for half a second with nobody at the controls, and the keys went up.
+            gc.collect()
+            gc.freeze()
             self.manifest["names_index"] = self.names_index.source if self.names_index else None
 
     def _eyes(self, save: Path) -> float | None:
@@ -5512,6 +5520,8 @@ class PlaySession:
             return lambda: self._chore(talk.ask(self, action.get("ref")))
         if typ == "sit":
             return lambda: seats.sit(self, action.get("ref"))
+        if typ == "carry":
+            return lambda: carry.carry(self, action["ref"], skills.go_to)
         if typ == "repair":
             return lambda: self._chore(chores.repair(self))
         if typ == "enchant":

@@ -1715,6 +1715,12 @@ def test_the_goals_on_the_page_are_worked_out_once_for_a_long_walk(tmp_path, mon
     s.turns.append({"actor": "model"})
     s._status()
     assert len(made) == 2
+    s._goals_at, s._running = -1e9, True  # it takes 0.3 s, in which nobody is at the controls of a fight
+    s._status(force=True)
+    assert len(made) == 2
+    s._running = False
+    s._status(force=True)
+    assert len(made) == 3
 
 
 def test_a_route_to_a_floating_body_ends_at_the_path_below_it():

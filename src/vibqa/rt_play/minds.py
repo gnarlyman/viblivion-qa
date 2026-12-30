@@ -54,7 +54,7 @@ OFFLINE = "heuristic-soak"  # the provider without a model: always the first mov
 # is "protect": it needs an enemy close by, and then it is a move at hand. 18 of 26 did nothing (AI-678).
 STEPS = ("travel", "survey", "fast_travel", "ask", "wait_hour", "loot", "gather", "brew", "repair",
          "practice", "spar", "sell", "buy", "heal", "attack", "follow", "sit", "listen", "charm", "go_to",
-         "recover_magicka", "stash", "drink", "drop", "wear", "cast")
+         "recover_magicka", "stash", "drink", "drop", "wear", "cast", "carry")
 
 
 @dataclass(slots=True)
@@ -210,7 +210,8 @@ Actions for `steps`:
 - `ask {"query"}` goes to a person by name and asks about everything. With `ref` instead it is somebody
   listed in `nearby`. Always say whom. `follow {"ref"}`,
   `charm {"ref"}`, `sit {"ref"}`, `attack {"ref", "style": "tactical"}`, `go_to {"ref"}` also take a ref
-  from there.
+  from there. `carry {"ref"}` takes hold of a thing whose row says `carry_it` and holds it into every place
+  around it that waits for it, one after the other.
 - `wait_hour {"until"}` waits until that hour of the day, 0 to 23. `listen` hears a scene out.
   `listen {"unseen": true}` does it crouched, for people who must not notice her: she waits up to an hour of
   the game for them to speak. They are often late: listen again before you give the night up. First a step to
@@ -317,7 +318,7 @@ SHAPES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("query", "on_foot"), ("travel",)),
     (("query", "past_enemies"), ("travel",)),
     (("query", "outside"), ("travel",)),
-    (("ref",), ("ask", "follow", "charm", "sit", "go_to", "loot")),
+    (("ref",), ("ask", "follow", "charm", "sit", "go_to", "loot", "carry")),
     (("ref", "style"), ("attack",)),
     (("item", "count"), ("buy",)),
     (("item",), ("drop", "wear", "cast")),
