@@ -848,6 +848,22 @@ def test_a_wall_away_from_the_paths_counts_when_a_button_opens_it(tmp_path, heig
     assert levers.met(hall, {"outcome": "stuck"}, [1100.0, 800.0, 0.0]) is wall
 
 
+def test_the_wall_between_two_parts_that_nothing_joins_is_the_way(tmp_path):
+    """The Dagger of Depletion was "on another level, and no way there is known": no path leads through the
+    wall before it."""
+    def paths(links):
+        points = b"".join(struct.pack("<3fB3x", *p, len(n)) for p, n in zip(POINTS, links, strict=True))
+        return points, b"".join(struct.pack(f"<{len(n)}H", *n) for n in links)
+
+    chain = [[j for j in (i - 1, i + 1) if 0 <= j < 9] for i in range(9)]
+    apart = [[j for j in row if {i, j} != {4, 5}] for i, row in enumerate(chain)]
+    wall = (900.0, 60.0, 0.0)
+    assert levers._only_way(wall, *paths(apart)) == (POINTS[4], POINTS[5])
+    assert levers._only_way(wall, *paths(chain)) == ()  # there is another way: nobody knows what lies there
+    assert levers._only_way((900.0, 160.0, 0.0), *paths(apart)) == ()  # beside the line, not on it
+    assert levers._only_way((-300.0, 0.0, 0.0), *paths(apart)) == ()  # no paths behind it
+
+
 def _door(ref, cell, x, link):
     return W._Record(ref, cell, "DOOR", "Stone Door", (x, 0.0, 0.0), link, (x, 0.0, 0.0, 0.0))
 

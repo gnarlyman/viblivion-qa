@@ -57,6 +57,7 @@ FIRES = 60.0  # a plate fires when she is within 64 units of it
 PACE = 2.5  # units a frame from one end of a gate to the other: slower, and she may have gone round
 DECK = re.compile(r"bridge\w*anim\.nif$")  # the mesh of a bridge that moves
 SPAN, DECK_DZ = 2600.0, 1000.0  # from the middle of one to its ends at most
+APART, OFF_LINE = 600.0, 100.0  # the same where nothing else joins its two sides; and from its middle
 WALL_XY, WALL_DZ = 330.0, 100.0  # from a secret wall to the points before and behind it, and between these
 
 
@@ -164,6 +165,10 @@ def _astride(pos: tuple[float, float, float], points: bytes, links: bytes) -> tu
 
     The gate out of the third chamber of Xedilian has none, though its two sisters do, and rt_life_04 ran
     into it for four minutes (AI-584). The path runs through it all the same."""
+    return _on_a_link(pos, *_paths(points, links))
+
+
+def _paths(points: bytes, links: bytes) -> tuple[list[Any], list[list[int]]]:
     pts = [struct.unpack_from("<3f", points, at) for at in range(0, len(points) - 15, 16)]
     ways: list[list[int]] = []
     at = 0
@@ -171,7 +176,29 @@ def _astride(pos: tuple[float, float, float], points: bytes, links: bytes) -> tu
         n = min(points[16 * i + 12], (len(links) - at) // 2)
         ways.append([j for j in struct.unpack_from(f"<{n}H", links, at) if j < len(pts)])
         at += 2 * n
-    return _on_a_link(pos, pts, ways)
+    return pts, ways
+
+
+def _only_way(pos: tuple[float, float, float], points: bytes, links: bytes) -> tuple[Any, ...]:
+    """The points before and behind a wall that a switch opens, when nothing else joins these two parts of the
+    paths. () when there are no paths behind it."""
+    from vibqa.play import floorroute
+
+    pts, ways = _paths(points, links)
+    part = floorroute._parts_of([sorted({*row, *(j for j, back in enumerate(ways) if i in back)})
+                                 for i, row in enumerate(ways)])
+    near = [i for i, p in enumerate(pts)
+            if math.dist(p[:2], pos[:2]) <= APART and abs(p[2] - pos[2]) <= FLOOR]
+    best = None
+    for i, j in itertools.combinations(near, 2):
+        a, b = pts[i], pts[j]
+        if part[i] == part[j] or abs(a[2] - b[2]) > WALL_DZ:
+            continue
+        share, off = _nearest((*a[:2], 0.0), (*b[:2], 0.0), (*pos[:2], 0.0))
+        far = math.dist(a[:2], pos[:2]) + math.dist(pos[:2], b[:2])
+        if 0.1 < share < 0.9 and off <= OFF_LINE and (best is None or far < best[0]):
+            best = far, a, b
+    return best[1:] if best else ()
 
 
 def _on_a_link(pos: Any, pts: list[Any], ways: list[list[int]]) -> tuple[Any, ...]:
@@ -607,6 +634,7 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
         if base in kinds and ref not in gates and ref not in closed and not things[base][0] and (
                 rooms[ref] in grids and _shut_at_first(script(ref))) and (
                 (points := _astride(pos, *grids[rooms[ref]])) or ref in works_one):
+            points = points or _only_way(pos, *grids[rooms[ref]])
             walled[ref] = closed[ref] = rooms[ref], points
     gates |= walled.keys()
     switches: dict[int, list[Switch]] = {}
