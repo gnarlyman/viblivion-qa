@@ -35,7 +35,7 @@ class _SymInfoW(ctypes.Structure):
         ("Size", wintypes.ULONG),
         ("ModBase", ctypes.c_uint64),
         ("Flags", wintypes.ULONG),
-        ("Value", wintypes.ULONG),
+        ("Value", ctypes.c_uint64),
         ("Address", ctypes.c_uint64),
         ("Register", wintypes.ULONG),
         ("Scope", wintypes.ULONG),
