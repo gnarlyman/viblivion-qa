@@ -498,7 +498,7 @@
 
 ---
 
-## Open AI Play Issues (226)
+## Open AI Play Issues (227)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1220,6 +1220,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-989](issues/AI-989/README.md)**~~ | AI Play / rt-play, menus | **FIXED** (PR #285, `68bcd6f8`), seen live in `vanilla_new_good_001`, `vanilla_new_knight_001`, and `vanilla_new_evil_001` (all 3 passed `MainMenu` `1044` into `ImperialDungeon01` `0x0001FBB9`) | RtPilot._preempt treats MainMenu (1044) as an unexpected menu before world entry, stalling all new_game runs with 101 Tab presses | PR #285 |
 | ~~**[AI-990](issues/AI-990/README.md)**~~ | AI Play Issue (Character Creation) | FIXED (PR #286, 2b18bc99; unit-tested exact + >=5-char prefix rejection; existing vanilla_new_good Elara left running unless re-rolled) | creation.Asked does not exclude existing career character names, allowing duplicate Elara and near-duplicate Veyrala across concurrent careers | PR #286 (2b18bc99) |
 | **[AI-991](issues/AI-991/README.md)** | AI play / navigation | IN SOAK (#287, unverified live) | Every new character gets stuck in The Sanctum: the map has no way through the wall the assassins opened | #287 |
+| **[AI-992](issues/AI-992/README.md)** | AI play / decisions | **OPEN** | A lock is chosen to be picked, and the lock menu is closed again | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
