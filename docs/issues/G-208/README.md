@@ -81,3 +81,8 @@ save g208_after
 
 - `V#15255` (build 393), `V#15264` (394) and `V#15369` (393) ran with `--guard-heap 1` and ended in `memcpy`, called from `TESSaveLoadGame::LoadGameData` or `SaveGameData` under `InventoryChanges` and `ExtraDataList`: past the end of the save buffer.
 - Repeated with the same settings on build 399, which has `fix/g208-save-buffer-worn-marks`: `V#15446` and `V#15450` (`s_g208_worn_marks`) and `V#15447` (`s_look_around`) end clean.
+
+## Unofficial Shivering Isles Patch (USIP v1.6.2) Binary `.esp` Audit (2026-12-30)
+
+- **Classification:** **Hybrid — Original Oblivion Engine C++ Bug (fixed by fork PR `#92`) + Vanilla Data Trigger (fixed by USIP v1.3.0 / v1.5.0, assumed solved on modded runs).**
+- **Binary `.esp` confirmation (`Unofficial Shivering Isles Patch.esp`):** All 5 Crucible Fight Club scripts add `RemoveItem WeapClub 32767` in `OnPackageStart` / `OnPackageChange` (`0x00019EC9 SEMuurineScript`, `0x0005090E SECutterSCRIPT`, `0x00050912 SEMazaddhaSCRIPT`, `0x0005092E SEUshnarGraShadborgobSCRIPT`, `0x00080D0F SECaldanaMonriusScript`), preventing the sparring-weapon accumulation loop behind `00017826`. Engine PR `#92` remains necessary against the `UInt16` save overflow and duplicate `ExtraWorn` stacking.
