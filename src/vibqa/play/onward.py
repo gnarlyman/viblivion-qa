@@ -655,9 +655,11 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         plan.update(next="ask", whom=whom)
         return {"action": {"type": "ask", "ref": whom}, "why": f"asking {plan['to']['name']}"}
     if plan["next"] == "walk" and last.get("outcome") == "locked_door" and not plan.get("back") and (
+            goal := plan["to"].get("query") or _name_of(session, obs, plan["asked"].get("ref"))) and (
             key := locks.to_fetch(session, last.get("blocked_by"))):
-        on = {"type": "travel", "query": plan["to"]["query"]} if plan["to"] else plan["asked"]
-        plan.update(to={"query": key}, back={**on, **plan["foot"]}, floors=[], passed=[], cells=[cell])
+        # By its name: from where the key lies, its reference is too far off for `go_to`.
+        plan.update(to={"query": key}, back={"type": "travel", "query": goal, **plan["foot"]}, floors=[],
+                    passed=[], cells=[cell])
         return _look(plan)
     if plan["next"] == "walk" and last.get("outcome") == "locked_door" and plan["to"]:
         ref = last.get("blocked_by")
@@ -964,6 +966,11 @@ def _way_out(session: Any, obs: dict[str, Any], land: bool = False) -> str | Non
         out = world.open_land(obs["cell_id"], obs["pos"], vision.no_go(session, obs))
         return out[0] if out else None
     return vision.way_out(session, obs)
+
+
+def _name_of(session: Any, obs: dict[str, Any], ref: str | None) -> str | None:
+    base = next((r["base"] for r in P.nearby_raw(obs) if r["ref"] == ref), None) if ref else None
+    return session.name_of(ref, base) if base else None
 
 
 def _exit(door: str) -> dict[str, Any]:
