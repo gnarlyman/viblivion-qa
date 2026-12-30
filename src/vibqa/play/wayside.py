@@ -30,14 +30,14 @@ RISE = 0.35  # up or down for each unit onward: gentle ground, where no network 
 COUNTRY = 700.0  # units without any network: open country
 
 
-def plants(session: Any, obs: dict[str, Any]) -> list[dict[str, Any]]:
+def plants(session: Any, obs: dict[str, Any], *, reach: float = math.inf) -> list[dict[str, Any]]:
     """Unpicked plants whose ingredient is useful and not in the pack in plenty, while she has room for it."""
     if belongings.full(obs):
         return []
     magic = getattr(session, "magic", None)
     harvests, names = getattr(magic, "harvests", None) or {}, getattr(magic, "ingredients", None) or {}
     rows = [r for r in P.nearby_raw(obs)
-            if r["type"] == "FLOR" and r["base"] in harvests and not r["destroyed"]]
+            if r["type"] == "FLOR" and r["dist"] <= reach and r["base"] in harvests and not r["destroyed"]]
     if not rows:
         return []
     held = belongings._ingredient_counts(obs.get("possessions") or {})
@@ -107,7 +107,7 @@ def spot(session: Any, obs: dict[str, Any], tried: set[str],
     if not pos or yaw is None or (obs.get("body") or {}).get("swimming"):
         return None
     near = []
-    for row in loot.places(session, obs=obs, reach=ASIDE) + plants(session, obs):
+    for row in loot.places(session, obs=obs, reach=ASIDE) + plants(session, obs, reach=ASIDE):
         gap = math.dist(pos[:3], row["pos"][:3])
         if (row["ref"] in tried or gap > ASIDE or abs(row["pos"][2] - pos[2]) > loot.FLOOR
                 or goal and math.dist(goal[:3], row["pos"][:3]) <= ARM):
