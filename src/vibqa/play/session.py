@@ -1756,6 +1756,7 @@ class PlaySession:
                             smalltalk.load_told(esm, plugins), self.small_talk)
                         self.door_asks = told.load(esm, plugins)
                         self.door_seals = told.load_seals(esm, plugins)
+                        self.door_holds = told.load_holds(esm, plugins)
                         self.staffs = staffs.load(esm, plugins)
                         self.partners = partner.load(esm, plugins)
                         self.books = books.load(esm, plugins)
@@ -5808,7 +5809,7 @@ class PlaySession:
                     elif ways := vision.ways_instead(self, action["query"]):
                         # "Torture Chamber" is a room without a name of its own. Veyra stood in the house
                         # that holds it, was shown the way out first and took it.
-                        goals = quest_spots.in_here(self)
+                        goals = vision.laid_out(self, quest_spots.in_here(self))
                         self.survey = [{**row, "i": i} for i, row in enumerate([*goals, *ways])]
                         self.survey_query = "exits"
                         result["hint"] = ("Nothing by that name is known here. " + (

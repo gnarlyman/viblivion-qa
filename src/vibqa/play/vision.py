@@ -1173,8 +1173,21 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         "for_quest" not in hit))
     if not living:
         hits = shelves.rows(session, term, hits, _LIMIT)
+    results = laid_out(session, hits[:_LIMIT], path_query)
+    if other := _not_back(obs, results):
+        results.remove(other)
+        results.insert(0, other)
+    for i, row in enumerate(results):
+        row["i"] = i
+    return results
+
+
+def laid_out(session: Any, hits: list[dict[str, Any]], path_query: bool = False) -> list[dict[str, Any]]:
+    """What was found as options to choose from: numbered, each with the way there or why there is none."""
+    obs, world = session.cur, getattr(session, "world", None)
+    cell, pos = P.fmt_id(P.parse_hex_id(obs.get("cell_id"))), obs.get("pos")
     results = []
-    for i, hit in enumerate(hits[:_LIMIT]):
+    for i, hit in enumerate(hits):
         if hit["type"] != "SCENERY":
             _lay_way(session, obs, hit, remember=i == 0)
         leg = hit.get("getting_there") or hit
@@ -1217,11 +1230,6 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
             row["leg_dist"] = round(math.dist(pos[:2], point[:2]))
             row["leg_bearing"] = round(P.bearing_deg(pos, P.yaw_deg_of(obs) or 0, point))
         results.append(row)
-    if other := _not_back(obs, results):
-        results.remove(other)
-        results.insert(0, other)
-    for i, row in enumerate(results):
-        row["i"] = i
     return results
 
 
@@ -1522,7 +1530,8 @@ def approach(session: Any, hit: dict[str, Any], *, escape: bool = False) -> dict
     kwargs = {"escape_from": skills.escape_pursuers(session.cur)} if escape else {}
     if leg["type"] == "DOOR":
         ref = stand_in(session, session.cur, ref) or ref
-    if ref and (not hit["static"] or leg["type"] == "DOOR" or leg is not hit and leg["type"] == "ACTI"):
+    used = leg["type"] == "ACTI" if leg is not hit else bool(hit.get("examine"))  # she has to face it
+    if ref and (not hit["static"] or leg["type"] == "DOOR" or used):
         if any(r["ref"] == ref for r in P.nearby_raw(session.cur)):
             return skills.go_to(session, ref, open_gates=bool(getattr(session, "navigation", None)), **kwargs)
     door = ref if leg["type"] == "DOOR" else None
@@ -1532,8 +1541,7 @@ def approach(session: Any, hit: dict[str, Any], *, escape: bool = False) -> dict
     result = skills.travel(session, point[:3], door=door, **kwargs)
     if leg is hit and hit["type"] == quest_spots.KIND and result["outcome"] == "arrived":
         quest_spots.again(session, hit.get("name"))
-    if leg is not hit and leg["type"] == "ACTI" and result["outcome"] == "arrived" and any(
-            r["ref"] == ref for r in P.nearby_raw(session.cur)):  # a switch on the way: face it
+    if used and result["outcome"] == "arrived" and any(r["ref"] == ref for r in P.nearby_raw(session.cur)):
         last = skills.go_to(session, ref)
         return {**last, **{k: result[k] + last[k] for k in ("frames", "steps")}}
     if hit["static"] and leg is hit and hit.get("type") == "FURN" and result["outcome"] == "arrived":

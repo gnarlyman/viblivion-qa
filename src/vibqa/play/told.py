@@ -5,14 +5,15 @@ and onward_try_053 opened the same door fifteen times. One of the two keys lay o
 
 from __future__ import annotations
 
+import math
 import re
 import struct
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from vibqa.play import esm_names as E
-from vibqa.play import locks, quest_spots, quest_things
+from vibqa.play import locks, quest_log, quest_spots, quest_things
 from vibqa.play import protocol as P
 from vibqa.play.state.memory import world_memory
 
@@ -112,23 +113,120 @@ def seals(script: str) -> list[tuple[str, ...]]:
     return list(dict.fromkeys(found)) if all(found) else []
 
 
+_STAGES = re.compile(r"getstage(?:done)?\s+\"?(\w+)")
+_LETS_HER = re.compile(r"activate(\s+player(ref)?)?(\s+1)?|player\.moveto\b.*|moveto\s+player\b.*")
+_IT_IS = re.compile(r"(?:isactionref|getactionref\s*==)\s*(\w+)\s*(?:==\s*([01]))?")
+
+
+def on_use(script: str) -> tuple[str, ...]:
+    """The lines that run when this is used."""
+    found, using = [], False
+    for line in quest_spots._lines(script):
+        if line.startswith("begin"):
+            using = bool(re.match(r"begin\s+onactivate\b", line))
+        elif re.match(r"end\b", line):
+            using = False
+        elif using and line:
+            found.append(line)
+    return tuple(found)
+
+
+def _parts(text: str, sign: str) -> list[str]:
+    """The text cut at this sign, but not inside brackets."""
+    out, deep, start = [], 0, 0
+    for i, char in enumerate(text):
+        deep += (char == "(") - (char == ")")
+        if not deep and text.startswith(sign, i):
+            out.append(text[start:i])
+            start = i + len(sign)
+    return [*out, text[start:]]
+
+
+def _so(text: str, stages: dict[str, int], done: dict[str, frozenset[int]]) -> bool | None:
+    """Whether this is so when she uses the door. None when that depends on more than the stages."""
+    text = text.strip()
+    for sign, wins in (("||", True), ("&&", False)):
+        if len(parts := _parts(text, sign)) > 1:
+            said = [_so(part, stages, done) for part in parts]
+            return wins if wins in said else None if None in said else not wins
+    if text.startswith("(") and text.endswith(")") and ("&&" in text or "||" in text):
+        return _so(text[1:-1], stages, done)
+    text = " ".join(re.sub(r"[()]", " ", text).split())
+    if match := _IT_IS.fullmatch(text):
+        return (match[1] in ("player", "playerref")) == (match[2] != "0")
+    if (match := quest_spots._STAGE.fullmatch(text)) and match[1] in stages:
+        return quest_spots.holds(((match[2], int(match[3])),), math.inf, stages[match[1]])
+    if (match := quest_spots._DONE.fullmatch(text)) and match[1] in done:
+        return (int(match[2]) in done[match[1]]) == (match[3] == "1")
+    return None
+
+
+def lets_her(lines: tuple[str, ...], stages: dict[str, int], done: dict[str, frozenset[int]]) -> bool:
+    """Whether using this can open it for her with the quests where they stand. What hangs on anything else
+    is taken to be so."""
+    stack: list[tuple[bool | None, bool | None]] = []  # (a branch before this one was taken, this one is)
+    for line in lines:
+        if match := quest_spots._IF.match(line):
+            met = _so(match[2], stages, done)
+            if match[1] == "if":
+                stack.append((False, met))
+                continue
+            if not stack:
+                continue
+            before = _either(*stack.pop())
+            stack.append((before, False if before else None if met and before is None else met))
+        elif line.startswith("endif"):
+            stack = stack[:-1]
+        elif line.startswith("else") and stack:
+            before = _either(*stack.pop())
+            stack.append((before, None if before is None else not before))
+        elif any(now is False for _, now in stack):
+            continue
+        elif _LETS_HER.fullmatch(line) or line.startswith("messagebox") and line.count('"') > 2:
+            return True  # or it asks her something, and goes by the answer
+        elif line == "return" and all(now for _, now in stack):
+            return False
+    return False
+
+
+def _either(a: bool | None, b: bool | None) -> bool | None:
+    return True if a or b else None if None in (a, b) else False
+
+
+class Hold(NamedTuple):
+    """A door that a quest keeps shut for some of its stages."""
+    use: tuple[str, ...]
+    quests: tuple[tuple[str, int, str], ...]  # (its name in the script, form, title)
+
+
 Sealed = tuple[tuple[tuple[str, str, bool], ...], ...]  # like Wants, and whether she has to wear it
 
 
 def load_seals(master: Path, plugins: E.Plugins = None) -> dict[str, Sealed]:
     """Every door that never opens for her without a thing, by its own ID."""
-    return _load_seals(*E.active(master, plugins))
+    return _load_doors(*E.active(master, plugins))[0]
+
+
+def load_holds(master: Path, plugins: E.Plugins = None) -> dict[str, Hold]:
+    """Every door to another place that opens or not by where a quest stands, by its own ID."""
+    return _load_doors(*E.active(master, plugins))[1]
 
 
 @lru_cache(maxsize=2)
-def _load_seals(paths: E.Files, signature: str) -> dict[str, Sealed]:
+def _load_doors(paths: E.Files, signature: str) -> tuple[dict[str, Sealed], dict[str, Hold]]:
     scripts: dict[int, tuple[list[tuple[str, ...]], set[str]]] = {}
     goods: dict[str, tuple[str, str]] = {}
     doors: dict[int, int] = {}
-    for tag, form, record in E.records(paths, {b"SCPT", b"DOOR"} | quest_things.GOODS):
+    staged: dict[int, tuple[str, ...]] = {}
+    quests: dict[str, tuple[int, str]] = {}
+    for tag, form, record in E.records(paths, {b"SCPT", b"DOOR", b"QUST"} | quest_things.GOODS):
         row = dict(E._subrecords(record))
-        if tag == b"SCPT":
+        if tag == b"QUST":
+            quests[E._zstr(row.get(b"EDID", b"")).lower()] = form, E._zstr(row.get(b"FULL", b"")).strip()
+        elif tag == b"SCPT":
             text = E._zstr(row.get(b"SCTX", b""))
+            if _STAGES.search("\n".join(use := on_use(text))):
+                staged[form] = use
             if ways := seals(text):
                 scripts[form] = ways, {name for how, name, _, _ in _CARRIES.findall(text.lower())
                                        if how == "getequipped"}
@@ -142,7 +240,42 @@ def _load_seals(paths: E.Files, signature: str) -> dict[str, Sealed]:
         ways, worn = scripts.get(script, ([], set()))
         if ways and all(name in goods for way in ways for name in way):
             asks[form] = tuple(tuple((*goods[name], name in worn) for name in way) for way in ways)
-    return {P.fmt_id(ref): asks[form] for form, ref, _, _ in E.standing(paths, asks)}
+    holds = {form: Hold(use, tuple((name, *quests[name]) for name in dict.fromkeys(
+        _STAGES.findall("\n".join(use))) if name in quests))
+        for form, script in doors.items() if (use := staged.get(script))}
+    seals_of, holds_of = {}, {}
+    for form, ref, _, record in E.standing(paths, asks.keys() | holds.keys()):
+        if form in asks:
+            seals_of[P.fmt_id(ref)] = asks[form]
+        if form in holds and any(tag == b"XTEL" for tag, _ in E._subrecords(record)):
+            holds_of[P.fmt_id(ref)] = holds[form]
+    return seals_of, holds_of
+
+
+def held(session: Any) -> dict[str, str]:
+    """The doors that a quest keeps shut as it stands now. The one from the bailey of Vitharn to Ebrocca opens
+    only when the ghosts are at rest. batch1_neutral_165 was sent through it twice, to a furnace far off and
+    to ghosts that wait outside the walls for their next fight."""
+    holds = getattr(session, "door_holds", None) or {}
+    if not holds:
+        return {}
+    at, been = quest_log.stages_now(session), quest_log.progress_now(session)
+    key = tuple(sorted(at.items())), tuple(sorted((form, row[0]) for form, row in been.items()))
+    kept = world_memory(session).held_doors
+    if key in kept:
+        return kept[key]
+    out = {}
+    for ref, hold in holds.items():
+        done = {name: been[form][0] for name, form, _ in hold.quests if form in been}
+        # Not every stage has an entry in the journal.
+        stages = {name: max(at[form], *done.get(name, ())) for name, form, _ in hold.quests if form in at}
+        if (stages or done) and not lets_her(hold.use, stages, done):
+            title = next((title for name, _, title in hold.quests if name in stages or name in done), "")
+            out[ref] = "by a door that does not open " + (
+                f'as the quest "{title}" stands now' if title else "yet")
+    kept.clear()
+    kept[key] = out
+    return out
 
 
 def shut(session: Any) -> dict[str, str]:
@@ -151,9 +284,10 @@ def shut(session: Any) -> dict[str, str]:
     her, and died there."""
     asks = getattr(session, "door_seals", None) or {}
     obs = getattr(session, "cur", None) or {}
+    out = dict(held(session))
     if not asks or not (obs.get("possessions") or {}).get("items"):
-        return {}
-    bag, out = _bag(session), {}
+        return out
+    bag = _bag(session)
     for ref, ways in asks.items():
         lacks = [[row for row in way if row[0] not in bag] for way in ways]
         if all(lacks):
@@ -194,9 +328,12 @@ def put_on_for_it(session: Any) -> list[str]:
 
 def on_the_way(session: Any, hit: dict[str, Any]) -> str | None:
     """What shuts her off from this place: a door on the way to it that will not open for her."""
-    doors = [hit.get("ref") if hit.get("type") == "DOOR" else None, *(hit.get("_by_doors") or ())]
+    way = tuple(hit.get("_by_doors") or ())  # each door, and the one that it leads to
+    doors = [hit.get("ref") if hit.get("type") == "DOOR" else None, *way]
     closed = shut(session) if any(doors) else {}
-    return next((closed[ref] for ref in doors if ref in closed), None)
+    # A quest can hold a door from one side only.
+    beyond = held(session).keys() & set(way[1::2]) - {*way[::2], doors[0]}
+    return next((closed[ref] for ref in doors if ref in closed and ref not in beyond), None)
 
 
 def _bag(session: Any) -> frozenset[str | None]:

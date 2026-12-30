@@ -68,6 +68,7 @@ class WorldMemory:
     behind_guide: dict[tuple, list[int]] = field(default_factory=dict)
     sought_tried: set[str] = field(default_factory=set)
     said: dict[str, Row] = field(default_factory=dict)
+    held_doors: dict[Any, dict[str, str]] = field(default_factory=dict)  # by where the quests stand
     books_read: set[str] = field(default_factory=set)
     character: str | None = None
     kinds: dict[str, list[Row]] | None = None
