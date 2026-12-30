@@ -1148,7 +1148,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-923](issues/AI-923/README.md)** | AI Play / Harness | **OPEN** | A search with more than one hit counts as a failed step: an interrupted trip is dropped | - |
 | ~~**[AI-924](issues/AI-924/README.md)**~~ | AI Play / Harness | Fixed (PR #223) | The search for an item does not know which containers hold it | PR #223 |
 | **[AI-925](issues/AI-925/README.md)** | AI Play / Harness | **OPEN** | Table of walking distances ignored once add-on doors are known: starts take 6 to 8 minutes | - |
-| **[AI-926](issues/AI-926/README.md)** | AI Play / menus | Fixed, PR open | ask opened a body, Escape brought up the pause menu, and Tab was pressed there until the session stalled | - |
+| ~~**[AI-926](issues/AI-926/README.md)**~~ | AI Play / menus | Fixed (PR #224) | ask opened a body, Escape brought up the pause menu, and Tab was pressed there until the session stalled | PR #224 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
