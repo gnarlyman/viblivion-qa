@@ -106,6 +106,25 @@ def test_no_way_names_the_door_that_leads_nearest():
     assert way == NoWay("cut_off", 1000, "0000000B")
 
 
+def test_two_rooms_send_her_the_same_way():
+    """batch1_knight_131 in Castle Skingrad: in the hall the door to the Count is near only for a bird. The
+    yard sent her into the hall for it, and the hall out into the yard, for the other door (AI-949)."""
+    hall, yard, manor = 1, 2, 3
+    u = [(0.0, 0.0, 0.0), (1500.0, 0.0, 0.0), (1500.0, 300.0, 0.0), (0.0, 300.0, 0.0)]
+    cells = {n: W._Cell(name, None, None) for n, name in ((hall, "Hall"), (yard, "Yard"), (manor, "Manor"))}
+    world = W.World(cells, {}, [
+        _record(0x11, hall, u[0], 0x21), _record(0x21, yard, (0.0, 0.0, 0.0), 0x11),
+        _record(0x13, hall, u[3], 0x31), _record(0x31, manor, (0.0, 0.0, 0.0), 0x13),
+        _record(0x23, yard, (0.0, 1000.0, 0.0), 0x32), _record(0x32, manor, (900.0, 0.0, 0.0), 0x23)])
+    grids = {hall: navgrid.NavGrid(u, [[1], [0, 2], [1, 3], [2]]),
+             yard: navgrid.NavGrid([(0.0, 0.0, 0.0), (0.0, 1000.0, 0.0)], [[1], [0]])}
+    world.atlas.walk_on(SimpleNamespace(for_cell=grids.get, for_world=lambda _: None))
+    count = manor, None
+    assert _refs(world.atlas.plan((yard, (0.0, 0.0, 0.0)), count)) == [0x23]
+    assert _refs(world.atlas.plan((hall, u[0]), count)) == [0x11, 0x23]
+    assert _refs(world.atlas.plan((hall, u[2]), count)) == [0x13]
+
+
 def test_a_floor_that_something_has_to_open_first_is_the_last_choice_but_a_way():
     """The door to the cellar of the Priory is below stairs that a ring opens. No path is on that floor."""
     hall = navgrid.NavGrid([(0.0, 0.0, 0.0), (500.0, 0.0, 0.0)], [[1], [0]])

@@ -295,8 +295,9 @@ class Reach:
         return found
 
     def _land(self, space: Space) -> walks.Walks | None:
-        """The place where she is now is measured along its paths, however small it is."""
-        return self.atlas.walks(space) if space == self.start[0] else self.atlas.land(space)
+        """Every room is measured along its paths, from wherever one looks at it. Once only the one she was in
+        was. The courtyard of Castle Skingrad sent batch1_knight_131 into the hall, and the hall back out."""
+        return self.atlas.land(space) if space[0] and space != self.start[0] else self.atlas.walks(space)
 
     def _leg(self, stand: _Stand, to: Any) -> float:
         """The walk from there to a spot on the same ground."""
@@ -450,7 +451,7 @@ class Reach:
             here = s.cost + walk
             if land is not None:
                 here = min(here, s.cost + BY_MAP + float(by_map[land.index[rec.ref]]))
-                spot = rec.ref, rec.link, s.free, s.unsure
+                spot = rec.ref, rec.link, s.free, s.unsure, s.toll
                 if here >= self._before.get(spot, math.inf):
                     continue  # she has stood there before, by a shorter way
                 self._before[spot] = here

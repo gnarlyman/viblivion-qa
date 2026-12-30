@@ -74,7 +74,7 @@ def test_any_floor_will_do_for_a_room_or_for_a_stone_that_hangs_in_the_air():
     nav, world = _tower()
     refs = [[s["ref"] for s in doors(nav, world, HALLS, [0, 0, 0], TOWER, goal)]
             for goal in (None, (0, 0, 5000), (0, 0, 1000))]
-    assert refs == [["000000B1"], ["000000B1"], ["000000B2"]]
+    assert refs == [["000000B1"], ["000000B2"], ["000000B2"]]  # to the stone from the floor nearest to it
     assert doors(nav, world, TOWER, [0, 0, 0], TOWER, None) == []  # she is in it
     s = SimpleNamespace(nav=nav, world=world)
     world.atlas.heading = TOWER, None
