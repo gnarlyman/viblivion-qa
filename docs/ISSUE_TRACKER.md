@@ -499,7 +499,7 @@
 
 ---
 
-## Open AI Play Issues (234)
+## Open AI Play Issues (235)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1229,6 +1229,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-997](issues/AI-997/README.md)** | AI Play / Navigation | IN SOAK (#297, unverified live) | The two halves of New Sheoth send her to and fro through the gate between them | #297 |
 | **[AI-998](issues/AI-998/README.md)** | AI Play / Safety | IN SOAK (#297, unverified live) | Hanging in a rock counts as a long fall: she only waits | #297 |
 | **[AI-999](issues/AI-999/README.md)** | AI Play / Dialogue | IN SOAK (#298, unverified live) | No action takes the bed that an innkeeper offers | #298 |
+| **[AI-1000](issues/AI-1000/README.md)** | AI Play / rt-play | **OPEN** | Characters stand still while the harness works things out | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
