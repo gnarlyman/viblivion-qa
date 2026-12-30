@@ -9,3 +9,10 @@
 **Proposal:** index the fixed contents of placed containers (`CNTO` without random lists). A search for an item then lists its containers with fort and ref, and leaves out those the save says she has emptied. That answers every quest that hides its thing in a chest, not only this one.
 
 **Second finding, same session:** the plan step "travel Nerussa. Once six bottles are secured" was done with no bottle in her bag, as the planner had not filled in `needs`.
+
+## Done (PR #223, 2026-12-29)
+**Correction:** the text above says the index had loose items only. The search did read chests (`shelves.kept_in`), but from the master file only. It took anything in more than 8 chests for a common thing (the wine is in 9), and it was not asked while one loose bottle lay anywhere in reach.
+
+Now `World.holding` has the certain contents of every placed container, from all active game files. A search names the 3 nearest she has not emptied and lists up to 8 places in walking order. From Urzara's position: Fort Magia, Fort Vlastarus, Fort Carmala, in 0.14 s. Leveled lists, merchants' stock and what is only there later are left out.
+
+**Still open, moved to the planner's list:** a step "once six bottles are secured" ran without `needs`.
