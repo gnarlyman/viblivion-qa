@@ -13,10 +13,10 @@ from __future__ import annotations
 import json
 import re
 import struct
-import uuid
 from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple
 
 from vibqa.play import alignment, commerce, quest_spots
@@ -251,12 +251,15 @@ def _index(files: tuple[Path, ...], signature: str, cache_dir: Path | None) -> Q
     data = _load(source)
     if path:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
-        try:
+        # Publish a complete file outside the session, even if two careers start together.
+        with TemporaryDirectory(dir=path.parent) as staging:
+            tmp = Path(staging) / path.name
             tmp.write_text(json.dumps(data, default=sorted, separators=(",", ":")), encoding="utf-8")
-            tmp.replace(path)
-        finally:
-            tmp.unlink(missing_ok=True)
+            try:
+                tmp.replace(path)
+            except PermissionError:
+                if not path.is_file():
+                    raise
     return data
 
 
