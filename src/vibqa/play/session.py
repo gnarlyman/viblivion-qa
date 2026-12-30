@@ -4181,12 +4181,32 @@ class PlaySession:
         def key(ref: Any) -> str:
             return str(ref or "").upper().replace("0X", "")
 
-        ref = key(((self.cur or {}).get("target") or {}).get("ref"))
+        cur = self.cur or {}
+        ref = key((cur.get("target") or {}).get("ref"))
         if not ref:
             return None
+
+        def quest_map(obs: dict[str, Any]) -> dict[str, tuple[Any, ...]] | None:
+            aq = obs.get("active_quests")
+            if aq is None:
+                return None
+            return {
+                qid: (q.get("stage"), q.get("completed"), tuple(q.get("done_stages") or ()))
+                for q in aq if isinstance(q, dict) and (qid := key(q.get("id")))
+            }
+
+        def hud_quest_moved(obs: dict[str, Any]) -> bool:
+            return (
+                any(isinstance(ln, str) and V3.quest_notice(ln) for ln in obs.get("hud_since") or ())
+                or bool(V3.quest_popup(obs))
+            )
+
+        cur_quests = quest_map(cur)
         tries = 0
         for row in getattr(self, "turns", None) or []:
             before, after = row.get("before") or {}, row.get("after") or {}
+            if tries and cur_quests is None and (hud_quest_moved(before) or hud_quest_moved(after)):
+                tries = 0
             if (row.get("action") or {}).get("type") != "activate":
                 continue
             if key((before.get("target") or {}).get("ref")) != ref:
@@ -4196,10 +4216,20 @@ class PlaySession:
                 and key((after.get("target") or {}).get("ref")) == ref
                 and after.get("cell_id") == before.get("cell_id")
             ):
+                if cur_quests is not None:
+                    obs_q = after if after.get("active_quests") is not None else before
+                    row_quests = quest_map(obs_q)
+                    if row_quests is not None:
+                        if any(cur_quests[q] != row_quests[q] for q in cur_quests.keys() & row_quests.keys()):
+                            continue  # a quest moved on since this try: allow trying again
+                        if obs_q.get("active_quests_complete") and (cur_quests.keys() - row_quests.keys()):
+                            continue  # a new quest started since this try
                 tries += 1
             else:
                 tries = 0  # it worked at least once since: count only the failures after that
-        target = (self.cur or {}).get("target") or {}
+        if tries and cur_quests is None and hud_quest_moved(cur):
+            tries = 0
+        target = cur.get("target") or {}
         name = (
             self.name_of(target.get("ref"), target.get("base"))
             or self.name_of(key(target.get("ref")) or None, key(target.get("base")) or None)

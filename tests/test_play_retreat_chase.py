@@ -491,6 +491,77 @@ def test_an_activation_that_never_does_anything_is_refused_after_three_tries():
     s.turns = [taken] * 4  # picked up each time: the target went away
     assert session.PlaySession._inert_activation(s, act) is None
 
+
+def test_inert_activation_resets_when_a_quest_moves_on():
+    """AI-1004: batch1_neutral_182 activated 0x01001C85 3x at ND02 stage 30; once stage 50 hit, refused."""
+    stand = {"ref": "0x01001C85", "base": "0x01000E6E", "form_type": 18}
+    stage30 = [{"id": "01002D3F", "stage": 30, "completed": 0, "done_stages": [10, 30]}]
+    stage50 = [{"id": "01002D3F", "stage": 50, "completed": 0, "done_stages": [10, 30, 50]}]
+    try_30 = {
+        "action": {"type": "activate"},
+        "before": {"target": stand, "cell_id": "0x01001C58",
+                   "active_quests": stage30, "active_quests_complete": True},
+        "after": {"mode": 1, "top_menu": 0, "target": stand, "cell_id": "0x01001C58",
+                  "active_quests": stage30, "active_quests_complete": True},
+    }
+    try_50 = {
+        **try_30,
+        "before": {**try_30["before"], "active_quests": stage50},
+        "after": {**try_30["after"], "active_quests": stage50},
+    }
+    act = {"type": "activate"}
+    s = SimpleNamespace(
+        new_game=True,
+        cur={"mode": 1, "cell_id": "0x01001C58", "target": stand,
+             "active_quests": stage30, "active_quests_complete": True},
+        turns=[try_30] * 3,
+        name_of=lambda ref, base: "Cuirass of the Crusader",
+    )
+    # Still at stage 30 -> refused after 3 inert tries
+    assert session.PlaySession._inert_activation(s, act)["outcome"] == "refused"
+    # Stage advances 30 -> 50 -> pre-stage-50 tries no longer lock out activation
+    s.cur["active_quests"] = stage50
+    assert session.PlaySession._inert_activation(s, act) is None
+    # Three new inert tries at stage 50 -> refused again
+    s.turns.extend([try_50] * 3)
+    assert session.PlaySession._inert_activation(s, act)["outcome"] == "refused"
+    # Newly started quest when earlier tries had active_quests_complete=True -> resets too
+    s.cur["active_quests"] = [
+        *stage50,
+        {"id": "00099999", "stage": 10, "completed": 0, "done_stages": [10]},
+    ]
+    assert session.PlaySession._inert_activation(s, act) is None
+
+    # HUD-only fallback when active_quests is absent
+    inert_hud = {
+        "action": {"type": "activate"},
+        "before": {"target": stand, "cell_id": "0x01001C58"},
+        "after": {"mode": 1, "top_menu": 0, "target": stand, "cell_id": "0x01001C58"},
+    }
+    hud_move = {
+        "action": {"type": "listen"},
+        "before": {"target": stand, "cell_id": "0x01001C58"},
+        "after": {"mode": 1, "top_menu": 0, "cell_id": "0x01001C58",
+                  "hud_since": ["Quest Updated: Priory of the Nine"]},
+    }
+    popup_move = {
+        "action": {"type": "listen"},
+        "before": {"target": stand, "cell_id": "0x01001C58"},
+        "after": {"mode": 2, "top_menu": 1011, "cell_id": "0x01001C58",
+                  "menu_tiles": [{"n": "qadd_quest_name", "s": "Priory of the Nine", "v": 1}]},
+    }
+    s_hud = SimpleNamespace(
+        new_game=True,
+        cur={"mode": 1, "cell_id": "0x01001C58", "target": stand},
+        turns=[inert_hud] * 3,
+        name_of=lambda ref, base: "Cuirass of the Crusader",
+    )
+    assert session.PlaySession._inert_activation(s_hud, act)["outcome"] == "refused"
+    s_hud.turns = [*([inert_hud] * 3), hud_move]
+    assert session.PlaySession._inert_activation(s_hud, act) is None
+    s_hud.turns = [*([inert_hud] * 3), popup_move]
+    assert session.PlaySession._inert_activation(s_hud, act) is None
+
 def test_running_from_a_nearly_dead_close_foe_is_refused():
     """Haiku v17ba ran from an Imp at 11% with 7 HP and died to its spells."""
     imp = {"ref": "0xFF0012DF", "ft": 36, "dead": 0, "hostile": 1, "hp": 3, "hp_base": 28,
