@@ -65,6 +65,7 @@ ACTION_TYPES_CLEAN = (
     "set_quantity",
     "drop",
     "wear",
+    "cast",
     "follow",
     "yield",
     "retreat",
@@ -127,6 +128,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "set_quantity": {"type": True, "count": True},
     "drop": {"type": True, "option": False, "item": False},
     "wear": {"type": True, "item": True},
+    "cast": {"type": True, "item": True},
     "surface": {"type": True},
     "evade": {"type": True, "option": True},
     "rejoin_path": {"type": True},
@@ -556,9 +558,9 @@ def validate_reply_v3(
         if type(hours) is not int or not 1 <= hours <= 24:
             raise P.ActionError("hours must be an integer from 1 to 24")
         out["hours"] = hours
-    elif typ == "wear":
+    elif typ in ("wear", "cast"):
         if menu_kind is not None:
-            raise P.ActionError("wear works in the world, with no menu open")
+            raise P.ActionError(f"{typ} works in the world, with no menu open")
         out["item"] = _thing(action["item"], typ)
     elif typ == "drop" and action.get("option") is None:
         if menu_kind not in (None, "inventory"):

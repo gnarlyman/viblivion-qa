@@ -5790,6 +5790,8 @@ class PlaySession:
             return lambda: trip.errand(self, lambda: vision.approach(self, hit), **past)
         if typ == "wear":
             return lambda: self._chore(shed.put_on(self, action["item"]))
+        if typ == "cast":
+            return lambda: quest_uses.cast(self, action["item"])
         if typ == "drop" and action.get("item"):
             return lambda: shed.lay_down(self, action["item"])
         if typ == "drop" and action.get("option") is None:

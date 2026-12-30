@@ -140,7 +140,7 @@ ON_THE_SPOT = frozenset({  # a step for the place the step before it went to
     "loot", "gather", "ask", "sell", "buy", "sit", "listen", "charm", "follow", "attack", "go_to", "drop"})
 PERSONAL = frozenset({"ask", "follow", "charm"})  # a step with somebody
 OF_THE_PLACE = frozenset({"loot", "gather", "listen", "go_to", "attack", "activate"})  # for where she is now
-ANYWHERE = frozenset({"brew", "repair", "survey", "heal", "drink", "wait_hour", "wear"})
+ANYWHERE = frozenset({"brew", "repair", "survey", "heal", "drink", "wait_hour", "wear", "cast"})
 # What may be worth more than the next step of the plan. Barrels, guards and her own pack are not
 AT_HAND = ("loot_", "ask_", "fight_", "take_", "use_", "heal", "lighten")
 WHILE_WAITING = (*AT_HAND, "open_", "prepare_", "activate_target")  # and what fills the time without a plan
@@ -1231,6 +1231,8 @@ class RtPilot(SituationController):
             what = str(x.action.get("item") or "")
             if not what or belongings.lacks(self.session, what):
                 return f"she does not carry it: {what}" if what else "it does not say what"
+        if kind == "cast" and quest_uses.to_cast(self.session, str(x.action.get("item") or "")) is None:
+            return "no open quest gave her a spell of that name to cast"
         if kind == "wear":
             what = str(x.action.get("item") or "")
             if not (got := shed.to_wear(self.session, what)):
