@@ -30,6 +30,7 @@ class CombatMemory:
     fight_pace: list[float] = field(default_factory=list)
     lifeless: set[str] = field(default_factory=set)
     attackers: dict[str, str] = field(default_factory=dict)
+    healing_ended: list[str] = field(default_factory=list)  # kinds whose healing a poison has taken away
     draws: dict[str, int] = field(default_factory=dict)
     hide_cycles: dict[str, int] = field(default_factory=dict)
     pulled: set[str] = field(default_factory=set)

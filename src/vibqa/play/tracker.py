@@ -303,12 +303,22 @@ def _told(session: Any, quest: dict[str, Any]) -> str:
     The list cut an entry at 160 characters, or gave only the risk, and sent her to the journal for the next
     step. In six sessions she opened it 44 times. "Blood of the Daedra" was read nine times and said the same
     86 characters every time (AI-478)."""
-    from vibqa.play import errands, hearsay, quest_spots, quest_targets, quest_things, quest_uses, sought
+    from vibqa.play import (
+        errands,
+        hearsay,
+        quest_news,
+        quest_spots,
+        quest_targets,
+        quest_things,
+        quest_uses,
+        sought,
+    )
 
     title, text = quest["title"], quest.get("text") or quest["entry"]
     pack = errands.in_the_pack(session, text)
     lacks = pack["not_in_your_pack"] if pack else ()
-    parts = [text, _halls(session) if title == GUILD else "", sought.terms(session, title),
+    parts = [text, quest_news.how(session, title, text), _halls(session) if title == GUILD else "",
+             sought.terms(session, title),
              f"You carry {', '.join(pack['you_carry'])}." if pack and pack["you_carry"] else "",
              f"Not in your pack: {', '.join(lacks)}. A survey for it by name says where to get it." if lacks
              else "", f"Risk: {quest['risk']}" if quest.get("risk") else ""]

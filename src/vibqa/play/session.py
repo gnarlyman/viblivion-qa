@@ -3417,7 +3417,7 @@ class PlaySession:
             if not (entry.get("it_lost_pct", 1) or entry.get("blows") or entry.get("regenerates")):
                 continue  # from before AI-825: perhaps she never struck it
             keep = ("name", "you_lost", "it_lost_pct", "blows", "cells", "level", "regenerates", "weapon",
-                    "armor")
+                    "armor", "helped")
             row = {k: entry[k] for k in keep if k in entry}
             if row.get("regenerates"):
                 kind_info = bestiary.kind(base, level if isinstance(level, int) else None)
@@ -3655,7 +3655,8 @@ class PlaySession:
         full = ((getattr(self, "cur", None) or {}).get("possessions") or {}).get("max_hp")
         scratch = PlaySession.BEATING * full if isinstance(full, (int, float)) else 0.0
         return {base: seen for base, seen in (getattr(self, "too_strong", None) or {}).items()
-                if ("armor" not in seen or on < seen["armor"] + PlaySession.ARMOR_BACK)
+                if not (seen.get("regenerates") and prospects.cured(self, base))
+                and ("armor" not in seen or on < seen["armor"] + PlaySession.ARMOR_BACK)
                 and (seen.get("regenerates") or seen.get("you_lost", scratch) >= scratch)}
 
     @staticmethod

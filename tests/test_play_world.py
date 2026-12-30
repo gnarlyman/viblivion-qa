@@ -1577,3 +1577,12 @@ def test_dry_interior_cell_xclw_sentinel_is_ignored(tmp_path):
     land = world.load(path, tmp_path)
     assert land.water("0x00000010") is None
     assert land.water("0x00000020") == 120.0
+
+
+def test_the_text_of_a_quest_names_people_by_the_first_name_only():
+    book = world.World.__new__(world.World)
+    book.__dict__["_folk"] = (
+        {"jayred ice veins": "Jayred Ice-Veins", "martin": "Martin", "sir casimir": "Sir Casimir"},
+        {"jayred": "Jayred Ice-Veins", "martin": "Martin", "sir": None})
+    assert book.named_in("Jayred is willing. I found Sir Casimir's grave, and Martin's Sir.") == [
+        "Jayred Ice-Veins", "Sir Casimir", "Martin"]

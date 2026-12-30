@@ -1567,6 +1567,35 @@ class World:
         return [r.ref for rows in (self._by_name, self._absent) for r in rows.get(key, ())
                 if r.kind in ("NPC_", _ABSENT)]
 
+    @cached_property
+    def _folk(self) -> tuple[dict[str, str], dict[str, str | None]]:
+        """The names of all people, and by their first word the one whose name begins so."""
+        names = {name: self._name(r) for rows in (self._by_name, self._absent) for name, found in rows.items()
+                 for r in found if name and (r.kind == "NPC_" or r.kind == _ABSENT)}
+        first: dict[str, str | None] = {}
+        for name in names:
+            word = name.partition(" ")[0]
+            first[word] = None if word in first else names[name]
+        return names, first
+
+    def named_in(self, text: str) -> list[str]:
+        """The people that a text speaks of, by the whole name or by a first name that only one has. The
+        journal writes "Jayred" of Jayred Ice-Veins."""
+        names, first = self._folk
+        out: dict[str, None] = {}
+        for run in re.findall(r"[A-Z][\w'\u2019-]*(?:\s+[A-Z][\w'\u2019-]*)*", text):
+            words = re.sub(r"['\u2019]s?\b(?=\s|$)", "", run).split()
+            i = 0
+            while i < len(words):
+                n = next((n for n in range(len(words) - i, 0, -1)
+                          if _words(" ".join(words[i:i + n])) in names), 0)
+                if n:
+                    out[names[_words(" ".join(words[i:i + n]))]] = None
+                elif whole := first.get(_words(words[i])):
+                    out[whole] = None
+                i += n or 1
+        return list(out)
+
     def spots(self, places: Sequence[tuple[str, str, str, int, Point]], cell_id: str,
               position: list[float]) -> list[dict[str, Any]]:
         """Points given as (kind, name, ref, cell, position), in rows like those of `search`."""
