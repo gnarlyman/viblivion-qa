@@ -218,6 +218,21 @@ def test_a_door_she_cannot_open_is_a_wall(monkeypatch):
     assert levers.known_shut(hall, POINTS[8]) is None
 
 
+def test_the_bars_of_a_cell_are_where_the_door_is_drawn_and_not_at_its_hinge(monkeypatch):
+    """batch1_neutral: 14 walks to a prisoner of the House of Dementia, who sits behind them."""
+    hall, _ = _locked_hall(monkeypatch)
+    x, y, z = DOOR["pos"]
+    bars = {**DOOR, "pos": [x, y + 60.0, z]}
+    hall.cur["hud"] = ["Gate", "Needs a key"]
+    levers.lock(hall, bars)
+    assert not levers.locked_off(hall, POINTS[8])  # 60 from the path: any door at its side
+    levers.lock(hall, {**bars, "mid": [x, y + 2.0, z + 50.0]})
+    assert levers.locked_off(hall, POINTS[8]) and not levers.locked_off(hall, POINTS[2])
+    assert not levers.locked_off(hall, None)
+    monkeypatch.setattr(skills, "lock_key", lambda s, obs, ref: {"carried": True})
+    assert not levers.locked_off(hall, POINTS[8])
+
+
 @pytest.mark.parametrize("prompt, more", [
     ("Very Hard", {"key": {"carried": True}}), ("Easy", {}), ("Very Hard", {"skill": 100}), ("Open", {})])
 def test_a_door_she_can_open_is_none(monkeypatch, prompt, more):

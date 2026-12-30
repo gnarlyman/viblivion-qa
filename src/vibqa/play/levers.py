@@ -962,7 +962,7 @@ def observe_live(session: Any, obs: dict[str, Any] | None) -> None:
                     prev = known.get(ref_str)
                     if prev is None or "lock" not in prev:
                         known[ref_str] = {
-                            "open": True, "lock": word, "pos": list(row["pos"]),
+                            "open": True, "lock": word, "pos": _frame(row),
                             "cell": P.parse_hex_id(obs.get("cell_id")),
                             "name": str(names_map.get(ref_int) or "door"),
                         }
@@ -979,6 +979,22 @@ def observe_live(session: Any, obs: dict[str, Any] | None) -> None:
             _at_hand(levers, P.fmt_id(ref), row)
     if changed:
         tell(session)
+
+
+def _frame(door: dict[str, Any]) -> list[float]:
+    """The middle of a shut door. Its reference sits on the hinge, and the path into a cell of the
+    House of Dementia passes 40.4 units from that, so its bars were no wall (batch1_neutral_160)."""
+    return [*(door.get("mid") or door["pos"])[:2], door["pos"][2]]
+
+
+def locked_off(session: Any, pos: Any) -> bool:
+    """Whether a door that she cannot open is between her and this spot. Veyra went to talk to the same
+    prisoner 14 times, and stood before the bars each time."""
+    if not pos or not any(gate.cell == P.parse_hex_id(session.cur.get("cell_id"))
+                          for gate in _locked(session).values()):
+        return False
+    gate = known_shut(session, pos)
+    return gate is not None and gate.locked
 
 
 def lock(session: Any, door: dict[str, Any]) -> None:
@@ -1000,7 +1016,7 @@ def lock(session: Any, door: dict[str, Any]) -> None:
         return
     row = _known(session).get(ref)
     if row is None or "lock" not in row:
-        _known(session)[ref] = row = {"open": True, "lock": level, "pos": list(door["pos"]),
+        _known(session)[ref] = row = {"open": True, "lock": level, "pos": _frame(door),
                                       "cell": P.parse_hex_id(obs.get("cell_id")),
                                       "name": str(door.get("name") or "door")}
         if not _locked(session).get(ref):  # no way leads through it

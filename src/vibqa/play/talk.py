@@ -18,6 +18,7 @@ from vibqa.play import (
     companions,
     dialogue_gates,
     hearsay,
+    levers,
     liking,
     loot,
     opportunities,
@@ -673,8 +674,10 @@ def people(session: Any) -> list[dict[str, Any]]:
     memory = _memory(session)
     if memory is None or (session.cur or {}).get("mode") != 1:
         return []
-    return curiosity.unasked(session, {r for r, c in memory.contacts.items()
-                                          if c.get("asked") == RULES})
+    at = {r["ref"]: r["pos"] for r in P.nearby_raw(session.cur)}
+    return [who for who in curiosity.unasked(session, {
+        r for r, c in memory.contacts.items() if c.get("asked") == RULES})
+        if not levers.locked_off(session, at.get(who["ref"]))]
 
 
 def open_quests(session: Any) -> list[dict[str, Any]]:
