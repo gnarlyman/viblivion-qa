@@ -60,6 +60,7 @@ from vibqa.play import (
     preparation,
     quest_guide,
     quest_log,
+    quest_news,
     quest_spots,
     quest_targets,
     quest_things,
@@ -2010,7 +2011,8 @@ class RtPilot(SituationController):
     def _on_quest(self) -> bool:
         """Whether the quest she is on still binds her."""
         if self.focus is None or not self.focus.holds(quest_log.current(self.session)) or self._foes() or (
-                quest_spots.silent(self.session, self.focus.quest)):
+                quest_spots.silent(self.session, self.focus.quest)) or quest_news.stuck(
+                    self.session, self.focus.quest):
             return False
         return not any(x.state == "failed" for x in (self.plan.steps if self.plan else ()))
 

@@ -2335,7 +2335,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 if d_then is not None and v is not None:
                     if now_hp is not None and now_hp < swing_hp - 0.5:
                         v.reach.landed(d_then)
-                        poison_due = poisons.spent(session)
+                        poison_due = poisons.spent(session, v.base)
                         landed_dmg.setdefault(id(v.reach), []).append(
                             max(1.0, swing_hp - now_hp - poison_due))
                     elif prev["aim"] < AIM_OK:

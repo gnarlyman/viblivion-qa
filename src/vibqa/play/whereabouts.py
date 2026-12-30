@@ -152,11 +152,24 @@ def _meet(session: Any, obs: dict[str, Any]) -> None:
     memory = world_memory(session)
     met, missed = memory.met, memory.missed
     here, hours = P.parse_hex_id(obs.get("cell_id")), _hours(session)
+    known, bodies = getattr(session.world, "person", None), _bodies(session)
     for e in obs.get("nearby") or ():
+        if e.get("dead") and known and P.FORM_TYPES.get(e.get("ft")) == "NPC_":
+            ref = P.parse_hex_id(e.get("ref"))
+            if ref not in bodies and known(ref):
+                bodies.append(ref)
+            continue
         if P.FORM_TYPES.get(e.get("ft")) == "NPC_" and not e.get("dead") and e.get("pos") and here:
             ref = P.parse_hex_id(e.get("ref"))
             met[ref] = (hours, Place(here, tuple(e["pos"]), 0, False, news="where you last saw them"))
             missed.pop(ref, None)
+
+
+def _bodies(session: Any) -> list[int]:
+    """The people that she has seen dead. Kept with the save, which does not tell it of everybody: it had
+    Jayred where he fell, and not a word that he was dead."""
+    state = getattr(session, "_stash", None)
+    return state.setdefault("seen_dead", []) if isinstance(state, dict) else world_memory(session).seen_dead
 
 
 def missed(session: Any, hits: list[dict[str, Any]]) -> bool:
@@ -219,10 +232,12 @@ def _hours(session: Any) -> float:
 def of(session: Any) -> Callable[[int], Place | None] | None:
     memory = world_memory(session)
     last, seen, met, book = memory.last_save, memory.left, memory.met, memory.missed
-    ask = read(last[0]) if last else None
+    ask, bodies = read(last[0]) if last else None, _bodies(session)
 
     def tell(ref: int) -> Place | None:
         place = seen.get(P.fmt_id(ref)) or (ask(ref) if ask else None)
+        if place and ref in bodies:
+            return place._replace(dead=True)
         if place and (place.dead or place.gone):
             return place
         since = last[1] if last else 0.0
@@ -247,11 +262,12 @@ def lost(session: Any, ref: int) -> bool:
 
 
 def all_dead(session: Any, name: str) -> bool:
-    """Everybody of this name is dead by the last save."""
+    """Everybody of this name is dead, by the last save or by what she has seen."""
     people = getattr(getattr(session, "world", None), "people_called", lambda _: ())(name)
     last = world_memory(session).last_save
-    ask = read(last[0]) if last and people else None
-    return bool(ask) and all((place := ask(ref)) and place.dead for ref in people)
+    ask, bodies = read(last[0]) if last and people else None, _bodies(session)
+    return bool(people) and all(
+        ref in bodies or ask and (place := ask(ref)) and place.dead for ref in people)
 
 
 def label(session: Any, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:

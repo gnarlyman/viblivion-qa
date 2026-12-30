@@ -81,7 +81,7 @@ def takes(session: Any, base: Any, hp: float, used: dict[str, int] | None = None
     The bottles in her pack count, one with each blow that lands. batch1_knight_035 carried six of Turpentine,
     made for Painted Trolls, and read of the first one "you cannot kill it": so it ran past, and into all six
     of them (AI-805). `used` counts the bottles that others get first."""
-    net = pace(session)[0] - bestiary.kind(base, bestiary.level_of(session)).takes_back
+    net = pace(session)[0] - poisons.heals(session, base)
     clock, used = 0.0, {} if used is None else used
     if vials := poisons.supply(session, getattr(session, "cur", None) or {}, base, hp):
         name, harm, count = vials
@@ -126,7 +126,7 @@ def _stood(session: Any, obs: dict[str, Any], base: Any, hp: float, ref: Any = N
     With bottles enough to kill it the last time does not count, nor with somebody beside her when she was
     alone then."""
     then = (getattr(session, "too_strong", None) or {}).get(base) or {}
-    if not then.get("regenerates") or "weapon" not in then:
+    if not then.get("regenerates") or "weapon" not in then or cured(session, base):
         return False
     if not then.get("helped") and helped(session, obs, ref):
         return False
@@ -135,6 +135,20 @@ def _stood(session: Any, obs: dict[str, Any], base: Any, hp: float, ref: Any = N
     best = next(iter(immunity.arms(session)), None) if immunity.proof(session, base) else None
     # Without a name it is a fight from before AI-803 that killed her: what it was is not known.
     return then["weapon"] in (None, best[1] if best else immunity.in_hand(obs))
+
+
+def cured(session: Any, base: Any) -> bool:
+    """Whether she can take its healing away or has done so: a fight that was lost to it says nothing now."""
+    return bestiary.kind(base).regrows > 0 and poisons.heals(session, base) <= 0
+
+
+def unbeaten(session: Any) -> dict[str, str]:
+    """Base to name of the kinds that would heal as fast as she hurts them with what she has now, by the
+    fights that she lost to them."""
+    obs = getattr(session, "cur", None) or {}
+    lost = getattr(session, "too_strong", None) or {}
+    return {base: str(seen.get("name") or "") for base, seen in lost.items()
+            if _stood(session, obs, base, math.inf)}
 
 
 def _foes(obs: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -209,7 +223,7 @@ def annotate(session: Any, visible: dict[str, Any]) -> None:
     each = _each(session, obs, foes)
     for row in visible.get("nearby") or ():
         if row.get("ref") in each and each[row["ref"]] is None:
-            grows = bestiary.kind(foes[row["ref"]]["base"], bestiary.level_of(session)).takes_back
+            grows = poisons.heals(session, foes[row["ref"]]["base"])
             if row["ref"] in stood or grows:
                 row["killable"] = False
             row["outlook"] = (
