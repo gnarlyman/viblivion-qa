@@ -16,3 +16,7 @@
 **Wanted:** a general answer for floors that a script brings, taken from the game data (what the trigger enables), not a rule for this one place. The main game has more places at whose border the way ends in the data.
 
 **Check:** a way from the entry of the Shrine to the Helm, and a lab run that walks it.
+
+## Also: the two inner floors of Fort Bulwark (2026-12-29)
+
+The gate of the fort (`010026A0`) is opened by a script of `Knights.esp` and is known as a door since the tables of all active files were built. Two floors behind it (`01001CF2`, `01001432`) still have no way: their doors `01000FE0` and `01000FDE` stand on pieces of the paths (189, 215) that nothing leads to. Same question as in the Shrine.
