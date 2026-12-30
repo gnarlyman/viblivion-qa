@@ -15,3 +15,12 @@ Until then the quest should be left alone without tries at the chest (see the is
 
 ## Until there is such an action
 The guide of "The Coming Storm" says that the chest cannot be opened with what a character can do now. Without that `batch1_neutral_171` to `_173` came back to the torch again and again.
+
+## Done (not verified live)
+Action `carry <ref>` (`play/nav/carry.py`): the triggers that wait for a thing are read from the scripts, the route is planned before the grab. In labs with the new shim 3 of 3 runs lit all three braziers on the first try (`lab_carry23`-`25`), with the old shim 0 of 3 (`26`-`28`).
+
+Found on the way, and fixed in the same PR, because each made the hand let go:
+- a full garbage collection of 0.5-0.7 s and the goals panel (0.3 s) stopped all steps every few seconds, in every career;
+- the shim took a HUD label fading out under the crosshair for a screen fade and dropped the held keys (walking too, 1-2% of the play time).
+
+To see live: Veyra lights the braziers and takes the amulet from the crux in Milchar.
