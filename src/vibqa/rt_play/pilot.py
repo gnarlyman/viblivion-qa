@@ -239,6 +239,7 @@ class Step:
     state: str = "open"  # open | done | failed
     tries: int = 0
     cut: int = 0
+    looked: int = 0  # tries that only found the place, with no step towards it yet
     place: tuple[Any, bool, list[float]] | None = None  # where it led: cell, indoors, position
     back: int = 0  # how often she had left there with something still to do
     needs: str = ""  # what she must carry for it
@@ -1663,6 +1664,7 @@ class RtPilot(SituationController):
             self.lately = deque((x for x in self.lately if x[0] != work), maxlen=LATELY)
         if step is None or step.state != "open":
             return
+        cut = step.cut
         if kind in ("travel", "go_to") and step.action["type"] != kind and (
                 success and end in ("arrived", "at_door", "done") and not self._spoke):
             # She has come to the person or the chest, or through the last door before them, and not done yet
@@ -1676,7 +1678,8 @@ class RtPilot(SituationController):
                 end == "clicked" or step.action["type"] == "buy"):
             step.cut += 1  # the counter is open. Now for the thing itself
         elif kind in GOES and end == "searched":
-            step.tries += 1  # found on the map, and the walk there did not begin: she has not been there yet
+            # Found on the map, and the walk there did not begin: she has not been there yet.
+            step.tries, step.looked = step.tries + 1, step.looked + 1
         elif kind == "travel" and end == "travelled" and not self._at_the_mark(step):
             step.cut += 1  # the map took her near it, and something stopped her there
         elif step.action["type"] in GOES and success and (
@@ -1698,6 +1701,10 @@ class RtPilot(SituationController):
         else:
             step.tries += 1
             self._wish = f"{FAILED}{said(step.action)} ({end})"
+        if kind in ("travel", "go_to") and step.cut > cut:
+            # On her way, so the search before it did not fail. A bear stopped batch1_neutral_125 before a
+            # wayshrine that she had picked from two, and the next plan dropped the trip.
+            step.tries, step.looked = step.tries - step.looked, 0
         if step.tries >= TRIES or step.cut >= CUT_SHORT:
             step.state = "failed"
             self._wish = f"{FAILED}{said(step.action)} ({end})"
