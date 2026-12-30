@@ -1,7 +1,9 @@
 """Mesh files with something that moves in them, and the doors among the solid things (AI-688)."""
 
 import struct
+from pathlib import Path
 
+import numpy as np
 import pytest
 
 from tests.test_play_navgrid_interior import _grup, _rec, _sub
@@ -116,3 +118,16 @@ def test_what_turns_too_slowly_to_tell_is_still_the_floor(rows, kind, goes):
     assert nifmoves.moving(mesh) == set()
     mesh[2] = (b"NiPathInterpolator", {})
     assert nifmoves.moving(mesh) == {0}
+
+
+def test_a_mesh_that_bends_has_no_height_that_the_file_could_tell(monkeypatch):
+    shape = {"scale": 1.0, "move": np.zeros(3), "turn": np.eye(3), "data": 1}
+    gate = [(b"NiTriShape", shape), (b"NiTriShapeData", {"bound": (0.0, 0.0, -131.0, 484.0)}),
+            (b"NiTransformData", {"z_span": 131.0})]
+    monkeypatch.setattr(nif, "_raw_bytes", lambda folder, model: b"mesh")
+    monkeypatch.setattr(nif, "blocks", lambda data: (gate, None))
+    nif.rest_vertical_bound.cache_clear()
+    assert nif.rest_vertical_bound(Path(), "slides.nif") == (-131.0, 131.0)
+    gate.append((b"NiGeomMorpherController", {}))  # the game draws its middle elsewhere, shut or open
+    assert nif.rest_vertical_bound(Path(), "bends.nif") is None
+    nif.rest_vertical_bound.cache_clear()
