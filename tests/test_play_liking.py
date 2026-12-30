@@ -150,6 +150,37 @@ def test_hours_count(monkeypatch):
     assert liking.charm(s, "7") == SPELL
 
 
+@pytest.mark.parametrize("score, magnitude, purse, then", [
+    (47, 12, 25000, "gold"), (68, 12, 25000, "gold"), (73, 12, 25000, "charm"),  # as lab_carry45 did it
+    (47, 0, 25000, None),  # gold ends at 77
+    (47, 12, 2000, None),  # five payments are more than half of it
+    (47, 50, 0, "charm"), (69, 12, 0, "charm")])  # without armor it may just do
+def test_gold_comes_before_a_charm_that_is_too_weak_alone(monkeypatch, quest, score, magnitude, purse, then):
+    s = SimpleNamespace()
+    monkeypatch.setattr(liking, "share", lambda *_: liking.QUEST_SHARE)
+    bonus = {47: 9, 68: 3, 69: 3, 73: 2}[score]
+    spell = dict(SPELL, magnitude=magnitude) if magnitude else None
+    assert liking.way(s, {}, TOPIC, dict(gold=275, disposition_bonus=bonus), score, 80, spell, purse) == then
+
+
+def test_what_nothing_gets_out_of_them_is_told_next_to_the_quest(monkeypatch, s):
+    monkeypatch.setattr(liking.quest_spots, "open_stages", lambda session: [(QUEST, "A Quest", 22)])
+    s.dialogue_gates = dialogue_gates.Gates({WHO: {"Mice": 60}}, {"mice": (
+        dialogue_gates.Reply(WHO, needs=60, quest=QUEST), dialogue_gates.Reply(WHO, quest=QUEST))})
+    s.progress.curiosity.contacts[REF] = {"person": "Sabine Laul", "previous_persuasion": dict(
+        disposition=52, free_round=False, bribe_gold=60, offered_bonus=1)}
+    s.dispositions_seen, s._stash = {WHO: 52}, {}
+    monkeypatch.setattr(liking, "charm", lambda session, ref: None)
+    out = talk.ask(s, REF, "Mice")
+    assert "held_back" not in out and "find another way" in out["hint"]
+    said = liking.refused(s, "A Quest")
+    assert "Sabine Laul tells of 'Mice' only from a disposition of 60 on, and it is 52" in said
+    assert liking.refused(s, "Another") == ""
+    s.dispositions_seen[WHO] = 64
+    liking.note(s, REF, "Sabine Laul", [{"topic": "Mice"}], [])  # they answered
+    assert liking.refused(s, "A Quest") == ""
+
+
 YES = "Yes, I accuse you of the crime."
 
 

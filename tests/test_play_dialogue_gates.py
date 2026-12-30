@@ -193,9 +193,15 @@ def test_the_menu_shows_what_moves_the_quest_and_goodbye_names_it(tmp_path):
 
 
 def test_a_cheap_answer_may_take_more_than_one_bribe(tmp_path):
-    # Paid by Chanel: 11, 9 and 7 at 55, 61 and 67. Olav: 4 at 63 for 45 gold, and 70 is needed.
+    # Paid by Chanel: 11, 9 and 7 at 55, 61 and 67. Olav: 4 at 63 for 45 gold, and 70 is needed. Kithlan took
+    # payments from 47 on in lab_carry43 and lab_carry44: 56, 63, 68, 71, 73, 75, 76, and 77 was the end.
+    kithlan = [(47, 9), (56, 7), (63, 5), (68, 3), (71, 2), (73, 2), (75, 1), (76, 1), (77, 0)]
+    for i, (score, bonus) in enumerate(kithlan[:5]):
+        quote = dict(gold=275, disposition_bonus=bonus)
+        assert dialogue_gates.bribes(quote, score, 72) == (5 - i, 275 * (5 - i))
+        assert dialogue_gates.bribes(quote, score, 80) is None
     assert dialogue_gates.bribes(dict(gold=45, disposition_bonus=4), 63, 70) == (2, 90)
-    assert dialogue_gates.bribes(dict(gold=30, disposition_bonus=11), 55, 80) == (3, 90)
+    assert dialogue_gates.bribes(dict(gold=30, disposition_bonus=11), 55, 80) == (4, 120)
     assert dialogue_gates.bribes(dict(gold=30, disposition_bonus=1), 10, 90) is None
     assert dialogue_gates.bribes(dict(gold=30), 55, 80) is None
     gates = _orgnolf(tmp_path)
@@ -206,8 +212,8 @@ def test_a_cheap_answer_may_take_more_than_one_bribe(tmp_path):
         dialogue_gates.annotate(dict(kind="persuasion", text=["Orgnolf Hairy-Legs"], persuasion=offer), gates)
         return bribe["likely_worth_it"]
 
-    assert "about 3 payments, 135 gold of your 2783" in advice(2783) and "That is little" in advice(2783)
-    assert "about 3 payments" in advice(400) and "That is little" not in advice(400)
+    assert "about 4 payments, 180 gold of your 3783" in advice(3783) and "That is little" in advice(3783)
+    assert "about 4 payments" in advice(400) and "That is little" not in advice(400)
     assert "another way" in advice(100)
 
 

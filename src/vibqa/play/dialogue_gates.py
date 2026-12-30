@@ -186,6 +186,13 @@ class Gates:
                 break
         return None
 
+    def takes(self, quest: int, stages: dict[int, int]) -> list[tuple[str, tuple[tuple[int, int], ...], str]]:
+        """(topic, ((item, how many), ...), who) for every answer of this quest to whoever carries something,
+        with the quests at these stages."""
+        return [(topic, wanted, r.who) for topic, rows in self.replies.items() for r in rows
+                if r.quest == quest and r.who and not r.gold and (wanted := r.lacks({})) and all(
+                    at in stages and _COMPARE[op](stages[at], value) for at, op, value in r.at)]
+
     def price(self, speaker: str, topic: str, stages: dict[int, int] | None = None,
               score: int | None = None) -> Reply | None:
         """The answer that this person gives now to whoever has the gold for it."""
@@ -348,6 +355,7 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
 
 
 MOST_BRIBES = 6
+BRIBE_CURVE = 0.75  # fBribeCurve of the game's data
 SMALL_CHANGE = 0.05  # of her gold: worth paying for an answer she asked for
 _WHEEL_WORDS = {"bribe", "rotate", "done", "admire", "boast", "coerce", "joke", "disposition maxed"}
 
@@ -365,14 +373,17 @@ def _speaker(menu: dict, gates: Gates) -> str | None:
 
 
 def bribes(offer: dict, score: int, needs: int) -> tuple[int, int] | None:
-    """(payments, gold) that bring somebody to `needs`. The price stays. The bonus is a share of what is
-    missing to 100: 11, 9 and 7 for Chanel at 55, 61 and 67."""
+    """(payments, gold) that bring somebody to `needs`, or None: gold alone does not get everybody there.
+
+    The price stays. The bonus is (100 - disposition) ^ fBribeCurve, less an amount that is the same for one
+    person each time, cut to a whole number. Kithlan gave 9, 7, 5, 3, 2, 2, 1 and 1, and stopped at 77."""
     gold, bonus = offer.get("gold"), offer.get("disposition_bonus")
     if type(gold) is not int or type(bonus) is not int or not 0 <= score < needs <= 100:
         return None
-    share, at, n = bonus / (100 - score), score, 0
-    while at < needs and n < MOST_BRIBES:
-        at, n = at + max(1, int(share * (100 - at))), n + 1
+    # What was cut off is not known, so half a point is taken for it.
+    less, at, n = (100 - score) ** BRIBE_CURVE - bonus - 0.5, score, 0
+    while at < needs and n < MOST_BRIBES and (more := int((100 - at) ** BRIBE_CURVE - less)) > 0:
+        at, n = at + more, n + 1
     return (n, n * gold) if at >= needs else None
 
 
