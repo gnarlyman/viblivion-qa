@@ -1161,7 +1161,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-934](issues/AI-934/README.md)** | AI Play / nav | **OPEN** | A lever that opens for good counts as a shut gate once she gets stuck near it | - |
 | **[AI-935](issues/AI-935/README.md)** | AI Play / quests | **OPEN** | A quest's thing is looked for by name, and another copy far away is offered | - |
 | **[AI-936](issues/AI-936/README.md)** | AI Play / nav | Fixed by #190 | Runs in a circle between two floors though the door is on the one she stands on | #190 |
-| **[AI-937](issues/AI-937/README.md)** | AI play / nav | **OPEN** | Corridor and staircase 180-degree turnaround loops in dry interior cells | - |
+| ~~**[AI-937](issues/AI-937/README.md)**~~ | AI play / nav | **Fixed** in #236 (c847605c) | Corridor and staircase 180-degree turnaround loops in dry interior cells | batch1_neutral_132 · #236 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
