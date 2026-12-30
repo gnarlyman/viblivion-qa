@@ -406,6 +406,7 @@
 | ~~**[S-210](issues/S-210/README.md)**~~ | PB-011 (`MEDIUM`) | `NONE` | OBSE Eval_Integer 64-bit signed modulo traps with unhandled 0xC0000095 (EXCEPTION_INT_OVERFLOW) on INT64_MIN % -1 | `AU-1D-2-2` | *(Status: PROMOTED -> [G-194](issues/G-194/README.md))*
 | ~~**[S-211](issues/S-211/README.md)**~~ | PB-002 (`CRITICAL`) | `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT` | OBSE VarMap::State::Delete destroys ArrayVar before vars.erase, re-poisoning VarCache with freed ArrayVar* (UAF) | `AU-1D-2-2` | *(Status: PROMOTED -> [G-195](issues/G-195/README.md), PR [gnarlyman/viblivion#49](https://github.com/gnarlyman/viblivion/pull/49))*
 | **[S-212](issues/S-212/README.md)** | PB-004 (`MEDIUM`) | `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT` | OBSE IFileStream calls CloseHandle(INVALID_HANDLE_VALUE) on vanilla saves and ignores ReadBuf/WriteBuf I/O failures | `AU-1D-2-2` |
+| **[S-213](issues/S-213/README.md)** | Static Candidate (viblivion cross-platform) | **OPEN** | Pre-existing POSIX/Switch OBSE path, Switch devoptab, and unaligned bytecode findings | - |
 
 ---
 
