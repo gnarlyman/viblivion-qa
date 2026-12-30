@@ -102,7 +102,7 @@ def _storage(folder, now):
                 continue
             try:
                 meta = metadata(chapter)
-                n = sum(int(s["bytes"]) for s in meta["streams"].values())
+                n = sum(int(s.get("packed_bytes", s["bytes"])) for s in meta["streams"].values())
                 seconds = float(meta["duration_s"])
                 if not math.isfinite(seconds) or seconds < 0:
                     raise ValueError

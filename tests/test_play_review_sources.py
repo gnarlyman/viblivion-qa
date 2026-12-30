@@ -48,7 +48,7 @@ def test_shards_match_flat_and_packed_reports(tmp_path, monkeypatch, prefix):
     assert outcome.summarize_session(tmp_path, place_of=str) == expected
     assert cli(last, monkeypatch) == 0
     assert json.loads((last / "review.json").read_bytes())["turns"] == 1
-    (last / "turns.jsonl").write_bytes(b"")
+    (last / "turns.jsonl.xz").write_bytes(b"")
     assert cli(tmp_path, monkeypatch) == 1
     assert not (tmp_path / "review.json").exists()
     with pytest.raises(ValueError, match="checksum"):
