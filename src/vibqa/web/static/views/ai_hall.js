@@ -215,6 +215,7 @@ export function renderHall(root,params) {
   query.delete("hall");
   query.delete("section");
   const url = "/api/ai/hall?"+query;
+  const storageKey = "vibqa:hall:"+url;
   const mapState={zoom:1,left:0,top:0,visits:true,deaths:true};
   let selected = params.get("section")==="exploration"?"Exploration":"Achievements", pending = true, data;
   function show() {
@@ -224,6 +225,20 @@ export function renderHall(root,params) {
     grid.innerHTML = sections[selected](data);
     content.querySelector(".hf-filters a").href=selected==="Exploration"?"#ai?hall=1&section=exploration":"#ai?hall=1";
     if(selected==="Exploration") bindMap(grid,mapState);
+  }
+  function paint(result) {
+    if (!result) return;
+    const {status:s={},report:d} = result;
+    pending = !d && !s.error;
+    status.textContent = s.error ? "History refresh failed. Retrying automatically." : pending ? "Indexing saved paths… "+(s.total ? num(s.done)+" / "+num(s.total) : "") : "";
+    if (!d || data===d) return;
+    if (data && JSON.stringify(data) === JSON.stringify(d)) return;
+    data=d;
+    content.innerHTML = filters(d,params)+(d.sessions ? overview(d)+
+      `<div class="hf-tabs">${Object.keys(sections).map(k=>`<button type="button" data-section="${k}">${k}</button>`).join("")}</div><div class="hf-grid"></div>` :
+      emptyState("No sessions match","Choose different filters or reset the selection."));
+    if(d.sessions) show();
+    else if (selected==="Exploration") content.querySelector(".hf-filters a").href="#ai?hall=1&section=exploration";
   }
   root.addEventListener("click",e=>{
     if (e.target.closest("[data-do=menu]")) window.dispatchEvent(new CustomEvent("vibqa:menu"));
@@ -243,22 +258,23 @@ export function renderHall(root,params) {
     for (const [k,v] of form) if(v) q.set(k,v);
     location.hash = "#ai?"+q;
   });
+  let cached = lastBodies.get(url);
+  if (!cached?.report) {
+    try {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved) cached = JSON.parse(saved);
+    } catch { cached = undefined; }
+  }
+  if (cached?.report) paint(cached);
   async function tick(){
     try {
-      const result = await getIfChanged(url) || lastBodies.get(url);
-      if (!root.isConnected || !result) return;
-      const {status:s,report:d} = result;
-      pending = !d && !s.error;
-      status.textContent = s.error ? "History refresh failed. Retrying automatically." : pending ? "Indexing saved paths… "+(s.total ? num(s.done)+" / "+num(s.total) : "") : "";
-      if (!d || data===d) return;
-      if (data && JSON.stringify(data) === JSON.stringify(d)) return;
-      data=d;
-      content.innerHTML = filters(d,params)+(d.sessions ? overview(d)+
-        `<div class="hf-tabs">${Object.keys(sections).map(k=>`<button type="button" data-section="${k}">${k}</button>`).join("")}</div><div class="hf-grid"></div>` :
-        emptyState("No sessions match","Choose different filters or reset the selection."));
-      if(d.sessions) show();
-      else if (selected==="Exploration") content.querySelector(".hf-filters a").href="#ai?hall=1&section=exploration";
-    } catch { status.textContent="Could not load history. Retrying…"; }
+      const fresh = await getIfChanged(url);
+      if (!root.isConnected) return;
+      if (fresh?.report) {
+        try { sessionStorage.setItem(storageKey, JSON.stringify(fresh)); } catch { /* quota or privacy mode */ }
+      }
+      paint(fresh || lastBodies.get(url) || cached);
+    } catch { if (!data) status.textContent="Could not load history. Retrying…"; }
   }
   tick().then(()=>poll(root,()=>pending?1800:30000,tick));
 }

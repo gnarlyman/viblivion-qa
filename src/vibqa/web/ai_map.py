@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import io
 import mmap
+import os
 import struct
+import tempfile
 import zlib
 from functools import lru_cache
 from pathlib import Path
@@ -52,10 +54,42 @@ def bounds(master: Path | None) -> dict | None:
     return None
 
 
-def backdrop(master: Path | None) -> bytes | None:
+def _write_bytes_atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(exist_ok=True, parents=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+        temp_name = temp.name
+        temp.write(data)
+    try:
+        os.replace(temp_name, path)
+    except BaseException:
+        Path(temp_name).unlink(missing_ok=True)
+        raise
+
+
+@lru_cache(maxsize=2)
+def _cached_backdrop(archive: Path, signature: tuple[int, int], cache_dir: Path) -> bytes | None:
+    disk = cache_dir / f"web-cyrodiil-{signature[0]}-{signature[1]}.jpg"
+    try:
+        if disk.is_file():
+            return disk.read_bytes()
+    except OSError:
+        pass
+    data = texture(archive, signature)
+    if data:
+        try:
+            _write_bytes_atomic(disk, data)
+        except OSError:
+            pass
+    return data
+
+
+def backdrop(master: Path | None, cache_dir: Path | None = None) -> bytes | None:
     if master and bounds(master):
         archive = master.with_name(_ARCHIVE)
-        return texture(archive, _sig(archive))
+        sig = _sig(archive)
+        if cache_dir is not None:
+            return _cached_backdrop(archive, sig, cache_dir)
+        return texture(archive, sig)
     return None
 
 

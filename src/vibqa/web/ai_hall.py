@@ -238,7 +238,22 @@ def _origins(by_id: dict[str, Row]) -> dict[str, str]:
 
 def history(root: Path, cache: Row, progress, master: Path | None = None) -> list[Row]:
     rows = _scan(root, cache, progress, _row, career=True) if root.is_dir() else []
-    cells = _tamriel(master, _sig(master)) if master and master.is_file() else {}
+    cells: dict[int, tuple[int, int]] = {}
+    if master and master.is_file():
+        msig = list(_sig(master))
+        tcache = _dict(cache.get("tamriel"))
+        if tcache.get("key") == msig and isinstance(tcache.get("cells"), dict):
+            try:
+                cells = {int(k): (int(v[0]), int(v[1])) for k, v in tcache["cells"].items()}
+            except (ValueError, TypeError, IndexError):
+                cells = {}
+        if not cells:
+            cells = _tamriel(master, tuple(msig))
+            if cells:
+                cache["tamriel"] = {
+                    "key": msig,
+                    "cells": {str(k): [v[0], v[1]] for k, v in cells.items()},
+                }
     # Upgrade old indexes without reparsing the archived saves.
     for p in rows:
         if "lab" not in p or ("seed" not in p and not p["start"]):
@@ -267,10 +282,12 @@ def history(root: Path, cache: Row, progress, master: Path | None = None) -> lis
             if same_group and by_id[parent]["lab"] != row["lab"]:
                 break
             if start not in cuts:
-                cuts[start] = _cut(root, parent, start).get("time_ms")
-            if cuts[start] is None:
+                val = _cut(root, parent, start).get("time_ms")
+                cuts[start] = "" if (val is None and _local_file(root, parent, "result.json")) else val
+            hit = cuts[start]
+            if not isinstance(hit, (int, float)) or isinstance(hit, bool):
                 return None
-            elapsed += cuts[start]
+            elapsed += hit
             row = by_id[parent]
         return elapsed
 
@@ -361,14 +378,15 @@ def hall(data: list[Row], filters: Row) -> Row:
         stats.update(p["delta"])
         gains.update(p["gained"])
         foes.update(p["foes"])
-        visited = set(p["visited"])
+        visited = {tuple(xy) for xy in p["visited"]}
         if p["xy"]:
             visited.add(tuple(p["xy"]))
         for xy in visited:
             point = points.setdefault(xy, dict(xy=xy, label="Tamriel", n=0, sid=p["sid"]))
             point["n"] += 1
         if p["fatal"]:
-            point = fatal.setdefault(p["fatal"], dict(xy=p["fatal"], label=p["place"], n=0, sid=p["sid"]))
+            fxy = tuple(p["fatal"])
+            point = fatal.setdefault(fxy, dict(xy=fxy, label=p["place"], n=0, sid=p["sid"]))
             point["n"] += 1
     quests = Counter(f for p in journals for f in p["quests"])
     saved = [p for p in tips if p["stats"]]
