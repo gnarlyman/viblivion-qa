@@ -50,7 +50,13 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     standing at Gottshaw Inn, and called gather nine more times on the swept ground. The place
     name does not lead anywhere, so gather now walks to the ground's position itself. A far one it goes to
     by the map. From a room or a walled city she has to leave first, and onward.py does that.
+
+    A ground belongs to what was asked for. The Mandrake that batch1_knight_136 had asked for by name was in
+    her pack already, and "gather" beside Camp Ales took her back across the province to where it grows
+    (AI-954).
     """
+    if (wish := (only or "").strip().casefold()) != getattr(session, "gather_wish", ""):
+        session.gather_wish, session.gather_ground = wish, None
     res = _sweep(session, only)
     ground = _still_ahead(session, res, only) or res.get("next_ground")
     # life_01 and onward_try called it seven times on slopes where every plant was out of reach. life_01 also
