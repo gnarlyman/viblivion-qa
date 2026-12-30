@@ -1221,7 +1221,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-990](issues/AI-990/README.md)**~~ | AI Play Issue (Character Creation) | FIXED (PR #286, 2b18bc99; verified live on vanilla_new_good_001 choosing unique name 'Brienne' — Breton Female, neutral_good — with all 6 live careers uniquely named: Elara, Urzara, Veyra, Veyrala, Mograsha, Brienne) | creation.Asked does not exclude existing career character names, allowing duplicate Elara and near-duplicate Veyrala across concurrent careers | PR #286 (2b18bc99) |
 | ~~**[AI-991](issues/AI-991/README.md)**~~ | AI play / navigation | FIXED (PR #287, 7f01c06d; verified live: vanilla_new_evil_003 Veyrala and vanilla_new_knight_003 Mograsha both escaped The Sanctum -> Sewers -> Near Imperial Prison Sewer 0x00005E3D, completed deliver_amulet in Weynon House _004, and moved on to prepare_kvatch in _005/_006) | Every new character gets stuck in The Sanctum: the map has no way through the wall the assassins opened | #287 |
 | **[AI-992](issues/AI-992/README.md)** | AI play / decisions | **OPEN** | A lock is chosen to be picked, and the lock menu is closed again | - |
-| **[AI-993](issues/AI-993/README.md)** | AI play / one running game | **OPEN** | A save is not loaded in the running game while a notice is open, and the game is started anew | - |
+| **[AI-993](issues/AI-993/README.md)** | AI play / one running game | IN SOAK (#289, unverified live) | A save is not loaded in the running game while a notice is open, and the game is started anew | #289 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
