@@ -10,6 +10,7 @@ the driver claims is counted.
 
 from __future__ import annotations
 
+import heapq
 import json
 import math
 import re
@@ -88,8 +89,129 @@ def _skill_delta(start: dict | None, nodes: list[dict] | None) -> tuple[int, dic
     return -1, {}
 
 
+class Tally:
+    """What the turns show, one after the other. A session counts along while it plays: to read a hundred
+    minutes back from disk three times took six, and she stood in the game all that time."""
+
+    def __init__(self, window: int = 0) -> None:
+        self.window = window  # so many turns may come after one that began later
+        self.rows = 0
+        self.proofs: list[dict[str, Any]] = []  # her saves, and what a person did
+        self.first: dict[str, Any] = {}
+        self.last: dict[str, Any] = {}
+        self.have_pack = self.showing = False
+        self.cured = 0
+        self.completed: list[str] = []
+        self.updated: list[str] = []
+        self.skills: list[tuple[str, Any, bool]] = []  # skill, turn, whether the clock was known
+        self.notices: dict[str, int] = {}
+        self.found: list[str] = []
+        self.afflictions: list[str] = []
+        self.seen_lines: set[tuple[int, str]] = set()
+        self.cells: list[str] = []
+        self.alive: set[str] = set()
+        self.kills: dict[str, tuple[Any, Any]] = {}
+        # A foe counts only if the player went for it: it was under the crosshair or an attack's target.
+        # Guards and companions kill too (13 "kills" in the tutorial were mostly Baurus' and the Blades').
+        self.aimed: set[str] = set()
+        self._order = 0
+        self._late: list[tuple[int, int, dict[str, Any]]] = []
+
+    def add(self, row: dict[str, Any]) -> None:
+        """A turn, as it is written down."""
+        self.rows += 1
+        if row.get("actor") == "human" or row.get("actor") == "harness" and row.get("phase") == "checkpoint":
+            self.proofs.append({k: row.get(k) for k in ("turn", "actor", "phase", "action")})
+        heapq.heappush(self._late, (row["turn"], self.rows, row))
+        if len(self._late) > self.window:
+            self.see(heapq.heappop(self._late)[2])
+
+    def settle(self) -> Tally:
+        """No more turns come."""
+        self.proofs.sort(key=lambda t: t["turn"])
+        while self._late:
+            self.see(heapq.heappop(self._late)[2])
+        return self
+
+    def see(self, t: dict[str, Any]) -> None:
+        """The next turn."""
+        order, self._order = self._order, self._order + 1
+        action = t.get("action") if isinstance(t.get("action"), dict) else {}
+        if action.get("type") == "attack" and action.get("ref"):
+            self.aimed.add(_key(action["ref"]))
+        for obs in (t.get("before"), t.get("after")):
+            if isinstance(obs, dict) and isinstance(obs.get("target"), dict) and obs["target"].get("ref"):
+                self.aimed.add(_key(obs["target"]["ref"]))
+            if isinstance(obs, dict) and obs.get("valid", True) is not False:
+                if not self.have_pack:
+                    if not self.first or obs.get("possessions"):
+                        self.first = obs
+                    self.have_pack = bool(obs.get("possessions"))
+                if not self.have_pack or obs.get("possessions"):
+                    self.last = obs
+        obs = t.get("after")
+        if not isinstance(obs, dict):
+            return
+        now = any(c in s.casefold() for s in _menu_text(obs) for c in _CURED)
+        self.cured += int(now and not self.showing)
+        self.showing = now
+        frame = obs.get("frame") if isinstance(obs.get("frame"), int) else -order-1
+        # Track notices even inside the saved interval. A line can linger across the save.
+        # nat_01_w t663, 664, 666 were one Destruction rank, confirmed by t669.
+        sampled = type(obs.get("world_frame")) is int and obs["world_frame"] >= 0
+        if sampled:
+            gained = advancement.fresh_gains(obs, self.notices)
+            self.skills += [(name, t.get("turn"), True) for name in gained]
+        for line in _hud_lines(obs):
+            if (frame, line) in self.seen_lines:
+                continue
+            self.seen_lines.add((frame, line))
+            if m := _SKILL_UP.match(line):
+                # Older logs have no world clock. Retain their per-frame fallback.
+                if not sampled:
+                    self.skills.append((m[1], t.get("turn", -1), False))
+            elif m := _FOUND.match(line):
+                if m.group(1) not in self.found:
+                    self.found.append(m.group(1))
+            elif (m := _CAUGHT.match(line)) and (m[1] or m[2]) not in self.afflictions:
+                self.afflictions.append(m[1] or m[2])
+            elif v3.quest_notice(line):
+                head, _, title = line.partition(":")
+                self._quest(title.strip(), head.strip().casefold() == "quest completed")
+        popup = v3.quest_popup(obs)
+        self._quest(popup.get("qadd_quest_name"),
+                    popup.get("qadd_quest_message", "").casefold() == "quest completed")
+        cell = obs.get("cell_id")
+        if cell and (not self.cells or self.cells[-1] != cell):
+            self.cells.append(cell)
+        here = obs.get("pos")
+        for row in obs.get("nearby") or ():
+            if not isinstance(row, dict) or row.get("ft") not in (35, 36) or not row.get("ref"):
+                continue
+            ref = _key(row["ref"])
+            if row.get("dead") == 0 and row.get("hostile") == 1:
+                self.alive.add(ref)
+            elif row.get("dead") == 1 and ref in self.alive and ref not in self.kills:
+                there = row.get("pos")
+                if not here or not there or math.dist(here[:2], there[:2]) <= KILL_RADIUS:
+                    self.kills[ref] = row.get("ref"), row.get("base")
+
+    def _quest(self, title: str | None, over: bool) -> None:
+        rows = self.completed if over else self.updated
+        if title and title not in rows:
+            rows.append(title)
+
+    def gains(self, saved_turn: int, saved: dict[str, int]) -> Counter:
+        """The skill ranks: what the save says up to it, and what the screen said after it."""
+        skills = Counter({name: n for name, n in saved.items() if n})
+        for name, turn, sampled in self.skills:
+            if name not in saved or (type(turn) is int or not sampled) and turn > saved_turn:
+                skills[name] += 1
+        return skills
+
+
 def run_outcome(
-    turns: Iterable[dict[str, Any]],
+    turns: Iterable[dict[str, Any]] | Tally,
     *,
     stop_reason: str | None,
     verdict: str | None,
@@ -100,100 +222,19 @@ def run_outcome(
     place_of: Callable[[str | None], str | None] | None = None,
     label_of: Callable[[str | None, list | None], str | None] | None = None,
 ) -> dict[str, Any]:
-    """{"label", "headline", "done": {...}, "ended": {...}} for one session's records."""
+    """{"label", "headline", "done": {...}, "ended": {...}} for one session's records, or their tally."""
     name_of = name_of or (lambda ref, base: None)
     place_of = place_of or (lambda cell: None)
-    first = last = {}
-    have_pack = False
-    showing = False
-    cured = 0
-
-    completed: list[str] = []
-    updated: list[str] = []
-    saved_turn, gains = _skill_delta(start_stats, nodes)
-    skills = Counter({name: n for name, n in gains.items() if n})
-    notices: dict[str, int] = {}
-    found: list[str] = []
-    afflictions: list[str] = []
-    seen_lines: set[tuple[int, str]] = set()
-    cells: list[str] = []
-    alive: dict[str, dict] = {}
-    kills: dict[str, str] = {}
-    # A foe counts only if the player went for it: it was under the crosshair or an attack's target.
-    # Guards and companions kill too (13 "kills" in the tutorial were mostly Baurus' and the Blades').
-    aimed: set[str] = set()
-    for order, t in enumerate(turns):
-        action = t.get("action") if isinstance(t.get("action"), dict) else {}
-        if action.get("type") == "attack" and action.get("ref"):
-            aimed.add(_key(action["ref"]))
-        for obs in (t.get("before"), t.get("after")):
-            if isinstance(obs, dict) and isinstance(obs.get("target"), dict) and obs["target"].get("ref"):
-                aimed.add(_key(obs["target"]["ref"]))
-            if isinstance(obs, dict) and obs.get("valid", True) is not False:
-                if not have_pack:
-                    if not first or obs.get("possessions"):
-                        first = obs
-                    have_pack = bool(obs.get("possessions"))
-                if not have_pack or obs.get("possessions"):
-                    last = obs
-        obs = t.get("after")
-        if not isinstance(obs, dict):
-            continue
-        now = any(c in s.casefold() for s in _menu_text(obs) for c in _CURED)
-        cured += int(now and not showing)
-        showing = now
-        frame = obs.get("frame") if isinstance(obs.get("frame"), int) else -order-1
-        # Track notices even inside the saved interval. A line can linger across the save.
-        # nat_01_w t663, 664, 666 were one Destruction rank, confirmed by t669.
-        sampled = type(obs.get("world_frame")) is int and obs["world_frame"] >= 0
-        if sampled:
-            for name in advancement.fresh_gains(obs, notices):
-                if name not in gains or (type(t.get("turn")) is int and t["turn"] > saved_turn):
-                    skills[name] += 1
-        for line in _hud_lines(obs):
-            if (frame, line) in seen_lines:
-                continue
-            seen_lines.add((frame, line))
-            if m := _SKILL_UP.match(line):
-                # Older logs have no world clock. Retain their per-frame fallback.
-                if not sampled and (m[1] not in gains or t.get("turn", -1) > saved_turn):
-                    skills[m[1]] += 1
-            elif m := _FOUND.match(line):
-                if m.group(1) not in found:
-                    found.append(m.group(1))
-            elif (m := _CAUGHT.match(line)) and (m[1] or m[2]) not in afflictions:
-                afflictions.append(m[1] or m[2])
-            elif v3.quest_notice(line):
-                head, _, title = line.partition(":")
-                title = title.strip()
-                if head.strip().casefold() == "quest completed":
-                    if title and title not in completed:
-                        completed.append(title)
-                elif title and title not in updated:
-                    updated.append(title)
-        popup = v3.quest_popup(obs)
-        title = popup.get("qadd_quest_name")
-        if title:
-            if popup.get("qadd_quest_message", "").casefold() == "quest completed":
-                if title not in completed:
-                    completed.append(title)
-            elif title not in updated:
-                updated.append(title)
-        cell = obs.get("cell_id")
-        if cell and (not cells or cells[-1] != cell):
-            cells.append(cell)
-        here = obs.get("pos")
-        for row in obs.get("nearby") or ():
-            if not isinstance(row, dict) or row.get("ft") not in (35, 36) or not row.get("ref"):
-                continue
-            ref = _key(row["ref"])
-            if row.get("dead") == 0 and row.get("hostile") == 1:
-                alive[ref] = row
-            elif row.get("dead") == 1 and ref in alive and ref not in kills:
-                there = row.get("pos")
-                if not here or not there or math.dist(here[:2], there[:2]) <= KILL_RADIUS:
-                    kills[ref] = name_of(row.get("ref"), row.get("base")) or "a foe"
-    kills = {ref: name for ref, name in kills.items() if ref in aimed}
+    if isinstance(turns, Tally):
+        tally = turns
+    else:
+        tally = Tally()
+        for row in turns:
+            tally.see(row)
+    first, last, cured, found = tally.first, tally.last, tally.cured, tally.found
+    completed, updated, afflictions, cells = tally.completed, tally.updated, tally.afflictions, tally.cells
+    skills = tally.gains(*_skill_delta(start_stats, nodes))
+    kills = {ref: name_of(*who) or "a foe" for ref, who in tally.kills.items() if ref in tally.aimed}
 
     gold0, gold1 = _gold(first), _gold(last)
     before, after = _items(first), _items(last)

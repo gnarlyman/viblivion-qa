@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import dataclasses
 import re
+from collections.abc import Iterable
+from functools import cached_property
 from typing import Any
 
 from vibqa.play import (
@@ -104,6 +106,8 @@ class _Pack:
 
     def __init__(self, session: Any):
         source = session.cur.get("possessions") or {}
+        self._session = session
+        self.holds: dict[Any, bool] = {}  # see can_hold
         self.complete = source.get("items_complete") is True
         self.room = _num(source.get("carry_capacity")) - _num(source.get("carry_weight"))
         self.held = holdings.Pack(session)
@@ -111,6 +115,11 @@ class _Pack:
         self.trained = {r.record.skill for r in self.held.rows if r.role == "practice"}
         self.worn = {r.record.slot: r for r in self.held.rows
                      if r.stack.worn and r.record and r.record.form_type == "ARMO"}
+
+    @cached_property
+    def short(self) -> dict[str, int]:
+        """What errands and quests still ask for. It was counted for each thing in each barrel."""
+        return errands.short(self._session)
 
     def fits(self, weight: float) -> bool:
         """A ring or a book always does. With seven free, life_01_035 left everything."""
@@ -152,7 +161,7 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
         return "supply"
     if name.casefold() in (getattr(session, "quest_names", None) or ()):
         return "quest" if weight <= pack.room else None  # she could not take a step with it
-    if name in errands.short(session):
+    if name in pack.short:
         return "errand"
     piece = pack.held.judge(name, stats.get("condition")) if stats.get("condition") != 0 else None
     if not pack.fits(weight):
@@ -685,10 +694,17 @@ def can_hold(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
     index = getattr(session, "holders", None)
     if index is None or not row.get("base") or row["base"] not in index:
         return True
-    if GOLD in index[row["base"]] and _pays(session):
+    known = pack.holds if pack else {}  # forty barrels of one kind get one answer
+    if row["base"] not in known:
+        known[row["base"]] = _may_hold(session, index[row["base"]], pack)
+    return known[row["base"]]
+
+
+def _may_hold(session: Any, inside: Iterable[str], pack: _Pack) -> bool:
+    if GOLD in inside and _pays(session):
         return True
     weights = getattr(session, "weights", None) or {}
-    for fid in index[row["base"]]:
+    for fid in inside:
         name = session.name_of(None, fid)
         if not name or name == "Gold" or name == "Lockpick":
             continue

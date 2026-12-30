@@ -819,6 +819,7 @@ class PlaySession:
         self._chapter_error: str | None = None
         self.cell_counter = running.CellLoads() if options.decision_mode == "rt-play" else None
         self.turns: list[dict[str, Any]] | TurnRing = TurnRing() if self.cell_counter else []
+        self.tally = outcome.Tally(skills.DIALOGUE_MAX_LINES) if self.cell_counter else None
         self.turn_index = 0
         self.world0: int | None = None
         self.model_world0: int | None = None
@@ -970,6 +971,11 @@ class PlaySession:
             counts.observe(row)
         return counts
 
+    def _told(self) -> outcome.Tally | None:
+        """What she has counted along, when that is every turn of the session."""
+        tally = getattr(self, "tally", None)
+        return tally if tally and tally.rows == PlaySession._counts(self).records else None
+
     def _history(self):
         if isinstance(self.turns, TurnRing) and self.turns.counters.records > len(self.turns):
             return TurnHistory(self._chapters, self.turns, skills.DIALOGUE_MAX_LINES)
@@ -1051,6 +1057,8 @@ class PlaySession:
         if self.new_game:
             self.gains.see(rec)
             self.strand.see(self, rec)
+        if tally := getattr(self, "tally", None):
+            tally.add(rec)
         if chapters := getattr(self, "_chapters", None):
             # Live records may be deferred until dialogue completes. Commit each just once.
             if self._chapter_error:
@@ -1814,11 +1822,21 @@ class PlaySession:
                         if self.node:
                             made_gear.adopt(self, made_gear.from_save(
                                 Path(self.node["save"]), self.magic._bases))
+                        # What the first look around needs. She stood 12 s in the running game for it.
+                        self._stash_places = stash.load(esm, plugins)
+                        self._walk_the_map()
             # The world stays for the whole session. Each time Python looked through it for garbage the
             # game ran on for half a second with nobody at the controls, and the keys went up.
             gc.collect()
             gc.freeze()
             self.manifest["names_index"] = self.names_index.source if self.names_index else None
+
+    def _walk_the_map(self) -> None:
+        """The ways from where she stands to everywhere. Every later question for a way goes by them."""
+        cell, pos = P.parse_hex_id((self.node or {}).get("cell_id")), (self.node or {}).get("pos")
+        if pos and cell in self.world._cells:
+            for _ in self.world.atlas.reach(cell, pos).everywhere():
+                pass
 
     def _eyes(self, save: Path) -> float | None:
         race, sex, *_ = affiliations._identity(save)
@@ -4987,7 +5005,9 @@ class PlaySession:
         fn = judge_for(self.opt.goal, self.goal)
         if fn is None:
             return {"verdict": "unverified", "reasons": [f"no judge for {self.opt.goal}"]}
-        turns = PlaySession._history(self) if getattr(self, "state", "") == "stopping" else self.turns
+        stopping = getattr(self, "state", "") == "stopping"
+        tally = PlaySession._told(self) if stopping and fn in (judge_level, judge_ready) else None
+        turns = tally.settle().proofs if tally else PlaySession._history(self) if stopping else self.turns
         if fn in (judge_level, judge_ready):
             verdict = fn(
                 turns, self.goal, forced_stop=self.forced_stop,
@@ -5391,8 +5411,9 @@ class PlaySession:
         def label(cell: Any, pos: Any) -> str | None:
             return world.location_label(cell, pos) or None
 
+        tally = PlaySession._told(self)
         return outcome.run_outcome(
-            PlaySession._history(self),
+            tally.settle() if tally else PlaySession._history(self),
             stop_reason=stop_reason,
             verdict=(self.verdict or {}).get("verdict"),
             start_level=start,

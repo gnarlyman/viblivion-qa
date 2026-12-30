@@ -45,6 +45,7 @@ class WorldMemory:
     # Gates, locks and route evidence. Geometry objects belong to higher layers.
     picks_and_skill: tuple[Row, int, int] | None = None
     locked_doors: tuple[set[str], dict[str, Any]] | None = None
+    key_carriers: tuple[Any, dict[str, list[str]]] | None = None
     land_gates: dict[int, tuple[Any, ...]] = field(default_factory=dict)
     gate_ends: dict[tuple[str, int], int] = field(default_factory=dict)
     came_in: Cell = None

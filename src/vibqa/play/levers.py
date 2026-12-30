@@ -2026,23 +2026,16 @@ def passed(session: Any, start: Any) -> None:
             _note(session, gate.ref, True)
 
 
-def known_shut(session: Any, goal: Any) -> Gate | None:
+def known_shut(session: Any, goal: Any, seen: tuple[_Floor, Any, frozenset[Gate]] | None = None
+               ) -> Gate | None:
     """The gate on the way that has to be opened first. A drawbridge is up until somebody lowers it, and no
-    wall tells her so: Shara fell off the edge before one twice, past the handle that lowers it (AI-426)."""
-    floor = _floor(session) if goal else None
-    if floor is None:
+    wall tells her so: Shara fell off the edge before one twice, past the handle that lowers it (AI-426).
+    `seen`: the shut gates, from whoever asks for many goals at once."""
+    if not goal or not (seen := seen or shut_now(session)):
         return None
-    start, end = floor.spot(session.cur["pos"]), floor.spot(goal)
-    if start is None or end is None:
+    floor, start, bars = seen
+    if (end := floor.spot(goal)) is None:
         return None
-    walls = _reach(session, floor)[1]
-
-    def shut(gate: Gate) -> bool:
-        state = is_open(session, gate)
-        return gate in walls or state is False or state is None and not gate.called and (
-            _starts_shut(gate) and bool(gate.switches or gate.plates))
-
-    bars = frozenset(gate for gate in floor.of.values() if shut(gate))
     key, kept = (start, end, bars), floor.first
     if key not in kept:
         cond = floor._condensation(True)
@@ -2057,9 +2050,23 @@ def known_shut(session: Any, goal: Any) -> Gate | None:
     return kept[key]
 
 
-def barred(session: Any, goal: Any) -> Gate | None:
+def shut_now(session: Any) -> tuple[_Floor, Any, frozenset[Gate]] | None:
+    """The paths of this place, the point she is at, and the gates that are shut to her from there."""
+    if (floor := _floor(session)) is None or (start := floor.spot(session.cur["pos"])) is None:
+        return None
+    walls = _reach(session, floor)[1]
+
+    def shut(gate: Gate) -> bool:
+        state = is_open(session, gate)
+        return gate in walls or state is False or state is None and not gate.called and (
+            _starts_shut(gate) and bool(gate.switches or gate.plates))
+
+    return floor, start, frozenset(gate for gate in dict.fromkeys(floor.of.values()) if shut(gate))
+
+
+def barred(session: Any, goal: Any, seen: tuple[_Floor, Any, frozenset[Gate]] | None = None) -> Gate | None:
     """The gate that shuts her off from there, when nothing on her side opens it."""
-    gate = known_shut(session, goal)
+    gate = known_shut(session, goal, seen)
     return gate if gate and not in_reach(session, gate) and not _plates_here(session, gate) else None
 
 
@@ -2115,7 +2122,7 @@ def doors_off(session: Any) -> set[str]:
     And every door that opens only with a thing she does not have (AI-697), or that she found locked."""
     from vibqa.play import told as wants
 
-    return _behind(session) | wants.shut(session).keys() | {
+    return _behind(session) | wants.shut_doors(session) | {
         ref for ref in _known(session) if shut_passage(session, ref)}
 
 
@@ -2156,8 +2163,9 @@ def _behind(session: Any) -> set[str]:
             not hasattr(world := getattr(session, "world", None), "_by_ref")):
         return set()
     cell, off = floorroute._space(world, P.parse_hex_id(session.cur.get("cell_id"))), {}
-    for door in floorroute._doors_by_cell(world).get(cell, ()):
-        if (front := floorroute._front(door)) and (gate := barred(session, front)):
+    seen = shut_now(session)
+    for door in floorroute._doors_by_cell(world).get(cell, ()) if seen else ():
+        if (front := floorroute._front(door)) and (gate := barred(session, front, seen)):
             off[P.fmt_id(door.ref)] = gate.ref
     if (floor := _floor(session)) and floor.spot(session.cur["pos"]) is not None:
         for gate in dict.fromkeys(floor.of.values()):

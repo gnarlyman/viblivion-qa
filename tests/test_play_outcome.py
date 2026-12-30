@@ -145,3 +145,17 @@ def test_archived_skill_report_uses_the_resumed_save_when_available(tmp_path, mo
 
     monkeypatch.setattr(advancement, "snapshot", lambda p: start if p == node / "save.ess" else {})
     assert outcome.summarize_session(d)["done"]["skill_increases"] == {"Blunt": 2}
+
+
+def test_a_summary_counted_along_is_the_one_that_is_read_back():
+    turns = [{**t, "turn": n} for n, t in enumerate(_turns())]
+    save = {"actor": "harness", "phase": "checkpoint", "action": {"type": "press", "key": "quicksave"},
+            "before": turns[-1]["after"], "after": turns[-1]["after"], "turn": len(turns)}
+    turns.append(save)
+    told = {"stop_reason": "stopped", "verdict": "failed", "name_of": _names}
+    tally = outcome.Tally(window=2)
+    for turn in (turns[1], turns[0], *turns[2:]):  # a decision is written down after its steps
+        tally.add(turn)
+    assert outcome.run_outcome(tally.settle(), **told) == outcome.run_outcome(turns, **told)
+    assert [t["turn"] for t in tally.proofs] == [save["turn"]]
+    assert outcome.run_outcome(tally.settle(), **told) == outcome.run_outcome(turns, **told)  # asked twice

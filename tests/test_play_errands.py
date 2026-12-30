@@ -219,11 +219,10 @@ def test_it_is_taken_from_a_body_and_neither_brewed_nor_sold(monkeypatch):
     row = {"label": "Glow Dust", "category": "Ingredients", "stats": {"weight": 0.1, "value": 1}}
     s.magic, s.quest_names, s.apparel = None, set(), None
     s.cur["possessions"].update(carry_weight=0.0, carry_capacity=100.0)
-    pack = loot._Pack(s)
-    assert loot.wanted(s, row, pack) is None  # she has it
+    assert loot.wanted(s, row, loot._Pack(s)) is None  # she has it
     s.cur["possessions"]["items"].pop(0)
     errands.take(s, "Another Glow Dust for Azura.")
-    assert loot.wanted(s, row, pack) == "errand"
+    assert loot.wanted(s, row, loot._Pack(s)) == "errand"
     both = {"effect": "Restore Fatigue", "code": "REFA", "hostile": False, "detrimental": False}
     s.magic = SimpleNamespace(ingredients={s.ids[n]: (n, [both], n) for n in ("Glow Dust", "Apple")})
     s.saved_stats = {"skills": {"Alchemy": 10}}
