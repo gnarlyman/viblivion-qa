@@ -406,7 +406,7 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (75)
+## Open Harness / QA / Oracle Issues (76)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -490,6 +490,7 @@
 | **[H-522](issues/H-522/README.md)** | Harness / QA Issue | **OPEN** | s_wave2_magic_vampire_shrine selects the player with a click when the view is third person, disables them and crashes the game | - |
 | **[H-523](issues/H-523/README.md)** | Harness / QA Issue | **OPEN** | tools/symbolize_dmp.py gives up on dumps whose symbols load: "Fault symbol unavailable" | - |
 | **[H-524](issues/H-524/README.md)** | Harness / Ops chat | Merged, rollout pending | ops_events keeps the whole message text for every streamed chat_delta | QA #176 (6221fd18) |
+| **[H-525](issues/H-525/README.md)** | Harness / QA Issue (crash tools) | **OPEN** | symbolize_dmp.py names no function: SYMBOL_INFOW.Value declared 4 bytes instead of 8 | - |
 
 ---
 
