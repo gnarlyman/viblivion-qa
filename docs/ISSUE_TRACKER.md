@@ -1198,7 +1198,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-970](issues/AI-970/README.md)** | AI Play / Survey | fixed (#269), live check open | A search for a room without a name leads out of the building | #269 |
 | **[AI-971](issues/AI-971/README.md)** | AI Play / Navigation | fixed (#270), live check open | Locked cell doors are not recognised as walls: prisoners are visited again and again | #270 |
 | **[AI-972](issues/AI-972/README.md)** | AI Play / Movement | fixed (#271), live check open | Sunken doors are never reached: Water Walking stays on, and nobody dives from the surface | PR #271, incident 109, lab_dive5 |
-| **[AI-973](issues/AI-973/README.md)** | AI Play / Levers | fixed (#272, #273), live check open | A secret wall that no path runs through is not known as a gate: five vain tries at the Dagger of Depletion | PR #272, incident 110, lab_wall3 · PR #273, lab_wall4 |
+| ~~**[AI-973](issues/AI-973/README.md)**~~ | AI Play / Levers | fixed (#272, #273), seen live in batch1_neutral_164 | A secret wall that no path runs through is not known as a gate: five vain tries at the Dagger of Depletion | PR #272, incident 110, lab_wall3 · PR #273, lab_wall4 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
