@@ -24,3 +24,10 @@
 ## Still open
 - Pauses of 5 to 15 s on the first walk after fast travel and after a checkpoint, in long sessions only. A lab of the same trip has none.
 - Each new spot still costs 0.2 to 0.6 s for the ways to the quest targets.
+
+## Measured after #299 (2026-12-30, 13:15)
+- First look of a session with the game running: 6.8 to 12.3 s -> 0.4 s (labs `lab_carry29`, `_32` -> `_33`, same saves).
+- `batch1_neutral_179`, the first career session on it, first 295 s of play: pauses of 0.5 s and more are 14 % of the time (`batch1_neutral_178` 21 %, `batch1_knight_167` 20 %, `batch1_good_176` 28 %). One pause over 4 s: 6.4 s after a fast travel.
+- The pauses "after a fast travel" and "after a quicksave" are no matter of their own. `gap_frames` counts from the last frame the harness asked for, so it holds every look round and decision in between: the 12.3 s of `vanilla_new_knight_009` t2564 are `loot ; attack ; loot`, three looks in a row, before the save was pressed.
+- Reading the save is not the cause: `parse_ess` takes 0.02 s on Veyra's 2.7 MB save, all thirteen reads 0.3 s.
+- Fine ground map (`footing.past`): 102 s in `batch1_neutral_178`, up to 6.8 s at a time. The part that reads the meshes is being made faster by agy.
