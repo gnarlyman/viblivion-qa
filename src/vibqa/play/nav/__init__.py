@@ -22,4 +22,6 @@ class Way(NamedTuple):
     second: float  # and to the second one, all in all
     cost: float
     out: Any = None  # the door one comes out of at the end
-    unsure: int = 0  # 1: only by a door that leads wherever the lot falls, 2: that a quest has yet to bring
+    # 1: only by a door that leads wherever the lot falls, 2: that a quest has yet to bring, 3: on a floor that
+    # something has to open first
+    unsure: int = 0

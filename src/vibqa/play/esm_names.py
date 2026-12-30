@@ -31,8 +31,9 @@ from typing import Any
 from vibqa.play.state.catalog import ItemCatalog
 
 # 4: load_doors; 5: door_approach; 6: lock_keys; 7: reciprocal_lock_keys; 8: open_by_default (removed);
-# 9: door_rot; 11: load_doors with those that lead somewhere by chance; 12: without the sealed ones
-INDEX_VERSION = 14
+# 9: door_rot; 11: load_doors with those that lead somewhere by chance; 12: without the sealed ones;
+# 15: with those that a script of an add-on opens
+INDEX_VERSION = 15
 # Base record types whose FULL a player can see under the crosshair or in a list.
 NAMED_TYPES = {
     b"ACTI",
@@ -72,7 +73,7 @@ def lock_state(subs: dict[bytes, bytes]) -> tuple[str, bytes]:
 
 
 def sealed_doors(state: dict[int, tuple[str, bytes]], links: dict[int, int], base_of: Any, scripted: set[int],
-                 data: Any, folder: Path | None,
+                 files: Iterable[Any], folder: Path | None,
                  guild_doors: frozenset[int] | set[int] = frozenset()) -> set[int]:
     """The doors nobody can ever open: the lock is dead, no script speaks of them and no add-on in the folder
     changes them, as the one for the Orrery does. Two doors that lead to each other share one lock. The ghosts
@@ -81,16 +82,19 @@ def sealed_doors(state: dict[int, tuple[str, bytes]], links: dict[int, int], bas
 
     `guild_doors` belong to a guild that one can join. The game opens such a lock to its members
     (`TESObjectDOOR::Activate`), on both sides of the door: all houses of the Arcane University have one, and
-    rt_shara_46, a mage of the Guild, found no way to the Chironasium (AI-687)."""
-    low = b""
+    rt_shara_46, a mage of the Guild, found no way to the Chironasium (AI-687).
+
+    `files`: all active game files. A script of the Knights of the Nine opens the gate of Fort Bulwark."""
+    low: list[bytes] = []
 
     def alone(ref: int) -> bool:
         nonlocal low
         if base_of(ref) in scripted or ref in guild_doors:
             return False
         if name := state[ref][1]:
-            low = low or bytes(data).lower()
-            return low.count(name) < 2  # its own record
+            low = low or [bytes(data).lower() for data in files]
+            own = (b"EDID" + struct.pack("<H", len(name) + 1)).lower() + name + b"\0"
+            return all(data.count(name) == data.count(own) for data in low)
         return True
 
     def pair(ref: int) -> list[int]:
@@ -330,6 +334,7 @@ class IndexRecords:
 
     def __init__(self, paths: tuple[Path, ...], groups: set[bytes]):
         self.master = paths[0].read_bytes()
+        self.files: list[Any] = [self.master]
         kind, size, _, _ = _REC.unpack_from(self.master)
         if kind != b"TES4" or _REC.size + size > len(self.master):
             raise ValueError("Expected a TES4 master file")
@@ -338,6 +343,7 @@ class IndexRecords:
         loaded = {paths[0].name.casefold(): 0}
         for index, path in enumerate(paths[1:], 1):
             buf = memoryview(path.read_bytes())
+            self.files.append(buf)
             kind, size, _, _ = _REC.unpack_from(buf)
             start = _REC.size + size
             if kind != b"TES4" or start > len(buf):
@@ -506,7 +512,7 @@ def _build_index(paths: tuple[Path, ...]) -> NameIndex:
         return best[1] if best else cell_names.get(ext, "")
 
     sealed = sealed_doors({ref: lock_states[ref] for ref in ref_xtel}, ref_xtel, ref_base.get, scripted,
-                          records.master, None)
+                          records.files, None)
     ref_xtel = {ref: dest for ref, dest in ref_xtel.items()
                 if ref_base.get(ref) != PRISON_MARKER and ref not in sealed}
     door_names: dict[str, str] = {}

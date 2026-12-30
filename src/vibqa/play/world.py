@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from vibqa.play.nav.outside import Island
     from vibqa.play.nav.plan import Atlas, Reach
 
-_VERSION = 40
+_VERSION = 41
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -2022,7 +2022,7 @@ def _index(
     grids = {(info.world, *info.grid): cell for cell, info in sorted(
         cells.items(), key=lambda row: row[0] not in vague) if info.grid is not None}
     sealed = E.sealed_doors(lock_states, {ref: placements[ref].link for ref in lock_states},
-                            lambda ref: placements[ref].base, scripted_doors, source.master, None,
+                            lambda ref: placements[ref].base, scripted_doors, source.files, None,
                             {ref for ref, owner in door_owners.items() if owner in guilds})
     records = []
     scenery = defaultdict(lambda: defaultdict(list))
