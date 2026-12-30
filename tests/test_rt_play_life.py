@@ -2569,3 +2569,15 @@ def test_a_step_to_trade_with_the_dead_fails_and_one_to_their_body_does_not(flyi
     assert [p._dead(x) for x in p.plan.steps] == ["Rasheda", None, "Rasheda", None, None, None, None]
     p._settle({})
     assert p.plan.steps[0].state == "failed" and "Rasheda is dead" in p._wish
+
+
+def test_a_quest_that_stays_silent_is_not_offered_and_does_not_bind_her(flying, monkeypatch):
+    s, p = flying(_Mind())
+    title, quiet = "The Wayward Knight", [None]
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: {title: "Come to the chamber."})
+    monkeypatch.setattr(pilot.quest_spots, "silent", lambda s, name: quiet[0] if name == title else None)
+    p.focus, step = pilot.focus.Focus(title, "Come to the chamber."), _travel(title)
+    assert p._leads_on() == [title] and p._on_quest() and p._in_vain(step, {}) is None
+    quiet[0] = "nothing came of it"
+    assert p._leads_on() == [] and not p._on_quest() and p._in_vain(step, {}) == "nothing came of it"
+    assert p._in_vain(_travel("Bruma"), {}) is None
