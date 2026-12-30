@@ -647,12 +647,55 @@ def words(character: dict[str, Any], part: str) -> str:
     return said if part == PARTS[0] else f"{character['who']} {said}"
 
 
+def _even_dim(value: Any, default: int, lo: int, hi: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        num = default
+    else:
+        num = int(value)
+    return max(lo, min(hi, num)) & ~1
+
+
+def _twitch_launch_args(name: str, sessions_root: Path | None) -> list[str]:
+    if not name or sessions_root is None:
+        return []
+    path = sessions_root.parent / "live_video" / "twitch_settings.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return []
+    if not isinstance(raw, dict):
+        return []
+    if str(raw.get("career") or "") != name:
+        return []
+    if not (bool(raw.get("enabled")) or bool(raw.get("prepare_career", True))):
+        return []
+    layout = str(raw.get("overlay_layout") or "sidebar")
+    if layout == "hud":
+        width = _even_dim(raw.get("canvas_width"), 1920, 320, 3840)
+        height = _even_dim(raw.get("canvas_height"), 1080, 240, 2160)
+    else:
+        width = _even_dim(raw.get("game_width"), 1440, 320, 3840)
+        height = _even_dim(raw.get("game_height"), 1080, 240, 2160)
+    out = ["--width", str(width), "--height", str(height)]
+    if bool(raw.get("music_enabled", True)):
+        out.append("--music")
+    return out
+
+
 def command(state: dict[str, Any], character: dict[str, Any], sid: str, context: Path,
-            extra: Iterable[str] = (), game: Path | None = None) -> list[str]:
+            extra: Iterable[str] = (), game: Path | None = None,
+            sessions_root: Path | None = None) -> list[str]:
     part, player = state["part"], dict(state.get("player") or {})
     mode = player.pop("--decision-mode", None) or "situation-v1"
     if mode == "rt-play":  # there the model that was asked for makes the plans
         player = {PLANNER.get(option, option): value for option, value in player.items()}
+    if (
+        sessions_root is None
+        and len(context.parents) >= 4
+        and context.parent.name == "context"
+        and context.parents[2].name == "_careers"
+    ):
+        sessions_root = context.parents[3]
     argv = ["play", "start", "--build-id", str(state["build_id"]), "--goal", part, "--senses", "3",
             "--decision-mode", "classic" if part in CLASSIC and mode != "rt-play" else mode,
             "--recoveries", "0",
@@ -664,6 +707,7 @@ def command(state: dict[str, Any], character: dict[str, Any], sid: str, context:
         argv += ["--take-over", str(game)]
     if state["node"]:
         argv += ["--from-node", state["node"], "--cross-build"]
+    argv += _twitch_launch_args(str(state.get("name") or ""), sessions_root)
     return [*argv, *(text for pair in player.items() for text in pair), *extra]
 
 
@@ -813,8 +857,10 @@ def run(cfg: Any, args: Any) -> int:
         save(home, state)
         print(json.dumps({"career": state["name"], **state["sessions"][-1]}), flush=True)
         with (home / f"{sid}.log").open("w", encoding="utf-8") as log:
-            subprocess.call([*program, *command(state, character, sid, context, game=game)], cwd=code,
-                            env=env, stdout=log, stderr=log)
+            subprocess.call(
+                [*program, *command(state, character, sid, context, game=game, sessions_root=root)],
+                cwd=code, env=env, stdout=log, stderr=log,
+            )
         try:
             result = json.loads((root / sid / "result.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):

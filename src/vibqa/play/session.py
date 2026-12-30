@@ -319,6 +319,7 @@ class PlayOptions:
     keep_sandbox: bool = False
     width: int = 640
     height: int = 480
+    music_enabled: bool = False
     obs_timeout_s: float = 180.0
     skip_idle_check: bool = False
     hold_delays_s: list[float] = field(default_factory=list)  # T4: real delay before each act file
@@ -529,7 +530,7 @@ def host_busy(cfg: AppConfig, *, include_processes: bool = True) -> list[str]:
 
 
 def play_ini_overrides(
-    *, new_game_ini: Path | None = None, long_play: bool = False,
+    *, new_game_ini: Path | None = None, long_play: bool = False, music_enabled: bool = False,
 ) -> list[tuple[str, str, str]]:
     """Sandbox startup settings. New Game needs a live HarnessTick without a load command."""
     extra: list[tuple[str, str, str]] = []
@@ -552,7 +553,7 @@ def play_ini_overrides(
         ("General", "fHarnessGameHour", "-1"),
         ("Display", "iRHIWorkerThreads", "1"),  # the game's default
         ("Display", "iMaxFPS", "0"),
-        ("Audio", "bMusicEnabled", "0"),
+        ("Audio", "bMusicEnabled", "1" if music_enabled else "0"),
     ]
 
 
@@ -1820,6 +1821,7 @@ class PlaySession:
         overrides = play_ini_overrides(
             new_game_ini=base if self.fresh else None,
             long_play=self.opt.max_active_ms is None or self.opt.max_active_ms >= 86_400_000,
+            music_enabled=bool(self.opt.music_enabled),
         )
         if self.new_game and not self.fresh:
             overrides.extend([("General", "bAllowConsole", "0"), ("GamePlay", "bGeneralSubtitles", "1")])
