@@ -718,6 +718,19 @@ def test_a_step_with_nothing_left_to_do_is_closed(flying, monkeypatch, unused, t
         assert reply["action"] == {"type": "travel", "query": "Llevana"}
 
 
+@pytest.mark.parametrize("known, there", [([{"name": "Great Welkynd Stone"}], False), ([], True)])
+def test_a_quest_named_after_a_place_is_not_over_at_its_entrance(flying, monkeypatch, known, there):
+    # batch1_knight_134 stood in the first hall of Miscarcand, and the stone lies in the last (AI-955)
+    monkeypatch.setattr(pilot.quest_spots, "open_stages", lambda s: [(0x1E72E, "Miscarcand", 20)])
+    monkeypatch.setattr(pilot.quest_things, "rows", lambda s, title: known)
+    for more in (pilot.quest_spots, pilot.quest_uses):
+        monkeypatch.setattr(more, "rows", lambda s, *title: [])
+    _, p = flying(_Mind("plan_1"))
+    seen = {"place": "Miscarcand", "interior": True}
+    assert p._is_there(seen, "Miscarcand") is there
+    assert p._is_there({**seen, "place": "Fort Irony"}, "Fort Irony")
+
+
 @pytest.mark.parametrize("result, state, why", [
     ({"outcome": "done", "bought": {"Ectoplasm": 1}, "errand": {"Ectoplasm": "bought 1"}}, "done", None),
     ({"outcome": "done", "errand": {"Ectoplasm": "not on their shelves"}}, "failed", "not on their shelves"),

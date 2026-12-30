@@ -1340,12 +1340,19 @@ class RtPilot(SituationController):
             return None
         return self.session.name_of(ref, None) or "that person"
 
+    def _is_a_quest(self, title: str) -> bool:
+        """Whether this is a quest that goes on at a known spot. "Miscarcand" is the ruin, and it is the quest
+        for the stone three halls further down: at the entrance she was "already there" (AI-955)."""
+        s, name = self.session, title.casefold().strip()
+        return any(name == known.casefold() for _, known, _ in quest_spots.open_stages(s)) and bool(
+            quest_spots.rows(s, title) or quest_uses.rows(s, title) or quest_things.rows(s, title))
+
     def _is_there(self, seen: dict[str, Any], place: str) -> bool:
         # rt_shara_16 stood at the door of the guild in Leyawiin, and a plan from before the journey had her
         # take the map to Leyawiin: back to the town gate, 45 seconds of walking (AI-608).
         if place.casefold().strip() in onward.TOWNS and onward._is_in(self.session, place):
             return True
-        if not place:
+        if not place or self._is_a_quest(place):
             return False
         if not seen.get("interior"):
             return onward.is_here(self.session, place, self.session.cur, seen)
