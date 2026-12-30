@@ -1492,6 +1492,7 @@ def test_a_lever_says_what_it_opens_and_a_shut_gate_is_no_place_to_go():
     assert [r.action for r in rows] == [{"type": "go_to", "ref": "0003CE98"}]
     assert "it opens the Rock Wall" in rows[0].text
     assert M.listed({"nearby": [{**lever, "used": True}]}) == []
+    assert M.listed({"nearby": [{**lever, "beyond": "Drawbridge"}]}) == []
     assert M.listed({"nearby": [{"ref": "0003CE4C", "type": "ACTI", "name": "Rock Wall", "dist": 300.0,
                                  "stands_open": True}]}) == []
 

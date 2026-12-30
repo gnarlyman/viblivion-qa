@@ -349,6 +349,14 @@ def test_what_is_in_sight_says_what_it_is_for():
     assert levers.told(_Hall(FAR)) == "" and levers.row_note(SimpleNamespace(), GATE) == {}
 
 
+@pytest.mark.parametrize("ring", [False, True])
+def test_a_lever_behind_its_own_gate_says_so_unless_there_is_a_way_round(monkeypatch, ring):
+    monkeypatch.setattr(levers, "_bars", lambda session, gate: True)
+    assert levers.row_note(_Hall(FAR, ring=ring), FAR.ref) == {
+        "opens": "Iron Gate", **({} if ring else {"beyond": "Iron Gate"})}
+    assert levers.row_note(_Hall(NEAR, FAR), NEAR.ref) == {"opens": "Iron Gate"}
+
+
 def test_a_switch_whose_gate_stands_open_is_left_alone():
     """rt_life_01 went back through the gate to press its button again, and shut it (AI-571)."""
     hall = _Hall(NEAR)

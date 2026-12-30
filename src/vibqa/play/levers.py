@@ -2326,6 +2326,8 @@ def row_note(session: Any, ref: str, base: int | None = None) -> dict[str, Any]:
         switch = next(s for s in gates[0].switches if s.ref == ref)
         needs = {"needs": switch.needs[1], "carried": not _lacks(session.cur, switch)} if (
             switch.needs and not done) else {}
+        if not done and (shut := across(session, switch.pos, lambda at: at in gates and _bars(session, at))):
+            needs["beyond"] = shut.name  # what it opens keeps her from it: another way, or none
         return {"opens": gates[0].name, **({"used": True} if done else needs)}
     gate = next((g for g in here(session) if g.ref == ref), None)
     if gate is None or is_open(session, gate):

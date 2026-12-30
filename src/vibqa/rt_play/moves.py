@@ -422,8 +422,9 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_h
                      {"type": "go_to", "ref": ref}, "here")]
     if kind == "ACTI" and (row.get("opens") or any(row.get(k) for k in GATE)):
         # A closed gate is no place to go, its lever is. A lever used once would shut it again (AI-546). And
-        # an open one is no place either: "Walk to Metal Gate" found nothing there to use, twice (AI-571).
-        return [] if row.get("used") or not row.get("opens") else [
+        # an open one is no place either: "Walk to Metal Gate" found nothing there to use, twice (AI-571). Nor
+        # is a handle behind the drawbridge that it lets down: batch1_good_150 set out for one twice.
+        return [] if row.get("used") or row.get("beyond") or not row.get("opens") else [
             Move(f"use_{key}", f"Walk to {called}, {_far(row)}, and use it: it opens the {row['opens']}",
                  {"type": "go_to", "ref": ref}, "here")]
     if kind == "ACTI" and name:
