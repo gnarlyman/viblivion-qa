@@ -1233,21 +1233,24 @@
     30,
     60
    ],
-   "do": "Desideratus Annius left a post for a doll: take the doll, then burn it in the ghostly flames or give it to an invader, and tell Desideratus."
+   "do": "Desideratus Annius left a post for a doll: ask about it, take the doll, then burn it in a brazier in the bailey or the mausoleum or give it to an invader, and tell Desideratus.",
+   "any_order": "Desideratus"
   },
   {
    "at": [
     70,
     95
    ],
-   "do": "Get Althel's Arrows (Bat gro-Orkul keeps the armory) and give them to Althel."
+   "do": "Get Althel's Arrows (Bat gro-Orkul keeps the armory) and give them to Althel.",
+   "any_order": "Althel"
   },
   {
    "at": [
     100,
     130
    ],
-   "do": "Give Hloval Dreth the ghostly Dagger of Depletion or welkynd stones."
+   "do": "Give Hloval Dreth the ghostly Dagger of Depletion or welkynd stones.",
+   "any_order": "Hloval"
   },
   {
    "at": [

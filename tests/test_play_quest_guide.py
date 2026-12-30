@@ -135,6 +135,26 @@ def test_of_quests_with_one_name_the_begun_one_is_told():
     assert body["at"] == f"stage {stage}" and body["now"][0].endswith(same[3]["steps"][0]["do"])
 
 
+@pytest.mark.parametrize("done, now, gone", [
+    ({20}, [], []),  # the count has just told of them: they come next
+    ({20, 45, 110, 130}, ["Done: Hloval. Still to do: Desideratus", "Althel's Arrows"], ["Give Hloval"]),
+    ({20, 45, 60, 130}, ["Done: Desideratus, Hloval. Still to do: Get Althel's Arrows"], ["Annius left"]),
+    ({20, 45, 60, 95, 130, 140}, ["Ask Count Cirion for help"], ["Get Althel's", "Give Hloval"]),
+])
+def test_parts_in_any_order_are_to_do_until_each_is_done(monkeypatch, done, now, gone):
+    # batch1_neutral_165: Hloval was helped first. The guide sent it back to him, and never to the other two.
+    entry, stage = entry_of("Ghosts of Vitharn"), max(done)
+    monkeypatch.setattr(quest_guide.quest_log, "progress_now", lambda s: {0x120DA: (frozenset(done), {})})
+    s = session(entry, stage)
+    for body in (quest_guide.consult(s, "Ghosts of Vitharn")["walkthrough_entry"]["now"],
+                 [quest_guide.brief(s)["Ghosts of Vitharn"]]):
+        text = " ".join(body)
+        assert all(part in text for part in now) and not any(part in text for part in gone)
+        assert now or "Hear Count Cirion" in text
+    monkeypatch.setattr(quest_guide.quest_log, "progress_now", lambda s: {})
+    assert quest_guide.consult(s, "Ghosts of Vitharn")["walkthrough_entry"]["now"]  # nothing known: as before
+
+
 def test_a_passage_must_speak_of_what_was_asked():
     passage = {"instruction": "Opportunities. Advancement in the guild opens new work."}
     assert not quest_guide.relates("Manual of Spellcraft", passage)
