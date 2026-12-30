@@ -301,7 +301,8 @@ def _remap_body(kind: bytes, raw: bytes, slots: tuple[int, ...]) -> bytes:
               and struct.unpack_from("<I", raw, start + 8)[0] == 58):
             offsets = (start + 12,)
         elif size >= 4 and (
-            tag in (b"XOWN", b"XESP", b"XTEL", b"XCWT", b"PKID", b"SPLO", b"SCRI")
+            tag in (b"XOWN", b"XESP", b"XTEL", b"XCWT", b"PKID", b"SPLO", b"SCRI", b"CNTO",
+                    b"XMRC")
             or (tag == b"NAME" and kind in _PLACED)
             or (tag, kind) in ((b"NAM2", b"WRLD"), (b"TNAM", b"DOOR"), (b"QSTA", b"QUST"))
         ):

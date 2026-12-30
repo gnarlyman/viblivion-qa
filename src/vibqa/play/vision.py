@@ -783,7 +783,7 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
         (hits for other in _rephrased(query) if (hits := _survey(session, other, near))), None) or (
         _by_word(session, query))
     hits = _in_town(session, query, hits)
-    hits = shelves.on_somebody(session, query, hits)
+    hits = shelves.put_away(session, query, hits)
     hits = [{**hit, **_sells_again(session, hit["ref"])} if hit.get("static") and hit.get("ref") else hit
             for hit in hits]
     # The number is the place in the list. shara_after_027 paid for a room, asked for option 5, and was led to

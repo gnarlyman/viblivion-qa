@@ -1,6 +1,7 @@
 """TES4 plugin load order, reference resolution and save-aware actor search."""
 
 import os
+import struct
 
 import pytest
 
@@ -87,3 +88,45 @@ def test_cross_plugin_cells_teleport_overrides_and_cache_identity(tmp_path):
     removed.write_bytes(header(master.name) + _group(0, b"DOOR", _rec(b"DOOR", 11, flags=0x20)))
     assert "0000000B" not in esm_names.load_index(master, tmp_path, [*order, removed]).names
     assert not world.load(master, tmp_path, [*order, removed]).search("Golden Door", "02000100", [0, 0, 0])
+
+
+def test_what_a_container_surely_holds(tmp_path):
+    """The wine of "A Venerable Vintage", with chests of an add-on. What a list gives, what a merchant
+    sells and what is only there later is not sure."""
+    def chest(ref, *holds, flags=0):
+        body = _full("Wooden Chest") + _sub(b"DATA", struct.pack("<Bf", flags, 0.0))
+        return _rec(b"CONT", ref, body + b"".join(_sub(b"CNTO", struct.pack("<Ii", *row)) for row in holds))
+
+    master = tmp_path / "Oblivion.esm"
+    master.write_bytes(
+        header()
+        + _group(0, b"ALCH", _rec(b"ALCH", 24, _full("Shadowbanish Wine")), _rec(b"ALCH", 21, _full("Ale")))
+        + _group(0, b"LVLI", _rec(b"LVLI", 22, _sub(b"LVLO", struct.pack("<h2xIh2x", 1, 21, 1))))
+        + _group(0, b"NPC_", _rec(b"NPC_", 23, _full("Nerussa")))
+        + _group(0, b"CONT", chest(30, (24, 2), (22, 1), flags=2), chest(31, (21, 5)))
+        + _group(0, b"CELL", _cell(
+            100, "Fort Irony", _placed(40, 30, (100, 0, 0)), _placed(41, 31, (0, 0, 0)),
+            _placed(42, 30, (0, 0, 0), flags=0x800),
+            _placed(43, 23, (0, 0, 0), kind=b"ACHR", extra=_sub(b"XMRC", struct.pack("<I", 41)))),
+            _cell(101, "Test Cell", _placed(44, 30, (0, 0, 0)))))
+    plugin = tmp_path / "Castle.esp"
+    plugin.write_bytes(
+        header(master.name)
+        + _group(0, b"ALCH", _rec(b"ALCH", 0x01000020, _full("Castle Brandy")))
+        + _group(0, b"CONT", chest(0x01000030, (24, 1), (0x01000020, 3)))
+        + _group(0, b"CELL", _group(6, 100, _group(
+            8, 100, _placed(0x01000040, 0x01000030, (50, 0, 0))))))
+    atlas = world.load(master, tmp_path, [plugin])
+    here = "00000064", [0.0, 0.0, 0.0], 8
+    wine = atlas.holding("shadowbanish wine", *here)
+    # The test cell has no door.
+    assert [(r["ref"], r["how_many"], r["has"]) for r in wine] == [
+        ("01000040", 1, "Shadowbanish Wine"), ("00000028", 2, "Shadowbanish Wine")]
+    assert wine[1]["cell_name"] == "Fort Irony" and atlas.holding("ale", *here) == []
+    assert [r["how_many"] for r in atlas.holding("Castle Brandy", *here)] == [3]
+    asked = []
+    atlas.holding("shadowbanish wine", *here, lambda *about: asked.append(about))
+    assert ("00000028", "00000064", True) in asked and ("01000040", "00000064", False) in asked
+    alone = world.load(master, tmp_path, [])
+    assert atlas.files == world.load(master, tmp_path, [plugin]).files != alone.files
+    assert len(alone.holding("shadowbanish wine", *here)) == 1
