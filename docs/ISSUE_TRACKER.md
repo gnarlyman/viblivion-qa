@@ -497,7 +497,7 @@
 
 ---
 
-## Open AI Play Issues (214)
+## Open AI Play Issues (215)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1207,6 +1207,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-977](issues/AI-977/README.md)** | AI Play / Combat | **OPEN** | A friendly quest ghost is attacked after a moment of hostility | - |
 | **[AI-978](issues/AI-978/README.md)** | AI Play / navigation, locks | fixed (#276), lab lab_key4/5 passed up to the opened door; lock picking of owned doors left out on purpose | Stuck at the locked armory door of Vitharn Keep: walks away from it end at once, its key is not named, its lock is never picked | - |
 | **[AI-979](issues/AI-979/README.md)** | AI Play Issue (viblivion-qa) | fixed (#277), live check open | told.note records key-unlock popup (sOpenWithKey) as a door refusal, blocking re-opening with says_the_same after Bat gro-Orkul re-locks Vitharn Armory | - |
+| **[AI-980](issues/AI-980/README.md)** | AI Play / survey | **OPEN** | A search for a quest person goes to their dead double: Count Cirion's body in the Mausoleum before the ghost in the keep | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
