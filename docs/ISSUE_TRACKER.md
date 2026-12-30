@@ -1170,7 +1170,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-943](issues/AI-943/README.md)** | AI Play / navigation | **OPEN** | Jump onto a sill ends before the sill: forward is let go too early | - |
 | **[AI-944](issues/AI-944/README.md)** | AI Play / navigation | **OPEN** | The gate on the way to a door is not found when the door hangs between two floors | - |
 | ~~**[AI-945](issues/AI-945/README.md)**~~ | AI Play Issue | resolved — PR #241 (12781a0a); verified on batch1_neutral_133 mt=84 | Xedilian off-grid remote gates, static fake DOOR pads, and player-inert ACTIs | PR #241 (12781a0a) |
-| **[AI-946](issues/AI-946/README.md)** | AI Play Issue | **OPEN** | Locked-gate behind_a_gate bar, closed_door false regen poisoning, and unreachable-foe FightModel cost | - |
+| ~~**[AI-946](issues/AI-946/README.md)**~~ | AI Play Issue | resolved — PR #241 (12781a0a); verified on batch1_good_133 mt=106/121 + 1083 pytest | Locked-gate behind_a_gate bar, closed_door false regen poisoning, and unreachable-foe FightModel cost | PR #241 (12781a0a) |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
