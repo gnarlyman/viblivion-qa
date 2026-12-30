@@ -1,10 +1,12 @@
 """AI-383: a person is where the last save has them, not where they stand when the game begins."""
 
 import struct
+from functools import partial
 from types import SimpleNamespace
 
 from vibqa.compare.ess_diff import ChangeRecord
 from vibqa.play import onward, vision, whereabouts, world
+from vibqa.play import protocol as P
 
 HERO, LATE, GONE, UNSEEN, FALLEN, BROTHER = 0x30, 0x31, 0x32, 0x33, 0x34, 0x35
 
@@ -257,3 +259,29 @@ def test_a_creature_that_the_quest_switches_on_is_found_too(monkeypatch) -> None
     whereabouts._people.cache_clear()
     assert set(whereabouts._people("a.ess", 1, 1)[1]) == {LATE, HERO}
     whereabouts._people.cache_clear()
+
+
+def test_the_dead_and_the_gone_serve_nobody(monkeypatch) -> None:
+    """batch1_good_157 waited 33 hours at the shop of a dead smith, whom the list of merchants named first."""
+    atlas = _atlas()
+    trade = {"offers": ["Armor merchant", "Repair service"]}
+    atlas.providers = {P.fmt_id(ref): trade for ref in (HERO, GONE, FALLEN)}
+    atlas._providers = [r for r in atlas._persons.values() if r.ref in (HERO, GONE, FALLEN)]
+    everyone = {"Savlian Matius", "Valen Dreth", "Captain Renault"}
+
+    def listed():
+        here, about = ("1", [0, 0, 0]), dict.fromkeys(atlas.providers, {})
+        rows = atlas.service_locations("armor merchant", *here, set(), 8)
+        assert rows and {r["name"] for r in atlas.provider_rows(about, *here, 8)} == {r["name"] for r in rows}
+        assert {r["name"] for r in atlas.smiths(*here)} == {r["name"] for r in rows}
+        return {r["name"] for r in rows}
+
+    assert listed() == everyone
+    s = SimpleNamespace(world=atlas, _stash={"hours": 1.0})
+    atlas.lost = partial(whereabouts.lost, s)
+    assert listed() == everyone  # no save yet
+    monkeypatch.setattr(whereabouts, "read", lambda path: PLACES.get)
+    whereabouts.saved(s, "save.ess")
+    assert listed() == {"Savlian Matius"}
+    assert whereabouts.all_dead(s, "Captain Renault") and not whereabouts.all_dead(s, "Savlian Matius")
+    assert not whereabouts.all_dead(s, "Valen Dreth") and not whereabouts.all_dead(s, "Nobody")

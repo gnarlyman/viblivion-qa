@@ -72,6 +72,7 @@ from vibqa.play import (
     told,
     tracker,
     vision,
+    whereabouts,
 )
 from vibqa.play import protocol as P
 from vibqa.play import v3 as V3
@@ -1177,6 +1178,9 @@ class RtPilot(SituationController):
                 x.state = "done"
                 self.since_plan.append(f"{said(x.action)} -> already there")
                 continue
+            if whom := self._dead(x):
+                self._fails(x, f"{whom} is dead: go to somebody else")
+                continue
             why = self._in_vain(x, seen)
             if why == SMITH_ONLY and (smith := next(iter(market.smiths(self.session)), None)):
                 return {**smith, "for": kind}
@@ -1293,11 +1297,20 @@ class RtPilot(SituationController):
             return f"{whom} has told all they had, just now"
         return None
 
+    def _step_after(self, x: Step) -> str | None:
+        steps = self.plan.steps if self.plan else []
+        return next((steps[n + 1].action["type"] for n, y in enumerate(steps[:-1]) if y is x), None)
+
+    def _dead(self, x: Step) -> str | None:
+        """The dead one with whom this step wants to talk or trade. Their body may still be worth a visit."""
+        whom, kind = str(x.action.get("query") or ""), x.action["type"]
+        with_them = kind in PERSONAL or kind in GOES and self._step_after(x) in PERSONAL | COUNTER.keys()
+        return whom if whom and with_them and whereabouts.all_dead(self.session, whom) else None
+
     def _heard_of(self, x: Step) -> str | None:
         """The one a step goes to only for a talk that she has just had. rt_shara_16 asked the Count of
         Cheydinhal while the next plan was being written, and that plan sent her to ask again (AI-602)."""
-        steps = self.plan.steps if self.plan else []
-        after = next((steps[n + 1].action["type"] for n, y in enumerate(steps[:-1]) if y is x), None)
+        after = self._step_after(x)
         if after != "ask" and (after in COUNTER or after in PERSONAL or not re.search(r"\bask|\btalk|\bspeak",
                                                                                     x.why.casefold())):
             return None

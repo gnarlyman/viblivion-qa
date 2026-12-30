@@ -432,6 +432,7 @@ class World:
         self.fallen: dict[int, int] = {}  # where the lot has fallen: door by door, both ways
         self.evil: frozenset[int] = frozenset()  # guilds whose halls are shut to all but their own
         self.ranks: Callable[[], dict[str, int]] = dict  # her guilds
+        self.lost: Callable[[int], bool] = frozenset().__contains__  # who is dead or gone by the last save
         doors = [r for r in self._by_ref.values() if r.leads and r.link is None]
         inside: dict[int, list[_Record]] = defaultdict(list)
         for door in doors:
@@ -1191,7 +1192,10 @@ class World:
 
     def _serves_her(self, record: _Record) -> bool:
         """Not in the hall of an evil guild that she does not belong to. M'raaj-Dar of the Dark Brotherhood
-        was the one to buy hammers from, for every character (AI-729)."""
+        was the one to buy hammers from, for every character (AI-729). Nor do the dead: batch1_good_157 went
+        to Chorrol twice to sell to Rasheda, and waited 33 hours at the shop of a dead smith."""
+        if self.lost(record.ref):
+            return False
         owner, least = self._owners.get(fmt_id(record.cell)) or (None, 0)
         return owner not in self.evil or self.ranks().get(fmt_id(owner), -1) >= least
 
@@ -1201,8 +1205,8 @@ class World:
         origin = self._at(source, position) if source in self._cells else None
         services = {
             r.ref: {**info, "_provider_ref": fmt_id(r.ref)}
-            for r in self._providers if fmt_id(r.ref) not in loaded and self._serves_her(r)
-            and (info := service_info(self.providers[fmt_id(r.ref)], service))
+            for r in self._providers if fmt_id(r.ref) not in loaded
+            and (info := service_info(self.providers[fmt_id(r.ref)], service)) and self._serves_her(r)
         }
         matches = [r for r in self._providers if r.ref in services]
         return self._rank_matches(matches, source, origin, position, limit, details=services)
@@ -1554,6 +1558,12 @@ class World:
     def how_many(self, name: str) -> int:
         """People and beasts with this name. One and the same person can stand in two or three places."""
         return sum(r.kind in ("NPC_", "CREA") for r in self._by_name.get(_words(name), ()))
+
+    def people_called(self, name: str) -> list[int]:
+        """Who has exactly this name, those included whom a quest brings on."""
+        key = _words(name)
+        return [r.ref for rows in (self._by_name, self._absent) for r in rows.get(key, ())
+                if r.kind in ("NPC_", _ABSENT)]
 
     def spots(self, places: Sequence[tuple[str, str, str, int, Point]], cell_id: str,
               position: list[float]) -> list[dict[str, Any]]:

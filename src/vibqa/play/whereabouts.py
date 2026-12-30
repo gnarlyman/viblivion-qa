@@ -239,6 +239,21 @@ def of(session: Any) -> Callable[[int], Place | None] | None:
     return tell
 
 
+def lost(session: Any, ref: int) -> bool:
+    """Dead or taken out of the world by the last save. Whoever it says nothing of is as the game began."""
+    last = world_memory(session).last_save
+    place = ask(ref) if last and (ask := read(last[0])) else None
+    return bool(place and (place.dead or place.gone))
+
+
+def all_dead(session: Any, name: str) -> bool:
+    """Everybody of this name is dead by the last save."""
+    people = getattr(getattr(session, "world", None), "people_called", lambda _: ())(name)
+    last = world_memory(session).last_save
+    ask = read(last[0]) if last and people else None
+    return bool(ask) and all((place := ask(ref)) and place.dead for ref in people)
+
+
 def label(session: Any, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Say how old the news is, and put people outdoors on the ground: the game keeps no height for them
     while they walk far away from her."""
