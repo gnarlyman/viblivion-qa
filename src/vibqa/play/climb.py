@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from vibqa.play import protocol as P
+from vibqa.play import solid
 from vibqa.play.state.memory import world_memory
 
 LOW = 30.0  # less than this above her feet she walks up
@@ -25,6 +26,10 @@ PACE = 5.0  # units a frame in the air
 LEAVES, PULL = 8.0, 0.356  # units a frame she leaves the ground with, and what each frame takes from it
 STRIDE = 31.0  # what she steps up onto, in the air too
 ONTO = 45.0  # units forward once she is over the edge
+APEX = LEAVES ** 2 / (2 * PULL)  # how high her feet come
+# For what is higher than that she has to meet the wall at the top of the jump. Whoever touches it on the way
+# up hangs on its first ledge, and can neither climb nor jump from there.
+RUN_UP, TURNS = 100.0, (0, 20, -20, 40, -40)  # units to the spot, and degrees off the way that goes on there
 TRIES = ((8, None), (0, None), (8, "left"), (8, "right"))  # frames back for a run-up, and a step to the side
 SIDE = 24
 LANDS, LAND = 12, 8  # looks until she is down, and frames between them
@@ -60,27 +65,63 @@ def _rise(up: float) -> float:
     return (LEAVES - math.sqrt(max(0.0, LEAVES ** 2 - 2.0 * PULL * max(0.0, up - STRIDE)))) / PULL
 
 
-def onto(session: Any, top: list[float]) -> dict[str, Any] | None:
-    """Jump up that step. None after a few tries at it."""
-    from vibqa.play import skills
+def _brow(ground: Any, top: list[float], way: tuple[float, float]) -> float:
+    """How high she has to come to stand there. Right behind the spot the floor may go up another step: the
+    sill of a wall opening has a lip in front, a hand wide, and her way names that lip (AI-943)."""
+    high = top[2]
+    for n in range(1, math.floor(ONTO / solid.GRAIN) + 1):
+        x, y = (top[k] + way[k] * n * solid.GRAIN for k in (0, 1))
+        high = max([high, *(h for h in ground.heights(x, y) if h - high <= STRIDE)])
+    return high
+
+
+def _start(ground: Any, pos: list[float], top: list[float], way: tuple[float, float]) -> list[float] | None:
+    """Where she can take that run-up from, on the floor she stands on."""
+    for turn in map(math.radians, TURNS):
+        x = top[0] - RUN_UP * (way[0] * math.cos(turn) - way[1] * math.sin(turn))
+        y = top[1] - RUN_UP * (way[0] * math.sin(turn) + way[1] * math.cos(turn))
+        floor = next((h for h in ground.heights(x, y) if abs(h - pos[2]) <= STRIDE), None)
+        if floor is not None and ground.clear(list(pos[:3]), [x, y, floor]):
+            return [x, y, floor]
+    return None
+
+
+def onto(session: Any, top: list[float], beyond: Sequence[float] | None = None) -> dict[str, Any] | None:
+    """Jump up that step. None after a few tries at it. `beyond`: the next point of her way."""
+    from vibqa.play import footing, skills
 
     spot = tuple(round(v) for v in top[:3])
     tried = world_memory(session).steps_up
     if tried.get(spot, 0) >= len(TRIES) or skills._submerged(session.cur):
         return None
     out: dict[str, Any] = {"outcome": "no_hold", "steps": 0, "frames": 0}
+    a, b = (top, beyond) if beyond and math.dist(top[:2], beyond[:2]) > 1.0 else (session.cur["pos"], top)
+    far, brow = math.dist(a[:2], b[:2]), top[2]
+    way = ((b[0] - a[0]) / far, (b[1] - a[1]) / far) if far else (0.0, 0.0)
+    ground = footing._surfaces(session, session.cur, footing.REACH[0]) if far and session.cur.get(
+        "cell_id") else None
+    if ground is not None:
+        brow = _brow(ground, top, way)
     for back in (0, 8):
         tried[spot] = tried.get(spot, 0) + 1
         pos = session.cur["pos"]
+        if ground is not None and brow - pos[2] > APEX and (start := _start(ground, pos, top, way)):
+            back = 0
+            if not footing._reach(session, start, pos, out, []) and out.get("over"):
+                break
+            pos = session.cur.get("pos")
+            if session.cur.get("mode") != 1 or not pos:
+                break
         # Right against the wall she has to press on until she is over its edge.
-        there = max(math.dist(pos[:2], top[:2]) / PACE, 1.0 + _rise(top[2] - pos[2]))
+        there = max(math.dist(pos[:2], top[:2]) / PACE, 1.0 + _rise(brow - pos[2]))
         obs = session.step(_hop(session, session.cur, top, back, None, run=round(there + ONTO / PACE)), KIND)
         out["steps"] += 1
         out["frames"] += int(obs.get("frames_run") or 0)
         obs = _land(session, top, out, origin=pos)
         if obs.get("mode") != 1 or not obs.get("pos"):
             break
-        if obs["pos"][2] >= top[2] - LOW:
+        up = obs["pos"][2] - top[2]
+        if up >= -FLAT or up >= -LOW and math.dist(obs["pos"][:2], top[:2]) <= THERE:
             return {**out, "outcome": "climbed"}
     return out
 
@@ -171,7 +212,8 @@ def foot(session: Any, obs: dict[str, Any], top: list[float]) -> list[float] | N
 
 def _hop(session: Any, obs: dict[str, Any], top: list[float], back: int, side: str | None,
          run: int = RUN) -> P.TurnFile:
-    """`run`: frames forward. She is in the air for longer, and the step may be narrow."""
+    """`run`: frames forward from the jump on. She is in the air for longer, and the step may be narrow: what
+    is left of the jump is for `_land`."""
     from vibqa.play import skills
 
     turn = P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0.0, top)
@@ -187,9 +229,9 @@ def _hop(session: Any, obs: dict[str, Any], top: list[float], back: int, side: s
         at = hold(side, at, SIDE)
     if back:
         at = hold("back", at, back)
-    hold("jump", at + (back - 2 if back else 1), 4)
-    hold("forward", at, min(run, RUN))
-    at += RUN
+    lead = back - 2 if back else 1  # frames she runs before it
+    hold("jump", at + lead, 4)
+    at = hold("forward", at, min(lead + run, RUN))
     return P.TurnFile(seq=session.seq, frames=at, stop_on_target=False,
                       lines=sorted(lines, key=lambda line: int(line.split()[0])))
 

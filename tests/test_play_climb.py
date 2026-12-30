@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import numpy as np
 import pytest
 
-from vibqa.play import career, chores, climb, duel, floorroute, skills, strand
+from vibqa.play import career, chores, climb, duel, floorroute, footing, skills, strand
 from vibqa.play import protocol as P
 from vibqa.play.nav import rooms
 
@@ -240,3 +240,64 @@ def test_land_does_not_turn_back_once_past_top():
     out = {"steps": 0, "frames": 0}
     climb._land(s, [100.0, 0.0, 200.0], out, origin=[0.0, 0.0, 100.0])
     assert sent and all(not turn.lines for turn in sent)
+
+
+# ---- the sill of a wall opening in the Shrine of the Crusader (AI-943) ----
+
+LIP, SILL, HALL = [-58.0, 412.0, 216.0], [182.0, 412.0, 243.0], 128.0
+
+
+class Sill:
+    """The hall before it. `behind`: the floors behind the lip."""
+
+    def __init__(self, behind=(243.0,), shut=()):
+        self.behind, self.shut = list(behind), shut
+
+    def heights(self, x, y):
+        return [HALL] if x < -70.0 else [216.0] if x < -57.0 else self.behind
+
+    def clear(self, start, to):
+        return not any(math.dist(to[:2], spot) < 5.0 for spot in self.shut)
+
+
+def _hop_at(monkeypatch, ground, begin=(-93.0, 412.0)):
+    """Where she jumps from, and for how long she presses on after it."""
+    monkeypatch.setattr(footing, "_surfaces", lambda *a, **k: ground)
+    monkeypatch.setattr(footing, "_reach", lambda s, to, *a: s.cur.update(pos=[*to]) or True)
+    s, seen = NS(seq=1, cur=_obs(*begin, HALL)), []
+
+    def step(turn, kind):
+        keys = {line.split(" ", 1)[1]: int(line.split()[0]) for line in turn.lines}
+        jump, forward = (P.KEY_DIK[k] for k in ("jump", "forward"))
+        if f"key_down 0x{jump:02X}" in keys:
+            seen.append((s.cur["pos"], keys[f"key_up 0x{forward:02X}"] - keys[f"key_down 0x{jump:02X}"]))
+        return s.cur
+
+    s.step = step
+    assert climb.onto(s, LIP, SILL)["outcome"] == "no_hold"
+    return seen
+
+
+def test_what_needs_the_top_of_her_jump_is_met_at_the_top_of_it(monkeypatch):
+    for start, held in _hop_at(monkeypatch, Sill()):
+        assert start == [LIP[0] - climb.RUN_UP, 412.0, HALL]
+        assert held >= climb._rise(SILL[2] - HALL) + climb.ONTO / climb.PACE
+    turned = _hop_at(monkeypatch, Sill(shut=[(-158.0, 412.0)]))[0][0]
+    assert turned[1] != 412.0 and math.dist(turned[:2], LIP[:2]) == pytest.approx(climb.RUN_UP)
+
+
+@pytest.mark.parametrize("behind", [[128.0], [300.0], []])  # a rail, a wall, nothing known
+def test_a_lip_with_nothing_to_step_onto_behind_it_is_the_height_itself(monkeypatch, behind):
+    assert all(start[0] == -93.0 for start, _ in _hop_at(monkeypatch, Sill(behind)))
+
+
+def test_who_hangs_beside_the_edge_is_not_up(monkeypatch):
+    monkeypatch.setattr(footing, "_surfaces", lambda *a, **k: None)
+    s = NS(seq=1, cur=_obs(-93.0, 412.0, HALL))
+
+    def step(turn, kind):
+        s.cur = _obs(-82.0, 412.0, 197.0)  # 19 under the lip and 24 off it, as in lab943_oc
+        return s.cur
+
+    s.step = step
+    assert climb.onto(s, LIP, SILL)["outcome"] == "no_hold"
