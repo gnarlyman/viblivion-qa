@@ -497,7 +497,7 @@
 
 ---
 
-## Open AI Play Issues (223)
+## Open AI Play Issues (224)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1216,6 +1216,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-986](issues/AI-986/README.md)** | AI Play / looting | Fixed (#281); seen live in batch1_neutral_173 | A chest that refuses with words counts as searched, and the quest leads back to it seven times | - |
 | **[AI-987](issues/AI-987/README.md)** | AI Play / planner | Fixed (#282); seen live: batch1_good_174 used the sparing switch at once | Shut in by a quest with only harmful ways on, a good character looks for a way out for good | - |
 | **[AI-988](issues/AI-988/README.md)** | AI Play / navigation | **OPEN** | After a quest opens a gate the search still calls it shut, and offers pads behind two shut ones | - |
+| **[AI-989](issues/AI-989/README.md)** | AI Play / rt-play, menus | **OPEN** | RtPilot._preempt treats MainMenu (1044) as an unexpected menu before world entry, stalling all new_game runs with 101 Tab presses | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
