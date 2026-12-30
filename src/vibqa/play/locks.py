@@ -74,6 +74,15 @@ def auto(menu: dict[str, Any], option: Any) -> bool:
         o.get("i") == option and o.get("label") == "Auto Attempt" for o in menu.get("options") or ())
 
 
+def chosen(menu: dict[str, Any]) -> dict[str, Any] | None:
+    """The option that picks the open lock, when her picks and skill will do for a door."""
+    lock = menu.get("lock") or {}
+    level, skill, picks = lock.get("difficulty"), lock.get("skill_shown"), lock.get("picks_left")
+    if type(picks) is not int or not worth_it(level, skill, picks, door=True):
+        return None
+    return next((o for o in menu.get("options") or () if auto(menu, o.get("i"))), None)
+
+
 RING = 20  # whoever is listed with more keys than this is the developers' box "All Keys"
 
 

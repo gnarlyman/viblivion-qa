@@ -667,12 +667,14 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return _look(plan)
     if plan["next"] == "walk" and last.get("outcome") == "locked_door" and plan["to"]:
         ref = last.get("blocked_by")
-        if ref == plan.get("tried") or not (key := skills.key_held(session, obs, ref)):
+        key = skills.key_held(session, obs, ref)
+        if ref == plan.get("tried") or not key and not _may_pick(session, obs, seen, ref):
             if plan["to"].get("type") in PEOPLE and (day := vision.day_of(session, plan["to"]["name"])):
                 seen["their_day"] = day
             return None
         plan.update(next="unlock", tried=ref)
-        return {"action": {"type": "activate"}, "why": f"she has the key: {key}"}
+        return {"action": {"type": "activate"}, "why": f"she has the key: {key}" if key else
+                "only a lock is in the way, and nobody minds"}
     if plan["next"] == "walk" and last.get("outcome") == "wrong_floor" and not last.get("via_ref") and (
             plan["to"] and plan["door"] and plan["door"] not in plan["floors"]):
         plan["floors"].append(plan["door"])
@@ -891,7 +893,7 @@ def _may_pick(session: Any, obs: dict[str, Any], seen: dict[str, Any], ref: str)
     """Only a lock keeps her out: no law, and enough picks for it. Burd had allowed the search of Jearl's
     house. rt_life_11 came to its door three times, with 72 picks, and went to report that there was nothing
     to report (AI-609)."""
-    if skills.locked_target(obs) != ref or not skills.is_load_door(session, ref):
+    if skills.locked_target(obs) != ref:
         return False
     forbidden = obs.get("crime_warning") or ref in vision.access_warnings(session, obs)
     if forbidden or companions.fighting(session, obs):
@@ -903,7 +905,7 @@ def _may_pick(session: Any, obs: dict[str, Any], seen: dict[str, Any], ref: str)
 def _pick(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     """The lock of the door on her way is before her."""
     plan, menu = onward_state(session).plan, seen.get("menu") or {}
-    if not plan or plan["next"] != "pick" or menu.get("kind") != "lockpick":
+    if not plan or plan["next"] not in ("pick", "unlock") or menu.get("kind") != "lockpick":
         return None
     row = next((o for o in menu.get("options") or () if o.get("label") == "Auto Attempt"), None)
     if row is None or ((seen.get("last") or {}).get("result") or {}).get("tries"):

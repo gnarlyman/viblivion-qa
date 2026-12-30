@@ -18,7 +18,7 @@ from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from vibqa.play import onward, potions, vision
+from vibqa.play import locks, onward, potions, vision
 from vibqa.play.combat.movement import WalkResult
 from vibqa.play.skills import KEY_NOTE
 
@@ -165,6 +165,10 @@ def _menu(seen: dict[str, Any], wanted: str, lost: bool) -> list[Move]:
     if kind == "pause":  # to load, to save and to quit are the harness's business
         return [Move("close", "Go on with the game", {"type": "menu_select", "option": row["i"]}, "menu")
                 for row in menu.get("options") or () if row.get("label") == "Return"]
+    if kind == "lockpick" and (seen.get("last") or {}).get("action") != "menu_select" and (
+            row := locks.chosen(menu)):  # she opened it to pick it, and was asked again whether she would
+        pick = {"type": "menu_select", "option": row["i"]}
+        return [Move("pick", "Pick the lock, as you decided", pick, "menu")]
     heavy = seen.get("over_encumbered") and kind == "inventory"
     out = [Move("lighten", LIGHTEN, {"type": "drop"}, "menu")] if heavy else []
     for chore in ("sell", "buy", "repair"):  # one action for a whole page of clicks
