@@ -27,7 +27,7 @@
 
 ---
 
-## Open Game Issues (77)
+## Open Game Issues (78)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -124,6 +124,7 @@
 | ~~**[G-213](issues/G-213/README.md)**~~ | Game Issue (viblivion) | Resolved in fork PR #115 (qa-live-rc8 Build #407) | Crash and >1 GB scene-graph leak after 65,535 moving sounds (NiObjectGarbage 16-bit NiTArray overflow) | gnarlyman/viblivion#115 |
 | **[G-214](issues/G-214/README.md)** | Game Issue (`viblivion`, probably also Retail) / Magic, quests | **CONFIRMED VANILLA 1.2.0416 PARITY** — reproduced identically on fresh Retail 1.2.0416 and Build #407 (Case C) | Muurine survives the execution, and The Lady of Paranoia can't be finished | - |
 | **[G-215](issues/G-215/README.md)** | Game Issue / Stability / Threading | Soaking in Build #408 (qa-live-rc9; fork PR #116 Ready) | Crash while loading a save: SpeedTree instance missing from its parent's list (unlocked destructor) | gnarlyman/viblivion#116, Build #408 (qa-live-rc9) |
+| **[G-216](issues/G-216/README.md)** | Game Issue (viblivion) / Rendering / Threading | **OPEN** | Script::PurgeCellBuffers (pcb) calls ClearAllCells without RenderThreadTouch, crashing RenderAlphaTestPassList | - |
 
 ---
 
