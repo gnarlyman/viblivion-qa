@@ -6,6 +6,7 @@ was Hard, the rule asked for Security 50, and she was told to leave. The game op
 
 from __future__ import annotations
 
+import math
 import struct
 from functools import lru_cache
 from pathlib import Path
@@ -161,6 +162,18 @@ def leave(session: Any, ref: str, level: Any) -> str:
         " Come back with more lockpicks or more Security." if TUMBLERS.get(str(level).casefold()) else "")
     world_memory(session).left_locked[ref] = (*_means(session), " ".join(text.split()))
     return " ".join(text.split())
+
+
+def refused(session: Any, ref: str, said: str) -> str:
+    """She used this chest and it only said something. The Diligence Crux is "frozen shut" until a puzzle is
+    solved, and Veyra tried it seven times. No pick, skill or key changes that."""
+    text = f'It stays shut and says: "{said}" No lockpick opens it: something else has to be done first.'
+    world_memory(session).left_locked[ref] = (math.inf, math.inf, text)
+    return text
+
+
+def opened(session: Any, ref: str) -> None:
+    world_memory(session).left_locked.pop(ref, None)
 
 
 def _shut(session: Any) -> dict[str, list[Any]]:

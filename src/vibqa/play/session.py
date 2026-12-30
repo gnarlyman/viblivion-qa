@@ -698,7 +698,6 @@ class PlaySession:
         self.gathered_plants = self.world_memory.gathered_plants
         self._wayside_tried = self.world_memory.wayside_tried
         self._goal_focus = self.world_memory.goal_focus
-        self._left_locked = self.world_memory.left_locked
         self.quest_memory = QuestMemory()
         self.combat_memory = CombatMemory()
         # These unmigrated skill owners mutate the same collections in place.

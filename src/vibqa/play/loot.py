@@ -876,7 +876,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     level = None
     run.needed = bool(ref and quest_things.kept_in(session, ref))
     hp0 = session.cur.get("hp")
-    outcome = "done"
+    outcome, says_no = "done", ""
 
     def not_opened(place: str) -> None:
         """nat_01_q passed a locked chest, and nat_01_r was told it had been searched."""
@@ -996,10 +996,14 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
                 _behind(session).setdefault(walk["blocked_by"], []).append(row["ref"])
             skipped[why] = skipped.get(why, 0) + 1
             if why == "did not open":
+                heard = len(run.notices)
                 run.close()
+                if row["type"] == "CONT" and (said := run.notices[heard:]):
+                    says_no = locks.refused(session, row["ref"], said[-1])
         elif row["type"] not in NAMED:
             got, left = run.take(gear, row["type"] in ("NPC_", "CREA"), keeper.names(session, row["ref"]),
                                  stolen)
+            locks.opened(session, row["ref"])
             found.append({"name": name, "took": got, **({"left": left[:6]} if left else {}),
                           **({"stolen": True} if stolen is not None and got else {})})
             if not run.close():
@@ -1025,6 +1029,8 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     worn = run.dress(gear) if outcome == "done" else []
     if ref and outcome == "done" and skipped.get("locked"):
         outcome, hint = "locked", {"hint": locks.leave(session, ref, level)}
+    if ref and outcome == "done" and says_no:
+        outcome, hint = "locked", {"hint": says_no}
     dropped = shed.let_go(session, [had[slot] for slot, r in _Pack(session).worn.items()
                                     if slot in had and had[slot] != r.record.name]) if worn else []
     if risky:

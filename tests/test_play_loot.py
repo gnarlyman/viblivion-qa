@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import apparel, loot, protocol, skills, v3, zones
+from vibqa.play import apparel, locks, loot, protocol, skills, v3, zones
 from vibqa.play.state import ItemRecord, StackView
 from vibqa.play.ui import menus
 from vibqa.play.ui.memory import ui_memory
@@ -478,6 +478,36 @@ def test_the_notice_that_comes_as_the_list_closes_is_clicked_away_and_the_search
     out = loot.loot(s)
     assert out["outcome"] == "done" and out["took"] == {"Gold": 1, "Steel Boots": 1}
     assert out["notices"] == ["I have the first of three."]
+
+
+def test_a_chest_that_only_says_something_is_shut_and_no_lockpick_changes_that(monkeypatch):
+    """The Diligence Crux is "frozen shut" until a puzzle is solved. Seven tries of Veyra's ended "done"."""
+    s, _ = _world(monkeypatch, {"000000D1": [GOLD]}, kinds={"000000D1": "CONT"})
+    menu_of, step, frozen = v3.menu_of, s.step, [True]
+
+    def opening(turn, kind):
+        out = step(turn, kind)
+        if frozen and kind == "loot_open":
+            s.cur.update(mode=2, top_menu=1001)
+        return out
+
+    def click(session, i, pick=skills.menu_select):
+        if not frozen:
+            return pick(session, i)
+        s.cur.update(mode=1, top_menu=0)
+        return {"outcome": "clicked", "steps": 1, "frames": 4}
+
+    s.step = opening
+    monkeypatch.setattr(skills, "menu_select", click)
+    monkeypatch.setattr(v3, "menu_of", lambda obs, **kw: {
+        "kind": "message", "text": ["It's frozen shut."], "options": [{"i": 0, "label": "OK"}],
+    } if frozen else menu_of(obs, **kw))
+    out = loot.loot(s, "000000D1")
+    assert out["outcome"] == "locked" and '"It\'s frozen shut."' in out["hint"] and not out["took"]
+    s.cur["possessions"]["items"].append(dict(id="0000000A", ft=27, count=60))
+    assert locks.still_shut(s, "000000D1") == out["hint"]
+    frozen.clear()  # the puzzle is solved
+    assert loot.loot(s, "000000D1")["took"] == {"Gold": 1} and locks.still_shut(s, "000000D1") is None
 
 
 def test_every_piece_found_is_put_on_when_the_armor_tab_is_already_open(monkeypatch):
