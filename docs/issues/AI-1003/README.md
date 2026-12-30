@@ -18,3 +18,7 @@ Health fell from 393 to 146. A walk then got out to (2036, 3277, -998). In the n
 What Elara was standing on (the pod, the roots or the cave wall), and whether being knocked back put Elara there. To be tested in a lab from a save of this session once it has ended.
 
 Related: AI-994 (same roots, another fault), AI-790 (hemmed in).
+
+**Cause found and fixed (#304), not seen in play yet.** The rule that notices blows coming through a gate ignored a wound when another enemy could have dealt it. With two enemies behind the same gate, each was the excuse for the other, so the roots kept counting as shut and both fights were broken off. Now only an enemy on the character's own side of the gate is an excuse.
+
+**The walks:** in a lab from `batch1_good_178_t22355`, a save in that very niche, the same `go_to` the Hatchery door arrived (`lab_carry39`, one unstuck try). So the map is fine. The likely reason that it failed in play is that the two enemies stood in the only way out. Not proven.
