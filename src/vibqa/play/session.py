@@ -167,7 +167,7 @@ from vibqa.play.drivers import (
 )
 from vibqa.play.esm_names import NameIndex, load_index, sandbox_plugins
 from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, judge_ready, load_goal
-from vibqa.play.nav import ask, drawn, jumps, outside, rooms, walks
+from vibqa.play.nav import ask, drawn, jumps, outside, rooms, traps, walks
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
 from vibqa.play.quests import DialogueOwner, QuestIndex
 from vibqa.play.quests.memory import QuestMemory
@@ -1727,6 +1727,7 @@ class PlaySession:
                         self.lands = lands.load(esm, plugins)
                         self.world.ranks = lambda: (self.saved_stats or {}).get("faction_ranks") or {}
                         self.world.lost = partial(whereabouts.lost, self)
+                        self.trap_areas = traps.load(esm, plugins)
                         if risk := falls.apply_retry(self, sessions_root(self.cfg)):
                             self.manifest["prior_fall"] = risk
                         self.magic = magic.catalog(esm, plugins)
@@ -2511,6 +2512,7 @@ class PlaySession:
             navguide.note_trail(self, after)  # AI-352: the way back to the grid for rejoin_path
             disarmed.observe(self, before, after)  # AI-807: her weapon was struck out of her hand
             hurting.observe(self, before, after)  # AI-501: ground that hurts, and where it did not
+            traps.observe(self, before, after)
             lava.observe(self, after)
             navguide.note_door_hop(self, before, after)  # AI-360: same-cell doors are a way back out too
             navguide.note_summons(self, after)  # AI-361: a summon's age tells when it vanishes

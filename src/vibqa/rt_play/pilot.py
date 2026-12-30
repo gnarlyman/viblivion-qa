@@ -87,6 +87,7 @@ from vibqa.play.brain import (
     onward_state,
 )
 from vibqa.play.drivers import Decision
+from vibqa.play.nav import traps
 from vibqa.play.quests import DialogueOwner
 from vibqa.play.results import ActionCause, ActionResult, ActionStatus, StateDelta
 from vibqa.play.situation_v1.runner import SituationController
@@ -559,6 +560,7 @@ class RtPilot(SituationController):
             signals["modal"] = True
         if obs.get("mode") == 1:
             signals["in_lava"] = obs.get("in_lava") or lava.inside(s, obs)
+            signals["in_trap"] = traps.firing(s)
             signals["drowning"] = obs.get("drowning") or breath.due(s, obs)
         choice = Arbiter.preempt(self.brain, WorldSnapshot.from_obs(obs), obs=signals, owned_menu=owned)
         if record or choice:
@@ -576,6 +578,8 @@ class RtPilot(SituationController):
             if state.lava_tries >= lava.TRIES:
                 return None
             state.lava_tries += 1
+            action = {"type": "rejoin_path"}
+        elif choice.action == "leave_trap":
             action = {"type": "rejoin_path"}
         elif choice.action == "surface":
             rescue = breath.rescue(s, obs)
@@ -1758,7 +1762,8 @@ class RtPilot(SituationController):
             return None
         if (seen.get("menu") or obs.get("mode") != 1 or obs.get("top_menu") or self._foes()
                 or seen.get("over_encumbered") or (seen.get("situation") or {}).get("hostiles")
-                or breath.held(obs) or lava.inside(s, obs) or obs.get("in_lava") or obs.get("long_fall")
+                or breath.held(obs) or lava.inside(s, obs) or obs.get("in_lava") or traps.firing(s)
+                or obs.get("long_fall")
                 or ((obs.get("body") or {}).get("fall_time") or 0) > 0.5
                 or (seen.get("hp") or 0) < WELL * (seen.get("max_hp") or 0)):
             return None

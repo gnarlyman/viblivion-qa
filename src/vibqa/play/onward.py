@@ -63,7 +63,7 @@ from vibqa.play import (
 from vibqa.play import protocol as P
 from vibqa.play.brain import onward_state
 from vibqa.play.drivers import PLAYED_BY_MODEL
-from vibqa.play.nav import ask
+from vibqa.play.nav import ask, traps
 from vibqa.play.quests.memory import quest_memory
 
 ON = os.environ.get("VIBQA_ONWARD", "1") == "1"
@@ -249,6 +249,8 @@ def _off_it(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
             tries := state.lava_tries) < lava.TRIES:
         state.plan, state.lava_tries = None, tries + 1
         return {"action": {"type": "rejoin_path"}, "why": "she is in lava: up, and to a shore"}
+    if traps.firing(session):
+        return {"action": {"type": "rejoin_path"}, "why": traps.WHY}
     if smashers.on(session) and state.off_plate < smashers.TRIES and not (
             seen.get("mode") != "game" or skills._hostiles(session.cur, skills.HOSTILE_NEAR)):
         state.off_plate += 1

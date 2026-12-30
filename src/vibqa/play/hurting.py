@@ -23,6 +23,7 @@ from typing import Any
 
 from vibqa.play import protocol as P
 from vibqa.play.combat.memory import combat_memory
+from vibqa.play.nav import traps
 
 LOOKS = 2  # in a row with a loss, before it is called the ground
 LOSS = 0.4  # health in one look: less is rounding
@@ -99,9 +100,9 @@ def _crossed(session: Any, burn: dict[str, Any], last: list[float], out: list[fl
 
 def passing(session: Any) -> bool:
     """Whether she is losing health to ground that she knows and may still cross. Standing still in it, which
-    every end of a walk is, only costs more."""
+    every end of a walk is, only costs more. The same goes for the area of a trap that fires at her."""
     burn = combat_memory(session).burn
-    return bool(burn and _known(session, burn) and not turn_back(session))
+    return traps.firing(session) or bool(burn and _known(session, burn) and not turn_back(session))
 
 
 def burning(session: Any) -> dict[str, Any] | None:

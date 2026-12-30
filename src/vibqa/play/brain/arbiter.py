@@ -162,6 +162,8 @@ def _safety(snapshot, obs):
     body = obs.get("body") or {}
     if obs.get("lava") or obs.get("in_lava") or body.get("in_lava"):
         return "escape_lava", "lava contact"
+    if obs.get("in_trap"):
+        return "leave_trap", "a trap fires here"
     remaining, full = body.get("breath"), body.get("breath_max")
     if obs.get("drowning") or (
         body.get("underwater")

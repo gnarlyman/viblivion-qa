@@ -42,7 +42,7 @@ from vibqa.play import protocol as P
 from vibqa.play import reach as out_of_play
 from vibqa.play import shed as ballast
 from vibqa.play.combat.memory import combat_memory
-from vibqa.play.nav import near
+from vibqa.play.nav import near, traps
 
 RESUME_PROMOTION = os.environ.get("VIBQA_DUEL_RESUME_PROMOTION", "1") == "1"
 
@@ -2115,6 +2115,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             return done("friend_hit")  # her blow hit a friend, who fights her now (AI-614)
         if lava.inside(session, obs):
             return done(lava.NAME, hint=lava.HINT)  # out of it first (AI-616)
+        if traps.firing(session):
+            return done(traps.NAME, hint=traps.HINT)
         # A post, a crate or a door frame between us: nobody moves and no blow lands. nat_01_zg swung at one
         # for 2,500 steps, 75 units from a bowman. Farther off, standing out of sight is cover.
         # Steps to and fro do not count: nat_01_zzg swung 13 times at a bandit pushed behind a cave's door.

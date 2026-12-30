@@ -16,7 +16,7 @@ from vibqa.play import bestiary, climb, hurting, lava, skills, smashers
 from vibqa.play import protocol as P
 from vibqa.play.combat.memory import combat_memory
 from vibqa.play.combat.movement import WalkResult
-from vibqa.play.nav import near
+from vibqa.play.nav import near, traps
 from vibqa.play.state.memory import world_memory
 
 ON_PATH_DISTANCE = 40.0
@@ -646,6 +646,8 @@ def rejoin_path(session: Any) -> dict[str, Any]:
         return lava.leave(session)
     if off := smashers.aside(session):
         return off
+    if out := traps.leave(session):
+        return out
     if burn := hurting.burning(session):
         return hurting.back(session, burn)
     info = path_status(session, obs)
