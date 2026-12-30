@@ -1150,7 +1150,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-925](issues/AI-925/README.md)**~~ | AI Play / Harness | Resolved by #221 and #225: all navigation tables read every active game file | Table of walking distances ignored once add-on doors are known: starts take 6 to 8 minutes | #225 |
 | ~~**[AI-926](issues/AI-926/README.md)**~~ | AI Play / menus | Fixed (PR #224) | ask opened a body, Escape brought up the pause menu, and Tab was pressed there until the session stalled | PR #224 |
 | **[AI-927](issues/AI-927/README.md)** | AI play / navigation | **OPEN** | No way is known across the Shrine of the Crusader: its paths lie in pieces | - |
-| **[AI-928](issues/AI-928/README.md)** | AI play / gates and levers | **OPEN** | A switch that wants an item counted as used, and the shut gate before her as open | - |
+| **[AI-928](issues/AI-928/README.md)** | AI play / gates and levers | Fixed in #226, watching Veyra in Xedilian | A switch that wants an item counted as used, and the shut gate before her as open | #226 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 

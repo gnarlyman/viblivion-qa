@@ -15,3 +15,5 @@
 - Between the points of a gate, the place of the bars tells the side: 229 of 268 spots are right now, 81 before.
 
 **Check:** `tests/test_play_levers.py`; the recorded stop of turn 16842 now gives "gate shut, Nexus in reach, crystal carried".
+
+Fixed in #226. The recorded stop now gives: gate shut, Nexus in reach, crystal carried.
