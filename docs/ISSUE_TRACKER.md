@@ -494,7 +494,7 @@
 
 ---
 
-## Open AI Play Issues (182)
+## Open AI Play Issues (183)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1172,6 +1172,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-945](issues/AI-945/README.md)**~~ | AI Play Issue | resolved — PR #241 (12781a0a); verified on batch1_neutral_133 mt=84 | Xedilian off-grid remote gates, static fake DOOR pads, and player-inert ACTIs | PR #241 (12781a0a) |
 | ~~**[AI-946](issues/AI-946/README.md)**~~ | AI Play Issue | resolved — PR #241 (12781a0a); verified on batch1_good_133 mt=106/121 + 1083 pytest | Locked-gate behind_a_gate bar, closed_door false regen poisoning, and unreachable-foe FightModel cost | PR #241 (12781a0a) |
 | **[AI-947](issues/AI-947/README.md)** | AI Play / quests | **OPEN** | `drink` cannot eat an ingredient: the way into Dunroot Burrow stays shut | - |
+| **[AI-948](issues/AI-948/README.md)** | AI Play / navigation | **OPEN** | Locked in for the night: nothing says why there is no way out | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
