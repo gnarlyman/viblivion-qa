@@ -125,6 +125,25 @@ def test_two_rooms_send_her_the_same_way():
     assert _refs(world.atlas.plan((hall, u[2]), count)) == [0x13]
 
 
+def test_two_halves_of_a_town_send_her_the_same_way():
+    """batch1_neutral_178 on the way to Thadon went to and fro through the gate between Bliss and Crucible: in
+    either half the palace looked nearer from the other one, which was measured as a bird flies."""
+    bliss, crucible, palace = 0x3C, 0x3D, 3
+    u = [(0.0, 0.0, 0.0), (3000.0, 0.0, 0.0), (3000.0, 1000.0, 0.0), (0.0, 1000.0, 0.0)]
+    cells = {1: W._Cell("", bliss, (0, 0)), 2: W._Cell("", crucible, (0, 0)),
+             palace: W._Cell("Palace", None, None)}
+    world = W.World(cells, {bliss: "Bliss", crucible: "Crucible"}, [
+        _record(0x11, 1, u[0], 0x21), _record(0x21, 2, u[0], 0x11),
+        _record(0x13, 1, u[3], 0x31), _record(0x31, palace, (0.0, 0.0, 0.0), 0x13),
+        _record(0x23, 2, u[3], 0x33), _record(0x33, palace, (100.0, 0.0, 0.0), 0x23)])
+    world.in_pieces = {bliss, crucible}
+    lands = {land: navgrid.NavGrid(u, [[1], [0, 2], [1, 3], [2]]) for land in (bliss, crucible)}
+    world.atlas.walk_on(SimpleNamespace(for_cell=lambda _: None, for_world=lands.get, told={}))
+    hall = palace, (50.0, 0.0, 0.0)
+    assert _refs(world.atlas.plan((1, (10.0, 0.0, 0.0)), hall)) == [0x13]
+    assert _refs(world.atlas.plan((2, (10.0, 0.0, 0.0)), hall)) == [0x23]
+
+
 def test_a_floor_that_something_has_to_open_first_is_the_last_choice_but_a_way():
     """The door to the cellar of the Priory is below stairs that a ring opens. No path is on that floor."""
     hall = navgrid.NavGrid([(0.0, 0.0, 0.0), (500.0, 0.0, 0.0)], [[1], [0]])

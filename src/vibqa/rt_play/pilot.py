@@ -456,6 +456,7 @@ class RtPilot(SituationController):
         self._strikes: dict[tuple[str, str, str], Strike] = {}
         self._diagnosing: VisualJob | None = None
         self._detour: deque[PlanStep] = deque()
+        self._aloft: tuple[float, Any, bool] = (0.0, None, False)  # how long in the air, where, whether stuck
         self._place = ""  # where the map has taken her with it
         self._spoke: str | None = None  # whom `onward` asked on the way of this move
         self._patience = PATIENCE[0]
@@ -564,6 +565,7 @@ class RtPilot(SituationController):
             signals["in_lava"] = obs.get("in_lava") or lava.inside(s, obs)
             signals["in_trap"] = traps.firing(s)
             signals["drowning"] = obs.get("drowning") or breath.due(s, obs)
+            signals["hangs"] = self._hangs(obs)
         choice = Arbiter.preempt(self.brain, WorldSnapshot.from_obs(obs), obs=signals, owned_menu=owned)
         if record or choice:
             self._log("arbiter.jsonl", {
@@ -1754,6 +1756,14 @@ class RtPilot(SituationController):
         if valid:
             self._detour.extend(job.steps)
             self.since_plan.append(f"Visual diagnosis for {job.key[1]}: {d.reply}")
+
+    def _hangs(self, obs: dict) -> bool:
+        """Whether the game says that she falls while she stays where she is. A foe had pushed Urzara up into
+        a rock: there was nothing to brace for, and each session waited until it counted as stalled."""
+        fell, pos = (obs.get("body") or {}).get("fall_time") or 0.0, obs.get("pos")
+        if fell != self._aloft[0]:
+            self._aloft = fell, pos, fell > self._aloft[0] > 0 and pos is not None and pos == self._aloft[1]
+        return self._aloft[2]
 
     def _current(self, job: Diagnosis) -> bool:
         return (job.epoch == self.planner.epoch and self._strikes.get(job.key) is job.strike

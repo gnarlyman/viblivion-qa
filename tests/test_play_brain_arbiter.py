@@ -40,6 +40,11 @@ def test_safety_preempts_fight_and_menu_without_losing_commitment(signals, actio
     assert decision.state == STATE and choose(decision.state).state.active == WALK
 
 
+def test_nobody_braces_for_a_fall_that_does_not_happen():
+    stuck = {"body": {"char_state": 2, "fall_time": 24.9}, "hangs": True}
+    assert choose(obs=DIALOGUE | stuck, fight=assessment("fight")).tier == Tier.FIGHT
+
+
 @pytest.mark.parametrize("verdict", ["fight", "fight_at_choke", "help", "heal_first", "leave", "no_way_out"])
 def test_fight_verdict_preempts_dialogue(verdict):
     decision = choose(obs=DIALOGUE, fight=assessment(verdict))
