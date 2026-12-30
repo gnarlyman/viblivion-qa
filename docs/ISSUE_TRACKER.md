@@ -496,7 +496,7 @@
 
 ---
 
-## Open AI Play Issues (211)
+## Open AI Play Issues (212)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1203,6 +1203,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-974](issues/AI-974/README.md)** | AI Play / Quests | fixed (#274), live check open | What a carried quest item is used on is not known, and routes lead through doors that a quest holds shut | #274 |
 | **[AI-975](issues/AI-975/README.md)** | AI Play / Survey | fixed (#274) | Session ends with KeyError can_approach: quest spot listed before the ways out is not laid out | #274 |
 | **[AI-976](issues/AI-976/README.md)** | AI Play / Quest Guide | fixed (#275), live check open | Guide forgets the open parts of a quest whose parts can be done in any order | #275 |
+| **[AI-977](issues/AI-977/README.md)** | AI Play / Combat | **OPEN** | A friendly quest ghost is attacked after a moment of hostility | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
