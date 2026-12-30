@@ -232,6 +232,7 @@ _MEANING: dict[str, _Meaning] = {word: meaning for row in _ROWS for word, meanin
 # Words that mean something else after this action.
 _AFTER: dict[tuple[str, str], _Meaning] = {
     ("attack", "timeout"): (_S.INTERRUPTED, _C.TIME, Retry.NOW, None),  # the foe still stands: go on
+    ("ask", "already_dead"): (_S.IMPOSSIBLE, _C.TARGET_GONE, Retry.NEVER, None),
 }
 
 

@@ -111,16 +111,19 @@ def test_unproved_conditional_log_is_not_a_new_instruction():
 
 
 @pytest.mark.parametrize(
-    "hijack",
+    "hijack, key",
     [
-        {"top_menu": 1002},
-        {"top_menu": 1034, "free_round": False},
-        {"load_confirm": True},
-        {"modal": True},
-        {"menu_tiles": [{"n": "LoadMenu"}]},
+        # Tab closed each of 103 containers. Escape brought up the pause menu: batch1_good_124 t5101.
+        ({"top_menu": 1002}, "0x0F"),
+        ({"top_menu": 1008}, "0x0F"),
+        ({"top_menu": 1008, "load_confirm": True}, "0x01"),
+        ({"top_menu": 1034, "free_round": False}, "0x01"),
+        ({"load_confirm": True}, "0x01"),
+        ({"modal": True}, "0x01"),
+        ({"menu_tiles": [{"n": "LoadMenu"}]}, "0x01"),
     ],
 )
-def test_talk_cancels_hijack_before_any_click(hijack):
+def test_talk_cancels_hijack_before_any_click(hijack, key):
     turns = []
     s = SimpleNamespace(
         cur={"mode": 2, "top_menu": 1009, **hijack},
@@ -129,7 +132,7 @@ def test_talk_cancels_hijack_before_any_click(hijack):
     )
     out = talk.ask(s)
     assert (out["outcome"], out["cause"], out["retry"]) == ("interrupted", "menu", "now")
-    assert turns == [(["0 key_down 0x01", "3 key_up 0x01"], "talk_cancel")]
+    assert turns == [([f"0 key_down {key}", f"3 key_up {key}"], "talk_cancel")]
 
 
 def test_memory_on_slotted_session():

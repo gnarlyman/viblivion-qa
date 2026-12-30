@@ -12,7 +12,7 @@ from vibqa.play.brain import AsyncPlanner, OnwardState, Tier
 from vibqa.play.quests.memory import QuestMemory, quest_memory
 from vibqa.play.session import PlaySession
 from vibqa.play.state import CharState
-from vibqa.rt_play import pilot
+from vibqa.rt_play import moves, pilot
 
 flying = life.flying
 
@@ -56,6 +56,17 @@ def test_hijack_precedes_onward_even_with_highlighted_yes(flying, raw):
     reply, dec = p.decide(seen, 0, "")
     assert reply["action"] == {"type": "press", "key": "tab"}
     assert dec["tier"] is Tier.MENU_OR_DIALOGUE and not s.driver.decision.asked
+
+
+def test_the_pause_menu_is_left_by_its_button(flying):
+    """batch1_good_124 pressed Tab there from t5103 to t5113, until it counted as stalled."""
+    s, p = flying(life._Mind("pick_0"))
+    s.cur.update(mode=2, top_menu=1013)
+    rows = [dict(i=i, label=label) for i, label in enumerate(("Load", "Return", "Options", "Quit"))]
+    menu = dict(kind="pause", text=["Save", "Paused"], options=rows)
+    reply, _ = p.decide(dict(menu=menu), 0, "")
+    assert reply["action"] == {"type": "menu_select", "option": 1}
+    assert [m.action for m in moves._menu(dict(menu=menu), "", False)] == [reply["action"]]
 
 
 def _box(top, text, *labels):

@@ -291,8 +291,9 @@ def _guard(run: Any, menu: dict | None = None) -> None:
         menu = loot._menu(s)
     owner = getattr(s, "dialogue_owner", DialogueOwner)
     if cancel := owner.guard(s.cur, menu):
-        # DIK_ESCAPE. Never activate, click a default, or reuse a stale topic index.
-        obs = s.step(P.TurnFile(s.seq, 6, False, ["0 key_down 0x01", "3 key_up 0x01"]), "talk_cancel")
+        # Never activate, click a default, or reuse a stale topic index.
+        key = f"0x{owner.way_out(s.cur):02X}"
+        obs = s.step(P.TurnFile(s.seq, 6, False, [f"0 key_down {key}", f"3 key_up {key}"]), "talk_cancel")
         run.steps += 1
         run.frames += obs.get("frames_run", 0)
         raise _DialogueInterrupted(cancel.result)
@@ -464,10 +465,15 @@ def _ask(session: Any, ref: str | None, run: Any) -> dict[str, Any]:
         if skills._hostiles(start, skills.HOSTILE_NEAR):
             return end("hostile_near", whom=session.name_of(ref, None),
                        hint="No talk with an enemy this near. Fight it or lose it first, then ask.")
+        def dead() -> bool:
+            return bool((skills._find(session.cur, ref) or {}).get("dead"))
+
         opened = True
         # Someone in motion slips from under the crosshair, and someone asleep only wakes up. Burd and
         # Pinarus never heard her, and she wrote them off. Bittneld answered the second time (AI-443).
         for _ in range(SPEAKS):
+            if dead():
+                break
             walk = skills.go_to(session, ref)
             run.steps, run.frames = run.steps + walk["steps"], run.frames + walk["frames"]
             if walk["outcome"] == "menu_opened":
@@ -482,6 +488,8 @@ def _ask(session: Any, ref: str | None, run: Any) -> dict[str, Any]:
                 break
             if walk["outcome"] != "arrived":
                 return end(walk["outcome"], hint=walk.get("hint") or "You did not get to them.")
+            if dead():  # it only shows from near, or they died on the way
+                break
             if to_charm == ref and not charmed:
                 charmed = liking.cast(session, ref)
                 run.steps, run.frames = run.steps + charmed["steps"], run.frames + charmed["frames"]
@@ -496,6 +504,10 @@ def _ask(session: Any, ref: str | None, run: Any) -> dict[str, Any]:
             run.step({"type": "activate"}, "talk_open")
             if session.cur.get("mode") != 1 or whereabouts.left(session, ref):
                 break
+        if session.cur.get("mode") == 1 and dead():
+            whom = session.name_of(ref, None) or "The one you wanted"
+            return end("already_dead",
+                       hint=f"{whom} is dead and tells nobody anything. Find another way to go on.")
     else:
         memory = _memory(session)
         ref = getattr(memory, "_speaker", None)

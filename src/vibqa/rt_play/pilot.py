@@ -561,7 +561,7 @@ class RtPilot(SituationController):
             return None
         self.brain = choice.state
         if choice.action == "cancel":
-            no = DialogueOwner.refusal(menu) if top in (1001, 1011) else None
+            no = DialogueOwner.refusal(obs, menu)
             action = {"type": "press", "key": "tab"} if no is None else {"type": "menu_select", "option": no}
         elif choice.action == "escape_lava":
             if state.lava_tries >= lava.TRIES:
