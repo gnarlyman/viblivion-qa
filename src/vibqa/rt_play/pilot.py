@@ -2332,16 +2332,21 @@ def away(there: tuple[Any, bool, list[float]], here: tuple[Any, bool, list[float
 
 
 def startled(before: dict[str, Any], now: dict[str, Any]) -> str | None:
-    """What makes an answer to the question before worthless."""
+    """What makes an answer to the question before worthless.
+
+    A hit does when it comes out of nowhere. In a fight the question was about just that, the answer is a
+    fifth of a second away, and to ask again takes a second or more: batch1_good_147 was hit three times over
+    each of two questions, stood still for four seconds each time, and lost 374 health of 479."""
     if now.get("mode") != before.get("mode") or now.get("top_menu") != before.get("top_menu"):
         return "a menu opened or closed"
     if now.get("cell_id") != before.get("cell_id") and P.is_interior(now) != P.is_interior(before):
         return "she is somewhere else"
+    foes = [r for r in P.nearby_raw(before) if r.get("hostile")]
     hp, had, full = now.get("hp"), before.get("hp"), (now.get("possessions") or {}).get("max_hp") or 0
     if (isinstance(hp, (int, float)) and isinstance(had, (int, float))
-            and had - hp > max(4.0, STARTLED * full)):
+            and had - hp > max(4.0, STARTLED * full) and all(r.get("dead") for r in foes)):
         return "she was hit"
-    known = {r["ref"] for r in P.nearby_raw(before) if r.get("hostile")}
+    known = {r["ref"] for r in foes}
     if any(r.get("hostile") and not r.get("dead") and r["dist"] <= NEW_FOE and r["ref"] not in known
            for r in P.nearby_raw(now)):
         return "an enemy appeared"
