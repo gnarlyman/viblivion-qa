@@ -335,3 +335,47 @@ def test_the_thread_ends():
     life = Life(SHEET)
     play(life)
     assert not [t for t in threading.enumerate() if t.name == "creation" and t.is_alive()]
+
+
+def test_existing_career_names_and_close_prefixes_are_rejected_and_retried(tmp_path):
+    import json
+
+    good_dir = tmp_path / "_careers" / "batch1_good"
+    good_dir.mkdir(parents=True)
+    (good_dir / "career.jsonl").write_text(
+        json.dumps({"node": "batch1_good_001_t00100", "sessions": [{"session": "batch1_good_001"}]}) + "\n",
+        encoding="utf-8",
+    )
+    node_dir = tmp_path / "_nodes" / "batch1_good_001_t00100"
+    node_dir.mkdir(parents=True)
+    (node_dir / "node.json").write_text(
+        json.dumps({"character_sheet": {"name": "Elara"}}),
+        encoding="utf-8",
+    )
+    neutral_dir = tmp_path / "_careers" / "batch1_neutral"
+    neutral_dir.mkdir(parents=True)
+    (neutral_dir / "career.jsonl").write_text(
+        json.dumps({"node": "", "sessions": [{"session": "batch1_neutral_001"}]}) + "\n",
+        encoding="utf-8",
+    )
+    nsess = tmp_path / "batch1_neutral_001"
+    nsess.mkdir(parents=True)
+    (nsess / "events.jsonl").write_text(
+        json.dumps({"actor": "harness", "character_sheet": {"name": "Veyra"}}) + "\n",
+        encoding="utf-8",
+    )
+
+    life = Life({**SHEET, "name": "Elara"}, {**SHEET, "name": "Veyrala"}, {**SHEET, "name": "Seraphina"})
+    life.dir = tmp_path / "vanilla_new_good_001"
+    life.id = "vanilla_new_good_001"
+    play(life)
+    assert life.at == "out" and life.driver.asked == 3 and life.title == "Seraphina"
+    valids = [r["valid"] for name, r in life.records if name == "driver_io.jsonl"]
+    assert valids == [False, False, True]
+
+    explicit = Life({**SHEET, "name": "Elara"})
+    explicit.dir = tmp_path / "vanilla_explicit_001"
+    explicit.id = "vanilla_explicit_001"
+    explicit.goal = {"goal_text": "Play as Elara, a Female Orc knight."}
+    play(explicit)
+    assert explicit.at == "out" and explicit.driver.asked == 1 and explicit.title == "Elara"

@@ -513,3 +513,108 @@ def test_a_new_resolution_starts_a_new_file_and_both_are_reported(tmp_path: Path
         assert len(shown) == 10
         sizes.add(shown[0].width)
     assert sizes == {66, 98}
+
+
+def test_keep_listening_survives_transient_winerror_64_on_accept() -> None:
+    """Transient AcceptEx aborts (WinError 64) must not close the listening socket."""
+    from vibqa.net import keep_listening
+
+    errors: list[dict] = []
+
+    class FakeProactor:
+        def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+            self.loop = loop
+            self.calls = 0
+
+        def accept(self, listener: socket.socket) -> asyncio.Future:
+            self.calls += 1
+            fut: asyncio.Future = self.loop.create_future()
+            if self.calls == 1:
+                exc = OSError(22, "The specified network name is no longer available", None, 64, None)
+                exc.winerror = 64  # type: ignore[attr-defined]
+                self.loop.call_soon(fut.set_exception, exc)
+                return fut
+            conn, addr = listener.accept()
+            self.loop.call_soon(fut.set_result, (conn, addr))
+            return fut
+
+    async def exercise() -> None:
+        loop = asyncio.get_running_loop()
+        loop.set_exception_handler(lambda _lp, ctx: errors.append(ctx))
+        real_proactor = getattr(loop, "_proactor", None)
+        if real_proactor is None:
+            fake = FakeProactor(loop)
+            loop._proactor = fake  # type: ignore[attr-defined]
+            keep_listening(loop)
+            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(5)
+            port = listener.getsockname()[1]
+            client = socket.create_connection(("127.0.0.1", port), timeout=2)
+            try:
+                conn, _addr = await asyncio.wait_for(fake.accept(listener), timeout=2)
+                conn.close()
+                assert fake.calls == 2
+                assert listener.fileno() != -1
+            finally:
+                client.close()
+                listener.close()
+                del loop._proactor  # type: ignore[attr-defined]
+            assert errors == []
+            return
+
+        raw_accept = real_proactor.accept
+        calls = {"n": 0}
+
+        def flaky_accept(listener: socket.socket) -> asyncio.Future:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                conn = real_proactor._get_accept_socket(listener.family)
+                fut: asyncio.Future = loop.create_future()
+
+                async def accept_coro() -> None:
+                    try:
+                        await fut
+                    except asyncio.CancelledError:
+                        conn.close()
+                        raise
+
+                loop.create_task(accept_coro())
+                exc = OSError(22, "The specified network name is no longer available", None, 64, None)
+                exc.winerror = 64  # type: ignore[attr-defined]
+                loop.call_soon(fut.set_exception, exc)
+                return fut
+            return raw_accept(listener)
+
+        real_proactor.accept = flaky_accept
+        keep_listening(loop)
+
+        async def echo(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            data = await reader.readexactly(4)
+            writer.write(data)
+            await writer.drain()
+            writer.close()
+            await writer.wait_closed()
+
+        server = await asyncio.start_server(echo, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        try:
+            reader, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), timeout=2)
+            writer.write(b"ping")
+            await writer.drain()
+            assert await asyncio.wait_for(reader.readexactly(4), timeout=2) == b"ping"
+            writer.close()
+            await writer.wait_closed()
+            assert calls["n"] >= 2
+            assert all(s.fileno() != -1 for s in server.sockets)
+        finally:
+            server.close()
+            await server.wait_closed()
+        await asyncio.sleep(0.05)
+        assert errors == []
+
+    loop = asyncio.new_event_loop()
+    try:
+        loop.run_until_complete(exercise())
+    finally:
+        loop.close()

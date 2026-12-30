@@ -13,9 +13,11 @@ import json
 import math
 import re
 import threading
+from collections.abc import Iterable
+from pathlib import Path
 from typing import Any
 
-from vibqa.play import drivers
+from vibqa.play import drivers, journal
 from vibqa.play import protocol as P
 from vibqa.play.state.memory import world_memory
 
@@ -78,7 +80,103 @@ OPENS_MS = 600.0  # a page that has just come up takes no click yet: The Lady st
 _SURE = re.compile(r"are you sure you want to be (?:born under the sign of |an? )?(.+?)\?", re.I)
 
 
-def tidy(raw: Any) -> dict[str, Any] | None:
+def _ess_pc_name(save: Path) -> str:
+    """Character name from an Oblivion .ess header, stripped to letters like creation does."""
+    from vibqa.compare.ess_diff import ESS_MAGIC, _read_bstr
+
+    try:
+        with save.open("rb") as stream:
+            header = stream.read(560)
+        if header.startswith(ESS_MAGIC):
+            name, _ = _read_bstr(header, 12 + 2 + 16 + 12)
+            return re.sub(r"[^A-Za-z]", "", name)[:16]
+    except (OSError, ValueError, IndexError):
+        pass
+    return ""
+
+
+def _session_sheet_name(events_path: Path) -> str:
+    """First recorded character_sheet.name from a session's events.jsonl (covers pre-save tutorials)."""
+    try:
+        with events_path.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if "character_sheet" not in line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                sheet_doc = ev.get("character_sheet") if isinstance(ev, dict) else None
+                name = sheet_doc.get("name") if isinstance(sheet_doc, dict) else None
+                if isinstance(name, str) and name.strip():
+                    return re.sub(r"[^A-Za-z]", "", name)[:16]
+    except OSError:
+        pass
+    return ""
+
+
+def taken_names(root: Path | None, *, current_sid: str = "", goal_text: str = "") -> tuple[str, ...]:
+    """Existing career character names under `root/_careers`, excluding words mandated in `goal_text`."""
+    if root is None or not (careers := root / "_careers").is_dir():
+        return ()
+    explicit = {w.casefold() for w in re.findall(r"[A-Za-z]+", goal_text)}
+    found: dict[str, str] = {}
+
+    def _keep(raw_name: Any) -> None:
+        if not isinstance(raw_name, str):
+            return
+        cleaned = re.sub(r"[^A-Za-z]", "", raw_name)[:16]
+        low = cleaned.casefold()
+        if cleaned and low not in explicit and low not in found:
+            found[low] = cleaned
+
+    for cdir in sorted(careers.iterdir()):
+        cfile = cdir / "career.jsonl"
+        if not cdir.is_dir() or not cfile.is_file():
+            continue
+        row = journal.last_line(cfile)
+        if not isinstance(row, dict):
+            continue
+        node = row.get("node")
+        if isinstance(node, str) and node:
+            ndir = root / "_nodes" / node
+            node_name = ""
+            njson = ndir / "node.json"
+            if njson.is_file():
+                try:
+                    ndoc = json.loads(njson.read_text(encoding="utf-8"))
+                    nsheet = ndoc.get("character_sheet") if isinstance(ndoc, dict) else None
+                    if isinstance(nsheet, dict) and isinstance(nsheet.get("name"), str):
+                        node_name = nsheet["name"]
+                except (OSError, ValueError):
+                    pass
+            _keep(node_name or _ess_pc_name(ndir / "save.ess"))
+        sessions = row.get("sessions")
+        latest = (
+            sessions[-1]
+            if isinstance(sessions, list) and sessions and isinstance(sessions[-1], dict)
+            else {}
+        )
+        sid = latest.get("session")
+        if isinstance(sid, str) and sid and sid != current_sid:
+            _keep(_session_sheet_name(root / sid / "events.jsonl"))
+    return tuple(sorted(found.values(), key=str.casefold))
+
+
+def _name_collides(name: str, taken: Iterable[str]) -> bool:
+    low = name.casefold()
+    for other in taken:
+        olow = re.sub(r"[^A-Za-z]", "", str(other)).casefold()
+        if not olow:
+            continue
+        if low == olow:
+            return True
+        if len(low) >= 5 and len(olow) >= 5 and (low.startswith(olow) or olow.startswith(low)):
+            return True
+    return False
+
+
+def tidy(raw: Any, *, taken: Iterable[str] = ()) -> dict[str, Any] | None:
     """The answer, if it says who she is. Lists that are too long or too short are put right."""
     if isinstance(raw, str):
         try:
@@ -93,6 +191,8 @@ def tidy(raw: Any) -> dict[str, Any] | None:
         return next((n for n in names if want in (n.casefold(), n.casefold().removeprefix("the "))), None)
 
     name = re.sub(r"[^A-Za-z]", "", str(raw.get("name") or ""))[:16]
+    if name and _name_collides(name, taken):
+        return None
     out: dict[str, Any] = {"name": name, "race": among(raw.get("race"), RACES),
                            "sex": among(raw.get("sex"), ("Female", "Male")),
                            "birthsign": among(raw.get("birthsign"), SIGNS),
@@ -117,19 +217,45 @@ class Asked:
 
     def __init__(self, session: Any) -> None:
         self.done, self.sheet, self.calls = threading.Event(), None, []
+        sdir = getattr(session, "dir", None)
+        root = sdir.parent if isinstance(sdir, Path) else None
+        sid = str(getattr(session, "id", "") or "")
+        goal_text = str(session.goal["goal_text"])
+        self.taken = taken_names(root, current_sid=sid, goal_text=goal_text)
+        obs: dict[str, Any] = {"task": "Decide who the new character is."}
+        rules_text = RULES
+        if self.taken:
+            obs["taken_names"] = list(self.taken)
+            rules_text += "\nDo not reuse or closely prefix-match any name in `taken_names`.\n"
         request = drivers.DecisionRequest(
-            goal_text=str(session.goal["goal_text"]), rules_text=RULES, recent=[], note="", turn=0,
-            observation={"task": "Decide who the new character is."}, cancel=session._cancelled)
+            goal_text=goal_text, rules_text=rules_text, recent=[], note="", turn=0,
+            observation=obs, cancel=session._cancelled)
         mind = getattr(session.driver, "planner", None) or session.driver
 
         def ask() -> None:
+            nonlocal request
             try:
                 for _ in range(ASKS):
-                    d = drivers.once(mind, RULES, SCHEMA, request)
+                    d = drivers.once(mind, rules_text, SCHEMA, request)
                     self.calls.append(d)
-                    self.sheet = tidy(d.reply if d.reply is not None else d.raw) if d.error is None else None
-                    if self.sheet or d.error == "cancelled":
+                    if d.error is not None:
+                        self.sheet = None
+                        if d.error == "cancelled":
+                            return
+                        continue
+                    ans = d.reply if d.reply is not None else d.raw
+                    self.sheet = tidy(ans, taken=self.taken)
+                    if self.sheet:
                         return
+                    tried = tidy(ans)
+                    if tried is not None and self.taken:
+                        note = (
+                            f"The name {tried['name']!r} collides with an existing character "
+                            f"({', '.join(self.taken)}). Pick a completely different name."
+                        )
+                        request = drivers.DecisionRequest(
+                            goal_text=goal_text, rules_text=rules_text, recent=[], note=note, turn=0,
+                            observation=obs, cancel=session._cancelled)
             except Exception as exc:  # noqa: BLE001 - the menus are left to the model then
                 self.calls.append(drivers.Decision(reply=None, error=f"{type(exc).__name__}: {exc}"[:200]))
             finally:
@@ -192,13 +318,17 @@ def _known(session: Any, making: Making) -> dict[str, Any] | None:
         session._honour_control()
         session._check_wall()
         session._check_shim_end()
+    taken = making.asked.taken
     for n, d in enumerate(making.asked.calls):
         session._account(d)
         session._append("driver_io.jsonl", {
             "turn": 0, "call": n, "source": "creation", "driver": session.driver.name, "model_id": d.model_id,
             "prompt": d.prompt, "screenshot": None, "raw": (d.raw or "")[-20000:], "usage": d.usage,
             "cost_usd": d.cost_usd, "latency_s": round(d.latency_s, 3), "error": d.error,
-            "valid": d.error is None and tidy(d.reply if d.reply is not None else d.raw) is not None})
+            "valid": (
+                d.error is None
+                and tidy(d.reply if d.reply is not None else d.raw, taken=taken) is not None
+            )})
     making.sheet, making.asked = making.asked.sheet, None
     making.given_up = making.sheet is None
     if making.sheet:

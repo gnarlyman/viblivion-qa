@@ -237,7 +237,7 @@ export async function renderWatch(root, sid) {
     if (s.frame && view.state !== "live" && view.state !== "paused") swapImage(still, thumb(s.frame, 640));
     pastImg.hidden = !past?.frame_url;
     if (past?.frame_url) {
-      const full = past.frame_url.split("?")[0];
+      const full = past.frame_url.replace(/([?&])w=\d+(&|$)/, (_, p1, p2) => (p2 ? p1 : ""));
       if (pastImg.dataset.want !== full) { pastImg.src = past.frame_url; swapImage(pastImg, full); } // the small one is there at once
     }
     still.alt = `${s.active ? "Newest" : "Last"} picture of ${sessionName(s)}`;
