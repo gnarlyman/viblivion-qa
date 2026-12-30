@@ -172,7 +172,8 @@ def _safety(snapshot, obs):
     ):
         return "surface", "low air"
     physics = snapshot.physics
-    if obs.get("long_fall") or (physics.char_state == CharState.IN_AIR and (physics.fall_time or 0) >= 1.0):
+    falling = physics.char_state == CharState.IN_AIR and (physics.fall_time or 0) >= 1.0
+    if obs.get("long_fall") or falling and not obs.get("hangs"):
         return "brace", "long fall"
     return None
 

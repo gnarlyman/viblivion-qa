@@ -294,18 +294,12 @@ class Reach:
             found = self._nodes[rec.ref, out] = self.atlas.stand(rec, out)
         return found
 
-    def _land(self, space: Space) -> walks.Walks | None:
-        """Every room is measured along its paths, from wherever one looks at it. Once only the one she was in
-        was. The courtyard of Castle Skingrad sent batch1_knight_131 into the hall, and the hall back out."""
-        return self.atlas.land(space) if space[0] and space != self.start[0] else self.atlas.walks(space)
-
     def _leg(self, stand: _Stand, to: Any) -> float:
         """The walk from there to a spot on the same ground."""
-        if (land := self._land(stand.node[0])) is not None:
-            if stand.door in land.index:
-                return float(land.from_spot(to)[land.index[stand.door]])  # as far as the other way round
-            return land.between(stand.at, to)
-        return math.dist(stand.at, to[:3])
+        land = self.atlas.walks(stand.node[0])
+        if stand.door in land.index:
+            return float(land.from_spot(to)[land.index[stand.door]])  # as far as the other way round
+        return land.between(stand.at, to)
 
     def to(self, there: Node, at: Any) -> Way | None:
         """The best way there. `at`: the spot, when only that one will do."""
@@ -429,15 +423,15 @@ class Reach:
 
     def _by_door(self, s: _Stand) -> Iterable[tuple[Any, _Stand]]:
         atlas, (space, part) = self.atlas, s.node
-        land = self._land(space)
+        # Every place is measured along its paths, from wherever one looks at it. Where only the place she was
+        # in was, a yard sent her into the hall, and the hall out again. So did the two halves of New Sheoth.
+        land = atlas.walks(space)
         doors = atlas.doors.get(space, ())
         later = atlas.later.get(space, ())
         if not doors and not later:
             return
-        legs = by_map = None
-        if land is not None:
-            by_map = land.from_map
-            legs = land.from_door(s.door) if s.door in land.index else land.from_spot(s.at)
+        by_map = land.from_map
+        legs = land.from_door(s.door) if s.door in land.index else land.from_spot(s.at)
         for n, rec in enumerate((*doors, *later)):
             if rec.ref in self._barred or rec.ref == s.door and not rec.leads:
                 continue
@@ -447,14 +441,12 @@ class Reach:
             opens = part is not None and part >= 0 and self._apart(node)
             if None not in (part, node[1]) and part != node[1] and not opens:
                 continue
-            walk = float(legs[land.index[rec.ref]]) if legs is not None else math.dist(s.at, front)
-            here = s.cost + walk
-            if land is not None:
-                here = min(here, s.cost + BY_MAP + float(by_map[land.index[rec.ref]]))
-                spot = rec.ref, rec.link, s.free, s.unsure, s.toll
-                if here >= self._before.get(spot, math.inf):
-                    continue  # she has stood there before, by a shorter way
-                self._before[spot] = here
+            walk = float(legs[land.index[rec.ref]])
+            here = s.cost + min(walk, BY_MAP + float(by_map[land.index[rec.ref]]))
+            spot = rec.ref, rec.link, s.free, s.unsure, s.toll
+            if here >= self._before.get(spot, math.inf):
+                continue  # she has stood there before, by a shorter way
+            self._before[spot] = here
             go = self._through(s, rec, max(s.unsure, OPENS if opens else LATER if n >= len(doors) else 0))
             if go is None:
                 continue

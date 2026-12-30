@@ -34,6 +34,14 @@ def test_safety_precedes_continuation_and_model(flying, raw, expected):
     assert not s.driver.decision.asked and not s.driver.planner.asked
 
 
+def test_she_braces_as_long_as_she_falls_and_no_longer(flying):
+    """batch1_knight_165 and _166: in the air for 25 seconds, on the same spot, and nothing but waiting."""
+    _, p = flying(life._Mind(), life._Planner())
+    falls = ((1.5, 900.0), (1.8, 700.0), (2.1, 700.0), (2.1, 700.0), (2.4, 650.0), (0.0, 650.0), (0.3, 650.0))
+    hangs = [p._hangs(dict(pos=[0.0, 0.0, z], body=dict(fall_time=fell))) for fell, z in falls]
+    assert hangs == [False, False, True, True, False, False, False]
+
+
 @pytest.mark.parametrize(
     "raw",
     [
