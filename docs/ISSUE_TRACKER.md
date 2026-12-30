@@ -499,7 +499,7 @@
 
 ---
 
-## Open AI Play Issues (237)
+## Open AI Play Issues (238)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1232,6 +1232,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1000](issues/AI-1000/README.md)** | AI Play / rt-play | IN SOAK (#299): pauses 21-28 % -> 14 % in the first session, one over 4 s left | Characters stand still while the harness works things out | #299 · #300 · #302 |
 | ~~**[AI-1001](issues/AI-1001/README.md)**~~ | AI Play / Planner | FIXED (#301), verified live: Gatekeeper killed by batch1_knight_169 | Characters run from a foe whose cure is in the pack, and plan with dead people | #301 |
 | **[AI-1002](issues/AI-1002/README.md)** | AI Play / Planner | **OPEN** | Characters go back to a person for something that cannot work yet | - |
+| **[AI-1003](issues/AI-1003/README.md)** | AI Play / Combat and walking | **OPEN** | Wedged in a niche off the paths: walks fail and the attackers count as unreachable | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
