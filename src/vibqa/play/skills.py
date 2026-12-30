@@ -35,7 +35,7 @@ from vibqa.play import (
 )
 from vibqa.play import protocol as P
 from vibqa.play.combat import combat_memory
-from vibqa.play.nav import ask, near
+from vibqa.play.nav import ask, dive, near
 from vibqa.play.nav.memory import door_memory
 from vibqa.play.nav.motor import (
     CLOSE as CLOSE,
@@ -1513,6 +1513,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
     invalid_sample.
     """
     trip.because(session, "goes to it", ref)
+    breath.sink(session, (_find(session.cur, ref) or {}).get("pos"))
     start_cell = session.cur.get("cell_id")
     start = obs = session.cur
     watch = engagement.enabled(session) and not (
@@ -1591,7 +1592,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             if failure.get("who") else
             "Change position or interact with the obstacle before trying the same target.",
         }
-    looked_up = False
+    looked_up = dived = False
     w = _ToThing(session, grid, gates, ref, doors=open_gates and not gates.nav)
     w.following = following
     replan_moved = REPLAN_REF_MOVED if w.indoors else REPLAN_REF_MOVED_OUT
@@ -1926,6 +1927,16 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             and getattr(session, "new_game", False)
             and landing is not None and abs(obs["pos"][2] - landing[2]) > PICK_DIST
         )
+        if other_floor and d <= ARRIVE_DIST and not dived and swims(obs) and (w.held_off or not w.points):
+            dived = True  # in the water it is no other floor, only another depth
+            trip.because(session, "it is deeper in the water: dives", ref)
+            obs, sunk, spent = _dive(session, landing)
+            w.spent({"steps": sunk, "frames": spent})
+            if why := interrupted(obs):
+                return done(why)
+            w.held_off, w.goal = False, None
+            w.gains.clear()
+            continue
         at_anchor = (
             door_anchor and _dist_xy(obs["pos"], door_anchor) <= WAYPOINT_ARRIVE / 3
             and abs(obs["pos"][2] - door_anchor[2]) <= TRAVEL_Z_TOL / 2
@@ -1944,6 +1955,19 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 if why := interrupted(obs):
                     return done(why)
             result = _aim(session, ref, obs, w.steps, w.frames, done, hidden=w.looked_round)
+            if (
+                result["outcome"] == "arrived_no_target" and not dived and swims(session.cur)
+                and (points := dive.way(session, session.cur, landing or ent["pos"]))
+            ):
+                # A roof can lie between them.
+                dived = True
+                trip.because(session, "could not see it from there: swims round to it", ref)
+                obs, sunk, spent = dive.along(session, points)
+                w.frames, w.steps = result["frames"] + spent, result["steps"] + sunk
+                if why := interrupted(obs):
+                    return done(why)
+                w.gains.clear()
+                continue
             if (
                 # life_01_015 stood in the foot of a staircase, where every look ends at the stairs. A
                 # guild member in the way had already cost it the one detour of this walk.
@@ -2697,6 +2721,8 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
         goal = pos
     if len(goal) != 3 or not all(isinstance(v, (float, int)) and math.isfinite(v) for v in goal):
         return {"outcome": "invalid_goal", "steps": 0, "frames": 0, "dist": None}
+    if breath.sink(session, goal):
+        obs = session.cur
     start_cell = obs.get("cell_id")
     hp0 = obs.get("hp")
     near0 = _hostiles(obs, HOSTILE_NEAR) | getattr(session, "_running_from", set())
@@ -2709,7 +2735,7 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
     w = Walker(session, grid, gates, door, [list(q) for q in falls])
     w.light = ui_memory(session).light_walk
     w.spent(put or {})
-    close, pace = 0, CLOSE_PACE
+    close, pace, dived = 0, CLOSE_PACE, False
     previous = obs
 
     def done(outcome: str, **extra: Any) -> dict[str, Any]:
@@ -2820,6 +2846,14 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
             continue
         w.advance(obs)
         if d <= ARRIVE_DIST and abs(p[2] - goal[2]) > TRAVEL_Z_TOL and not w.points:
+            if swims(obs) and not dived:
+                dived = True
+                obs, sunk, spent = _dive(session, goal)
+                w.spent({"steps": sunk, "frames": spent})
+                w.gains.clear()
+                if why := interrupted(obs):
+                    return done(why)
+                continue
             chain = ask.by_doors(session, obs, {"ref": door, "pos": goal})
             return done("wrong_floor", **(chain or {}))
         aim = w.aim(obs, goal)
@@ -2856,12 +2890,19 @@ def _nearest_way_out(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None
             "dist": round(door["dist"])}
 
 
-def _to_depth(session: Any, z: float) -> tuple[dict[str, Any], int, int]:
+def _dive(session: Any, goal: list[float]) -> tuple[dict[str, Any], int, int]:
+    """To a place at another depth: through the open water, or straight down where no map tells."""
+    points = dive.way(session, session.cur, goal)
+    return dive.along(session, points) if points else _to_depth(session, goal[2], from_the_top=True)
+
+
+def _to_depth(session: Any, z: float, from_the_top: bool = False) -> tuple[dict[str, Any], int, int]:
     """Under water she can be right over a door, or right under it, and out of its reach. courage_lab_1 came
     down a shaft to 216 above one and looked for it in vain (AI-494). Straight down or up, as far as she
-    gets."""
+    gets. `from_the_top`: from the surface too."""
     obs, steps, frames = session.cur, 0, 0
-    while steps < DEPTH_STEPS and _submerged(obs) and obs.get("mode") == 1:
+    most = max(DEPTH_STEPS, int(abs(z - obs["pos"][2]) / STUCK_MIN_PROGRESS)) if from_the_top else DEPTH_STEPS
+    while steps < most and (_submerged(obs) or from_the_top and swims(obs)) and obs.get("mode") == 1:
         dz = z - obs["pos"][2]
         if abs(dz) <= TRAVEL_Z_TOL / 2:
             break

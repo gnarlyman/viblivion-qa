@@ -23,6 +23,7 @@ from vibqa.play import protocol as P
 from vibqa.play.combat.memory import combat_memory
 
 EFFECT, CODE = "Water Breathing", "WABR"
+AFLOAT = "WAWA"  # Water Walking
 PACE = 60.0  # units a second that a swimmer covers, upwards (onward_try_054: 480 in 8 s)
 SPARE = 3.0  # seconds of air to have left at the goal
 CASTS = 2
@@ -72,6 +73,28 @@ def _diving(session: Any, obs: dict[str, Any], goal: list[float] | None) -> bool
     level = getattr(getattr(session, "world", None), "water", None)
     level = level(obs.get("cell_id")) if level and obs.get("cell_id") and P.is_interior(obs) else None
     return level is not None and goal is not None and goal[2] < level - UP
+
+
+def sink(session: Any, goal: Any) -> bool:
+    """Take off what holds her on top of the water, when she is going to a place below it. Whether anything
+    came off. Elara walked about for five minutes over the sunken door of Deepscorn Hollow, with a necklace of
+    Water Walking on, before the planner had her drop it."""
+    from vibqa.play import loot
+
+    obs, tries = session.cur, combat_memory(session).air_tries
+    level = getattr(getattr(session, "world", None), "water", lambda cell: None)(obs.get("cell_id"))
+    if level is None or not goal or goal[2] >= level - UP or tries.get("worn", 0) >= DOOR_TRIES:
+        return False
+    items = {e.get("source_id") for e in (obs.get("possessions") or {}).get("effects") or ()
+             if isinstance(e, dict) and e.get("active") and e.get("code") == AFLOAT}
+    names = [name for fid in sorted(filter(None, items)) if (name := session.name_of(None, fid))
+             and loot._equipped(session, name)]
+    if not names:
+        return False
+    tries["worn"] = tries.get("worn", 0) + 1
+    if off := loot._Search(session).take_off(names):
+        tries.pop("worn")
+    return bool(off)
 
 
 def beside(session: Any, obs: dict[str, Any], tried: set[str], goal: list[float] | None) -> dict | None:

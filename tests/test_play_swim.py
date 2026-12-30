@@ -138,3 +138,72 @@ def test_a_door_in_the_floor_is_looked_for_at_its_middle() -> None:
     assert skills.drawn_at({**flat, "mid": [4005.2, 2390.8, 2839.0]}) is None
     assert skills.drawn_at({**flat, "rad": 400.0}) is None
     assert skills.drawn_at({**flat, "type": "ACTI"}) is None
+
+
+@pytest.mark.parametrize("floor,out", [(-2000, {"arrived"}), (-300, {"wrong_floor", "arrived_no_target"})])
+@pytest.mark.parametrize("walk", ["go_to", "travel"])
+def test_she_dives_from_the_surface_to_a_sunken_door(walk, floor, out) -> None:
+    # batch1_good_163 swam to the spot over the door of Deepscorn Hollow, 600 down, and called it a floor.
+    door = dict(ref="0A001319", ft=24, base="0x00003543", pos=at(0, 60, -636), mid=at(0, 60, -641), rad=80.0)
+    s = Hatch(level=0, z=-104, refs=[door])
+    s.floor = floor
+    result = skills.go_to(s, "0A001319") if walk == "go_to" else skills.travel(s, at(0, 60, -684))
+    assert result["outcome"] in out, (result, s.pos)
+    assert s.lowest <= max(floor, -550) and result["frames"] >= 50
+
+
+@pytest.mark.parametrize("goal,worn,off", [(-636, True, 1), (-40, True, 0), (-636, False, 0)])
+def test_what_holds_her_on_the_water_comes_off_for_a_place_below_it(goal, worn, off, monkeypatch) -> None:
+    from vibqa.play import breath, loot
+
+    s = Flooded(level=0, z=0)
+    s.world = SimpleNamespace(water=lambda cell: 0.0)
+    s.name_of = lambda _, fid: {"00098444": "Necklace of Seawalking"}.get(fid)
+    s.cur["possessions"] = {
+        "items": [dict(id="0x00098444", equipped=worn)],
+        "effects": [dict(code="WAWA", active=True, source_id="00098444")]}
+    asked = []
+    monkeypatch.setattr(loot._Search, "take_off", lambda self, names: asked.append(names) or names)
+    assert breath.sink(s, [0, 0, goal]) == bool(off)
+    assert asked == [["Necklace of Seawalking"]] * off
+
+
+def _tunnel(roofed: bool = True):
+    """A sea 700 deep, with a tunnel in it that opens 400 to the south of its closed end."""
+    x, y = at(0, 0)[:2]
+    blocks = [_box(-900, -900, 900, 1300, -760, -700)]
+    if roofed:
+        blocks += [_box(-300, -400, -100, 100, -700, -450), _box(100, -400, 300, 100, -700, -450),
+                   _box(-300, 60, 300, 100, -700, -450), _box(-300, -400, 300, 100, -500, -450)]
+    faces = np.array([t for b in blocks for t in b], float)
+    faces[:, :, 0] += x
+    faces[:, :, 1] += y
+    return solid.Surfaces(faces, x, y, 900.0, swim=-102.0)
+
+
+def test_the_way_to_a_place_under_a_roof_goes_in_at_the_mouth() -> None:
+    # batch1_good_163: the door of Deepscorn Hollow. Straight down she lands on the roof of the tunnel.
+    from vibqa.play.nav import dive
+
+    start, goal = at(0, 0, -102), at(0, -40, -684)
+    water = dive.Water(_tunnel(), 2)
+    way = water.way(start, goal)
+    assert way[-1] == pytest.approx([*goal[:2], -684], abs=1)
+    assert min(p[1] for p in way) < at(0, -400)[1] and not water.clear(start, goal)
+    assert all(water.clear(a, b) for a, b in zip(way, way[1:], strict=False))
+    assert len(dive.Water(_tunnel(False), 2).way(start, goal)) == 1
+    assert water.way(start, at(200, 0, -600)) is None  # inside the rock
+
+
+def test_she_swims_in_at_the_mouth(monkeypatch) -> None:
+    ground = _tunnel()
+    monkeypatch.setattr(footing, "_surfaces", lambda *_, **__: ground)
+    s = Flooded(level=0, z=-102)
+    s.floor = -695
+    seen = []
+    each = s.each
+    s.each = lambda o: (seen.append(list(s.pos)), each(o))
+    result = skills.travel(s, at(0, -40, -684))
+    assert result["outcome"] == "arrived", (result, s.pos)
+    assert min(p[1] for p in seen) < at(0, -400)[1]
+    assert not [p for p in seen if p[1] > at(0, -390)[1] and -600 < p[2] < -455]  # never through the roof
