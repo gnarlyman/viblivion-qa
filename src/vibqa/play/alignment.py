@@ -30,7 +30,9 @@ _FAME = re.compile(r"\bmodpc(fame|infamy)\s+(\d+)")
 _OLD_RULE = re.compile(r"\s*\b(?:Never steal|No theft)\.|, theft(?= or )|(?<=\bnot )steal, ", re.IGNORECASE)
 
 _SHUT_IN = ("Where a quest has shut you in and every way on does harm, take the one in which nobody dies "
-            "and go on.")  # Elara would drive nobody mad, and looked for a way out of a sealed room for good
+            "and go on. The same goes for a step of which the quest guide says that there is no other way: "
+            "look for a kinder one first, then take it.")
+# Elara would drive nobody mad, and looked for a way out of a sealed room for good.
 _MORAL = {
     "good": "You are on the side of good. Help people, protect the weak, and bring evil down: necromancers, "
             "Daedra, the Mythic Dawn, bandits, murderers and whoever protects them. Never harm the innocent. "

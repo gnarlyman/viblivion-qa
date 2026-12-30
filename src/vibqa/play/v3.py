@@ -196,6 +196,8 @@ MENU_NAMES = {
     1048: "sigil_stone",
     1051: "text_entry",  # the custom class name, filled in already (AI-364)
 }
+# The history of a career is keyed to the names above, so a screen that it never reads is added here.
+SCREENS = {**MENU_NAMES, 1037: "spell_shop"}
 
 
 def nearby_refs(view: dict[str, Any]) -> set[str]:

@@ -102,6 +102,25 @@ def test_answer_starts_from_the_current_stage():
     assert body["at"] == "not begun" and body["start"] == entry["start"]
 
 
+def test_what_comes_later_is_told_as_later_and_nobody_lies_in_wait_for_it():
+    """Urzara read the whole entry at stage 40, went to the alley of stage 60 and listened there."""
+    entry, wait = entry_of("The Lady of Paranoia"), {"type": "listen", "unseen": True}
+    body = quest_guide.consult(session(entry, 40), "The Lady of Paranoia")["walkthrough_entry"]
+    assert "before `now` is done" in body["order"] and any("alley" in row for row in body["then"])
+    assert "Anya Herrick" in quest_guide.too_soon(session(entry, 40), wait, entry["title"])
+    assert quest_guide.too_soon(session(entry, 60), wait, entry["title"]) is None
+    assert quest_guide.too_soon(session(entry, 40), {"type": "listen"}, entry["title"]) is None
+    assert quest_guide.too_soon(session(entry, 40), wait, "Nocturnal") is None  # planned for another quest
+    last = quest_guide.told(entry, "open", 130)["walkthrough_entry"]
+    assert "order" not in last and "then" not in last
+
+
+def test_a_step_without_another_way_is_said_to_be_one():
+    title = "The Lady of Paranoia"
+    assert "There is no other way" in quest_guide.brief(session(entry_of(title), 40), title)[title]
+    assert "torture her" not in quest_guide.brief(session(entry_of(title), 50), title)[title]
+
+
 @pytest.mark.parametrize("query", ["Cheydinhal Recommendation", "cheydinhal recomendation",
                                    "where is the Cheydinhal recommendation quest"])
 def test_a_title_is_found_in_other_words(query):

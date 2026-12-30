@@ -549,7 +549,7 @@ class RtPilot(SituationController):
         top = screen(obs)
         kind = menu.get("kind")
         # Existing skills own known screens. A mismatched screen or modal never inherits that ownership.
-        known = kind and kind == V3.MENU_NAMES.get(top)
+        known = kind and kind == V3.SCREENS.get(top)
         fresh_title = bool(known and top == 1044 and not getattr(s, "_entered_world", True))
         owned = (top is None and kind == "dialogue") or fresh_title or (
             known and kind not in ("pause", "title", "message", "generic"))
@@ -1240,6 +1240,8 @@ class RtPilot(SituationController):
             return "no level is waiting: she has slept"  # the plan was written before she did (AI-566)
         if kind == "wait_hour" and self._just_past(x.action.get("until")):
             return "it is that time already"
+        if why := quest_guide.too_soon(self.session, x.action, self.focus.quest if self.focus else None):
+            return why
         if kind == "sell" and not market.unused(self.session):
             return "nothing left to sell"
         if kind == "brew" and not chores.recipes(self.session, x.action.get("query")):
