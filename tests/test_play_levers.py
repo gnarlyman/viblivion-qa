@@ -1079,6 +1079,43 @@ def test_a_gate_that_stood_open_all_the_time_is_not_shut_again():
     assert levers.is_open(hall, gate) is False  # the save is new, however long ago she was here
 
 
+def test_the_save_says_which_bridges_are_extended():
+    """Urzara had used both levers of a plane, and an old note kept both bridges to its keep drawn back. They
+    went up and down the side towers in eight sessions and never got to the Sigil Stone."""
+    left, right = (levers.Switch(ref, "Geared Batten", (0.0, 0.0, 0.0)) for ref in ("00000B01", "00000B02"))
+    deck = levers.Gate("00000F10", "drawn back bridge", 1, ((0.0, 0.0, 0.0),), (left, right),
+                       hole=True, locks=2)
+    span = deck._replace(ref="00000F11", locks=1, until=2)
+    great = deck._replace(ref="00000F12", name="War Gate", hole=False, locks=0)
+    states = {0xB01: (0x500, 4, 1), 0xB02: (0x500, 4, 1)}
+
+    def after(notes, saved, states=states):
+        known = {ref: {"open": was, "at": 1.0, "frame": 1, "quests": 0} for ref, was in notes.items()}
+        session = SimpleNamespace(
+            levers=levers.Levers({1: (deck, span, great)}, {}, walls=(deck, span, great), states=states),
+            saved_journal=quest_log.SavedJournal((), 0, gates=saved), cur={"frame": 5}, fall_spots={},
+            _stash={"hours": 200.0, "gates": known})
+        levers.learn(session)
+        return {ref: row["open"] for ref, row in levers._known(session).items()}, levers.stand_open(session)
+
+    old = {left.ref: True, right.ref: True, deck.ref: False, span.ref: True}
+    both = {left.ref: True, right.ref: True, deck.ref: True, span.ref: False, great.ref: True}
+    assert after(old, {0xB01: True, 0xB02: True}) == (both, {left.ref, right.ref, deck.ref, great.ref})
+    assert after({}, {0xB01: True}) == (
+        {left.ref: True, deck.ref: False, span.ref: True, great.ref: True}, {left.ref, span.ref, great.ref})
+    # The game sets a plane back when its gate is closed: then neither lever is in the save.
+    assert after(both, {0x999: True}) == ({deck.ref: False, span.ref: False, great.ref: False}, set())
+    assert after({}, {0x999: True}) == ({}, set())
+    assert after(old, {0xB01: True}, {0xB01: (0x500, 4, 1)})[0] == old  # one lever that the save cannot tell
+
+
+def test_the_variable_of_a_lever_that_others_ask_for():
+    zone = "if right.bridgeextend == 1 && left.bridgeextend == 1\ntarget.activate myself 1"
+    assert levers._asked(["left"], zone) == "bridgeextend"
+    assert levers._asked(["eft"], zone) is None and levers._asked([], zone) is None
+    assert levers._asked(["left"], zone + "\nif left.busy == 1") is None  # which of the two is not known
+
+
 def test_scc_condensation_matches_bruteforce_on_directed_multigate_graph():
     pts = [(float(i * 100), 0.0, 0.0) for i in range(12)]
     # 0<->1<->2(g1)<->3<->4(g2)<->5<->6, plus one-way drop 1->5 and directed bypass 4->7->8(g3)->10<->11
