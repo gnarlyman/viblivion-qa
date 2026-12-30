@@ -494,7 +494,7 @@
 
 ---
 
-## Open AI Play Issues (179)
+## Open AI Play Issues (180)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1169,6 +1169,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-942](issues/AI-942/README.md)**~~ | AI Play / Navigation | resolved — PR #241 (12781a0a); verified on batch1_good_135 seq=1639 (closed) and batch1_good_136 seq=1555 (open) | Vanua: the way out leads through a gate that only opens once the Helm is taken | PR #241 (12781a0a) |
 | **[AI-943](issues/AI-943/README.md)** | AI Play / navigation | **OPEN** | Jump onto a sill ends before the sill: forward is let go too early | - |
 | **[AI-944](issues/AI-944/README.md)** | AI Play / navigation | **OPEN** | The gate on the way to a door is not found when the door hangs between two floors | - |
+| **[AI-945](issues/AI-945/README.md)** | AI Play Issue | **OPEN** | Xedilian off-grid remote gates, static fake DOOR pads, and player-inert ACTIs | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
