@@ -16,3 +16,14 @@ Turn 1029: jump pressed at frame 16, forward released at 29. Elara is high enoug
 
 **Fix:** the height comes from the floors (`footing._surfaces`): the highest one that a step leads to right behind the
 landing spot; the time counts from when the jump leaves the ground.
+
+## Resolved by PR #242 (`7e60c9ae`)
+
+**Corrected cause:** the sill is 115 above the floor, and a jump rises only about 90. Whoever touches the wall while still
+rising hangs on its first lip and can neither climb nor jump from there. Forward being let go too early was only a part.
+
+**Fix:** a run-up of 100, so that she meets the wall at the top of the jump. A jump counts as done only when she stands on
+the sill.
+
+**Checked:** lab at the same spot with enemy AI off: old code 0 real successes, new code 7 of 9 jumps. The two misses
+started too far off or to one side.
