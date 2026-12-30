@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from test_play_world import _cell, _group, _placed, _rec, _sub
 
-from vibqa.play import foes, levers, navgrid, navguide, plates, quest_log, skills, tracker, trip
+from vibqa.play import floorroute, foes, levers, navgrid, navguide, plates, quest_log, skills, tracker, trip
 from vibqa.play import protocol as P
 from vibqa.play import world as W
 from vibqa.play.nav import ask, near
@@ -805,6 +805,21 @@ def test_between_the_two_points_that_a_gate_closes_the_bars_tell_the_side(x, poi
     hall.levers = levers.Levers({1: (gate,)}, {NEAR.ref: (gate,)})
     levers._note(hall, GATE, False)
     assert levers._floor(hall).spot(hall.cur["pos"]) == point and levers.in_reach(hall, gate) == reach
+
+
+def test_a_chamber_whose_points_all_belong_to_its_gate_is_a_floor_of_its_own():
+    """Xedilian: the hall-side point is nearer to the next one behind the bars than to the one in the hall.
+    The pad in there was on no floor, so a walk to it was promised, and Elara ran round a pit."""
+    pts = [(2652.0, 6971.0, -670.0), (2646.0, 7095.0, -672.0), (2639.7, 7262.3, -652.0),
+           (2641.2, 7429.7, -652.0), (2642.7, 7588.4, -626.0)]
+    grid = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1, 3], [2, 4], [3]], z_tol=navgrid.START_Z_TOL)
+    grid.gates = (_gate()._replace(points=(pts[4], pts[3], pts[2]), leaf=(2640.0, 7344.0, -672.0)),)
+    pad = [2640.0, 7648.0, -680.0]
+    assert floorroute.part_at(grid, pad) == floorroute.part_at(grid, pts[0])
+    grid.told[GATE] = False
+    hall, chamber = floorroute.part_at(grid, pts[0]), floorroute.part_at(grid, pad)
+    assert chamber is not None and chamber != hall
+    assert levers.split(grid).part == [hall, hall, hall, chamber, chamber]
 
 
 def test_a_gate_she_is_stuck_before_is_shut_whatever_was_known_of_it():

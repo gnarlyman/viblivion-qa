@@ -1639,14 +1639,16 @@ class _Floor:
     def _bars_at(self, c: int) -> Any:
         """Where the bars are that close this point. A gate may close the point on either side of it. Between
         the two, both sides counted as beyond the gate, and Veyra had no switch on hers."""
+        return self.of[c].leaf if any(self.parted(c, other) for other in self.adj[c]) else self.pts[c]
+
+    def parted(self, c: int, other: int) -> bool:
+        """Whether the bars of the gate that closes both points are between them."""
         at, leaf = self.pts[c], self.of[c].leaf
-        for other in self.adj[c] if leaf else ():
-            if self.of.get(other) is self.of[c]:
-                way = [b - a for a, b in zip(at[:2], self.pts[other][:2], strict=True)]
-                along = sum(d * (v - a) for d, v, a in zip(way, leaf, at, strict=False))
-                if 0 <= along <= sum(d * d for d in way):
-                    return leaf
-        return at
+        if not leaf or self.of.get(other) is not self.of[c]:
+            return False
+        way = [b - a for a, b in zip(at[:2], self.pts[other][:2], strict=True)]
+        along = sum(d * (v - a) for d, v, a in zip(way, leaf, at, strict=False))
+        return 0 <= along <= sum(d * d for d in way)
 
     def reached(self, start: int, through: Callable[[int], bool], falls: bool = True) -> dict[int, int]:
         """Every point one can get to from `start`, with the one before it."""
@@ -1834,7 +1836,9 @@ def _split(floor: _Floor, walls: frozenset[Gate]) -> Split:
                 part[j] = i
     cut = set()
     for i in [i for i, gate in floor.of.items() if gate in walls]:
-        near = sorted((math.dist(floor.pts[i], floor.pts[j]), j) for j in floor.adj[i] if part[j] >= 0)
+        # Not the side of a point behind the bars: a chamber in Xedilian was beyond its own gate, on no floor.
+        near = sorted((math.dist(floor.pts[i], floor.pts[j]), j) for j in floor.adj[i]
+                      if part[j] >= 0 and not floor.parted(i, j))
         if i < len(floor.grid.pts):  # a point of the grid itself is on the side of the one next to it
             part[i] = part[near[0][1]] if near else i
         gate = floor.of[i]
