@@ -267,6 +267,8 @@ def test_a_stored_practice_weapon_is_named_when_it_beats_the_one_carried():
     assert "Rusty Iron Dagger" in tracker._practice_arm(s, sword, {"weapon": "Blade"})
     both = [*sword, {"id": "000000B3"}]
     assert "drawn by itself" in tracker._practice_arm(s, both, {"weapon": "Blade"})
+    s.saved_stats = {"skills": {"Blade": 100, "Blunt": 32}, "attributes": {"Strength": 100}}
+    assert not any(tracker._practice_arm(s, sword, {"weapon": skill}) for skill in ("Blade", "Blunt"))
 
 
 def test_carry_weight_waits_when_all_of_the_load_is_in_use(monkeypatch):

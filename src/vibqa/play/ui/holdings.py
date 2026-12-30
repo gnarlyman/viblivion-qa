@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from typing import Any
 
-from vibqa.play import books, kit, made_gear
+from vibqa.play import books, kit, leveling, made_gear
 from vibqa.play import protocol as P
 from vibqa.play.state import ItemRecord, StackView, WorldSnapshot
 from vibqa.play.ui import (
@@ -300,7 +300,7 @@ class Pack:
         weapons = gear.weapons if gear else {}
         shoot, dry = _staffs(session)
         self.wants = Wants(
-            arm=kit.weapon(session), armor=kit.armor(session),
+            arm=kit.weapon(session), trains=leveling.trainable(session), armor=kit.armor(session),
             clumsy=frozenset(f for f, w in weapons.items() if w.two_handed),
             bonus=_Bonus(session), staffs=shoot, to_fill=dry,
             useless=_useless(session, self.stacks, self.names),

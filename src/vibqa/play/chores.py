@@ -304,10 +304,12 @@ def empty_hand(session: Any) -> str | None:
 
 
 def practice_blade(session: Any) -> tuple[str, str] | None:
-    """(ID, name) of the weak blade carried to train with, broken or not. None when it is the only one."""
+    """(ID, name) of the weak blade carried to train with, broken or not. None when it is the only one, or
+    when no blow gains her anything any more."""
     from vibqa.play import preparation
 
-    if not preparation.active(getattr(session, "goal", None)):
+    if not preparation.active(getattr(session, "goal", None)) or (
+            kit.weapon(session) not in leveling.trainable(session)):
         return None
     found = sorted((a.record.rating, a.form, a.name) for a in holdings.arms(session, broken=True)
                    if a.record.skill == kit.weapon(session))
@@ -871,7 +873,7 @@ def practice_fight(session: Any, ref: str, strict: bool = False) -> bool:
     full = (session.cur.get("possessions") or {}).get("max_hp") or 0
     foe = spar_foe(session.cur, max(PRACTICE_FOE_HP, WEAK * full)) or {}
     if foe and (foe["base"] in getattr(session, "_dear_foes", ())
-                or immunity.proof(session, foe["base"])):
+                or immunity.proof(session, foe["base"])) or leveling.arm_to_train(session) is None:
         return False
     return bool(preparation.active(getattr(session, "goal", None)) and full and shield_ready(session)
                 and foe.get("ref") == ref
@@ -988,6 +990,8 @@ def spares_the_level(session: Any, ref: str) -> bool:
     swings for one of them, and he hit her 67 times. So only against one enemy, in good health, and with a
     rank within reach of this fight. Nor against one who is a match for her: rt_life_47 took the axe to a
     Minotaur of 300 health, and it was two minutes until it fell (AI-716)."""
+    if (leveling.current(session).get("skills") or {}).get(kit.weapon(session), 0) >= leveling.CAP:
+        return False  # it has no next rank
     training = getattr(session, "training", None)
     left = training.points_left(session.saved_stats or {}, kit.weapon(session)) if training else None
     full = (session.cur.get("possessions") or {}).get("max_hp") or 0
@@ -999,8 +1003,9 @@ def spares_the_level(session: Any, ref: str) -> bool:
 def ready_weapon(session: Any, ref: str) -> str | None:
     """Before a fight, draw the weapon whose skill this level needs. The inventory pauses the game.
 
-    A mace on weak foes when Strength needs more than the major gains left can give, or when a Blade gain
-    would end the level too early. The sword for everything else: it hits harder.
+    What she trains is up to `leveling.arm_to_train`: a mace on weak foes when Strength needs more than the
+    major gains left can give, or when a Blade gain would end the level too early. The sword for everything
+    else, and for good once nothing is left to gain: it hits harder.
 
     A lone weak foe is fought with the weakest weapon of that skill: see `practice_fight`. For a ghost it is
     silver, whatever the level needs (immunity.py)."""
@@ -1015,10 +1020,9 @@ def ready_weapon(session: Any, ref: str) -> str | None:
     level = leveling.plan(leveling.current(session))
     level = level.get("open") or level  # with a level waiting for a bed, gains go to the next one
     training = practice_fight(session, ref)  # not in a crowd: nat_01_s fought five with a club, to 29 HP
-    lesser = training or level.get("hold") and spares_the_level(session, ref)
-    skill = kit.weapon(session)
-    if lesser:
-        skill = level.get("weapon", skill)
+    trained = leveling.arm_to_train(session)
+    lesser = trained and (training or level.get("hold") and spares_the_level(session, ref))
+    skill = trained if lesser else kit.weapon(session)
     fit = [a for a in holdings.arms(session) if a.record.skill == skill]  # the best one first
     best = min(fit, key=lambda a: (a.record.rating, a.name)) if fit and training else next(iter(fit), None)
     if best and best.held:

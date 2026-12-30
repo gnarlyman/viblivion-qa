@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play.state import ItemCatalog, ItemRecord, WorldSnapshot
-from vibqa.play.ui import InventoryModel, holdings, value_for_me
+from vibqa.play.ui import InventoryModel, Wants, holdings, value_for_me
 
 
 def field(tag, data):
@@ -146,6 +146,18 @@ def test_ghost_backup_needs_charge_or_intrinsic_bypass():
 def test_training_requires_known_advancing_rank(skills, expected):
     primary, trainer, duplicate = evaluate((BLADE, {}), (BLUNT, {}), (BLUNT, {}), skills=skills)
     assert (primary.role, trainer.role, duplicate.role) == ("best(Blade)", expected, "sell")
+
+
+@pytest.mark.parametrize("trains, roles", [
+    (None, ["best(Blade)", "practice", "practice"]),
+    (frozenset({"Blade"}), ["best(Blade)", "practice", "sell"]),
+    (frozenset(), ["best(Blade)", "best(second)", "sell"])])
+def test_a_trainer_is_kept_only_while_it_is_worth_something(trains, roles):
+    dagger = replace(BLADE, form_id="000000DA", rating=BLADE.rating * 0.7, weight=3)
+    rows = evaluate((BLADE, {}), (dagger, {}), (BLUNT, {}), skills={"Blade": 60, "Blunt": 30},
+                    wants=Wants(arm="Blade", trains=trains))
+    assert [r.role for r in rows] == roles
+    assert rows[2].to_repair is False
 
 
 def test_protected_supplies_and_disposal():

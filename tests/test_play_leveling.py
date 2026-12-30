@@ -308,3 +308,45 @@ def test_healing_is_good_enough_once_practice_brings_no_more():
     assert leveling.heals_enough(s, 39) and s._stash == {"slow_practice": ["Restoration"]}
     assert not leveling.heals_enough(s, 24)  # too low for Heal Major Wounds
     assert not leveling.heals_enough(s, None)
+
+
+def _fighter(saved, majors=("Blade", "Heavy Armor")):
+    return SimpleNamespace(saved_stats={**saved, "custom_class": {"major_skills": list(majors)}})
+
+
+FULL = {"Willpower": 10, "Endurance": 10}
+
+
+@pytest.mark.parametrize("who, saved, worth, now", [
+    ("Veyra: Strength and Blade are at 100", _saved(FULL, base={"Strength": 100}, Blade=100, Blunt=32),
+     set(), None),
+    ("Urzara: one Blade rank left, and it ends the level",
+     _saved({**FULL, "Intelligence": 10}, base={"Strength": 100}, Blade=99, Blunt=52), {"Blade"}, "Blade"),
+    ("the major gains are for Intelligence", _saved(FULL, base={"Strength": 100}, Blade=99), {"Blade"}, None),
+    ("no major gain to spare",
+     _saved({"Willpower": 10}, used=9, base={"Strength": 100}, Blade=99), {"Blade"}, None),
+    ("a new one: the major gains cover Strength",
+     _saved({**FULL, "Strength": 8}), {"Blade", "Blunt"}, "Blade"),
+    ("they do not", _saved({**FULL, "Strength": 3}, used=5), {"Blade", "Blunt"}, "Blunt"),
+    ("Blade is done and Strength is not",
+     _saved({**FULL, "Strength": 3}, used=5, Blade=100), {"Blunt"}, "Blunt"),
+    ("both are done and Strength is not", _saved(FULL, Blade=100, Blunt=100), set(), None),
+    ("all bonuses are ready: a major gain ends the level", _saved({**FULL, "Strength": 10}, used=6),
+     {"Blade", "Blunt"}, "Blade"),
+    ("nothing was read", {}, {"Blade", "Blunt"}, "Blade"),
+], ids=lambda v: v if isinstance(v, str) else "")
+def test_a_weak_weapon_is_for_what_can_still_be_gained(who, saved, worth, now):
+    s = _fighter(saved)
+    assert leveling.trainable(s) == worth and leveling.arm_to_train(s) == now
+
+
+def test_the_rule_holds_for_every_kind_of_fighter():
+    short = _saved({**FULL, "Strength": 3}, used=5)
+    mace = _fighter(short, ("Blunt", "Heavy Armor"))
+    assert leveling.arm_to_train(mace) == "Blade"  # the skill that costs this one no major gain
+    both = _fighter(short, ("Blade", "Blunt"))
+    assert leveling.trainable(both) == {"Blade"} and leveling.arm_to_train(both) is None  # neither spares any
+    mage = _fighter(short, ("Destruction", "Restoration"))
+    assert leveling.arm_to_train(mage) == "Blade"  # no blow of hers uses a major gain up
+    mage = _fighter(_saved({**FULL, "Strength": 10}), ("Destruction", "Restoration"))
+    assert leveling.trainable(mage) and leveling.arm_to_train(mage) is None  # in a later level
