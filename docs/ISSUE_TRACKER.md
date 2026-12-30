@@ -1200,7 +1200,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-971](issues/AI-971/README.md)** | AI Play / Navigation | fixed (#270), live check open | Locked cell doors are not recognised as walls: prisoners are visited again and again | #270 |
 | **[AI-972](issues/AI-972/README.md)** | AI Play / Movement | fixed (#271), live check open | Sunken doors are never reached: Water Walking stays on, and nobody dives from the surface | PR #271, incident 109, lab_dive5 |
 | ~~**[AI-973](issues/AI-973/README.md)**~~ | AI Play / Levers | fixed (#272, #273), seen live in batch1_neutral_164 | A secret wall that no path runs through is not known as a gate: five vain tries at the Dagger of Depletion | PR #272, incident 110, lab_wall3 · PR #273, lab_wall4 |
-| **[AI-974](issues/AI-974/README.md)** | AI Play / Quests | fixed (#274), live check open | What a carried quest item is used on is not known, and routes lead through doors that a quest holds shut | #274 |
+| **[AI-974](issues/AI-974/README.md)** | AI Play / Quests | fixed (#274), brazier seen live in batch1_neutral_167 | What a carried quest item is used on is not known, and routes lead through doors that a quest holds shut | #274 |
 | **[AI-975](issues/AI-975/README.md)** | AI Play / Survey | fixed (#274) | Session ends with KeyError can_approach: quest spot listed before the ways out is not laid out | #274 |
 | **[AI-976](issues/AI-976/README.md)** | AI Play / Quest Guide | fixed (#275), live check open | Guide forgets the open parts of a quest whose parts can be done in any order | #275 |
 | **[AI-977](issues/AI-977/README.md)** | AI Play / Combat | **OPEN** | A friendly quest ghost is attacked after a moment of hostility | - |
