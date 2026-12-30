@@ -1726,19 +1726,19 @@ class PlaySession:
                         self.world.ranks = lambda: (self.saved_stats or {}).get("faction_ranks") or {}
                         if risk := falls.apply_retry(self, sessions_root(self.cfg)):
                             self.manifest["prior_fall"] = risk
-                        self.magic = magic.catalog(esm)
+                        self.magic = magic.catalog(esm, plugins)
                         if self.goal.get("self_directed"):
-                            self.supply_lists = supply_lists.SupplyLists.load(esm, self.magic)
+                            self.supply_lists = supply_lists.SupplyLists.load(esm, self.magic, plugins)
                         if self.node:
                             self.magic = self.magic.with_saved_potions(Path(self.node["save"]))
                         self.training = advancement.training(esm)
-                        self.commerce = commerce.catalog(esm)
+                        self.commerce = commerce.catalog(esm, plugins)
                         quests = quest_things.index(esm, plugins, sessions_root(self.cfg) / "_cache")
                         self.quest_items = set(quests.items)
                         self.quest_names = set(quests.names)
-                        self.goods_names = commerce.goods_names(esm)
-                        self.weights = commerce.weights(esm)
-                        self.shelves = shelves.load(esm)
+                        self.goods_names = commerce.goods_names(esm, plugins)
+                        self.weights = commerce.weights(esm, plugins)
+                        self.shelves = shelves.load(esm, plugins)
                         self.quest_spots = quests.locations.spots
                         self.guides = guides.load(esm)
                         self.quest_aims = quests.locations.aims
@@ -1750,9 +1750,9 @@ class PlaySession:
                         self.small_talk = smalltalk.load(esm)
                         self.overheard = smalltalk.Overheard(smalltalk.load_told(esm), self.small_talk)
                         self.door_asks, self.door_seals = told.load(esm), told.load_seals(esm)
-                        self.staffs = staffs.load(esm)
+                        self.staffs = staffs.load(esm, plugins)
                         self.partners = partner.load(esm)
-                        self.books = books.load(esm)
+                        self.books = books.load(esm, plugins)
                         self.outlaws = keeper.outlaws(esm)
                         self.ground = ground.load(esm, sessions_root(self.cfg) / "_cache", plugins)
                         self.master, self.cache = esm, sessions_root(self.cfg) / "_cache"
@@ -1763,7 +1763,7 @@ class PlaySession:
                                 Path(self.node["save"]), expected_sha256=self.node.get("save_sha256"),
                                 ends=self.gate_ends, states=levers.load(esm, plugins).states)
                         self.apparel = apparel.load(esm, plugins)
-                        self.holders = contents.load(esm)
+                        self.holders = contents.load(esm, plugins)
                         self.bodies = bodies.load(esm)
                         self.eyes = self._eyes(Path(self.node["save"])) if self.node else None
                         self.lairs = foes.load(esm)
@@ -1790,11 +1790,11 @@ class PlaySession:
                             world._VERSION, navgrid.NAV_VERSION, crossings.VERSION, outside.VERSION,
                             solid_map.VERSION))
                         self.world.hanging(self.nav, self.ground, partial(footing.in_reach, self))
-                        self.free_gear = free_gear.load(esm)
-                        self.bonus_gear = bonuses.load(esm)
-                        self.sigil_stones = sigil.load(esm)
-                        self.soul_gems = recharge.load(esm)
-                        self.gem_values = recharge.values(esm)
+                        self.free_gear = free_gear.load(esm, plugins)
+                        self.bonus_gear = bonuses.load(esm, plugins)
+                        self.sigil_stones = sigil.load(esm, plugins)
+                        self.soul_gems = recharge.load(esm, plugins)
+                        self.gem_values = recharge.values(esm, plugins)
                         if self.node:
                             made_gear.adopt(self, made_gear.from_save(
                                 Path(self.node["save"]), self.magic._bases))

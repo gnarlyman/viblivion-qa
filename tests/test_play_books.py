@@ -36,7 +36,8 @@ def test_the_game_data_says_what_a_book_does(tmp_path):
     taken = b"scn Y\nbegin onAdd player\n  setstage MQ05 45\nend\n"
     idle = b"scn Z\nBegin OnAdd\n  ; setstage MS11 70\n  Disable\nEnd\n"
     esm.write_bytes(
-        _group(b"SCPT", *(_rec(b"SCPT", n, (b"SCTX", t)) for n, t in ((1, script), (2, taken), (3, idle))))
+        _rec(b"TES4", 0)
+        + _group(b"SCPT", *(_rec(b"SCPT", n, (b"SCTX", t)) for n, t in ((1, script), (2, taken), (3, idle))))
         + _group(b"BOOK", _book(0x10, "Heavy Armor Repair", 0), _book(0x11, "Journal", 255, 1),
                  _book(0x12, "Commentaries", 255, 2), _book(0x13, "House Area", 255, 3),
                  _book(0x14, "A Song", 255)))

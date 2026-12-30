@@ -60,10 +60,9 @@ class Need(NamedTuple):
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> dict[str, int]:
+def _load(paths: E.Files, _: str) -> dict[str, int]:
     out = {}
-    buf = memoryview(master.read_bytes())
-    for _, fid, data in E.group_records({b"SLGM"}, buf, 0, len(buf)):
+    for _, fid, data in E.records(paths, {b"SLGM"}):
         subs = dict(E._subrecords(data))
         soul = subs.get(b"SOUL", b"\0")[0]
         if 0 < soul < len(SOULS) and b"SCRI" not in subs:
@@ -71,17 +70,15 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[str, int]:
     return out
 
 
-def load(master: Path) -> dict[str, int]:
+def load(master: Path, plugins: E.Plugins = None) -> dict[str, int]:
     """What the soul in each filled gem gives. One that she filled herself is not told from an empty one."""
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+    return _load(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _values(master: Path, size: int, mtime_ns: int) -> dict[str, dict[int, int]]:
+def _values(paths: E.Files, _: str) -> dict[str, dict[int, int]]:
     out: dict[str, dict[int, int]] = {}
-    buf = memoryview(master.read_bytes())
-    for _, _, data in E.group_records({b"SLGM"}, buf, 0, len(buf)):
+    for _, _, data in E.records(paths, {b"SLGM"}):
         subs = dict(E._subrecords(data))
         soul, raw = subs.get(b"SOUL", b"\0")[0], subs.get(b"DATA", b"")
         if len(raw) == 8 and soul < len(SOULS) and (value := struct.unpack_from("<I", raw)[0]):
@@ -89,10 +86,9 @@ def _values(master: Path, size: int, mtime_ns: int) -> dict[str, dict[int, int]]
     return {name: kinds for name, kinds in out.items() if any(kinds.values())}
 
 
-def values(master: Path) -> dict[str, dict[int, int]]:
+def values(master: Path, plugins: E.Plugins = None) -> dict[str, dict[int, int]]:
     """Name of a gem to what one is worth, empty or filled, with the soul in it. No two are worth the same."""
-    stat = master.stat()
-    return _values(master, stat.st_size, stat.st_mtime_ns)
+    return _values(*E.active(master, plugins))
 
 
 def saved(path: Path) -> dict[str, float]:

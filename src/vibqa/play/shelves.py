@@ -8,14 +8,13 @@ that Ogier Georick always sells it: he carries it himself, it is not in his ches
 from __future__ import annotations
 
 import math
-import mmap
 import struct
 from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import commerce, contents, errands, loot, world
+from vibqa.play import commerce, contents, errands, loot
 from vibqa.play import esm_names as E
 
 WORTH_IT, SURE = 0.1, 0.995  # the least chance to speak of, and as good as certain
@@ -110,13 +109,12 @@ class Shelves:
         return sorted(who for who, has in those.items() if not want.isdisjoint(has))
 
 
-def load(master: Path) -> Shelves:
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+def load(master: Path, plugins: E.Plugins = None) -> Shelves:
+    return _load(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> Shelves:
+def _load(paths: E.Files, _: str) -> Shelves:
     names: dict[str, list[int]] = {}
     lists: dict[int, tuple[int, int, list[tuple[int, int, int]]]] = {}
     holds: dict[int, list[tuple[int, int]]] = {}
@@ -124,35 +122,33 @@ def _load(master: Path, size: int, mtime_ns: int) -> Shelves:
     folk: dict[int, str] = {}
     trade: dict[int, int] = {}  # the bit for each thing, and the bits of each person
     span = 0
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            kinds = commerce.GOODS | {b"LVLI", b"CONT", b"CREA", b"NPC_", b"GMST"}
-            for kind, fid, data in E.group_records(kinds, buf, 0, len(buf)):
-                pairs = list(E._subrecords(data))
-                if kind == b"LVLI":
-                    lists[fid] = _list(pairs)
-                elif kind in (b"CONT", b"NPC_"):
-                    holds[fid] = [struct.unpack_from("<Ii", raw) for tag, raw in pairs
-                                  if tag == b"CNTO" and len(raw) == 8]
-                    if kind == b"NPC_":
-                        folk[fid] = E._zstr(dict(pairs).get(b"FULL", b"")).strip()
-                        aidt = dict(pairs).get(b"AIDT", b"")
-                        trade[fid] = struct.unpack_from("<I", aidt, 4)[0] if len(aidt) == 12 else 0
-                elif kind == b"GMST":
-                    if E._zstr(dict(pairs).get(b"EDID", b"")) == SPAN:
-                        span = struct.unpack_from("<i", dict(pairs)[b"DATA"])[0]
-                elif name := E._zstr(dict(pairs).get(b"FULL", b"")).strip():
-                    if kind == b"CREA":
-                        beasts[fid] = name
-                    elif " " in name or kind not in (b"BOOK", b"KEYM"):  # as in commerce.goods_names
-                        names.setdefault(name.casefold(), []).append(fid)
-                    if kind in TRADES:
-                        trade[fid] = 1 << TRADES[kind]
-            theirs = dict(_linked(buf, {b"ACHR"}, b"XMRC", None))
-            base = dict(_linked(buf, {b"REFR", b"ACHR"}, b"NAME", {*theirs, *theirs.values()}))
+    kinds = commerce.GOODS | {b"LVLI", b"CONT", b"CREA", b"NPC_", b"GMST"}
+    for kind, fid, data in E.records(paths, kinds):
+        pairs = list(E._subrecords(data))
+        if kind == b"LVLI":
+            lists[fid] = _list(pairs)
+        elif kind in (b"CONT", b"NPC_"):
+            holds[fid] = [struct.unpack_from("<Ii", raw) for tag, raw in pairs
+                          if tag == b"CNTO" and len(raw) == 8]
+            if kind == b"NPC_":
+                folk[fid] = E._zstr(dict(pairs).get(b"FULL", b"")).strip()
+                aidt = dict(pairs).get(b"AIDT", b"")
+                trade[fid] = struct.unpack_from("<I", aidt, 4)[0] if len(aidt) == 12 else 0
+        elif kind == b"GMST":
+            if E._zstr(dict(pairs).get(b"EDID", b"")) == SPAN:
+                span = struct.unpack_from("<i", dict(pairs)[b"DATA"])[0]
+        elif name := E._zstr(dict(pairs).get(b"FULL", b"")).strip():
+            if kind == b"CREA":
+                beasts[fid] = name
+            elif " " in name or kind not in (b"BOOK", b"KEYM"):  # as in commerce.goods_names
+                names.setdefault(name.casefold(), []).append(fid)
+            if kind in TRADES:
+                trade[fid] = 1 << TRADES[kind]
+    theirs = dict(_linked(paths, {b"ACHR"}, b"XMRC", None))
+    base = dict(_linked(paths, {b"REFR", b"ACHR"}, b"NAME", {*theirs, *theirs.values()}))
     carried: dict[str, set[str]] = {}
     people: dict[str, set[str]] = {}
-    for holder, items in contents.load(master).items():
+    for holder, items in contents.load(paths[0], paths[1:]).items():
         for named, those in ((beasts, carried), (folk, people)):
             if name := named.get(int(holder, 16)):
                 those.setdefault(name, set()).update(items)
@@ -178,11 +174,11 @@ def _list(pairs: Iterable[tuple[bytes, bytes]]) -> tuple[int, int, list[tuple[in
     return nothing, flags, entries
 
 
-def _linked(buf: memoryview, kinds: set[bytes], tag: bytes, only: set[int] | None) -> Any:
+def _linked(paths: E.Files, kinds: set[bytes], tag: bytes, only: set[int] | None) -> Any:
     """(placed reference, the ID in this field) of those placed in the world."""
-    for kind, flags, ref, _, _, body, size in world._records(buf, 0, len(buf)):
-        if kind in kinds and (only is None or ref in only):
-            raw = dict(E._subrecords(E._record_data(buf, body, size, flags))).get(tag, b"")
+    for _, flags, ref, _, _, read in E.placed(paths, kinds):
+        if not flags & E.DELETED and (only is None or ref in only):
+            raw = dict(E._subrecords(read())).get(tag, b"")
             if len(raw) >= 4:
                 yield ref, struct.unpack_from("<I", raw)[0]
 
@@ -294,7 +290,9 @@ def note(session: Any, query: str) -> str | None:
     parts = [kept] if kept else []
     if not shelves.sellers(name, level):
         later = shelves.from_level(name, level)
-        parts.append(f"Merchants have it from level {later} on." if later else "No merchant has it.")
+        # A script can still put it on somebody's shelf, as those of Battlehorn Castle do.
+        parts.append(f"Merchants have it from level {later} on." if later
+                     else "No merchant is known to have it.")
     if who := shelves.holders(name):
         parts.append(f"Has it on them, by the game data: {' and '.join(who)}. From the living it is theft.")
     if who := shelves.carriers(name):

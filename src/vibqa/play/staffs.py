@@ -35,16 +35,14 @@ class Staff(NamedTuple):
     charge: int = 0  # when full
 
 
-def load(master: Path) -> dict[str, Staff]:
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+def load(master: Path, plugins: E.Plugins = None) -> dict[str, Staff]:
+    return _load(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> dict[str, Staff]:
-    buf = memoryview(master.read_bytes())
+def _load(paths: E.Files, _: str) -> dict[str, Staff]:
     held, spells = [], {}
-    for tag, form, record in E.group_records({b"WEAP", b"ENCH"}, buf, 0, len(buf)):
+    for tag, form, record in E.records(paths, {b"WEAP", b"ENCH"}):
         rows = list(E._subrecords(record))
         row = dict(reversed(rows))
         if tag == b"ENCH" and len(row.get(b"ENIT", b"")) >= 16:

@@ -118,7 +118,7 @@ def test_the_survey_names_merchants_and_marks_theft(monkeypatch):
     s = looker(9, monkeypatch)
     assert [r["name"] for r in shelves.rows(s, "glow dust", lying, 8)] == ["Glow Dust"] * 2
     assert shelves.note(s, "Glow Dust").startswith("Merchants have it from level 12 on.")
-    assert shelves.note(s, "Stone") == "No merchant has it."
+    assert shelves.note(s, "Stone") == "No merchant is known to have it."
 
 
 def test_a_merchant_in_the_room_comes_first_and_one_searched_in_vain_not_at_all(monkeypatch):

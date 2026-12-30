@@ -8,15 +8,13 @@ single thing worth two gold at most, and she only carried stacks (AI-386)."""
 
 from __future__ import annotations
 
-import mmap
 from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
-from vibqa.play import belongings, bonuses, v3, world
+from vibqa.play import belongings, bonuses, v3
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play.ui import menus
@@ -51,30 +49,25 @@ def _ownership(x):
 
 
 @lru_cache(maxsize=2)
-def _places(master: Path, mtime_ns: int) -> dict[str, Place]:
+def _places(paths: E.Files, _: str) -> dict[str, Place]:
     """Index only static, unscripted CONT refs. Cell ownership/rank apply independently."""
     bases = {}
     cells = {}
     refs = []
-    with (
-        master.open("rb") as fp,
-        mmap.mmap(fp.fileno(), 0, access=mmap.ACCESS_READ) as m,
-        memoryview(m) as buf,
-    ):
-        for _, fid, data in E.group_records({b"CONT"}, buf, 0, len(buf)):
-            x = dict(E._subrecords(data))
-            if len(x.get(b"DATA", b"")) == 5 and not x[b"DATA"][0] & 2 and b"SCRI" not in x:
-                bases[fid] = E._zstr(x.get(b"FULL", b""))
-        for kind, flags, fid, _, cell, start, size in world._records(buf, 0, len(buf)):
-            if kind not in (b"CELL", b"REFR") or flags & (0x20 | 0x800):
-                continue
-            x = dict(E._subrecords(E._record_data(buf, start, size, flags)))
-            if kind == b"CELL":
-                cells[fid] = _ownership(x)
-                continue
-            base = int.from_bytes(x.get(b"NAME", b""), "little")
-            if base in bases and not (x.keys() & {b"XESP", b"XLOC", b"XGLB"}):
-                refs.append((fid, base, cell, _ownership(x)))
+    for _, fid, data in E.records(paths, {b"CONT"}):
+        x = dict(E._subrecords(data))
+        if len(x.get(b"DATA", b"")) == 5 and not x[b"DATA"][0] & 2 and b"SCRI" not in x:
+            bases[fid] = E._zstr(x.get(b"FULL", b""))
+    for kind, flags, fid, _, cell, read in E.placed(paths, {b"CELL", b"REFR"}):
+        if flags & (E.DELETED | 0x800):
+            continue
+        x = dict(E._subrecords(read()))
+        if kind == b"CELL":
+            cells[fid] = _ownership(x)
+            continue
+        base = int.from_bytes(x.get(b"NAME", b""), "little")
+        if base in bases and not (x.keys() & {b"XESP", b"XLOC", b"XGLB"}):
+            refs.append((fid, base, cell, _ownership(x)))
     out = {}
     for fid, base, cell, local in refs:
         parent = cells.get(cell)
@@ -93,7 +86,7 @@ def _place(session, ref):
     if not hasattr(session, "_stash_places"):
         try:
             path = session.cfg.game_dir / "Data/Oblivion.esm"
-            session._stash_places = _places(path, path.stat().st_mtime_ns)
+            session._stash_places = _places(*E.active(path, getattr(session, "plugins", None)))
         except (OSError, ValueError):
             return None
     return session._stash_places.get(fid)

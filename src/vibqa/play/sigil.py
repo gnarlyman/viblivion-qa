@@ -8,7 +8,6 @@ a new thing of them: in full condition, off, and with the name that was typed.""
 from __future__ import annotations
 
 import dataclasses
-import mmap
 import re
 import struct
 from functools import lru_cache
@@ -57,19 +56,17 @@ class Use(NamedTuple):
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> dict[str, Stone]:
+def _load(paths: E.Files, _: str) -> dict[str, Stone]:
     bases, found = {}, {}
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records({b"MGEF", b"SGST"}, buf, 0, len(buf)):
-                subs = list(E._subrecords(data))
-                fields = dict(subs)
-                if kind == b"MGEF":
-                    flags, tag = fields.get(b"DATA", b""), fields.get(b"EDID", b"").rstrip(b"\0")
-                    if len(tag) == 4 and len(flags) >= 4 and (label := E._zstr(fields.get(b"FULL", b""))):
-                        bases[tag] = M._BaseEffect(label, struct.unpack_from("<I", flags)[0])
-                elif (label := E._zstr(fields.get(b"FULL", b""))) and b"SCRI" not in fields:
-                    found[f"{fid:08X}"] = label, M._effect_entries(subs)
+    for kind, fid, data in E.records(paths, {b"MGEF", b"SGST"}):
+        subs = list(E._subrecords(data))
+        fields = dict(subs)
+        if kind == b"MGEF":
+            flags, tag = fields.get(b"DATA", b""), fields.get(b"EDID", b"").rstrip(b"\0")
+            if len(tag) == 4 and len(flags) >= 4 and (label := E._zstr(fields.get(b"FULL", b""))):
+                bases[tag] = M._BaseEffect(label, struct.unpack_from("<I", flags)[0])
+        elif (label := E._zstr(fields.get(b"FULL", b""))) and b"SCRI" not in fields:
+            found[f"{fid:08X}"] = label, M._effect_entries(subs)
     out = {}
     for fid, (label, entries) in found.items():
         effects = M._describe_entries(entries, bases)
@@ -78,9 +75,8 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[str, Stone]:
     return {fid: stone for fid, stone in out.items() if stone.strike or stone.wear}
 
 
-def load(master: Path) -> dict[str, Stone]:
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+def load(master: Path, plugins: E.Plugins = None) -> dict[str, Stone]:
+    return _load(*E.active(master, plugins))
 
 
 def _carried(session: Any) -> list[tuple[str, dict[str, Any]]]:
