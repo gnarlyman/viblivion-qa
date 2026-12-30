@@ -282,17 +282,24 @@ def shut(session: Any) -> dict[str, str]:
     """The doors that will not open for her now, each with what it takes (AI-697). rt_life_41 went for the
     Forbidden Grotto without the Bands of the Chosen, was held up at its smooth door with two Daedra behind
     her, and died there."""
+    return held(session) | {ref: " or ".join(_takes(session, way) for way in lacks)
+                            for ref, lacks in _sealed(session).items()}
+
+
+def shut_doors(session: Any) -> set[str]:
+    """Which doors those are, without the words: a search for a way asks for that only."""
+    return held(session).keys() | _sealed(session).keys()
+
+
+def _sealed(session: Any) -> dict[str, list[list[tuple[str, str, bool]]]]:
+    """The doors that ask for things she does not have, with what is missing for each way to open them."""
     asks = getattr(session, "door_seals", None) or {}
     obs = getattr(session, "cur", None) or {}
-    out = dict(held(session))
     if not asks or not (obs.get("possessions") or {}).get("items"):
-        return out
+        return {}
     bag = _bag(session)
-    for ref, ways in asks.items():
-        lacks = [[row for row in way if row[0] not in bag] for way in ways]
-        if all(lacks):
-            out[ref] = " or ".join(_takes(session, way) for way in lacks)
-    return out
+    lacks = {ref: [[row for row in way if row[0] not in bag] for way in ways] for ref, ways in asks.items()}
+    return {ref: ways for ref, ways in lacks.items() if all(ways)}
 
 
 def _takes(session: Any, way: list[tuple[str, str, bool]]) -> str:

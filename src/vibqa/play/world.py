@@ -22,6 +22,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+import numpy as np
+
 from vibqa.compare.ess_diff import SKILL_NAMES
 from vibqa.play import advancement, commerce, hazards, magic, pits, plates, zones
 from vibqa.play import esm_names as E
@@ -1658,15 +1660,32 @@ class World:
         if reach:
             matches = [r for r in matches if of_use(r)]
 
+        def so_far(stand: Any) -> float:
+            return stand.walk if details else max(stand.cost, stand.walk)
+
+        spots: dict[Space, tuple[Any, Any]] = {}
+
+        def likely(space: Space, record: _Record) -> list[Any]:
+            """Of the places where she comes out, those that may be the nearest to it. To ask each of 400 for
+            each of 1,500 plants took 0.8 s, while an enemy hit her."""
+            stands = reach.arrived[space]
+            if record.pos is None or len(stands) < 8 or len(stands[0].at) < 3:
+                return stands
+            if space not in spots or len(spots[space][1]) != len(stands):  # the search has gone on since
+                spots[space] = (np.array([stand.at[:3] for stand in stands], dtype=float),
+                                np.array([so_far(stand) for stand in stands], dtype=float))
+            at, before = spots[space]
+            far = before + np.sqrt(((at - np.asarray(record.pos[:3], dtype=float)) ** 2).sum(axis=1))
+            return [stands[i] for i in np.flatnonzero(far <= far.min() + 1.0)]
+
         def as_the_bird_flies(record: _Record) -> tuple:
             """Without a look at the paths and the floors: there may be thousands."""
             space = spaces[record.ref]
             if space == origin or space not in nearest:
                 return rank(record, self._distance(position, record), 0)
             # The map may take her near, but of two places she wants the one that is the shorter walk.
-            cost, doors = min((
-                (stand.walk if details else max(stand.cost, stand.walk)) + self._distance(stand.at, record),
-                stand.long) for stand in reach.arrived[space])
+            cost, doors = min((so_far(stand) + self._distance(stand.at, record), stand.long)
+                              for stand in likely(space, record))
             return rank(record, cost, doors)
 
         out = []

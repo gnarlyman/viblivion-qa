@@ -88,8 +88,17 @@ RING = 20  # whoever is listed with more keys than this is the developers' box "
 
 def carriers(session: Any, key: str) -> list[str]:
     """Base IDs of those the game data gives this key to."""
-    names = getattr(getattr(session, "names_index", None), "names", None) or {}
     holders = getattr(session, "holders", None) or {}
+    memory = world_memory(session)
+    if memory.key_carriers is None or memory.key_carriers[0] is not holders:
+        memory.key_carriers = holders, {}
+    if (found := memory.key_carriers[1].get(key)) is None:
+        found = memory.key_carriers[1][key] = _carriers(session, holders, key)
+    return found
+
+
+def _carriers(session: Any, holders: dict[str, Any], key: str) -> list[str]:
+    names = getattr(getattr(session, "names_index", None), "names", None) or {}
     keys = set((getattr(getattr(session, "names_index", None), "lock_keys", None) or {}).values())
     return [base for base, items in holders.items()
             if key in items and base in names and len(items & keys) <= RING]

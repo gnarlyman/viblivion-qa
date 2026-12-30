@@ -12,6 +12,7 @@ from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from vibqa.play import belongings, bonuses, v3
@@ -80,13 +81,17 @@ def _places(paths: E.Files, _: str) -> dict[str, Place]:
     return out
 
 
+def load(master: Path, plugins: E.Plugins = None) -> dict[str, Place]:
+    return _places(*E.active(master, plugins))
+
+
 def _place(session, ref):
     if not (fid := _id(ref)):
         return None
     if not hasattr(session, "_stash_places"):
         try:
             path = session.cfg.game_dir / "Data/Oblivion.esm"
-            session._stash_places = _places(*E.active(path, getattr(session, "plugins", None)))
+            session._stash_places = load(path, getattr(session, "plugins", None))
         except (OSError, ValueError):
             return None
     return session._stash_places.get(fid)

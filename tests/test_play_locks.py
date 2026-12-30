@@ -220,3 +220,20 @@ def test_a_key_found_since_counts_too_and_one_that_did_not_open_it_does_not():
     assert locks.worth_another_look(s) == ["00159857"]
     locks.left_shut(s, "00159857", "needs a key")
     assert locks.worth_another_look(s) == []
+
+
+def test_who_carries_a_key_is_looked_up_once():
+    class Holders(dict):
+        looks = 0
+
+        def items(self):
+            self.looks += 1
+            return super().items()
+
+    s = SimpleNamespace(holders=Holders({"A": frozenset({"K"}), "B": frozenset({"X"})}),
+                        names_index=SimpleNamespace(names={"A": "Jailor", "B": "Guard"},
+                                                    lock_keys={"1": "K"}))
+    assert [locks.carriers(s, "K") for _ in range(3)] == [["A"]] * 3
+    assert s.holders.looks == 1
+    s.holders = {"B": frozenset({"K"})}
+    assert locks.carriers(s, "K") == ["B"]
