@@ -1530,6 +1530,8 @@ def approach(session: Any, hit: dict[str, Any], *, escape: bool = False) -> dict
     if leg is hit and hit["type"] == quest_spots.KIND and (near := quest_spots.within(session, ref)):
         kwargs["within"] = min(skills.ARRIVE_DIST, near)
     result = skills.travel(session, point[:3], door=door, **kwargs)
+    if leg is hit and hit["type"] == quest_spots.KIND and result["outcome"] == "arrived":
+        quest_spots.again(session, hit.get("name"))
     if leg is not hit and leg["type"] == "ACTI" and result["outcome"] == "arrived" and any(
             r["ref"] == ref for r in P.nearby_raw(session.cur)):  # a switch on the way: face it
         last = skills.go_to(session, ref)

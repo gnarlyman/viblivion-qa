@@ -100,7 +100,22 @@ def test_she_leaves_by_the_shortest_way_and_not_for_ever(paths):
     assert through and points[-1] == [1177.0, -2300.0, 270.0] and P.is_interior(s.cur)
     assert traps.leave(s) is None
     for n in range(traps.TRIES):  # what she wants in there is worth its price at last
+        s.trap_memory.cost.clear()
         traps.observe(s, look(276.0), look(206.0))
         s.cur = look(206.0)
         assert traps.firing(s) is (n < traps.TRIES - 1)
         traps.leave(s)
+    s.cur = look(206.0, [*SPOT])
+    traps.observe(s, look(276.0), s.cur)
+    assert not traps.firing(s)
+    s.cur = look(140.0)  # two more of those would kill her (batch1_knight_149)
+    traps.observe(s, look(206.0), s.cur)
+    assert traps.firing(s)
+
+
+def test_the_way_out_ends_as_far_outside_as_the_walk_may_end_short_of_it(paths):
+    grid = skills.nav_for(None, None)
+    grid.pts[1] = (1177.0, -2170.0, 270.0)  # 35 units outside of it: the walk is over 45 units before that
+    s = stand(look(346.0), look(276.0))
+    traps.leave(s)
+    assert paths[0][0][-1] == [1177.0, -2300.0, 270.0]

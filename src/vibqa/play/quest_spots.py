@@ -494,6 +494,14 @@ def _call(session: Any, obs: dict[str, Any]) -> None:
             call["here"] = here
 
 
+def again(session: Any, title: str) -> None:
+    """She walked to where it points although she stood there already. That is one more visit: Veyra did not
+    leave the room of that scene any more, and set out for it time and again (batch1_neutral_159)."""
+    call = (ui_memory.ledger(session).get("quest_calls") or {}).get(title)
+    if call and call["here"] and (now := _hours(session)) - call["at"] >= VISIT:
+        call.update(times=call["times"] + 1, at=now)
+
+
 def _hours(session: Any) -> float:
     state = getattr(session, "_stash", None)
     return float(state.get("hours") or 0.0) if isinstance(state, dict) else 0.0
@@ -613,6 +621,15 @@ def rows(session: Any, term: str = "",
     found = [(title, spot) for title, spot in among(session)
              if not term or " ".join(title.casefold().split()) == term]
     return world.spots([(KIND, title, spot.ref, spot.cell, spot.pos) for title, spot in found], cell, pos)
+
+
+def in_here(session: Any) -> list[dict[str, Any]]:
+    """Where her quests go on inside the building that she is in, as rows of a survey."""
+    cell = P.fmt_id(P.parse_hex_id(session.cur.get("cell_id")))
+    if not P.is_interior(session.cur) or not cell:
+        return []
+    return [row for row in (*rows(session), *rows(session, "", aiming))
+            if session.world.same_space(cell, row["cell"]) and not silent(session, row["name"])]
 
 
 def how(session: Any, title: str) -> str | None:
