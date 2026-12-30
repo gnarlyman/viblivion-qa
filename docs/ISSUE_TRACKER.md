@@ -495,7 +495,7 @@
 
 ---
 
-## Open AI Play Issues (199)
+## Open AI Play Issues (200)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1190,6 +1190,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-962](issues/AI-962/README.md)** | AI Play / Quests | Fixed by the PR of 2026-12-30, seen in lab962_a (stage 50 to 60), live check | A quest's spell for somebody else is never cast (Lay Hands on Kellen) | lab962_a |
 | ~~**[AI-963](issues/AI-963/README.md)**~~ | AI Play / Quests | Fixed (#262) and seen in play: batch1_knight_145 t159 endured, trial passed, Boots of the Crusader worn (knight_146 t268) | A trial of not fighting back is failed, and not found again | lab963_a lab963_b |
 | **[AI-964](issues/AI-964/README.md)** | AI Play / Harness | Fixed (#264); check at the next hand-over of a stuck character | A stuck character does not get new code: the hand-over waits for a save that does not come | #264 |
+| **[AI-965](issues/AI-965/README.md)** | AI Play / Walking | **OPEN** | Someone stands in the way is said of people beside or behind, and a closed gate is not named | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
