@@ -221,6 +221,7 @@ Actions for `steps`:
 - `drink {"query"}` drinks one potion she carries, by its name or by what it does: "Cure Disease" when she is
   ill, "Water Breathing" right before a dive. For health use `heal`. Invisibility ends as soon as she opens a
   door, strikes, casts, or takes or uses anything: drink it on the far side of the door, not before it.
+  It also eats one ingredient, by its exact name, for a quest that wants it eaten.
 - `drop {"item"}` puts one thing she carries, by its name, on the ground where she stands: for a quest that
   wants it left somewhere. First the step that goes to that exact place.
 - `wear {"item"}` puts on or takes in hand one thing she carries, by its name: for a quest that wants it worn

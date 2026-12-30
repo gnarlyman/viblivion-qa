@@ -71,6 +71,25 @@ def test_drinking_it_cures_her(monkeypatch):
     assert "Yours: Cure Disease." in potions.drink(s, "Feather")["hint"]
 
 
+def test_an_ingredient_is_eaten_only_by_its_own_name(monkeypatch):
+    # batch1_neutral_138: the membrane before Dunroot Burrow opens for somebody who has eaten Felldew (AI-947)
+    monkeypatch.setitem(KNOWN, "00013186", {"name": "Felldew", "kind": "ingredient"})
+    s = _player(CURE, SEA, ill=False)
+    s.cur["possessions"]["items"].append({"id": "00013186", "ft": 25, "count": 2})
+    for query in ("Felldew Effect", "Restore Fatigue", "", "dew"):
+        assert potions.find(s.cur, MAGIC, query) is None
+
+    def drink(session, effect, *, fits, stock, names):
+        assert fits({"category": "Ingredients", "label": "Felldew"}) and stock() == 2 and names == {"felldew"}
+        assert not fits({"category": "Potions", "label": "Felldew"})
+        s.cur["possessions"]["items"][-1]["count"] = 1
+        return "Felldew", 3, 30
+
+    monkeypatch.setattr(combat_magic, "drink", drink)
+    out = potions.drink(s, "felldew")
+    assert (out["outcome"], out["left"], out["effects"]) == ("drunk", 1, [])
+
+
 def test_she_is_told_what_ends_invisibility(monkeypatch):
     # batch1_knight_048 drank it in the mine and went out by the door, into the Clannfear (AI-824)
     monkeypatch.setitem(KNOWN, SEA, {"name": "Veil", "kind": "potion", "effects": [_effect(potions.UNSEEN)]})

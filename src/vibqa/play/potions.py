@@ -2,7 +2,10 @@
 
 rt_shara_59 caught Porphyric Hemophilia in a mine full of vampires. She carried three potions against it, and
 five plans in a row told her to drink one. No action could, so she lay down to sleep with it and woke up a
-vampire (AI-743). Healing potions belong to `heal`."""
+vampire (AI-743). Healing potions belong to `heal`.
+
+An ingredient she eats, when it is asked for by name. A membrane before Dunroot Burrow opens only for somebody
+who has eaten Felldew, and Veyra walked into it four times with two of them in her pack (AI-947)."""
 
 from __future__ import annotations
 
@@ -43,12 +46,26 @@ def carried(obs: dict[str, Any], catalog: Any) -> list[dict[str, Any]]:
     return out
 
 
+def _to_eat(obs: dict[str, Any], catalog: Any, want: set[str]) -> dict[str, Any] | None:
+    """The ingredient of this very name. Never for what it does: most of them do harm as well."""
+    for item in ((obs.get("possessions") or {}).get("items") or ()) if want and catalog is not None else ():
+        count = item.get("count")
+        if item.get("ft") != 25 or type(count) is not int or count < 1:
+            continue
+        name = (catalog.describe(P.fmt_id(P.parse_hex_id(item.get("id"))) or "") or {}).get("name")
+        if name and _words(name) == want:
+            return {"id": item["id"], "name": name, "count": count, "effects": [], "eaten": True}
+    return None
+
+
 def find(obs: dict[str, Any], catalog: Any, query: Any) -> dict[str, Any] | None:
-    """The potion somebody means by "Cure Disease", "water-breathing potion" or "Weak Potion of the Sea"."""
+    """The potion somebody means by "Cure Disease", "water-breathing potion" or "Weak Potion of the Sea", or
+    the ingredient of that name."""
     want = _words(query)
     fits = [p for p in carried(obs, catalog) if want and want <= _words(p["name"]).union(
         *(_words(e) for e in p["effects"]))]
-    return min(fits, key=lambda p: (_words(p["name"]) != want, len(p["effects"]), -p["count"]), default=None)
+    return min(fits, key=lambda p: (_words(p["name"]) != want, len(p["effects"]), -p["count"]),
+               default=None) or _to_eat(obs, catalog, want)
 
 
 def infected(obs: dict[str, Any]) -> bool:
@@ -85,22 +102,25 @@ def drink(session: Any, query: str) -> dict[str, Any]:
     chosen = find(session.cur, magic, query)
     if chosen is None:
         names = sorted({p["name"] for p in carried(session.cur, magic)})
-        return {**out, "outcome": "not_carried", "hint": f"You carry no potion for \"{query}\". " + (
+        return {**out, "outcome": "not_carried", "hint": (
+            f"You carry no potion for \"{query}\" and no ingredient of that name. ") + (
             f"Yours: {', '.join(names[:12])}." if names else "You carry none at all.")}
     if chosen["effects"] == [CURE] and not preparation.diseases(session, session.cur):
         return {**out, "outcome": "not_needed", "hint": "You have no disease. Keep the potion."}
     if set(chosen["effects"]) == {"Restore Health"} and not care.health_potion_allowed(session):
         return {**out, "outcome": "not_needed", "hint": care.MUTE if combat_magic.silenced(session.cur) else (
             "Healing potions are a last resort. Use heal: it casts first and drinks if it must.")}
-    name = _key(chosen["name"])
+    name, eaten = _key(chosen["name"]), chosen.get("eaten")
     alike = any(_key(p["name"]) == name and p["id"] != chosen["id"] for p in carried(session.cur, magic))
 
     def fits(row: dict[str, Any]) -> bool:
-        return row.get("category") == "Potions" and _key(row["label"]) == name and (
+        kind = "Ingredients" if eaten else "Potions"
+        return row.get("category") == kind and _key(row["label"]) == name and (
             not alike or ((row.get("stats") or {}).get("count") or 1) == chosen["count"])
 
     def stock() -> int:
-        return next((p["count"] for p in carried(session.cur, magic) if p["id"] == chosen["id"]), 0)
+        return next((item["count"] for item in session.cur["possessions"]["items"]
+                     if item["id"] == chosen["id"]), 0)
 
     drunk, out["steps"], out["frames"] = combat_magic.drink(
         session, query, fits=fits, stock=stock, names={name})
