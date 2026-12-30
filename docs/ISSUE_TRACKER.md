@@ -497,7 +497,7 @@
 
 ---
 
-## Open AI Play Issues (216)
+## Open AI Play Issues (217)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1209,6 +1209,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-979](issues/AI-979/README.md)** | AI Play Issue (viblivion-qa) | fixed (#277), seen live in batch1_neutral_169 | told.note records key-unlock popup (sOpenWithKey) as a door refusal, blocking re-opening with says_the_same after Bat gro-Orkul re-locks Vitharn Armory | - |
 | **[AI-980](issues/AI-980/README.md)** | AI Play / survey | **OPEN** | A search for a quest person goes to their dead double: Count Cirion's body in the Mausoleum before the ghost in the keep | - |
 | **[AI-981](issues/AI-981/README.md)** | AI Play / stealing for a quest | fixed (#278), labs passed; live check open (no potion of invisibility left) | She walks upright into the owner's sight to take a quest's thing unseen, and hides only once she stands at it | - |
+| **[AI-982](issues/AI-982/README.md)** | AI Play / planner | **OPEN** | A plan step that belongs to one place is carried out in another: the potion of invisibility drunk outside | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
