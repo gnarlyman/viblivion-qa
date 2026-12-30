@@ -37,11 +37,16 @@ function tileWords(s, view) {
   return last ? [last, rtSub || `Last turn: ${outcomeWords(s.last_outcome, s.last_action).text}`] : ["Playing", rtSub];
 }
 
+function buildTitle(s) {
+  return [`Build #${s.build_id}`, s.build_label, s.build_sha].filter(Boolean).join(" · ");
+}
+
 function tileHtml(s) {
   return `<a class="ai-card" href="${esc(sessionHref(s.session_id))}" data-sid="${esc(s.session_id)}">
     <span class="ai-view-media">
       <img class="ai-live hidden" alt=""><video playsinline muted></video>
       <span class="is-empty">No picture yet</span>
+      <span class="ai-build"></span>
       <span class="ai-over"><span class="ai-chip ai-rec-chip hidden">${chipHtml("Recording", "live")}</span><span class="ai-chip"></span></span>
     </span>
     <span class="ai-card-line"><span class="ai-character"></span><span class="ai-location"></span></span>
@@ -76,6 +81,10 @@ function liveTiles(grid) {
   function paint({ el, view, session: s }) {
     const [title, note] = tileWords(s, view);
     setText(el.querySelector("strong"), title);
+    const build = el.querySelector(".ai-build");
+    setText(build, s.build_id == null ? "" : `#${s.build_id}`);
+    const tooltip = s.build_id == null ? "" : buildTitle(s);
+    if (build.title !== tooltip) build.title = tooltip;
     setHtml(el.querySelector(".ai-character"), characterHtml(s.level, s.character_name) + compassHtml(s.alignment));
     setText(el.querySelector(".ai-card-note"), note);
     const place = s.location ? `, ${placeWords(s.location).replace(/^(Near|Last) /, (word) => word.toLowerCase())}` : "";
@@ -162,9 +171,10 @@ function finishedTable(rows, words = "") {
     const isRt = s.soak;
     const why = [isRt && "60 Hz rt-play", s.goal && `Goal: ${s.goal}`, s.verdict, s.stop_reason && `stopped: ${s.stop_reason}`, s.build_id != null && `build ${s.build_id}`].filter(Boolean).join(", ");
     const mode = isRt ? "60 Hz" : s.decision_mode === "rt-play" ? "rt-play" : "";
+    const badge = s.build_id == null ? "" : `<span class="ai-build" title="${esc(buildTitle(s))}">#${esc(s.build_id)}</span>`;
     const tagHtml = mode ? ` <span class="ai-rt-tag">${mode}</span>` : "";
     return `<tr>
-      <th scope="row"><a href="${esc(sessionHref(s.session_id))}">${s.frame ? `<img loading="lazy" src="${esc(thumb(s.frame, 160))}" alt="">` : "<i></i>"}<span>${esc(sessionName(s))}${tagHtml}</span></a></th>
+      <th scope="row"><a href="${esc(sessionHref(s.session_id))}"><span class="ai-recent-preview">${s.frame ? `<img loading="lazy" src="${esc(thumb(s.frame, 160))}" alt="">` : ""}${badge}</span><span>${esc(sessionName(s))}${tagHtml}</span></a></th>
       <td class="ai-character">${characterHtml(s.level, s.character_name) + compassHtml(s.alignment) || "–"}</td>
       <td><b${result.tone ? ` class="tone-text-${result.tone}"` : ""} title="${esc(why)}">${esc(result.text)}</b></td>
       <td>${esc(didWords(s.outcome_headline) || "–")}</td>
