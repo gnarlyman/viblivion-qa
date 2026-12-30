@@ -494,7 +494,7 @@
 
 ---
 
-## Open AI Play Issues (196)
+## Open AI Play Issues (197)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1186,6 +1186,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-959](issues/AI-959/README.md)** | AI Play / game data | **Rounds 1 and 2 of 4 merged** (goods, gear, magic, actors and combat). Quests and dialogue next, advancement last. | Most game tables read only the main file and miss what the plugins add | PR #255 · PR #257 |
 | **[AI-960](issues/AI-960/README.md)** | AI Play / rt-play | **OPEN** | Standing still under fire: choices are thrown away at every hit, and a trap ends the flight | - |
 | **[AI-961](issues/AI-961/README.md)** | AI Play / levers | **OPEN** | A handle behind the drawbridge that it opens is offered as a move | - |
+| **[AI-962](issues/AI-962/README.md)** | AI Play / Quests | **OPEN** | A quest's spell for somebody else is never cast (Lay Hands on Kellen) | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
