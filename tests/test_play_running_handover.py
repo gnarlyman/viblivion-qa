@@ -66,6 +66,21 @@ def test_the_hand_over_waits_for_the_next_save(tmp_path: Path) -> None:
     assert end.value.reason == "stopped" and s.handed_over
 
 
+def test_a_hand_over_that_was_asked_for_is_a_reason_to_save(tmp_path: Path) -> None:
+    """batch1_knight_143 went round in circles, so no save was made, and the code that would have helped
+    waited for one for five minutes (AI-964)."""
+    s = _session(tmp_path, new_game=True, _last_save_turn=0, progress=SimpleNamespace(alert="same place"))
+    s.cur["mode"] = 1
+    walked = {"result": {"outcome": "arrived"}}
+    assert s._reason_to_save("go_to", walked, 50) is None
+    s._handover_from = 0
+    assert s._reason_to_save("go_to", walked, 50) == "handover"
+    s._handover_from, s.progress.alert = None, None
+    assert s._reason_to_save("go_to", walked, 50) == "routine"
+    assert s._reason_to_save("attack", {"result": {"outcome": "killed"}}, 50) == "encounter_ended"
+    assert s._reason_to_save("go_to", walked, 3) is None
+
+
 def test_a_stop_still_stops_at_once(tmp_path: Path) -> None:
     s = _session(tmp_path)
     _tell(s, "handover", "stop")
