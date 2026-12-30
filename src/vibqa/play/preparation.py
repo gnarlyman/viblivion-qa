@@ -940,19 +940,24 @@ def _capped(saved: dict[str, Any]) -> str | None:
     return None
 
 
-def _level_card(level: dict[str, Any], quests: bool = False) -> dict[str, Any] | None:
-    """`quests`: the siege is over, and her quests come before a perfect level."""
+BEST_ARM = "your best one: no weapon skill has anything left to gain, so a fight with it costs no gain"
+
+
+def _level_card(level: dict[str, Any], quests: bool = False, arm: str | None = None) -> dict[str, Any] | None:
+    """`quests`: the siege is over, and her quests come before a perfect level.
+    `arm`: `leveling.arm_to_train`. batch1_knight_117 read "Blunt" here with Strength and Blade at 100, and
+    its planner had it carry an axe to spare the gains of a skill that can gain nothing."""
     if level["state"] == "waiting":
         return {"earned": "Sleep in a safe bed or bedroll without a crime warning. Choose these bonuses "
                           "first. Nothing is lost until then: further gains count toward the next level.",
                 "choose": level["raise"], "bonuses": level["bonuses"], "queued": level["queued"],
-                "open": _level_card(level["open"], quests)}
+                "open": _level_card(level["open"], quests, arm)}
     if level["state"] != "building" or not level["need"]:
         return None if level["state"] != "building" else {"on_track": level["raise"],
                                                           "major_gains_left": level["majors_left"]}
     card = {"major_gains_left": level["majors_left"], "gains_so_far": level["counts"],
             "gains_needed": level["need"], "train": {a: TRAIN[a] for a in level["need"] if a in TRAIN},
-            "weapon": level["weapon"]}
+            "weapon": arm or BEST_ARM}
     if "Strength" in level["need"]:
         card["train"]["Strength"] = leveling.strength_training(level)
     if level["hold"]:
@@ -1051,7 +1056,7 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
                            for k in order[:SHOWN]]
         if len(order) > SHOWN:
             card["also_missing"] = order[SHOWN:]
-    if this_level := _level_card(level, quests=later):
+    if this_level := _level_card(level, quests=later, arm=leveling.arm_to_train(session)):
         card["this_level"] = this_level
         # While a level waits, practice and equipment advice apply to the row still being filled.
         building = this_level.get("open") or this_level

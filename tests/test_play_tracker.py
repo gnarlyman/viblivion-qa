@@ -308,7 +308,7 @@ def test_strength_training_matches_the_next_weapon(monkeypatch, used, gains, ski
 
     s = _session(monkeypatch, endurance=10, used=used)
     s.saved_stats["attribute_skill_counts"][0]["Strength"] = gains
-    card = preparation._level_card(leveling.plan(s.saved_stats))
+    card = preparation._level_card(leveling.plan(s.saved_stats), arm=leveling.arm_to_train(s))
     rows = {r["id"]: r for r in tracker.build(s, {})}
     assert card["weapon"] == skill
     assert skill in card["train"]["Strength"]

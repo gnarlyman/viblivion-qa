@@ -210,6 +210,9 @@ def test_the_card_plans_the_level_and_warns_before_it_is_fixed(monkeypatch):
     assert card["major_gains_left"] == 5 and "from minor skills" in card["note"]
     last = this_level(_level(used=9, Endurance=9, Strength=10, Willpower=10))
     assert last["weapon"] == "Blunt" and "no fight with the sword" in last["note"]
+    done = _level(used=9, Endurance=9, Strength=0, Willpower=10)
+    done["attributes"]["Strength"], done["skills"] = 100, {**(done.get("skills") or {}), "Blade": 100}
+    assert this_level(done)["weapon"] == preparation.BEST_ARM
 
 
 @pytest.mark.parametrize("counts", [dict(Endurance=10, Strength=8, Willpower=8), dict(Endurance=2)])
