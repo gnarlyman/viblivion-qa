@@ -541,7 +541,9 @@ def _merge_bound(
 
 @lru_cache(maxsize=512)
 def rest_vertical_bound(data_folder: Path, model: str) -> tuple[float, float] | None:
-    """Gamebryo rest-pose `(center_z, z_span)` for vertically translating NIFs (`z_span >= 45`)."""
+    """Gamebryo rest-pose `(center_z, z_span)` for vertically translating NIFs (`z_span >= 45`). None for a
+    mesh that bends: the game works out anew where the middle of a bent shape is, and what the file says of it
+    is never drawn. The 23 root gates of the Shivering Isles all passed for open."""
     data = _raw_bytes(data_folder, model)
     if data is None:
         return None
@@ -550,6 +552,8 @@ def rest_vertical_bound(data_folder: Path, model: str) -> tuple[float, float] | 
     except (ValueError, IndexError, struct.error, KeyError, zlib.error):
         return None
     if unknown or (z_span := nifmoves.vertical_span(all_of)) < 45.0:
+        return None
+    if any(kind == b"NiGeomMorpherController" for kind, _ in all_of):
         return None
 
     def walk(idx: int, turn: np.ndarray, move: np.ndarray, scale: float, depth: int = 0
