@@ -494,7 +494,7 @@
 
 ---
 
-## Open AI Play Issues (194)
+## Open AI Play Issues (195)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1184,6 +1184,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-957](issues/AI-957/README.md)** | AI Play / gear | **FIXED, live check pending.** | Armor and weapons from a plugin count as nothing worn: relic boots swapped out for the 'empty' feet | PR #253 |
 | **[AI-958](issues/AI-958/README.md)** | AI Play / trade | **FIXED, live check pending.** | A shop that sells the thing under a slightly different name says 'not on their shelves' | PR #254 |
 | **[AI-959](issues/AI-959/README.md)** | AI Play / game data | **Round 1 of 4 merged** (goods, gear, magic). Round 2 (actors) handed to Codex, rounds 3 (quests, talk) and 4 (`advancement.py`) to follow. | Most game tables read only the main file and miss what the plugins add | PR #255 |
+| **[AI-960](issues/AI-960/README.md)** | AI Play / rt-play | **OPEN** | Standing still under fire: choices are thrown away at every hit, and a trap ends the flight | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
