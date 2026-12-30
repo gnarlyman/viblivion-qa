@@ -151,6 +151,17 @@ def alone_with(primary: Any, others: list[Any], fight: FightAssessment | None = 
                    f"{max(1, round(comes_in(soonest[0])))} s]")
 
 
+def _nearly_dead_close(model_obs: dict[str, Any], track: Any) -> bool:
+    if track.dist > 300.0:
+        return False
+    row = next(
+        (r for r in model_obs.get("nearby") or () if isinstance(r, dict) and r.get("ref") == track.ref_id),
+        None,
+    )
+    pct = (row or {}).get("health_pct")
+    return isinstance(pct, (int, float)) and 0 < pct <= 25
+
+
 def _failed_split(state: SituationState, turns: list[dict]) -> str | None:
     """Door on this side of a recent round trip with the same two enemies still close (nat_01_x)."""
     foes = {h.ref_id for h in state.live_hostiles() if h.dist <= 450 and abs(h.dz) < 180}
@@ -453,27 +464,41 @@ def generate_options(
                     f"to break {len(hostiles)}v1 and kill pursuer 1v1"
                 )
             else:
-                pull_action = {"type": "retreat", "ref": leader.ref_id,
-                               "heal": not failed and state.player.hp_ratio < 0.75}
-                pull_desc = (
-                    f"Pull & isolate {leader.name} away from {len(hostiles)}v1 pack "
-                    "to fight foes one at a time"
+                pull_target = leader
+                if _nearly_dead_close(model_obs, pull_target):
+                    pull_target = next(
+                        (
+                            h for h in hostiles
+                            if h.ref_id not in stays and not _nearly_dead_close(model_obs, h)
+                        ),
+                        None,
+                    )
+                if pull_target is not None:
+                    pull_action = {"type": "retreat", "ref": pull_target.ref_id,
+                                   "heal": not failed and state.player.hp_ratio < 0.75}
+                    pull_desc = (
+                        f"Pull & isolate {pull_target.name} away from {len(hostiles)}v1 pack "
+                        "to fight foes one at a time"
+                    )
+                else:
+                    pull_action = {}
+                    pull_desc = ""
+            if pull_action:
+                options.append(
+                    OptionForecast(
+                        option_id="pull_and_isolate",
+                        kind="withdraw",
+                        summary=pull_desc,
+                        action=pull_action,
+                        horizon_s=2.5,
+                        expected_hp_delta=-exchange.expected_hp_loss_3s * 0.45,
+                        p_death_10s=exchange.p_death_10s * 0.5,
+                        progress_score=0.97 if over_budget else (0.94 if outnumbered_close else 0.84),
+                        info_gain_score=0.15,
+                        survival_margin=exchange.survival_margin * 1.45,
+                        abort_if=["hp_below_reserve"],
+                    )
                 )
-            options.append(
-                OptionForecast(
-                    option_id="pull_and_isolate",
-                    kind="withdraw",
-                    summary=pull_desc,
-                    action=pull_action,
-                    horizon_s=2.5,
-                    expected_hp_delta=-exchange.expected_hp_loss_3s * 0.45,
-                    p_death_10s=exchange.p_death_10s * 0.5,
-                    progress_score=0.97 if over_budget else (0.94 if outnumbered_close else 0.84),
-                    info_gain_score=0.15,
-                    survival_margin=exchange.survival_margin * 1.45,
-                    abort_if=["hp_below_reserve"],
-                )
-            )
 
         # Direct offensive pressure (faster TTK, higher incoming damage) when margin is very strong
         if "melee" not in masked and exchange.survival_margin >= 1.8:
@@ -601,6 +626,7 @@ def generate_options(
             not spot_added
             and "withdraw" not in masked
             and in_need
+            and not _nearly_dead_close(model_obs, primary)
         ):
             options.append(
                 OptionForecast(

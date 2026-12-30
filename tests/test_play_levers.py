@@ -1077,3 +1077,48 @@ def test_a_gate_that_stood_open_all_the_time_is_not_shut_again():
     hall.saved_journal = quest_log.SavedJournal((), 0, gates={P.parse_hex_id(gate.ref): False})
     levers.learn(hall)
     assert levers.is_open(hall, gate) is False  # the save is new, however long ago she was here
+
+
+def test_scc_condensation_matches_bruteforce_on_directed_multigate_graph():
+    pts = [(float(i * 100), 0.0, 0.0) for i in range(12)]
+    # 0<->1<->2(g1)<->3<->4(g2)<->5<->6, plus one-way drop 1->5 and directed bypass 4->7->8(g3)->10<->11
+    adj = [
+        [1], [0, 2], [1, 3], [2, 4], [3, 5, 7], [4, 6], [5],
+        [8], [7, 10], [], [8, 11], [10],
+    ]
+    grid = navgrid.NavGrid(pts=pts, adj=adj, z_tol=navgrid.START_Z_TOL)
+    grid.drops = {1: 5}
+    s1 = levers.Switch("00000B01", "Lever 1", pts[1])
+    s2 = levers.Switch("00000B02", "Lever 2", pts[3])
+    s3 = levers.Switch("00000B03", "Lever 3", pts[7])
+    g1 = levers.Gate("00000F01", "G1", 1, (pts[2],), (s1,))
+    g2 = levers.Gate("00000F02", "G2", 1, (pts[4],), (s2,))
+    g3 = levers.Gate("00000F03", "G3", 1, (pts[8],), (s3,))
+    floor = levers._Floor(grid, (g1, g2, g3))
+    for falls in (False, True):
+        for start in range(12):
+            for mask in range(8):
+                shut = {g for bit, g in enumerate((g1, g2, g3)) if mask & (1 << bit)}
+                brute = set(
+                    floor.reached(start, lambda i, bars=shut: floor.of.get(i) not in bars, falls=falls)
+                )
+                cond = floor._condensation(falls)
+                fast_s = cond.reach_super(start, floor._gate_supers(cond, shut))
+                fast = set(levers._NodeSet(cond, fast_s))
+                assert fast == brute, (falls, start, mask, fast ^ brute)
+    # Check opened_from matches brute-force iterative reached expansion.
+    for falls in (False, True):
+        for start in (0, 3, 6, 7, 10):
+            shut = {g1, g2, g3}
+            fast_free, fast_left = floor.opened_from(start, set(shut), falls=falls)
+            brute_shut = set(shut)
+            while True:
+                free = floor.reached(
+                    start, lambda i, bars=frozenset(brute_shut): floor.of.get(i) not in bars, falls
+                )
+                more = {g for g in brute_shut if floor.workable(g, free)}
+                if not more:
+                    break
+                brute_shut -= more
+            assert set(fast_free) == set(free)
+            assert fast_left == brute_shut

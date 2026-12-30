@@ -955,6 +955,10 @@ class RtPilot(SituationController):
             rows = [row for row in rows if row.action["type"] != "ask"]  # they have said it all (AI-778)
         if in_world and any(row.action["type"] == "heal" for row in rows) and care.no_heal_now(s):
             rows = [row for row in rows if row.action["type"] != "heal"]
+        if in_world and hasattr(s, "in_world_refusal"):
+            kept = [row for row in rows if not s.in_world_refusal(row.action)]
+            if kept:
+                rows = kept
         off = levers.doors_off(s) if in_world else ()
         rows = [row for row in rows if row.action.get("ref") not in off]
         rows = M.on_the_way(rows, (seen.get("floor_route") or {}).get("doors") if in_world else None)

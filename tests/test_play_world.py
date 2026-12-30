@@ -1563,3 +1563,17 @@ def test_no_way_leads_through_a_door_behind_a_gate_she_found_shut(tmp_path):
     assert _first(land, "10", "20", [0.0, 0.0, 0.0]) == "00000100"
     land.barred = frozenset({0x100})
     assert _first(land, "10", "20", [0.0, 0.0, 0.0]) == "00000101"
+
+
+def test_dry_interior_cell_xclw_sentinel_is_ignored(tmp_path):
+    """Dry interior cells carry DATA&0x02==0 alongside sentinel XCLW floats like -2147483648.0."""
+    dry_body = _full("DryRuins") + _sub(b"DATA", b"\x41") + _sub(b"XCLW", struct.pack("<f", -2147483648.0))
+    wet_body = _full("WetRuins") + _sub(b"DATA", b"\x43") + _sub(b"XCLW", struct.pack("<f", 120.0))
+    path = tmp_path / "water_flags.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"CELL", _rec(b"CELL", 0x10, dry_body), _rec(b"CELL", 0x20, wet_body))
+    )
+    land = world.load(path, tmp_path)
+    assert land.water("0x00000010") is None
+    assert land.water("0x00000020") == 120.0

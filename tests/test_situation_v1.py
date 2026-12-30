@@ -1690,3 +1690,30 @@ def test_a_door_between_two_decisions_is_no_fall_through_the_floor(tmp_path: Pat
     ctrl.prepare_observation(_raw_obs(world_frame=1257, cell_id="0x00015C2D", pos=[-1549.4, -310.0, -900.0]),
                              _model_obs())
     assert [a["kind"] for a in ctrl.recent_anomalies] == ["fall_through"]
+
+
+def test_generate_options_skips_retreat_from_nearly_dead_close_foe() -> None:
+    from vibqa.play.situation_v1.options import generate_options
+
+    raw = _raw_obs(
+        world_frame=120,
+        hp=246.0,
+        nearby=[
+            {"ref": "0x02013423", "form_type": 35, "base": "0x00012345", "pos": [200.0, 0.0, 0.0],
+             "dist": 200.0, "hp": 110.0, "hp_base": 500.0, "hostile": 1, "dead": 0},
+            {"ref": "0x02013426", "form_type": 35, "base": "0x00012346", "pos": [180.0, 120.0, 0.0],
+             "dist": 216.0, "hp": 22.0, "hp_base": 200.0, "hostile": 1, "dead": 0},
+        ],
+    )
+    raw["possessions"] = {"max_hp": 475.0, "max_mp": 252.0}
+    obs = _model_obs(
+        nearby=[
+            {"ref": "02013423", "type": "NPC_", "name": "Marauder Warlord", "dist": 200, "dz": 0,
+             "hostile": True, "dead": False, "health_pct": 22},
+            {"ref": "02013426", "type": "NPC_", "name": "Marauder Mage", "dist": 216, "dz": 0,
+             "hostile": True, "dead": False, "health_pct": 11},
+        ]
+    )
+    state = SituationTracker().update(raw, obs)
+    opts, _ = generate_options(state, obs)
+    assert not any(o.action.get("type") == "retreat" for o in opts)

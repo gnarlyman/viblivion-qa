@@ -1050,6 +1050,178 @@ def _came(session: Any) -> None:
 
 # --- The way through ---
 
+class _Condensation:
+    """Strongly connected components of non-gate nodes plus singleton gate nodes."""
+
+    def __init__(self, floor: _Floor, falls: bool) -> None:
+        self.floor = floor
+        n = len(floor.pts)
+        adj = floor.adj
+        drops = floor.drops if falls else {}
+        gate_nodes = sorted(floor.of)
+        gate_set = set(gate_nodes)
+
+        # Iterative Tarjan SCC over non-gate nodes.
+        index = 0
+        indices = [-1] * n
+        lowlink = [0] * n
+        on_stack = bytearray(n)
+        tarjan_stack: list[int] = []
+        scc = [-1] * n
+        scc_count = 0
+        call_stack: list[tuple[int, int, list[int]]] = []
+        for root in range(n):
+            if root in gate_set or indices[root] != -1:
+                continue
+            indices[root] = lowlink[root] = index
+            index += 1
+            tarjan_stack.append(root)
+            on_stack[root] = 1
+            nbrs = adj[root]
+            if falls and root in drops:
+                nbrs = (*nbrs, drops[root])
+            call_stack.append((root, 0, list(nbrs)))
+            while call_stack:
+                v, pos, vn = call_stack[-1]
+                if pos < len(vn):
+                    call_stack[-1] = (v, pos + 1, vn)
+                    w = vn[pos]
+                    if w in gate_set:
+                        continue
+                    if indices[w] == -1:
+                        indices[w] = lowlink[w] = index
+                        index += 1
+                        tarjan_stack.append(w)
+                        on_stack[w] = 1
+                        wn = adj[w]
+                        if falls and w in drops:
+                            wn = (*wn, drops[w])
+                        call_stack.append((w, 0, list(wn)))
+                    elif on_stack[w]:
+                        if indices[w] < lowlink[v]:
+                            lowlink[v] = indices[w]
+                else:
+                    call_stack.pop()
+                    if call_stack:
+                        pv = call_stack[-1][0]
+                        if lowlink[v] < lowlink[pv]:
+                            lowlink[pv] = lowlink[v]
+                    if lowlink[v] == indices[v]:
+                        while True:
+                            w = tarjan_stack.pop()
+                            on_stack[w] = 0
+                            scc[w] = scc_count
+                            if w == v:
+                                break
+                        scc_count += 1
+
+        super_of = list(scc)
+        self.super_gate: dict[int, int] = {}
+        for off, g in enumerate(gate_nodes):
+            sid = scc_count + off
+            super_of[g] = sid
+            self.super_gate[sid] = g
+        total = scc_count + len(gate_nodes)
+        counts = [0] * total
+        members: list[list[int]] = [[] for _ in range(total)]
+        for i, sid in enumerate(super_of):
+            counts[sid] += 1
+            members[sid].append(i)
+        cadj_sets: list[set[int]] = [set() for _ in range(total)]
+        for i in range(n):
+            si = super_of[i]
+            row = cadj_sets[si]
+            for j in adj[i]:
+                sj = super_of[j]
+                if sj != si:
+                    row.add(sj)
+            if falls and i in drops:
+                sj = super_of[drops[i]]
+                if sj != si:
+                    row.add(sj)
+        self.super_of = super_of
+        self.node_counts = counts
+        self._members = members
+        self.cadj: list[tuple[int, ...]] = [tuple(s) for s in cadj_sets]
+        self._cache: dict[tuple[int, frozenset[int]], frozenset[int]] = {}
+
+    def reach_super(self, start: int, blocked: frozenset[int]) -> frozenset[int]:
+        s0 = self.super_of[start]
+        key = (s0, blocked)
+        if (hit := self._cache.get(key)) is not None:
+            return hit
+        seen = {s0}
+        queue = [s0]
+        cadj = self.cadj
+        for u in queue:
+            for v in cadj[u]:
+                if v not in seen and v not in blocked:
+                    seen.add(v)
+                    queue.append(v)
+        out = frozenset(seen)
+        if len(self._cache) >= 256:
+            self._cache.clear()
+        self._cache[key] = out
+        return out
+
+    def first_gate(self, start: int, end: int, on_supers: dict[int, Gate]) -> Gate | None:
+        s0, s1 = self.super_of[start], self.super_of[end]
+        if s0 == s1:
+            return on_supers.get(s0)
+        came = {s0: -1}
+        queue = [s0]
+        cadj = self.cadj
+        found = False
+        for u in queue:
+            for v in cadj[u]:
+                if v not in came:
+                    came[v] = u
+                    if v == s1:
+                        found = True
+                        break
+                    queue.append(v)
+            if found:
+                break
+        if not found:
+            return None
+        path = [s1]
+        while came[path[-1]] != -1:
+            path.append(came[path[-1]])
+        return next((on_supers[s] for s in reversed(path) if s in on_supers), None)
+
+
+class _NodeSet:
+    """Set/mapping-compatible view of original nodes represented by condensation supernodes."""
+
+    def __init__(self, cond: _Condensation, supers: frozenset[int]) -> None:
+        self.cond = cond
+        self.supers = supers
+
+    def __contains__(self, item: object) -> bool:
+        return isinstance(item, int) and 0 <= item < len(self.cond.super_of) and (
+            self.cond.super_of[item] in self.supers
+        )
+
+    def __len__(self) -> int:
+        return sum(self.cond.node_counts[s] for s in self.supers)
+
+    def __iter__(self):
+        members = self.cond._members
+        for s in self.supers:
+            yield from members[s]
+
+    def keys(self) -> _NodeSet:
+        return self
+
+    def __and__(self, other: Any) -> Any:
+        if isinstance(other, _NodeSet) and other.cond is self.cond:
+            return _NodeSet(self.cond, self.supers & other.supers)
+        return set(self) & set(other)
+
+    def __rand__(self, other: Any) -> Any:
+        return self.__and__(other)
+
+
 class _Floor:
     """The path grid of this place with the points that shut gates close. A gate that has none of its own gets
     one, in the middle of the link it stands across."""
@@ -1061,6 +1233,7 @@ class _Floor:
         self._openers: dict[Gate, list[int | None]] = {}
         self.first: dict[Any, Gate | None] = {}  # see known_shut
         self.links: dict[int, list[tuple[int, int]]] = {}  # of the grid itself, by closed point
+        self._cond: dict[bool, _Condensation] = {}
         for gate in gates:
             at = [i for i in map(self._node, gate.points) if i is not None]
             if gate.marked:
@@ -1068,6 +1241,37 @@ class _Floor:
                 self.links.update({i: [(i, j) for j in grid.adj[i]] for i in at})
             elif len(at) == 2 and at[1] in self.adj[at[0]]:
                 self._cut(*at, gate)
+
+    def _condensation(self, falls: bool = True) -> _Condensation:
+        key = bool(falls and self.drops)
+        if (cond := self._cond.get(key)) is None:
+            cond = self._cond[key] = _Condensation(self, key)
+        return cond
+
+    def _gate_supers(self, cond: _Condensation, shut: Iterable[Gate]) -> frozenset[int]:
+        bars = set(shut)
+        return frozenset(cond.super_of[i] for i, g in self.of.items() if g in bars)
+
+    def _workable_super(self, cond: _Condensation, gate: Gate, free_s: frozenset[int]) -> bool:
+        spots = self.openers(gate)
+        super_of = cond.super_of
+        if gate.ordered:
+            n = len(gate.plates)
+            return any(i is not None and super_of[i] in free_s for i in spots[:-n]) or all(
+                i is not None and super_of[i] in free_s for i in spots[-n:]
+            )
+        return any(i is not None and super_of[i] in free_s for i in spots)
+
+    def _opened_supers(self, start: int, shut: set[Gate], falls: bool = True,
+                       only: set[Gate] | None = None) -> tuple[frozenset[int], set[Gate]]:
+        cond = self._condensation(falls)
+        while True:
+            free_s = cond.reach_super(start, self._gate_supers(cond, shut))
+            more = {gate for gate in shut if (only is None or gate in only)
+                    and self._workable_super(cond, gate, free_s)}
+            if not more:
+                return free_s, shut
+            shut = shut - more
 
     def _node(self, point: Any) -> int | None:
         near = [(math.dist(self.grid.pts[i], point), i) for _, i in self.grid.near(*point[:2], 5.0)]
@@ -1113,10 +1317,12 @@ class _Floor:
             at = self.pts[c]
             if math.dist(at[:2], pos[:2]) > NEAR or abs(at[2] - pos[2]) > FLOOR:
                 continue
-            sides: list[dict[int, int]] = []
+            sides: list[_NodeSet] = []
+            cond = self._condensation(False)
+            blocked_c = frozenset((cond.super_of[c],))
             for j in self.adj[c]:
                 if not any(j in side for side in sides):
-                    sides.append(self.reached(j, lambda i, c=c: i != c, falls=False))
+                    sides.append(_NodeSet(cond, cond.reach_super(j, blocked_c)))
             if len(sides) > 2:  # some are scraps of the path beside it that hang on this point alone
                 near = math.dist(at, pos)
                 own = [side for side in sides
@@ -1131,7 +1337,7 @@ class _Floor:
                    for own in ([j for j in self.adj[c] if j in side] for side in sides)]
             bars = self._bars_at(c)
             ahead = sum((mid[1][k] - mid[0][k]) * (pos[k] - bars[k]) for k in (0, 1))
-            out |= sides[0 if ahead > 0 else 1].keys()
+            out.update(sides[0 if ahead > 0 else 1])
         return out
 
     def _bars_at(self, c: int) -> Any:
@@ -1173,23 +1379,26 @@ class _Floor:
         return any(i in free for i in spots)
 
     def opened_from(self, start: int, shut: set[Gate], falls: bool = True, only: set[Gate] | None = None
-                    ) -> tuple[dict[int, int], set[Gate]]:
+                    ) -> tuple[_NodeSet, set[Gate]]:
         """(every point one can get to from `start`, opening gates on the way, the gates that stay shut).
         `only`: the gates to open."""
-        while True:
-            free = self.reached(start, lambda i, bars=frozenset(shut): self.of.get(i) not in bars, falls)
-            more = {gate for gate in shut if (only is None or gate in only) and self.workable(gate, free)}
-            if not more:
-                return free, shut
-            shut = shut - more
+        cond = self._condensation(falls)
+        free_s, left = self._opened_supers(start, shut, falls, only)
+        return _NodeSet(cond, free_s), left
 
-    def ways(self, start: int, through: Callable[[int], bool]) -> tuple[dict[int, float], dict[int, int]]:
+    def ways(self, start: int, through: Callable[[int], bool],
+             stop_at: set[int] | None = None) -> tuple[dict[int, float], dict[int, int]]:
         """How far it is to every point one can walk to, and the point before it."""
+        remaining = set(stop_at) if stop_at is not None else None
         far, came, heap = {start: 0.0}, {start: -1}, [(0.0, start)]
         while heap:
             gone, i = heapq.heappop(heap)
             if gone > far[i]:
                 continue
+            if remaining is not None:
+                remaining.discard(i)
+                if not remaining:
+                    break
             for j in self.adj[i]:
                 there = gone + math.dist(self.pts[i], self.pts[j])
                 if there < far.get(j, math.inf) and through(j):
@@ -1202,19 +1411,27 @@ class _Floor:
         """The gate to open first on a way from `start` to `end`, when it can be opened from here and helps.
         In Sel Vanua the plate of one gate and the block of another can both be got at, and only the second
         one leads to the door. She was told that the first was in her way (AI-661)."""
-        free, left = self.opened_from(start, shut)
-        if end not in free:
+        cond = self._condensation(True)
+        free_s, left = self._opened_supers(start, shut)
+        if cond.super_of[end] not in free_s:
             return None
-        now, need = self.reached(start, lambda i: self.of.get(i) not in shut), shut - left
-        far, _ = self.ways(start, lambda i: self.of.get(i) not in left)
+        now_s = cond.reach_super(start, self._gate_supers(cond, shut))
+        need = shut - left
+        candidates = [g for g in need if self._workable_super(cond, g, now_s)]
+        if len(need) <= 1:
+            return candidates[0] if candidates else None
+        if not candidates:
+            return None
+        target_spots = {spot for g in need for spot in self.openers(g) if spot is not None}
+        far, _ = self.ways(start, lambda i: self.of.get(i) not in left, stop_at=target_spots)
 
         def cost(gate: Gate) -> float:
             return min((far.get(spot, math.inf) for spot in self.openers(gate)), default=math.inf)
 
         for gate in sorted(need, key=cost, reverse=True):
-            if end in self.opened_from(start, shut, only=need - {gate})[0]:
+            if cond.super_of[end] in self._opened_supers(start, shut, only=need - {gate})[0]:
                 need = need - {gate}
-        return min((g for g in need if self.workable(g, now)), key=cost, default=None)
+        return min((g for g in need if self._workable_super(cond, g, now_s)), key=cost, default=None)
 
 
 def _floor(session: Any, bare: bool = False) -> _Floor | None:
@@ -1357,16 +1574,11 @@ def across(session: Any, goal: Any, bars: Callable[[Gate], bool] = lambda gate: 
     start, end = floor.spot(session.cur["pos"]), floor.spot(goal)
     if start is None or end is None:
         return None
-    on = {i: gate for i, gate in floor.of.items() if bars(gate)}
-    if end in floor.reached(start, lambda i: i not in on):
+    cond = floor._condensation(True)
+    on_supers = {cond.super_of[i]: gate for i, gate in floor.of.items() if bars(gate)}
+    if cond.super_of[end] in cond.reach_super(start, frozenset(on_supers)):
         return None
-    came = floor.reached(start, lambda i: True)
-    if end not in came:
-        return None
-    way = [end]
-    while came[way[-1]] != -1:
-        way.append(came[way[-1]])
-    return next(on[i] for i in reversed(way) if i in on)
+    return cond.first_gate(start, end, on_supers)
 
 
 def shut_off(session: Any, goal: Any) -> None:
@@ -1453,7 +1665,8 @@ def _our_side(session: Any, floor: _Floor, gate: Gate) -> set[int]:
     start = floor.spot(session.cur["pos"])
     if start is None:
         return set()
-    side = floor.reached(start, lambda i: floor.of.get(i) != gate)
+    cond = floor._condensation(True)
+    side = _NodeSet(cond, cond.reach_super(start, floor._gate_supers(cond, (gate,))))
     return side.keys() & _reach(session, floor)[0].keys()
 
 
@@ -1571,6 +1784,9 @@ def known_shut(session: Any, goal: Any) -> Gate | None:
     floor = _floor(session) if goal else None
     if floor is None:
         return None
+    start, end = floor.spot(session.cur["pos"]), floor.spot(goal)
+    if start is None or end is None:
+        return None
     walls = _reach(session, floor)[1]
 
     def shut(gate: Gate) -> bool:
@@ -1578,16 +1794,19 @@ def known_shut(session: Any, goal: Any) -> Gate | None:
         return gate in walls or state is False or state is None and not gate.called and (
             _starts_shut(gate) and bool(gate.switches or gate.plates))
 
-    first = across(session, goal, shut)  # one before it that is open, or not met yet, hid it (AI-573)
-    if first is None:
-        return None
     bars = frozenset(gate for gate in floor.of.values() if shut(gate))
-    key, kept = (floor.spot(session.cur["pos"]), floor.spot(goal), bars), floor.first
+    key, kept = (start, end, bars), floor.first
     if key not in kept:
+        cond = floor._condensation(True)
+        on_supers = {cond.super_of[i]: gate for i, gate in floor.of.items() if gate in bars}
+        if cond.super_of[end] in cond.reach_super(start, frozenset(on_supers)):
+            first = None
+        else:
+            first = cond.first_gate(start, end, on_supers)
         if len(kept) > 500:
             kept.clear()
-        kept[key] = floor.needed(key[0], key[1], set(bars))
-    return kept[key] or first
+        kept[key] = None if first is None else (floor.needed(start, end, set(bars)) or first)
+    return kept[key]
 
 
 def barred(session: Any, goal: Any) -> Gate | None:

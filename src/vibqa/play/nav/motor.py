@@ -115,16 +115,38 @@ def _climb(a: list[float], b: list[float]) -> float:
     return abs(float(b[2]) - float(a[2])) / max(1.0, dist_xy(a, b))
 
 
+def _crossed_corridor(
+    pos: list[float], start: list[float], left_from: list[float] | None, next_pt: list[float] | None,
+    *, max_past: float, max_lat: float,
+) -> bool:
+    if left_from is None or (seg := dist_xy(left_from, start)) <= 1.0:
+        return False
+    ux, uy = (start[0] - left_from[0]) / seg, (start[1] - left_from[1]) / seg
+    if next_pt is not None and (nseg := dist_xy(start, next_pt)) > 1.0:
+        cos_turn = (ux * (next_pt[0] - start[0]) + uy * (next_pt[1] - start[1])) / nseg
+        if cos_turn < 0.5:
+            return False
+    past = (pos[0] - start[0]) * ux + (pos[1] - start[1]) * uy
+    lat = abs((pos[0] - start[0]) * uy - (pos[1] - start[1]) * ux)
+    return 0.0 <= past <= max_past and lat <= max_lat
+
+
 def waypoint_passed(
     pos: list[float], path: list[list[float]], *, interior: bool, rejoined: bool = False,
-    detouring: bool = False,
+    detouring: bool = False, left_from: list[float] | None = None,
 ) -> bool:
     """Do not cut across a landing or skip a waypoint on a floor overhead."""
     start = path[0]
     distance = dist_xy(pos, start)
     if rejoined or (detouring and len(path) > 1):
         # The ordinary shortcut can skip the very turn taking us around a barrier.
-        return distance <= 45 and abs(pos[2] - start[2]) <= TRAVEL_Z_TOL
+        if abs(pos[2] - start[2]) > TRAVEL_Z_TOL:
+            return False
+        if distance <= 45:
+            return True
+        return not rejoined and _crossed_corridor(
+            pos, start, left_from, path[1] if len(path) > 1 else None, max_past=90.0, max_lat=35.0
+        )
     if interior:
         if abs(pos[2] - start[2]) > TRAVEL_Z_TOL:
             return False
@@ -132,7 +154,9 @@ def waypoint_passed(
             return distance <= 40  # she is not up there yet: from below she would turn off along the edge
         if len(path) > 1 and abs(path[1][2] - pos[2]) > TRAVEL_Z_TOL:
             # Get close to the foot of the stairs before turning onto them.
-            return distance <= WAYPOINT_ARRIVE / 2
+            return distance <= WAYPOINT_ARRIVE / 2 or _crossed_corridor(
+                pos, start, left_from, path[1], max_past=WAYPOINT_ARRIVE, max_lat=45.0
+            )
         if len(path) > 1:
             # A full arrival radius can swallow both ends of a short indoor
             # link. Keep the turn, allowing a walking step of tolerance and

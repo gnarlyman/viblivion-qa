@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from vibqa.play.nav.outside import Island
     from vibqa.play.nav.plan import Atlas, Reach
 
-_VERSION = 41
+_VERSION = 42
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -1999,8 +1999,12 @@ def _index(
         if kind == b"CELL":
             grid = subs.get(b"XCLC", b"")
             level = subs.get(b"XCLW", b"")
-            cells[ref] = _Cell(name, world, E.grid_of(grid, flags) if world is not None else None,
-                               struct.unpack("<f", level)[0] if len(level) == 4 else None)
+            cell_data = subs.get(b"DATA", b"")
+            has_water = (not cell_data) or bool(cell_data[0] & 0x02)
+            water = struct.unpack("<f", level)[0] if len(level) == 4 and has_water else None
+            if water is not None and (not math.isfinite(water) or abs(water) >= 5e5):
+                water = None
+            cells[ref] = _Cell(name, world, E.grid_of(grid, flags) if world is not None else None, water)
             if world is not None and not grid:
                 vague.add(ref)
         elif kind == b"WRLD":

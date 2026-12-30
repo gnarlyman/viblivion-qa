@@ -215,3 +215,28 @@ def test_a_point_up_there_is_not_passed_from_below():
     path = [STEP_TOP, [6229.0, 2401.0, 15184.0]]
     assert not skills.waypoint_passed([6414.0, 2779.0, 15112.0], path, interior=True)
     assert skills.waypoint_passed([6414.0, 2720.0, 15184.0], path, interior=True)
+
+
+def test_step_ahead_ignores_descending_stairs():
+    s = NS(seq=1)
+    to = [0.0, 0.0, 100.0]
+    assert not climb.step_ahead(s, _obs(0.0, -100.0, 60.0, world_frame=10), to)
+    # Descending 30 units over 10 frames is stairs, not flat ground against a ledge.
+    assert not climb.step_ahead(s, _obs(0.0, -60.0, 30.0, world_frame=20), to)
+    # Flat approach toward the raised step still triggers.
+    assert not climb.step_ahead(s, _obs(0.0, -100.0, 30.0, world_frame=30), to)
+    assert climb.step_ahead(s, _obs(0.0, -60.0, 30.0, world_frame=40), to)
+
+
+def test_land_does_not_turn_back_once_past_top():
+    sent = []
+    s = NS(seq=1, cur=_obs(145.0, 0.0, 200.0, rot=[90.0, 0.0]))
+
+    def step(turn, kind):
+        sent.append(turn)
+        return s.cur
+
+    s.step = step
+    out = {"steps": 0, "frames": 0}
+    climb._land(s, [100.0, 0.0, 200.0], out, origin=[0.0, 0.0, 100.0])
+    assert sent and all(not turn.lines for turn in sent)
