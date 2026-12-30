@@ -9,3 +9,6 @@ Veyra has to overhear Ma'zaddha and Nelrene unseen. The journal says "I was disc
 
 ## Plan
 `listen` gets an optional `"unseen": true`: crouch, stay down while listening, say who sees the player if hiding fails, stand up at the end. The planner is told what it is for. The quest guide names the hours.
+
+## Fixed in #250
+`listen {"unseen": true}`. Lab `lab953_d` from a save of Veyra: both came at 02:15, the talk was heard, the journal moved on. Incidents 75, 79, 81.
