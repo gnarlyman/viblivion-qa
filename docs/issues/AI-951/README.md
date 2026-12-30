@@ -11,3 +11,6 @@ A blow meant for somebody else needs somebody else: count it only if the one Ela
 
 ## Fixed in #248 (`2c97930b`)
 A stray blow counts only if the one Elara struck at was still a living foe at the look before. Replay of the recorded fight: old rule marks Sir Casimir as a friend, new rule nobody. Incidents 76 and 77.
+
+## Seen live
+`batch1_good_144` on the new code: Sir Gregory beaten, Sir Casimir attacked and beaten at t850. No yield, no flight.
