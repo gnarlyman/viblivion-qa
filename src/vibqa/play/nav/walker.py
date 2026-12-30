@@ -368,9 +368,7 @@ class Walker:
 
         Not with somebody standing there: they move on."""
         grid, points = self.grid, self.points
-        if not points or self.left_from is None or not hasattr(grid, "block") or any(
-                r["type"] in ("NPC_", "CREA") and not r["dead"] and r["dist"] <= IN_THE_WAY
-                for r in P.nearby_raw(obs)):
+        if not points or self.left_from is None or not hasattr(grid, "block") or in_the_way(obs, points[0]):
             return "unknown"
         ahead = list(points[0])
         if not grid.block(list(self.left_from), ahead) and not grid.block(list(obs["pos"]), ahead):
@@ -407,6 +405,16 @@ class Walker:
 
     def _end(self, outcome: str, **more: Any) -> ActionResult:
         return ActionResult.from_legacy(WORD, {"outcome": outcome, **more})
+
+
+def in_the_way(obs: dict[str, Any], ahead: Any) -> list[dict[str, Any]]:
+    """Who stands close by, between her and the spot she walks to. Not somebody beside or behind her: the
+    guard at the gate of Castle Anvil was taken for the reason while she walked at the closed gate."""
+    if not obs.get("pos"):
+        return []
+    left = dist_xy(obs["pos"], ahead)
+    return [r for r in P.nearby_raw(obs) if r["type"] in ("NPC_", "CREA") and not r["dead"]
+            and r["dist"] <= IN_THE_WAY and dist_xy(r["pos"], ahead) < left]
 
 
 def going_round(link: str) -> str:

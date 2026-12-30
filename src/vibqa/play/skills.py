@@ -127,7 +127,7 @@ from vibqa.play.nav.motor import (
 from vibqa.play.nav.motor import (
     waypoint_passed as waypoint_passed,
 )
-from vibqa.play.nav.walker import IN_THE_WAY, Walker
+from vibqa.play.nav.walker import IN_THE_WAY, Walker, in_the_way
 from vibqa.play.results import ActionResult
 from vibqa.play.ui.memory import ui_memory
 
@@ -1639,9 +1639,9 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         out = {"outcome": outcome, "steps": w.steps, "frames": w.frames, "unstuck": w.rung}
         if outcome == "arrived_no_target" and (high := _height(last, ent)):
             out["height"] = high
-        who = {r["ref"]: r["pos"] for r in P.nearby_raw(last) if r["type"] == "NPC_" and not r["dead"]
-               and not r["hostile"] and r["ref"] != ref and r["dist"] <= IN_THE_WAY
-               } if outcome == "stuck" and last.get("pos") else {}
+        ahead = w.points[0] if w.points else ent["pos"] if ent else None
+        who = {r["ref"]: r["pos"] for r in in_the_way(last, ahead) if not r["hostile"] and r["ref"] != ref
+               } if outcome == "stuck" and ahead else {}
         if outcome == "stuck" and ent and getattr(session, "new_game", False):
             session.failed_walk = dict(
                 ref=ref, cell=start_cell, pos=obs["pos"], target=ent["pos"], seq=session.seq,
