@@ -16,3 +16,9 @@ May a good character let Herdir question Anya when the main quest of the Shiveri
 
 ## Rule to build
 A guide step whose stage has not been reached is told as "later", and a plan step for it is refused with the step that comes first. Related: AI-1002.
+
+## Decision (user, 2026-12-30)
+Good characters may let Herdir question Anya when the story has no other way. They still look for a kinder one first. The guide entry now says so for this one step, and the moral compass follows the guide where it says that there is no other way.
+
+## Second cause
+The planner looked the whole entry up and planned the alley meeting (stage 60) while the quest stood at Anya (stage 40). Later steps are now told as "cannot happen before `now` is done", and lying in wait for a later meeting is refused with the step that comes first.
