@@ -1729,7 +1729,7 @@ class PlaySession:
                             self.supply_lists = supply_lists.SupplyLists.load(esm, self.magic, plugins)
                         if self.node:
                             self.magic = self.magic.with_saved_potions(Path(self.node["save"]))
-                        self.training = advancement.training(esm)
+                        self.training = advancement.training(esm, plugins)
                         self.commerce = commerce.catalog(esm, plugins)
                         quests = quest_things.index(esm, plugins, sessions_root(self.cfg) / "_cache")
                         self.quest_items = set(quests.items)

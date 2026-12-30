@@ -6,7 +6,7 @@ import json
 from functools import cache
 from pathlib import Path
 
-from vibqa.play import advancement, checkpoints, qualification
+from vibqa.play import advancement, checkpoints, esm_names, qualification
 
 REFERENCE = Path(__file__).with_name("walkthroughs") / "level_history.json"
 
@@ -119,7 +119,8 @@ def main() -> None:
     parser.add_argument("start")
     parser.add_argument("end")
     args = parser.parse_args()
-    rows = mine(args.root, args.start, args.end, advancement.training(args.master))
+    plugins = esm_names.load_order(args.master, None)[1:]
+    rows = mine(args.root, args.start, args.end, advancement.training(args.master, plugins))
     if not rows:
         parser.error("No reconciled level windows")
     with args.out.open("x", encoding="utf-8", newline="\n") as stream:

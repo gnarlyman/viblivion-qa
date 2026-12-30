@@ -409,10 +409,10 @@ def _plugins(paths: tuple[Path, ...], groups: Container[bytes]) -> tuple[list[me
 
 # Every kind that a table reads. The form IDs in their fields are translated in `_remap_body`.
 _READ = frozenset({
-    b"ACTI", b"ALCH", b"AMMO", b"APPA", b"ARMO", b"BOOK", b"CELL", b"CLOT", b"CONT", b"CREA", b"DIAL",
-    b"DOOR", b"ENCH", b"FACT", b"FLOR", b"GMST", b"INFO", b"INGR", b"KEYM", b"LIGH", b"LVLC", b"LVLI",
-    b"LVSP", b"MGEF", b"MISC", b"NPC_", b"PACK", b"QUST", b"RACE", b"SCPT", b"SGST", b"SLGM", b"SPEL",
-    b"WEAP", b"WRLD"})
+    b"ACTI", b"ALCH", b"AMMO", b"APPA", b"ARMO", b"BOOK", b"CELL", b"CLAS", b"CLOT", b"CONT", b"CREA",
+    b"DIAL", b"DOOR", b"ENCH", b"FACT", b"FLOR", b"GMST", b"INFO", b"INGR", b"KEYM", b"LIGH", b"LVLC",
+    b"LVLI", b"LVSP", b"MGEF", b"MISC", b"NPC_", b"PACK", b"QUST", b"RACE", b"SCPT", b"SGST", b"SKIL",
+    b"SLGM", b"SPEL", b"WEAP", b"WRLD"})
 Files = tuple[Path, ...]
 Plugins = Iterable[str | Path] | None
 

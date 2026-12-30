@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import mmap
 import struct
 from dataclasses import dataclass, field
 from itertools import combinations
@@ -187,87 +186,86 @@ class Training:
             }
 
 
-def training(path: Path) -> Training:
-    """Read the seven class skills, gear categories and schools from the running build's master."""
+def training(master: Path, plugins: E.Plugins = None) -> Training:
+    """Read the seven class skills, gear categories and schools as the active files leave them."""
     result = Training({}, {}, {})
     seen_gear = set()
     kinds = {b"CLAS", b"ARMO", b"CLOT", b"WEAP", b"MGEF", b"SKIL", b"GMST", b"SPEL", b"BOOK"}
-    with path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records(kinds, buf, 0, len(buf)):
-                subs = dict(E._subrecords(data))
-                key = f"{fid:08X}"
-                raw = subs.get(b"DATA", b"")
-                if kind == b"SPEL" and len(spell := subs.get(b"SPIT", b"")) == 16:
-                    spell_type, _, tier = struct.unpack_from("<III", spell)
-                    if spell_type == 0 and tier <= 4:
-                        result.spell_min_skill[key] = 25 * tier
-                elif kind == b"BOOK":
-                    title = E._zstr(subs.get(b"FULL", b"")).casefold()
-                    subject = None
-                    if len(raw) == 10 and raw[0] == 0:
-                        if raw[1] < len(SKILL_NAMES):
-                            subject = result.books[key] = SKILL_NAMES[raw[1]]
-                        elif raw[1] == 255:
-                            subject = ""  # No built-in skill. A quest script may still do something.
-                    if title and result.book_labels.setdefault(title, subject) != subject:
-                        result.book_labels[title] = None
-                elif kind == b"GMST":
-                    setting = E._zstr(subs.get(b"EDID", b"")).casefold()
-                    if setting in _USE_SETTINGS:
-                        result.use_settings[setting] = struct.unpack("<f", raw)[0] if len(raw) == 4 else 0
-                elif kind == b"SKIL" and len(index := subs.get(b"INDX", b"")) == 4:
-                    skill = struct.unpack("<I", index)[0] - 12
-                    if 0 <= skill < len(SKILL_NAMES) and len(raw) == 20:
-                        actor_value, _, group = struct.unpack_from("<III", raw)
-                        if actor_value == skill + 12 and group < len(_SPECIALIZATIONS):
-                            result.skill_groups[SKILL_NAMES[skill]] = _SPECIALIZATIONS[group]
-                    desc = E._zstr(subs.get(b"DESC", b""))
-                    if 0 <= skill < len(SKILL_NAMES) and desc:
-                        result.descriptions[SKILL_NAMES[skill]] = desc[:250]
-                elif kind == b"CLAS" and len(raw) >= 40:
-                    skills = struct.unpack_from("<7I", raw, 12)
-                    name = E._zstr(subs.get(b"FULL", b""))
-                    if (
-                        name
-                        and len(set(skills)) == 7
-                        and all(12 <= av < 12 + len(SKILL_NAMES) for av in skills)
-                    ):
-                        result.classes[key] = name, tuple(SKILL_NAMES[av - 12] for av in skills)
-                        specialization = struct.unpack_from("<I", raw, 8)[0]
-                        if specialization < len(_SPECIALIZATIONS):
-                            result.specializations[key] = _SPECIALIZATIONS[specialization]
-                        # The temporary chargen class has nominal majors but does not use their rates.
-                        if len(raw) >= 44 and struct.unpack_from("<I", raw, 40)[0] & 1:
-                            result.playable_classes.add(key)
-                elif kind == b"WEAP" and len(raw) == 30:
-                    weapon = struct.unpack_from("<I", raw)[0]
-                    if weapon <= 3:
-                        result.gear[key] = "Blade" if weapon <= 1 else "Blunt"
-                    elif weapon == 5:
-                        result.gear[key] = "Marksman"
-                elif kind == b"ARMO" and len(biped := subs.get(b"BMDT", b"")) == 4:
-                    result.gear[key] = "Heavy Armor" if biped[2] & 0x80 else "Light Armor"
-                elif kind == b"MGEF" and len(raw) >= 16:
-                    school = struct.unpack_from("<I", raw, 12)[0]
-                    code = E._zstr(subs.get(b"EDID", b""))
-                    if len(code) == 4 and school < len(_SCHOOLS):
-                        result.schools[code] = _SCHOOLS[school]
-                if kind in (b"ARMO", b"CLOT", b"WEAP"):
-                    name = E._zstr(subs.get(b"FULL", b""))
-                    label = name.casefold()
-                    # Classic armor DATA stores health after rating and value. Weapons
-                    # store it immediately after their type, speed, reach, flags and value.
-                    if key in seen_gear:
-                        result.durability.pop(key, None)
-                    elif name and (kind, len(raw)) in ((b"ARMO", 14), (b"WEAP", 30)):
-                        maximum = struct.unpack_from("<I", raw, 6 if kind == b"ARMO" else 20)[0]
-                        if maximum:
-                            result.durability[key] = (kind.decode(), name, maximum, b"ENAM" in subs)
-                    seen_gear.add(key)
-                    skill_name = result.gear.get(key)
-                    if label and result.labels.setdefault(label, skill_name) != skill_name:
-                        result.labels[label] = None
+    paths, _ = E.active(master, plugins)
+    for kind, fid, data in E.records(paths, kinds):
+        subs = dict(E._subrecords(data))
+        key = f"{fid:08X}"
+        raw = subs.get(b"DATA", b"")
+        if kind == b"SPEL" and len(spell := subs.get(b"SPIT", b"")) == 16:
+            spell_type, _, tier = struct.unpack_from("<III", spell)
+            if spell_type == 0 and tier <= 4:
+                result.spell_min_skill[key] = 25 * tier
+        elif kind == b"BOOK":
+            title = E._zstr(subs.get(b"FULL", b"")).casefold()
+            subject = None
+            if len(raw) == 10 and raw[0] == 0:
+                if raw[1] < len(SKILL_NAMES):
+                    subject = result.books[key] = SKILL_NAMES[raw[1]]
+                elif raw[1] == 255:
+                    subject = ""  # No built-in skill. A quest script may still do something.
+            if title and result.book_labels.setdefault(title, subject) != subject:
+                result.book_labels[title] = None
+        elif kind == b"GMST":
+            setting = E._zstr(subs.get(b"EDID", b"")).casefold()
+            if setting in _USE_SETTINGS:
+                result.use_settings[setting] = struct.unpack("<f", raw)[0] if len(raw) == 4 else 0
+        elif kind == b"SKIL" and len(index := subs.get(b"INDX", b"")) == 4:
+            skill = struct.unpack("<I", index)[0] - 12
+            if 0 <= skill < len(SKILL_NAMES) and len(raw) == 20:
+                actor_value, _, group = struct.unpack_from("<III", raw)
+                if actor_value == skill + 12 and group < len(_SPECIALIZATIONS):
+                    result.skill_groups[SKILL_NAMES[skill]] = _SPECIALIZATIONS[group]
+            desc = E._zstr(subs.get(b"DESC", b""))
+            if 0 <= skill < len(SKILL_NAMES) and desc:
+                result.descriptions[SKILL_NAMES[skill]] = desc[:250]
+        elif kind == b"CLAS" and len(raw) >= 40:
+            skills = struct.unpack_from("<7I", raw, 12)
+            name = E._zstr(subs.get(b"FULL", b""))
+            if (
+                name
+                and len(set(skills)) == 7
+                and all(12 <= av < 12 + len(SKILL_NAMES) for av in skills)
+            ):
+                result.classes[key] = name, tuple(SKILL_NAMES[av - 12] for av in skills)
+                specialization = struct.unpack_from("<I", raw, 8)[0]
+                if specialization < len(_SPECIALIZATIONS):
+                    result.specializations[key] = _SPECIALIZATIONS[specialization]
+                # The temporary chargen class has nominal majors but does not use their rates.
+                if len(raw) >= 44 and struct.unpack_from("<I", raw, 40)[0] & 1:
+                    result.playable_classes.add(key)
+        elif kind == b"WEAP" and len(raw) == 30:
+            weapon = struct.unpack_from("<I", raw)[0]
+            if weapon <= 3:
+                result.gear[key] = "Blade" if weapon <= 1 else "Blunt"
+            elif weapon == 5:
+                result.gear[key] = "Marksman"
+        elif kind == b"ARMO" and len(biped := subs.get(b"BMDT", b"")) == 4:
+            result.gear[key] = "Heavy Armor" if biped[2] & 0x80 else "Light Armor"
+        elif kind == b"MGEF" and len(raw) >= 16:
+            school = struct.unpack_from("<I", raw, 12)[0]
+            code = E._zstr(subs.get(b"EDID", b""))
+            if len(code) == 4 and school < len(_SCHOOLS):
+                result.schools[code] = _SCHOOLS[school]
+        if kind in (b"ARMO", b"CLOT", b"WEAP"):
+            name = E._zstr(subs.get(b"FULL", b""))
+            label = name.casefold()
+            # Classic armor DATA stores health after rating and value. Weapons
+            # store it immediately after their type, speed, reach, flags and value.
+            if key in seen_gear:
+                result.durability.pop(key, None)
+            elif name and (kind, len(raw)) in ((b"ARMO", 14), (b"WEAP", 30)):
+                maximum = struct.unpack_from("<I", raw, 6 if kind == b"ARMO" else 20)[0]
+                if maximum:
+                    result.durability[key] = (kind.decode(), name, maximum, b"ENAM" in subs)
+            seen_gear.add(key)
+            skill_name = result.gear.get(key)
+            if label and result.labels.setdefault(label, skill_name) != skill_name:
+                result.labels[label] = None
     return result
 
 

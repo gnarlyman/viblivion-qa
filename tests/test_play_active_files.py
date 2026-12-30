@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from vibqa.play import commerce, contents, dialogue_gates, magic, quest_log, quest_targets
+from vibqa.play import advancement, commerce, contents, dialogue_gates, magic, quest_log, quest_targets
 from vibqa.play import esm_names as E
 
 MASTER = Path("C:/Program Files (x86)/Steam/steamapps/common/Oblivion/Data/Oblivion.esm")
@@ -102,6 +102,23 @@ def test_what_stands_in_the_cells_is_read_too(files):
 def test_a_kind_whose_ids_are_not_translated_is_refused(files):
     with pytest.raises(ValueError, match="STAT"):
         _read(files, b"STAT")
+
+
+def test_the_condition_of_a_plugins_gear_is_known(tmp_path):
+    """The Crusader's relics showed no wear: only the master's gear had a full condition to compare with."""
+    def shield(form, name, health):
+        return _rec(b"ARMO", form, (b"FULL", name), (b"BMDT", b"\x00\x20\x80\x00"),
+                    (b"DATA", struct.pack("<HIIf", 1000, 100, health, 10.0)))
+
+    master, plugin = tmp_path / "Oblivion.esm", tmp_path / "Knights.esp"
+    master.write_bytes(_rec(b"TES4", 0) + _group(b"ARMO", shield(1, b"Old Shield\0", 100)))
+    plugin.write_bytes(_rec(b"TES4", 0, (b"MAST", b"Oblivion.esm\0")) + _group(
+        b"ARMO", shield(1, b"Mended Shield\0", 200), shield(0x01000002, b"Shield of the Crusader\0", 1500)))
+    assert advancement.training(master).durability == {"00000001": ("ARMO", "Old Shield", 100, False)}
+    known = advancement.training(master, [plugin])
+    assert known.durability == {"00000001": ("ARMO", "Mended Shield", 200, False),
+                                "01000002": ("ARMO", "Shield of the Crusader", 1500, False)}
+    assert known.gear["01000002"] == known.labels["shield of the crusader"] == "Heavy Armor"
 
 
 def _asks(function, first, second=0, size=24):
