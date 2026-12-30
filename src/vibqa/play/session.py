@@ -167,7 +167,7 @@ from vibqa.play.drivers import (
 )
 from vibqa.play.esm_names import NameIndex, load_index, sandbox_plugins
 from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, judge_ready, load_goal
-from vibqa.play.nav import ask, outside, rooms, walks
+from vibqa.play.nav import ask, jumps, outside, rooms, walks
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
 from vibqa.play.quests import DialogueOwner, QuestIndex
 from vibqa.play.quests.memory import QuestMemory
@@ -1775,6 +1775,7 @@ class PlaySession:
                         self.levers = rooms.add(self.nav, self.levers, rooms.load(
                             self.nav, self.world, esm, self.cache, plugins))
                         ledges.add(self.nav, ledges.load(self.nav, esm, self.cache, plugins))
+                        jumps.add(self.nav, jumps.load(self.nav, esm, self.cache, plugins))
                         outside.add(self.nav, self.world, outside.load(
                             self.nav, self.world, esm, self.cache, plugins))
                         self.world.atlas.walk_on(self.nav)
