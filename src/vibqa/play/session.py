@@ -1578,9 +1578,13 @@ class PlaySession:
                 self._goal_stash = stored = stash.summary(self, obs, visible)
                 if stored:
                     visible["stash"] = stored
-                visible["readiness"] = preparation.view(self, obs, stored)
+            # They take half of the time of a look, and only a choice needs them. The look after an action is
+            # for the record: Elara stood there for seconds under attack (AI-960).
+            if visible.get("mode") == "game" and decision_turn is None:
+                visible["readiness"] = preparation.view(self, obs, self._goal_stash)
             # In menus too: a plan made over the map without these facts was wrong (nat_01_h).
-            visible["your_goals"] = tracker.view(self, obs, getattr(self, "_goal_stash", None))
+            if decision_turn is None:
+                visible["your_goals"] = tracker.view(self, obs, getattr(self, "_goal_stash", None))
             if errand := errands.view(self):
                 visible["your_errand"] = errand
         if self.new_game and self._entered_world:
