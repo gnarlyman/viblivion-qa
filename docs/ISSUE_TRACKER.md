@@ -494,7 +494,7 @@
 
 ---
 
-## Open AI Play Issues (175)
+## Open AI Play Issues (176)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1165,6 +1165,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-938](issues/AI-938/README.md)**~~ | AI play / combat | **Fixed** in #236 (c847605c) | Stands frozen with shield raised saying retreating during outdoor combat | batch1_good_132 · #236 |
 | **[AI-939](issues/AI-939/README.md)** | AI Play / nav | Fixed in #237 (7fbf086f), watching Urzara | Two bridges stand extended, the harness has them drawn back: the keep with the Sigil Stone is never reached | #237 |
 | **[AI-940](issues/AI-940/README.md)** | AI Play / Navigation | Fixed by #238, to be seen live | One stumble on a broken edge deletes the only way out of the Shrine of the Crusader for the session | #238 |
+| **[AI-941](issues/AI-941/README.md)** | AI Play / Quests | **OPEN** | No action to cast a spell that a quest gave: Veyra cannot summon Haskill before Sheogorath | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
