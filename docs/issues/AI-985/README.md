@@ -24,3 +24,5 @@ Found on the way, and fixed in the same PR, because each made the hand let go:
 - the shim took a HUD label fading out under the crosshair for a screen fade and dropped the held keys (walking too, 1-2% of the play time).
 
 To see live: Veyra lights the braziers and takes the amulet from the crux in Milchar.
+
+**2026-12-30, `batch1_neutral_179` (incidents 178 and 181):** in Milchar, `carry 00018D96` (Ritual Torch) slipped 4 times and once was not held. The same carry worked in the labs with the newer play DLL. This game process (PID 19352) was started with the older one, which cannot hold a carried object long enough, and a session handover does not replace the DLL. Not a new fault. It can only be checked live after Veyra's game process has been started afresh. The early `loot` of the frozen Crux (`locked`, twice) followed a failed carry both times. Veyra has since left Milchar for another quest.
