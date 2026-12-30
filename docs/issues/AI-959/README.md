@@ -25,3 +25,16 @@ gear first, then people and creatures, then quests and talk.
 
 **Mind:** `advancement.py` is one of the files the history caches hang on. Changing it makes every character read
 its whole history again (10 minutes or more), so it goes last and on its own.
+
+## Round 2 - Actors and combat
+
+[PR #257](https://github.com/gnarlyman/viblivion-qa/pull/257) merged at `e717cbd2`. The eight actor and combat
+readers and session eye height now follow active files. No advancement or cache version changes.
+
+All 17 master-only tables matched the old dump. Ten official add-ons contributed 240 actors,
+78 creature measurements, 79 outlaws, 19 leveled enemies, 5 normal-weapon immunities and 23
+poison immunities. No keys disappeared. Of 18 actor overrides, 17 reordered spells or inventory
+and Knights of the Nine replaced Bruce's inventory.
+
+538 targeted tests passed before merge. The merged checkout passed 65 tests including both
+worktree-only shim failures. Replay passed 32 cases and 4 controls. Offline verification only.
