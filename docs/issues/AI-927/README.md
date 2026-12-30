@@ -38,3 +38,5 @@ The gate of the fort (`010026A0`) is opened by a script of `Knights.esp` and is 
 - The Priory stairs require Sir Amiel's Ring when the inventory is known. The opened stairs remain traversable on return without the ring.
 - 401 focused tests passed, including architecture and the installed DLC. Ruff passed. Replay passed 32/32 cases and 4/4 controls. The v3 ledge table and walking tables are warm.
 - Live traversal remains unverified. Watch the uphill jump, plate contacts and activation of the Priory symbol on the next playthrough.
+
+Seen live in batch1_good_134 (t2749-2757): Elara went by the broken edge, jumped down behind the entrance and through door 01001E29 into The Lost Catacombs, the first time for any character. The session before had lost the way by AI-940.
