@@ -494,7 +494,7 @@
 
 ---
 
-## Open AI Play Issues (193)
+## Open AI Play Issues (194)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1183,6 +1183,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-956](issues/AI-956/README.md)** | AI Play / navigation | **FIXED, live check pending.** Lab `lab956_b` crossed the bridge and took the Mace. | The bridge of light to the Mace of the Crusader is on no map: she runs into a wall until the session ends | PR #253 |
 | **[AI-957](issues/AI-957/README.md)** | AI Play / gear | **FIXED, live check pending.** | Armor and weapons from a plugin count as nothing worn: relic boots swapped out for the 'empty' feet | PR #253 |
 | **[AI-958](issues/AI-958/README.md)** | AI Play / trade | **FIXED, live check pending.** | A shop that sells the thing under a slightly different name says 'not on their shelves' | PR #254 |
+| **[AI-959](issues/AI-959/README.md)** | AI Play / game data | **OPEN** | Most game tables read only the main file and miss what the plugins add | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
