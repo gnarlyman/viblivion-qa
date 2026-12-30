@@ -74,6 +74,23 @@ def _called(session: Any, form: str) -> str | None:
     return known(None, form) if known else None
 
 
+_GEAR_BY_NAME: dict[tuple[int, int], tuple[Any, Any, dict[str, list[tuple[Any, str]]]]] = {}
+
+
+def _gear_called(gear: Any, low: str) -> list[tuple[Any, str]]:
+    key = (id(gear.weapons), id(gear.by_id))
+    cached = _GEAR_BY_NAME.get(key)
+    if cached is None or cached[0] is not gear.weapons or cached[1] is not gear.by_id:
+        if len(_GEAR_BY_NAME) >= 8:
+            _GEAR_BY_NAME.clear()
+        by_low: dict[str, dict[Any, str]] = {}
+        for form, item in {**gear.weapons, **gear.by_id}.items():
+            by_low.setdefault(item.name.casefold(), {}).setdefault(item, form)
+        cached = (gear.weapons, gear.by_id, {k: list(v.items()) for k, v in by_low.items()})
+        _GEAR_BY_NAME[key] = cached
+    return cached[2].get(low, [])
+
+
 class Records:
     """What each thing is: by the game's own list, and by what this session knows on top of it."""
 
@@ -120,12 +137,10 @@ class Records:
             return [self.shown[tag]]
         if self.gear is None:
             return []
-        table = {**self.gear.weapons, **self.gear.by_id}
-        found = {}
-        for form, gear in table.items():
-            if gear.name.casefold() == low:
-                found.setdefault(gear, form)
-        return [_of_gear(form, gear, self.prices.get(form) or {}) for gear, form in found.items()]
+        return [
+            _of_gear(form, gear, self.prices.get(form) or {})
+            for gear, form in _gear_called(self.gear, low)
+        ]
 
 
 def look(session: Any, obs: dict[str, Any]) -> None:

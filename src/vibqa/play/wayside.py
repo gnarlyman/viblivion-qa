@@ -107,7 +107,7 @@ def spot(session: Any, obs: dict[str, Any], tried: set[str],
     if not pos or yaw is None or (obs.get("body") or {}).get("swimming"):
         return None
     near = []
-    for row in loot.places(session, obs=obs) + plants(session, obs):
+    for row in loot.places(session, obs=obs, reach=ASIDE) + plants(session, obs):
         gap = math.dist(pos[:3], row["pos"][:3])
         if (row["ref"] in tried or gap > ASIDE or abs(row["pos"][2] - pos[2]) > loot.FLOOR
                 or goal and math.dist(goal[:3], row["pos"][:3]) <= ARM):
