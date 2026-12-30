@@ -458,9 +458,21 @@ def waiting(session: Any) -> list[tuple[str, Spot]]:
 def aiming(session: Any) -> list[tuple[str, Spot]]:
     """(title, place) of the quests in the log that point at a place without a name as they stand now."""
     known = getattr(session, "quest_spots", None)
+    ahead = {title for title, _ in waiting(session)}
     return [(title, s) for form, title, stage in (open_stages(session) if isinstance(known, dict) else ())
-            for s in (*known.get(form, ()), *_guided(form, stage)) if s.aim and holds(s.asks, math.inf, stage)
+            for s in (*known.get(form, ()), *(() if title in ahead else _still(session, form)),
+                      *_guided(form, stage)) if s.aim and holds(s.asks, math.inf, stage)
             and not quest_targets.not_now(session, form, P.parse_hex_id(s.ref))]
+
+
+def _still(session: Any, form: int) -> Iterator[Spot]:
+    """Spots that a script waited for at an earlier stage, and that the map still points at. Whoever fails
+    Kynareth's trial goes back to the grove for it, and the stage of the quest stays at "failed" (AI-963)."""
+    marks = (getattr(session, "quest_aims", None) or {}).get(form, ())
+    for s in session.quest_spots.get(form, ()):
+        for ref, asks in marks if not s.aim else ():
+            if asks and P.fmt_id(ref) == s.ref:
+                yield s._replace(asks=asks, aim=True)
 
 
 def _guided(form: int, stage: int) -> Iterator[Spot]:

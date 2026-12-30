@@ -5536,7 +5536,8 @@ class PlaySession:
         if typ == "inspect":
             return lambda: skills.inspect_view(self, action)
         if typ == "listen":
-            return lambda: skills.overhear(self) if action.get("unseen") else skills.listen(self)
+            return lambda: (skills.endure if action.get("endure") else skills.overhear if action.get("unseen")
+                            else skills.listen)(self)
         if typ == "heal":
             return lambda: care.heal(self)
         if typ == "drink":

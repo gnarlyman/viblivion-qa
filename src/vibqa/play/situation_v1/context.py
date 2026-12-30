@@ -93,7 +93,8 @@ Preparing a character:
     a ref goes through the topics of the conversation you are in.
     `drop {"option"}`, `set_quantity {"count"}`, `set_hours {"hours"}` in the wait menu,
     `name_character {"name"}`, `listen` while people talk or act out a scene (up to a minute in one decision,
-    where each `wait` is one of its own; `listen {"unseen": true}` crouches for those who must not see you),
+    where each `wait` is one of its own; `listen {"unseen": true}` crouches for those who must not see you,
+    `listen {"endure": true}` takes blows without striking back, for a trial that asks for that),
     `follow {"ref"}`, `sit {"ref"}` on the free seat nearest to that
     person, when somebody asks you to,
     `inspect {"right_deg","down_deg"}`, which turns first like `look`. `dz` counts from your feet, not from
