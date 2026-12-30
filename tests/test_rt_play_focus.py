@@ -108,3 +108,35 @@ def test_who_looks_for_somebody_before_a_house_does_not_go_in(why, after, stays)
         {"action": {"type": "travel", "query": "Chapel of Dibella"}, "why": why},
         {"action": {"type": "survey", "query": "Prophet"}, "why": after}]})
     assert plan.steps[0].action.get("outside") is stays and "outside" not in plan.steps[1].action
+
+
+def _trip(p, step, *ends):
+    for end in ends:
+        p._doing, p._ends = ("travel Wayshrine of Zenithar", "travel", step), end.split()
+        p._judge(3)
+
+
+@pytest.mark.parametrize("ends, state, tries", [
+    (["searched", "travelled searched hostile_near"], "open", 0),  # t99 to t102, as they were recorded
+    (["searched", "hostile_near", "searched", "hostile_near", "searched"], "open", 1),  # t87 to t94
+    (["searched", "searched"], "failed", 2),  # the Wayshrine of Talos: nothing to go to
+    (["searched", "stuck"], "failed", 2), (["searched stuck", "searched hostile_near"], "open", 1)])
+def test_the_search_before_a_trip_is_no_failed_try(on_quest, ends, state, tries):
+    _, p, _ = on_quest(_plan(FENCE, {"type": "travel", "query": "Wayshrine of Zenithar"}))
+    ask(p, 5, pilot.LAST_STEP)
+    step = p.plan.open[0]
+    _trip(p, step, *ends)
+    assert (step.state, step.tries) == (state, tries)
+
+
+def test_a_trip_that_an_enemy_stopped_comes_before_the_next_plan(on_quest):
+    """batch1_neutral_125 t102: a bear on the way to Zenithar, and the new plan went on to Stendarr."""
+    trip = {"type": "travel", "query": "Wayshrine of Zenithar"}
+    _, p, _ = on_quest(_plan(FENCE, trip), _plan(FENCE, {"type": "travel", "query": "Wayshrine of Stendarr"}))
+    ask(p, 5, pilot.LAST_STEP)
+    step = p.plan.open[0]
+    _trip(p, step, "searched")
+    p._last = [step]
+    _trip(p, step, "travelled searched hostile_near")
+    ask(p, 10, pilot.LAST_STEP)
+    assert [x.action["query"].split()[-1] for x in p.plan.open] == ["Zenithar", "Stendarr"]
