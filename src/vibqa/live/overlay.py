@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -20,10 +21,13 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from vibqa.procinfo import probe_process
+
 REFRESH_INTERVAL_S = 0.5
 TAIL_READ_BYTES = 196_608
 MAX_DECISIONS = 8
 HUD_MAX_DECISIONS = 6
+_WIN_EPOCH_100NS = 116_444_736_000_000_000
 
 # Oblivion-inspired dark broadcast palette.
 BG_SLATE = (11, 14, 20)
@@ -80,6 +84,12 @@ def _fmt_uptime(seconds: float) -> str:
     if hours:
         return f"{hours}h {minutes:02d}m {secs:02d}s"
     return f"{minutes}m {secs:02d}s"
+
+
+def _timer_labels(snap: OverlaySnapshot) -> tuple[str, str]:
+    played = f"Played {_fmt_uptime(snap.uptime_s)}" if snap.uptime_s > 0 else ""
+    engine = f"Engine {_fmt_uptime(snap.engine_uptime_s)}" if snap.engine_uptime_s > 0 else ""
+    return played, engine
 
 
 def _fmt_alignment(value: str) -> str:
@@ -180,6 +190,7 @@ class OverlaySnapshot:
     alignment: str = ""
     build_id: int | str | None = None
     uptime_s: float = 0.0
+    engine_uptime_s: float = 0.0
     active_quest: str = ""
     location: str = ""
     gold: int | None = None
@@ -201,6 +212,7 @@ class OverlaySnapshot:
             self.alignment,
             self.build_id,
             int(self.uptime_s),
+            int(self.engine_uptime_s),
             self.active_quest,
             self.location,
             self.gold,
@@ -394,6 +406,8 @@ class DecisionFeed:
         self._session_dir: Path | None = None
         self._file_sigs: dict[Path, tuple[int, int]] = {}
         self._file_data: dict[Path, Any] = {}
+        self._engine_start_cache: tuple[int, int | None, float] | None = None
+        self._last_game_pid: int | None = None
         self._snapshot = OverlaySnapshot()
 
     def _reset_session_cache(self, session_dir: Path | None) -> None:
@@ -463,19 +477,81 @@ class DecisionFeed:
         *,
         force: bool = False,
         now: float | None = None,
+        game_pid: int | None = None,
+        wall_now: float | None = None,
     ) -> OverlaySnapshot:
         ts = time.monotonic() if now is None else now
-        changed_target = career != self._career or session_dir != self._session_dir
+        pid_changed = game_pid is not None and game_pid != self._last_game_pid
+        changed_target = career != self._career or session_dir != self._session_dir or pid_changed
         if not force and not changed_target and ts - self._last_poll < self.refresh_interval_s:
             return self._snapshot
         self._last_poll = ts
         self._career = career
+        self._last_game_pid = game_pid
         self._reset_session_cache(session_dir)
         self._session_id = session_dir.name if session_dir is not None else ""
-        self._snapshot = self._build(career, session_dir)
+        wall_ts = time.time() if wall_now is None else float(wall_now)
+        self._snapshot = self._build(career, session_dir, live_pid=game_pid, wall_ts=wall_ts)
         return self._snapshot
 
-    def _build(self, career_name: str, session_dir: Path | None) -> OverlaySnapshot:
+    def _engine_uptime_s(
+        self,
+        game_doc: dict[str, Any],
+        status: dict[str, Any],
+        live_pid: int | None,
+        wall_ts: float,
+    ) -> float:
+        pid = next(
+            (
+                cand
+                for cand in (live_pid, status.get("game_pid"), game_doc.get("pid"))
+                if isinstance(cand, int) and not isinstance(cand, bool) and cand > 0
+            ),
+            None,
+        )
+        if pid is None:
+            return 0.0
+        proc_state, born = probe_process(pid)
+        if proc_state != "alive":
+            return 0.0
+        start_ts: float | None = None
+        cached = self._engine_start_cache
+        if cached is not None and born is not None and cached[0] == pid and cached[1] == born:
+            start_ts = cached[2]
+        else:
+            since_raw = game_doc.get("since")
+            doc_born = game_doc.get("born")
+            if (
+                game_doc.get("pid") == pid
+                and isinstance(since_raw, str)
+                and since_raw.strip()
+                and (not doc_born or born is None or doc_born == born)
+            ):
+                try:
+                    start_ts = datetime.fromisoformat(since_raw.replace("Z", "+00:00")).timestamp()
+                except ValueError:
+                    start_ts = None
+            if (
+                start_ts is None
+                and sys.platform == "win32"
+                and isinstance(born, int)
+                and born > _WIN_EPOCH_100NS
+            ):
+                start_ts = (born - _WIN_EPOCH_100NS) / 10_000_000.0
+            if start_ts is not None:
+                self._engine_start_cache = (pid, born, start_ts)
+        if start_ts is None:
+            return 0.0
+        return max(0.0, wall_ts - start_ts)
+
+    def _build(
+        self,
+        career_name: str,
+        session_dir: Path | None,
+        *,
+        live_pid: int | None = None,
+        wall_ts: float | None = None,
+    ) -> OverlaySnapshot:
         career_doc = self._cached_career(career_name)
         game_doc = (
             self._cached_json(self.root / "ai_sessions" / "_careers" / career_name / "game.json")
@@ -589,6 +665,10 @@ class DecisionFeed:
             ):
                 uptime_s += float(row["wall_s"])
 
+        engine_uptime_s = self._engine_uptime_s(
+            game_doc, status, live_pid, time.time() if wall_ts is None else wall_ts
+        )
+
         decisions = self._merge_decisions(choices, events)
         return OverlaySnapshot(
             career=career_name,
@@ -599,6 +679,7 @@ class DecisionFeed:
             alignment=alignment,
             build_id=build_id,
             uptime_s=uptime_s,
+            engine_uptime_s=engine_uptime_s,
             active_quest=active_quest,
             location=location,
             gold=gold,
@@ -916,13 +997,25 @@ class OverlayCompositor:
             p
             for p in (
                 snap.alignment,
-                f"Up {_fmt_uptime(snap.uptime_s)}" if snap.uptime_s > 0 else "",
                 f"{snap.gold}g" if snap.gold is not None else "",
             )
             if p
         ]
         if sub_parts:
             draw.text((pad, y), " • ".join(sub_parts), font=self._fonts.small, fill=TEXT_MUTED)
+            y += 20
+        played, engine = _timer_labels(snap)
+        if played or engine:
+            tx = pad
+            if played:
+                draw.text((tx, y), played, font=self._fonts.small, fill=TEXT_BODY)
+                tx += draw.textlength(played, font=self._fonts.small)
+            if played and engine:
+                sep = " • "
+                draw.text((tx, y), sep, font=self._fonts.small, fill=TEXT_MUTED)
+                tx += draw.textlength(sep, font=self._fonts.small)
+            if engine:
+                draw.text((tx, y), engine, font=self._fonts.small, fill=OK_TEXT)
             y += 22
 
         y += 6
@@ -1033,8 +1126,9 @@ class OverlayCompositor:
         if self._hud_cache and self._hud_cache[0] == key:
             return self._hud_cache[1], self._hud_cache[2], self._hud_cache[3]
 
+        played, engine = _timer_labels(snap)
         entries = snap.decisions[:HUD_MAX_DECISIONS]
-        card_h = 152 + max(1, len(entries)) * 38
+        card_h = 152 + (18 if played or engine else 0) + max(1, len(entries)) * 38
         card_h = min(card_h, self.canvas_height - margin * 2)
         img = Image.new("RGBA", (card_w, card_h), (0, 0, 0, 0))
         draw = ImageDraw.Draw(img)
@@ -1054,6 +1148,18 @@ class OverlayCompositor:
         sub = " • ".join(p for p in (snap.alignment, snap.location) if p)
         if sub:
             draw.text((pad, cy), _clean_text(sub, 44), font=self._fonts.small, fill=TEXT_MUTED)
+            cy += 18
+        if played or engine:
+            tx = pad
+            if played:
+                draw.text((tx, cy), played, font=self._fonts.small, fill=TEXT_BODY)
+                tx += draw.textlength(played, font=self._fonts.small)
+            if played and engine:
+                sep = " • "
+                draw.text((tx, cy), sep, font=self._fonts.small, fill=TEXT_MUTED)
+                tx += draw.textlength(sep, font=self._fonts.small)
+            if engine:
+                draw.text((tx, cy), engine, font=self._fonts.small, fill=OK_TEXT)
             cy += 18
         if snap.active_quest:
             draw.text((pad, cy), _clean_text(snap.active_quest, 44), font=self._fonts.small, fill=GOLD)

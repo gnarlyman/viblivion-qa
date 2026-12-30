@@ -1119,7 +1119,7 @@ def run_broadcaster(
                                     except SourceUnavailable:
                                         sound_tap = None
 
-                    snap = feed.poll(career, cur_session_dir, now=now_m)
+                    snap = feed.poll(career, cur_session_dir, now=now_m, game_pid=cur_pid)
                     if snap.character_name:
                         character_name = snap.character_name
 
