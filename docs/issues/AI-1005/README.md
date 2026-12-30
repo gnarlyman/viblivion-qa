@@ -1,0 +1,18 @@
+**Classification:** Harness / AI Play issue. Not a game bug.
+
+## What happened (2026-12-30, 16:35 to 16:46, `batch1_knight_171`, Urzara, lawful good)
+"The Lady of Paranoia" stands at "Anya Herrick may know something about a conspiracy. I should find and interrogate her."
+1. Urzara fetched Herdir, went to Anya with him, asked about "Conspiracy" (turn 406 or so), chose "Very well. You shall be spared." and sent Herdir back (turn 409).
+2. That does not move the quest. The next plan took the step after next from the guide: listen above the alley to Ma'zaddha and Nelrene (stage 60). Their meeting is not on yet.
+3. "The Lady of Paranoia" as a travel target gives nothing at this stage, "walkway" neither. Urzara listened twice in Crucible beside a Dark Seducer Guard, in full sight: "quiet".
+
+## Causes
+- **The plan runs ahead of the quest.** The planner sees the later steps of the guide and may do them, although the stage they need has not been reached.
+- **The guide does not say that Anya talks only under torture.** In the game data her answer to "Conspiracy" at stage 40 offers torture or sparing her, and what she knows is in her greeting after the torture (`SE05PostTortureGreet`). No answer of hers opens at a higher disposition.
+- **So a good character has no way on here**, and nothing tells the planner. `batch1_good` (Elara, chaotic good) avoids it as well and is heading for the same place.
+
+## Open decision (user)
+May a good character let Herdir question Anya when the main quest of the Shivering Isles has no other way?
+
+## Rule to build
+A guide step whose stage has not been reached is told as "later", and a plan step for it is refused with the step that comes first. Related: AI-1002.
