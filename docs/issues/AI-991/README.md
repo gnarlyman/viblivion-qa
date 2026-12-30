@@ -13,3 +13,5 @@
 - All places of the game compared before and after: three walls are new (`000531C1`, `000943B5`, `0800EFC4`), and two links. Nothing else changed.
 
 **Checked.** The saves of all three stuck characters say that the wall is open, and with the iron gate locked the exit is reachable for them. Not yet seen in a live game.
+
+**Seen live, 2026-12-30:** with #287 `vanilla_new_good_003` and `vanilla_new_knight_003` left the Sanctum through the secret wall within two minutes and finished the tutorial; `vanilla_new_evil_003` left it too.
