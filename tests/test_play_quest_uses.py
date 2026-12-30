@@ -117,7 +117,8 @@ def test_what_a_quest_gave_her_to_cast_is_cast(monkeypatch):
     assert quest_uses.how(s, "Some Other Quest") is None
     assert quest_uses.cast(s, "Berserk")["outcome"] == "no_confirmed_spell" and not s.sent
     assert quest_uses.cast(s, "summon haskill")["outcome"] == "cast" and len(s.sent) == 2
-    assert quest_uses.how(s, "Canvas the Castle") is None  # it is not said again
+    after = quest_uses.how(s, "Canvas the Castle")  # and then back to whoever wanted to see it
+    assert after.startswith("She has cast Summon Haskill. Now ask") and "I was given the ability" in after
     assert quest_uses.to_cast(s, "Summon Haskill")  # and may be done again
 
 
