@@ -1214,7 +1214,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-984](issues/AI-984/README.md)** | AI Play / navigation | Fixed (#280); handed to all careers, live check open | A walk is promised to a pad behind a shut gate, and runs round a pit until time is up | PR #280, 10fabbd2, incident 130 |
 | **[AI-985](issues/AI-985/README.md)** | AI Play / abilities | **OPEN** | Nothing can be held and carried: the Ritual Torch in Milchar needs the grab key | - |
 | **[AI-986](issues/AI-986/README.md)** | AI Play / looting | Fixed (#281); seen live in batch1_neutral_173 | A chest that refuses with words counts as searched, and the quest leads back to it seven times | - |
-| **[AI-987](issues/AI-987/README.md)** | AI Play / planner | **OPEN** | Shut in by a quest with only harmful ways on, a good character looks for a way out for good | - |
+| **[AI-987](issues/AI-987/README.md)** | AI Play / planner | Fixed (#282); seen live: batch1_good_174 used the sparing switch at once | Shut in by a quest with only harmful ways on, a good character looks for a way out for good | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
