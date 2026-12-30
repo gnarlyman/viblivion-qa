@@ -229,6 +229,16 @@ def arm_to_train(session: Any) -> str | None:
     return skill if skill in trainable(session) else None
 
 
+def by_the_way(saved: dict[str, Any], ready: bool) -> frozenset[str]:
+    """What this level still misses and no trip is worth: what stands in for her own three once those are
+    full, when she is fit for a hard fight. batch1_neutral_124, level 33, gathered four times and crossed
+    Anvil for ingredients in the middle of a quest, for four gains of Intelligence."""
+    level = plan(saved)
+    need = (level.get("open") or level).get("need") or {}
+    own = CASTER if saved.get("caster") is True else TARGETS
+    return frozenset(need).difference(own) if ready else frozenset()
+
+
 def readable(saved: dict[str, Any]) -> bool:
     rows = saved.get("attribute_skill_counts")
     return bool(rows and saved.get("attributes") and type(saved.get("skill_advance_count")) is int

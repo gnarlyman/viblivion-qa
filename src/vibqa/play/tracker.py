@@ -442,12 +442,15 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
                             "spell, a major skill you never fight with. Brewing counts too and uses up "
                             "no major gain: brew first.",
         }
+        chance = leveling.by_the_way(saved, readiness.own_life(session) and rep["ready"])
         for name in raising:
             have = counts.get(name, 0)
             points = level["target_bonus"][name]
             add(name.casefold() if name in leveling.TARGETS else "attributes", f"{name} +{points} this level",
                 have, level["target_gains"][name], how.get(name) or f"Train a skill of {name}.",
-                done=name not in short)
+                done=name not in short,
+                later="It comes by the way. You are fit for any quest: no trip and no brewing for it."
+                if name in chance else None)
     saved_log = getattr(getattr(session, "saved_journal", None), "entries", None) or ()
     add("quests", "Collect quests, and do those you are ready for", len(saved_log), None, _quests(session))
     gear = needs["gear"]

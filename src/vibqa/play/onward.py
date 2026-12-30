@@ -694,6 +694,9 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return _look(plan) if plan["to"] else {"action": plan["asked"], "why": "on, from the other floor"}
     if plan["next"] == "walk":
         ref = plan["door"]
+        if plan["foot"].get("outside") and not plan["beyond"] and not P.is_interior(obs) and (
+                last.get("outcome") in THERE):
+            return None  # she wanted to stand before it. A gate on the way there is no such door
         if ref and last.get("outcome") in THERE and (other := vision.stand_in(session, obs, ref)):
             if skills._target_ref(obs) == other and _free(session, obs, other):
                 plan.update(next="through", at=obs["pos"])

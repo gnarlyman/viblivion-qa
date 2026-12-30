@@ -112,6 +112,23 @@ def test_past_enemies_she_goes_through_the_door_too(monkeypatch):
         assert (out and out[0]["action"]) == ({"type": "activate"} if on else None)
 
 
+def test_outside_a_building_she_stays_before_its_door():
+    """batch1_neutral_124 looked for a preacher before the chapel, went in and came out again."""
+    stay = {"outside": True}
+    chapel = {"ref": GATE, "name": "Door to Chapel of Dibella", "type": "DOOR", "can_approach": True}
+    for how, beyond, on in (({}, False, True), (stay, False, False), (stay, True, True)):
+        s = player([smith(via=GATE) if beyond else chapel])
+        onward.asked(s, {"type": "travel", "option": 0, **how}, s.cur)
+        s.cur = world(HALL, GATE)
+        out = onward.decide(s, seen(), "n")
+        assert (out and out[0]["action"]) == ({"type": "activate"} if on else None)
+    s.survey = [smith(via=DOOR)]  # behind the city gate she still means to stay outside
+    s.cur = world(STREET)
+    assert onward.decide(s, seen(None), "n")[0]["action"]["type"] == "survey"
+    assert onward.decide(s, seen("searched"), "n")[0]["action"] == {
+        "type": "travel", "option": 0, "outside": True}
+
+
 @pytest.mark.parametrize("target,uses", [(GATE, True), (None, False)])
 def test_with_three_around_her_at_the_door_she_uses_it(monkeypatch, target, uses):
     """batch1_good_066 had reached it, and no run was possible any more: she stayed (AI-855)."""

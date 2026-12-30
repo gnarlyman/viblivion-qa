@@ -215,6 +215,25 @@ def test_the_card_plans_the_level_and_warns_before_it_is_fixed(monkeypatch):
     assert this_level(done)["weapon"] == preparation.BEST_ARM
 
 
+def test_a_stand_in_attribute_is_no_errand_for_one_who_is_fit(monkeypatch):
+    """batch1_neutral_124, level 33, with its own three at 100, left a quest for plants four times."""
+    saved = _level(used=7, Speed=10, Intelligence=6, Personality=4)
+    saved["attributes"].update(Strength=100, Endurance=100, Willpower=100, Speed=60)
+    plant = _actor("000000AA", dead=0, hostile=0)
+    short = _need({"count": 4, "health": 60}, {"count": 20, "health": 600}, False)
+    monkeypatch.setattr(preparation, "_plants", lambda obs, session: 3)
+    for fit, own, nags in ((True, True, False), (False, True, True), (True, False, True)):
+        monkeypatch.setattr(readiness, "own_life", lambda s, own=own: own)
+        s = _session(monkeypatch, _report(**({} if fit else {"potions": short})), saved)
+        assert preparation.mind_short(s) is nags
+        card = preparation.view(s, _obs(plant))
+        assert ("train" in card["this_level"]) is nags
+        assert ("forage" in _ids(card)) is nags
+    saved["caster"] = True  # her own attribute is worth it
+    monkeypatch.setattr(readiness, "own_life", lambda s: True)
+    assert preparation.mind_short(_session(monkeypatch, _report(), saved))
+
+
 @pytest.mark.parametrize("counts", [dict(Endurance=10, Strength=8, Willpower=8), dict(Endurance=2)])
 def test_a_fixed_level_is_taken_at_once_even_when_it_fell_short(monkeypatch, counts):
     s = _session(monkeypatch, _report(), _level(used=10, **counts),

@@ -189,6 +189,10 @@ after your steps, or at once when you leave `steps` empty because she can begin 
 `who`: in your first answer, at most 45 words that the decision model reads before every choice, in place of
 her goals: who she is, how she fights and heals, what she never does.
 `errand` and `goal`: see below.
+`quest`: the title of the quest that the steps serve, as her log writes it. Leave it out for chores.
+`quest_under_way`, where you see it, is the quest she is on. Stay with it until its journal entry moves, a
+step of it has failed, or danger forbids it. When a plan no longer fits, write a better one for the same
+quest. When the quest has to wait for an hour of the day, use `wait_hour`.
 
 Actions for `steps`:
 - `travel {"query"}` goes to a person, a thing, a building or a place by its name, through doors and over
@@ -198,7 +202,8 @@ Actions for `steps`:
   `"on_foot": true` she walks, for a quest that sends her along a road, unless it is very far. With
   `"past_enemies": true` she runs on past enemies and drinks healing potions on the way, for when time presses
   or a fight cannot be won. They may come after her. So to get away name a place outside or a town, never one
-  deeper in: there are more of them there. A bed, rented or free:
+  deeper in: there are more of them there. With `"outside": true` she stops before the door of a building and
+  stays out, for somebody or something in front of it. Without it she goes in. A bed, rented or free:
   `"query": "bed"`. To rent one, ask the innkeeper by name first and take the topic Bed.
 - `fast_travel {"query"}` leaves the building and goes to a town or place she has found before.
 - `survey {"query"}` looks for a thing, a kind of thing or a person near and far ("bed", "Glow Dust").
@@ -277,6 +282,7 @@ PLAN_SCHEMA: dict[str, Any] = {
             "additionalProperties": False,
         }},
         "errand": {"type": "string"},
+        "quest": {"type": "string"},
         "goal": {"type": "string"},
         "suspected_issue": {
             "type": "object",
@@ -301,6 +307,7 @@ SHAPES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("query",), ("travel", "fast_travel", "survey", "ask", "drink")),
     (("query", "on_foot"), ("travel",)),
     (("query", "past_enemies"), ("travel",)),
+    (("query", "outside"), ("travel",)),
     (("ref",), ("ask", "follow", "charm", "sit", "go_to", "loot")),
     (("ref", "style"), ("attack",)),
     (("item", "count"), ("buy",)),
