@@ -252,9 +252,9 @@ def gifts(session: Any) -> list[tuple[str, Gift]]:
 
 def _asked_for(session: Any, title: str) -> Gift | None:
     """The spell that this quest waits for. Its journal names it. A mere reward stands in no entry."""
-    title, been = " ".join(title.casefold().split()), _been(session)
+    title = " ".join(title.casefold().split())
     for name, gift in gifts(session):
-        if " ".join(name.casefold().split()) == title and been.get(gift.form) != gift.stage and (
+        if " ".join(name.casefold().split()) == title and (
                 gift.name.casefold() in quest_log.current(session, moved_on=True).get(name, "").casefold()):
             return gift
     return None
@@ -317,6 +317,11 @@ def rows(session: Any, term: str = "") -> list[dict[str, Any]]:
 def how(session: Any, title: str) -> str | None:
     """What this quest wants her to use or cast, or None."""
     if gift := _asked_for(session, title):
+        if _been(session).get(gift.form) == gift.stage:
+            # Veyra summoned Haskill, and left Sheogorath without a word to look for ore.
+            entry = quest_log.current(session, moved_on=True).get(title, "")
+            return (f"She has cast {gift.name}. Now ask the one who wanted to see it, before anything else: "
+                    f"only they can say how it goes on. The journal on it: {entry}")
         return (f"She was given {gift.name} for it, and it goes on once she has cast that: the action cast "
                 f"with item \"{gift.name}\", where she was told to. Then hear what is said.")
     if not (hits := rows(session, title)):
