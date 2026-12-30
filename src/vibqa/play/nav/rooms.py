@@ -239,6 +239,29 @@ def load(nav: Any, world: Any, master: Path, cache_dir: Path,
     return out
 
 
+def _stairs(gate: levers.Gate, grid: Any, room: Room) -> tuple[Point, Point] | None:
+    """A moving staircase leaves a door on a floor with no path. Require both landings
+    within the mesh, with a path at the top and one unambiguous floor below."""
+    if not gate.stairs:
+        return None
+    low, high = gate.stairs
+    top = gate.switches[0].pos
+    paths = [p for p in grid.pts if abs(p[2] - high[2]) <= solid.STEP and
+             all(low[i] <= p[i] <= high[i] for i in (0, 1))]
+    if not paths:
+        return None
+    landings: dict[int, list[Point]] = defaultdict(list)
+    for i, j, z, floor in room.tiles.tolist():
+        x, y = (i + 0.5) * TILE, (j + 0.5) * TILE
+        if (not room.nodes.get(int(floor)) and low[2] <= z < high[2] - solid.STEP
+                and low[0] <= x <= high[0] and low[1] <= y <= high[1]):
+            landings[int(floor)].append((x, y, z))
+    if len(landings) != 1:
+        return None
+    return (min(paths, key=lambda p: math.dist(p, top)),
+            min(next(iter(landings.values())), key=lambda p: math.dist(p, top)))
+
+
 def add(nav: Any, known: levers.Levers, found: dict[int, Room]) -> levers.Levers:
     """Tell the path grids their floors, and make the ways a part of them. Returns the gates, of which some
     stand on such a way now."""
@@ -256,6 +279,10 @@ def add(nav: Any, known: levers.Levers, found: dict[int, Room]) -> levers.Levers
             if on or not moves:
                 across |= on
                 new.append([start, end, cost, way])
+        for gate in gates:
+            if gate not in across and (ends := _stairs(gate, grid, room)):
+                across[gate] = ends
+                new.append([*ends, math.dist(*ends), []])
         first = len(grid.pts)
         for p in {tuple(p) for row in new for p in row[:2]}:
             if not any(abs(grid.pts[n][2] - p[2]) <= 2.0 for _, n in grid.near(p[0], p[1], 2.0)):

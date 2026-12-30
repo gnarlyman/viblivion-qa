@@ -173,3 +173,21 @@ def test_a_door_that_opened_is_a_way_again(monkeypatch):
     hall = _at_door("Needs a key", monkeypatch)
     levers.unlocked(hall, "000000A1")
     assert levers.doors_off(hall) == set() and "000000A1" not in levers._known(hall)
+
+
+def test_moving_stair_joins_only_one_unpathed_landing_inside_its_mesh():
+    switch = levers.Switch(ROCK.ref, "Symbol", (400.0, 8.0, 0.0), needs=(10, "Ring"))
+    gate = ROCK._replace(switches=(switch,), at=(400.0, 8.0, -250.0),
+                         stairs=((300, -200, -250), (520, 200, 0)))
+    grid, nav, _, known = _cave(gate)
+    landing = [6, -2, -180, 1]
+    extra = [6, 1, -120, 2]
+    room = rooms.Room(np.array([landing, extra]), {0: [0, 1, 2]}, [])
+    assert rooms._stairs(gate, grid, room) is None  # ambiguous
+    assert rooms._stairs(gate, grid, room._replace(nodes={1: [0], 2: [1]})) is None
+    room = room._replace(tiles=np.array([landing, [10, 1, -120, 2]]))
+    now = rooms.add(nav, known, {1: room})
+    upper, lower = now.cells[1][0].points
+    assert upper == grid.pts[0] and lower == (416, -96, -180)
+    assert floorroute.part_at(grid, lower) >= 0
+    assert 0 in grid.adj[-1] and len(grid.pts) - 1 in grid.adj[0]
