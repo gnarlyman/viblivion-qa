@@ -909,3 +909,107 @@ def test_a_scrap_of_the_path_at_a_gate_is_not_the_far_side(monkeypatch):
     s.cur = {**s.cur, "pos": [1500.0, 0.0, 0.0]}  # and through it is through it
     levers.passed(s, before)
     assert not levers.doors_behind(s)
+
+
+@pytest.mark.parametrize(("event", "guard"), [("onload", "open"), ("gamemode", "init")])
+def test_a_gate_closed_at_startup_and_activated_by_the_player(event, guard):
+    script = f"""begin {event}
+    if {guard} == 0
+        disablelinkedpathpoints
+    endif
+    end
+    begin onactivate
+    if isactionref player == 1
+        if player.getitemcount talisman > 0
+            enablelinkedpathpoints
+        endif
+    endif
+    end"""
+    assert levers._shut_at_first(script)
+    assert not levers._shut_at_first(script.replace("== 0", "== 1"))
+    items = {"talisman": (123, "Talisman")}
+    switch = levers._self_switch(55, "Carving", POINTS[1], script, items)
+    assert switch.needs == items["talisman"]
+    assert levers._self_switch(55, "Carving", POINTS[1], script, {}) is None
+    remote = script.replace("if player.getitemcount talisman > 0", "message closed\nelseif busy == 0")
+    assert levers._self_switch(55, "Carving", POINTS[1], remote, items) is None
+    alternate = remote.replace("elseif busy", "else busy")
+    assert levers._self_switch(55, "Carving", POINTS[1], alternate, items) is None
+
+
+def test_scripted_plates_require_a_complete_counter_chain_in_the_same_cell():
+    def plate(body):
+        return f"begin gamemode\nif getdistance player < 32\n{body}\nendif\nend"
+
+    called = {"door": 5, "last": 4}
+    scripts = {
+        1: plate("if last.stage == 1\nset last.stage to 2\nendif"),
+        2: plate("set last.stage to 0"),
+        3: plate("if last.stage == 0\nset last.stage to 1\nendif"),
+        4: plate("set target to door\nif stage == 2\ntarget.activate self 1\nendif"),
+        5: "",
+    }
+    cells = dict.fromkeys(scripts, 10)
+    find = levers._distance_plates
+    assert find({5}, cells, called, scripts.get) == {5: levers._Trigger((3, 1, 4), 32, (2,))}
+    cells[3] = 11
+    assert not find({5}, cells, called, scripts.get)
+    scripts[4] = plate("set lever to door\nlever.activate self 1")
+    assert find({5}, cells, called, scripts.get) == {5: levers._Trigger((4,), 32)}
+
+
+def test_plate_progress_resets_and_walking_restarts_in_order(monkeypatch):
+    hall = _Hall()
+    gate = _gate(FAR)._replace(plates=tuple(POINTS[1:4]), ordered=True, radius=32, resets=((500, 0, 0),),
+                              first=True)
+    hall.levers = levers.Levers({1: (gate,)}, {})
+
+    def tread(pos):
+        before, hall.cur = hall.cur, {**hall.cur, "pos": list(pos)}
+        levers._tread(hall, before)
+
+    tread(POINTS[3])  # last first
+    assert not levers.is_open(hall, gate)
+    tread(POINTS[1])
+    assert levers._plates_here(hall, gate) == [POINTS[2]]
+    tread(gate.resets[0])
+    assert levers._plates_here(hall, gate) == [POINTS[1]]
+    walked = []
+
+    def travel(session, pos, within):
+        assert within < gate.radius
+        walked.append(tuple(pos))
+        tread(pos)
+        return {"outcome": "arrived", "steps": 2, "frames": 10}
+
+    monkeypatch.setattr(skills, "_travel", travel)
+    assert levers.pull(hall, gate)["outcome"] == levers.OVER
+    assert walked == list(gate.plates)
+    assert levers.is_open(hall, gate)
+
+
+def test_a_partial_sequence_never_opens_a_gate_or_counts_as_a_way(monkeypatch):
+    hall = _Hall()
+    gate = _gate()._replace(plates=(POINTS[2], POINTS[6]), ordered=True, radius=32, first=True)
+    hall.levers = levers.Levers({1: (gate,)}, {})
+    floor = levers._floor(hall)
+    assert gate in floor.opened_from(0, {gate})[1]
+    assert levers._plates_here(hall, gate) == []
+    gate = gate._replace(plates=(POINTS[1], POINTS[2]))
+    hall.levers = levers.Levers({1: (gate,)}, {})
+    monkeypatch.setattr(levers, "_step_on", lambda *_: {"outcome": "arrived", "steps": 1, "frames": 5})
+    assert levers.pull(hall, gate)["outcome"] == levers.SHUT
+    assert not levers.is_open(hall, gate)
+
+
+def test_self_activation_needs_the_item_before_aiming_and_opening():
+    switch = levers.Switch(GATE, "Symbol", POINTS[3], needs=(123, "Talisman"))
+    hall = _Hall(switch)
+    gate = hall.levers.cells[1][0]
+    _carries(hall)
+    assert "Talisman" in levers.at_gate(hall, GATE)
+    assert levers.pull(hall, gate)["outcome"] == levers.SHUT
+    _carries(hall, 123)
+    assert levers.at_gate(hall, GATE) is None
+    assert levers.pull(hall, gate)["outcome"] == levers.OVER
+    assert hall.open and levers.needless(hall, GATE)

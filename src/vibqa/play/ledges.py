@@ -19,7 +19,7 @@ from typing import Any
 
 from vibqa.play import esm_names, floorroute, levers, solid
 
-VERSION = 2  # the paths it starts from have the ways of `nav.rooms`
+VERSION = 3  # starting path parts include scripted gates and moving stairs
 OUT, LOW, DEEP = 320.0, 60.0, 500.0  # units over the ground, and down. 600 hurts
 REACH = 480.0
 WORKERS = 8
