@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from test_play_quest_spots import _group, _rec, _sub
 
-from vibqa.play import alignment, quest_log, quest_things, tracker, vision
+from vibqa.play import alignment, locks, quest_log, quest_things, tracker, vision
 from vibqa.play import world as W
 
 QUEST, GEM, DRAWERS, ORE, BOSS, GUILD = 0x2D410, 0x3C7FC, 0x884D, 0x4000, 0x5000, 0x22296
@@ -132,6 +132,21 @@ def test_a_quest_that_goes_on_only_with_a_theft_is_left(tmp_path):
     assert quest_things.rows(session, TITLE) == []
     # It comes last in the list of what to do, and the list says why.
     assert why in tracker._told(session, {"title": TITLE, "entry": "Search Falcar's quarters."})
+
+
+def test_a_chest_that_stays_shut_does_not_hide_the_other_thing(tmp_path):
+    """"The Coming Storm" wants an amulet from a chest that is frozen shut, and a ring that belongs to a
+    museum. The chest is nobody's, so only the chest was named, again and again."""
+    needs = quest_things.load(_master(tmp_path / "a.esm", **PUT))
+    good, plain = _serving("good", needs), _session(needs)
+    for session in (good, plain):
+        assert [row["ref"] for row in quest_things.rows(session, TITLE)] == [f"{DESK:08X}"]
+        said = locks.refused(session, f"{DESK:08X}", "It's frozen shut.")
+    row, = quest_things.rows(good, TITLE)
+    assert (row["ref"], row["theft"]) == (f"{DRAWERS:08X}", quest_things.UNSEEN)
+    # Who would not steal for it hears why there is no point in going.
+    assert [row["ref"] for row in quest_things.rows(plain, TITLE)] == [f"{DESK:08X}"]
+    assert quest_things.locked_away(plain, TITLE) == said
 
 
 def _serving(side, needs, **more):

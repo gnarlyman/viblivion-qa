@@ -23,6 +23,7 @@ from vibqa.play import alignment, commerce, quest_spots
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play.quests.memory import quest_memory
+from vibqa.play.state.memory import world_memory
 
 GOODS = {b"MISC", b"BOOK", b"WEAP", b"ARMO", b"CLOT", b"KEYM", b"ALCH", b"INGR", b"SLGM", b"APPA", b"LIGH"}
 PEOPLE = {b"NPC_", b"CREA"}
@@ -590,7 +591,7 @@ def _shut(session: Any, row: dict[str, Any]) -> str | None:
 
 def locked_away(session: Any, title: str) -> str | None:
     """What it says when all she could take for this quest lies behind locks she has given up on."""
-    if not getattr(session, "_left_locked", None):
+    if not world_memory(session).left_locked:
         return None
     shut = [_shut(session, row) for row in rows(session, title)]
     return shut[0] if shut and all(shut) else None
@@ -612,9 +613,12 @@ def rows(session: Any, title: str) -> list[dict[str, Any]]:
     around = [(thing, place) for thing, place in (_known(session, title) if _ready(session) else ())
               if not place.person]
     hers = {place.ref: (thing, place) for thing, place in around if _hers(session, place)}
-    known = hers or ({place.ref: (thing, place) for thing, place in around}
-                     if around and steals(session, title) else {})
-    return [{**row, "take": known[row["ref"]][0].name, **({} if hers else {"theft": UNSEEN}),
+    # What stays shut does not hide the other thing that the quest waits for, though that one is a theft.
+    left = {p.ref: (thing, p) for thing, p in around if not _shut(session, {"ref": p.ref})} or {
+        p.ref: (thing, p) for thing, p in around}
+    known = {ref: row for ref, row in left.items() if ref in hers} or (
+        left if left and steals(session, title) else hers)
+    return [{**row, "take": known[row["ref"]][0].name, **({} if row["ref"] in hers else {"theft": UNSEEN}),
              **({"from": holder} if (holder := known[row["ref"]][1].holder) else {}),
              **({"there": "only once its quest has got that far"} if known[row["ref"]][1].later else {})}
             for row in (_look(session, title, [p for _, p in known.values()]) if known else ())]

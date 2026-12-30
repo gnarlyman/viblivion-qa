@@ -50,7 +50,7 @@ class WorldMemory:
     came_in: Cell = None
     gates_by_ref: tuple[Any, dict[str, Any]] | None = None
     reached: tuple[tuple, tuple[set, set]] | None = None
-    left_locked: dict[str, tuple[int, int, str]] = field(default_factory=dict)
+    left_locked: dict[str, tuple[float, float, str]] = field(default_factory=dict)
     door_hops: list[Row] = field(default_factory=list)
     rejoin_failed: dict[tuple[str, int], Point] = field(default_factory=dict)
     cover_shown: tuple[Cell, list[Row]] | None = None
