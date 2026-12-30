@@ -12,11 +12,12 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import floorroute, levers, solid
+from vibqa.play import esm_names, floorroute, levers, solid
 
 VERSION = 2  # the paths it starts from have the ways of `nav.rooms`
 OUT, LOW, DEEP = 320.0, 60.0, 500.0  # units over the ground, and down. 600 hurts
@@ -93,24 +94,24 @@ def search(placed: Any, cell: int, grid: Any) -> list[list[Any]]:
 _PLACED: list[solid.Placed] = []  # of one worker
 
 
-def _begin(master: Path, cache_dir: Path) -> None:
-    _PLACED[:] = [solid.load(master, cache_dir)]
+def _begin(*files: Any) -> None:
+    _PLACED[:] = [solid.load(*files)]
 
 
 def _place(job: tuple[int, Any]) -> list[list[Any]]:
     return search(_PLACED[0], *job)
 
 
-def load(nav: Any, master: Path, cache_dir: Path) -> dict[int, list[list[Any]]]:
+def load(nav: Any, master: Path, cache_dir: Path,
+         plugins: Iterable[str | Path] | None = None) -> dict[int, list[list[Any]]]:
     """Of every interior. Looked for once: it takes half a minute."""
-    stat = Path(master).stat()
-    source = f"{Path(master).name}_{stat.st_size}_{int(stat.st_mtime)}"
-    cache = Path(cache_dir) / f"ledges_{source}_v{VERSION}_{solid.VERSION}.json"
+    cache = Path(cache_dir) / f"ledges_{esm_names.source(master, plugins)}_v{VERSION}_{solid.VERSION}.json"
     if cache.is_file():
         return {int(cell, 16): rows for cell, rows in json.loads(cache.read_text(encoding="utf-8")).items()}
-    solid.load(Path(master), Path(cache_dir))  # one makes the map, not each worker
+    files = Path(master), Path(cache_dir), plugins
+    solid.load(*files)  # one makes the map, not each worker
     split = {cell: grid for cell, grid in nav.interiors.items() if len(set(floorroute._parts(grid))) > 1}
-    with ProcessPoolExecutor(WORKERS, initializer=_begin, initargs=(Path(master), Path(cache_dir))) as pool:
+    with ProcessPoolExecutor(WORKERS, initializer=_begin, initargs=files) as pool:
         found = {cell: rows for cell, rows in zip(split, pool.map(_place, split.items()), strict=True)
                  if rows}
     cache.parent.mkdir(parents=True, exist_ok=True)

@@ -7,7 +7,7 @@ from vibqa.play.state import WorldMemory, world_memory
 
 
 class Session:
-    __slots__ = ("world_memory", "world", "_stash", "_door_hops", "master", "cache")
+    __slots__ = ("world_memory", "world", "_stash", "_door_hops", "master", "cache", "plugins")
 
 
 def test_slotted_client_adopts_seeded_hops_and_keeps_only_recent_landings():
@@ -43,16 +43,16 @@ def test_legacy_aliases_follow_replacement_and_eviction():
 def test_failed_solid_load_is_cached_once_per_session(monkeypatch):
     calls = []
 
-    def load(master, cache):
-        calls.append((master, cache))
+    def load(*files):
+        calls.append(files)
         raise OSError
 
     monkeypatch.setattr(footing.solid, "load", load)
     s = Session()
-    s.master, s.cache = "esm", "local"
+    s.master, s.cache, s.plugins = "esm", "local", ["Knights.esp"]
     assert footing._placed(s) is None
     assert footing._placed(s) is None
-    assert calls == [("esm", "local")]
+    assert calls == [("esm", "local", ["Knights.esp"])]
 
 
 def test_stash_takes_priority_over_session_ledgers_and_survives_handover():

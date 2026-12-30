@@ -118,9 +118,11 @@ _PERSISTENT = 0x400
 _REC = struct.Struct("<4sIII4x")  # type, data size, flags, form ID, (vc info)
 _GRP = struct.Struct("<4sI4sI4x")  # "GRUP", size incl. header, label, group type, (stamp)
 _COMPRESSED = 0x00040000
+DELETED = 0x20
 # Group types (TES4 format): 0 top, 1 world children, 2/3 interior blocks, 4/5 exterior blocks,
 # 6 cell children, 8/9/10 persistent / temporary / visible-distant children, 7 topic children.
 _CELL_CHILD_GROUPS = (6, 8, 9, 10)
+_TOPIC_CHILDREN = 7
 
 
 @dataclass(slots=True)
@@ -239,6 +241,11 @@ def load_order(master: Path, plugins: Iterable[str | Path] | None) -> tuple[Path
     return (master, *ItemCatalog.load_order(master.parent, plugins)[1:])
 
 
+def source(master: Path, plugins: Iterable[str | Path] | None) -> str:
+    """What a table made from these active files is kept under."""
+    return signature(load_order(Path(master), plugins))
+
+
 def signature(paths: tuple[Path, ...]) -> str:
     digest = hashlib.sha256()
     for path in paths:
@@ -265,6 +272,8 @@ def record_offsets(
                 yield from record_offsets(buf, start, stop, groups, world=lab)
             elif group in _CELL_CHILD_GROUPS:
                 yield from record_offsets(buf, start, stop, groups, world, lab)
+            elif group == _TOPIC_CHILDREN:
+                yield from record_offsets(buf, start, stop, groups)
             elif group in (2, 3, 4, 5):
                 yield from record_offsets(buf, start, stop, groups, world)
             off = stop
@@ -304,7 +313,8 @@ def _remap_body(kind: bytes, raw: bytes, slots: tuple[int, ...]) -> bytes:
             tag in (b"XOWN", b"XESP", b"XTEL", b"XCWT", b"PKID", b"SPLO", b"SCRI", b"CNTO",
                     b"XMRC")
             or (tag == b"NAME" and kind in _PLACED)
-            or (tag, kind) in ((b"NAM2", b"WRLD"), (b"TNAM", b"DOOR"), (b"QSTA", b"QUST"))
+            or (tag, kind) in ((b"NAM2", b"WRLD"), (b"WNAM", b"WRLD"), (b"TNAM", b"DOOR"), (b"QSTA", b"QUST"),
+                            (b"PGRL", b"PGRD"))
         ):
             offsets = (start,)
         else:

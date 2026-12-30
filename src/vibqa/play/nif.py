@@ -13,7 +13,7 @@ import mmap
 import struct
 import zlib
 from collections.abc import Callable
-from functools import lru_cache
+from functools import cache, lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -21,7 +21,8 @@ import numpy as np
 
 from vibqa.play import nifmoves
 
-ARCHIVES = ("Oblivion - Meshes.bsa", "DLCShiveringIsles - Meshes.bsa")
+ARCHIVES = ("Oblivion - Meshes.bsa", "DLCShiveringIsles - Meshes.bsa")  # those of the add-ons come after them
+_MESHES = 1  # what is in an archive
 HAVOK = 7.0  # units of the game in one of the physics engine
 _PACKED = 0x40000000
 # Layers that stop nobody: triggers, what is not collidable, clouds, water, stars and the like.
@@ -480,6 +481,18 @@ class Archive:
 
 
 @lru_cache(maxsize=2)
+def _archives(folder: Path) -> tuple[Path, ...]:
+    """Every archive with meshes in it."""
+    def has_meshes(path: Path) -> bool:
+        with path.open("rb") as f:
+            head = f.read(36)
+        return len(head) == 36 and bool(struct.unpack_from("<I", head, 32)[0] & _MESHES)
+
+    base = [folder / name for name in ARCHIVES]
+    return (*base, *(p for p in sorted(folder.glob("*.bsa")) if p not in base and has_meshes(p)))
+
+
+@cache
 def archive(path: Path) -> Archive | None:
     try:
         return Archive(path)
@@ -491,8 +504,8 @@ def archive(path: Path) -> Archive | None:
 def of(data_folder: Path, model: str, rest: bool = False) -> Mesh | None:
     """The solid shape of a model as records name it (Rocks/RockMoss01.NIF). None when it cannot be read."""
     name = "meshes\\" + model.casefold().replace("/", "\\")
-    data = next((d for a in ARCHIVES if (files := archive(data_folder / a)) and (d := files.read(name))),
-                None)
+    found = (files.read(name) for path in _archives(data_folder) if (files := archive(path)))
+    data = next(filter(None, found), None)
     if data is None:
         return None
     try:

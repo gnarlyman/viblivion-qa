@@ -16,12 +16,12 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import floorroute, solid
+from vibqa.play import esm_names, floorroute, solid
 
 VERSION = 5
 NEAR, DEEP, RISE = 1500.0, 1000.0, 0.7  # how far apart two paths may be, how far down and how steep up
@@ -73,15 +73,15 @@ def search(ground: Callable[[list[float]], solid.Surfaces], pts: list[Any], part
     return list(best.values())
 
 
-def _plane(job: tuple[Path, Path, int]) -> list[Row]:
+def _plane(job: tuple[Path, Path, Any, int]) -> list[Row]:
     """Of one land, in a process of its own."""
     from vibqa.play import ground, levers, navgrid, world
 
-    esm, cache, space = job
-    nav, places = navgrid.load(esm, cache), world.load(esm, cache)
-    floorroute.gated(nav, levers.load(esm).walls)
+    *files, space = job
+    nav, places = navgrid.load(*files), world.load(*files)
+    floorroute.gated(nav, levers.load(files[0], files[2]).walls)
     floorroute.bridge(nav, places)
-    grid, land, placed = nav.for_world(space), ground.load(esm, cache), solid.load(esm, cache)
+    grid, land, placed = nav.for_world(space), ground.load(*files), solid.load(*files)
     cell = next(cell for cell, row in places._cells.items() if row.world == space)
     hot = places.lava(cell)
     walls = floorroute.walls(grid)
@@ -93,11 +93,10 @@ def _plane(job: tuple[Path, Path, int]) -> list[Row]:
     return [[list(grid.pts[i]), list(grid.pts[j]), cost, way] for i, j, cost, way in rows]
 
 
-def load(nav: Any, world: Any, master: Path, cache_dir: Path) -> dict[int, list[Row]]:
+def load(nav: Any, world: Any, master: Path, cache_dir: Path,
+         plugins: Iterable[str | Path] | None = None) -> dict[int, list[Row]]:
     """Of every plane and town. Looked for once: it takes a few minutes."""
-    stat = Path(master).stat()
-    source = f"{Path(master).name}_{stat.st_size}_{int(stat.st_mtime)}"
-    cache = Path(cache_dir) / f"crossings_{source}_v{VERSION}_{solid.VERSION}.json"
+    cache = Path(cache_dir) / f"crossings_{esm_names.source(master, plugins)}_v{VERSION}_{solid.VERSION}.json"
     found: dict[int, list[Row]] = {}
     if cache.is_file():
         found = {int(space, 16): rows
@@ -108,9 +107,9 @@ def load(nav: Any, world: Any, master: Path, cache_dir: Path) -> dict[int, list[
                     and len(set(floorroute.pieces(grid))) > 1)
     if not spaces:
         return found
+    files = Path(master), Path(cache_dir), plugins
     with ProcessPoolExecutor(WORKERS) as pool:
-        found |= dict(zip(spaces, pool.map(_plane, [(Path(master), Path(cache_dir), s) for s in spaces]),
-                          strict=True))
+        found |= dict(zip(spaces, pool.map(_plane, [(*files, s) for s in spaces]), strict=True))
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps({f"{space:08X}": rows for space, rows in found.items()}, default=float),
                      encoding="utf-8")

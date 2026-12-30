@@ -26,13 +26,15 @@ import json
 import math
 import struct
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from vibqa.play.esm_names import _GRP, _REC, _record_data, _subrecords
+from vibqa.play import esm_names as E
+from vibqa.play.esm_names import _subrecords
 
-NAV_VERSION = 3  # v3: independent exterior worldspaces
+NAV_VERSION = 4  # v4: with the add-ons
 TAMRIEL = 0x0000003C
 CELL = 4096.0
 OFF_GRID_FACTOR = 2.0  # a straight leg off the graph (water, open ground) costs this much per unit
@@ -589,10 +591,8 @@ def _two_way(adj: list[list[int]]) -> None:
                 adj[j].append(i)
 
 
-def build(esm_path: Path, world: int = TAMRIEL) -> NavGrid:
+def build(files: tuple[Path, ...], world: int = TAMRIEL) -> NavGrid:
     """Collect cells by worldspace before resolving any cross-cell links."""
-    data = Path(esm_path).read_bytes()
-    buf = memoryview(data)
     worlds = {world: NavGrid(primary=world)}
     links: dict[int, list[tuple[int, tuple[float, float, float]]]] = {}
     interiors: dict[int, NavGrid] = {}
@@ -613,40 +613,14 @@ def build(esm_path: Path, world: int = TAMRIEL) -> NavGrid:
             _two_way(a)
             interiors[cell] = NavGrid(pts=p, adj=a, z_tol=START_Z_TOL)
 
-    def walk(off: int, end: int, space: int | None, cell: int | None) -> None:
-        # `cell`: inside the children of this interior cell (top group CELL -> blocks -> cell children).
-        while off + 20 <= end:
-            if bytes(buf[off : off + 4]) == b"GRUP":
-                _, gsize, label, gtype = _GRP.unpack_from(buf, off)
-                gend = off + gsize
-                lab = struct.unpack("<I", label)[0]
-                if gtype == 0 and label == b"WRLD":
-                    walk(off + 20, gend, None, None)
-                elif gtype == 0 and label == b"CELL":
-                    walk(off + 20, gend, None, 0)
-                elif gtype == 1:
-                    walk(off + 20, gend, lab, None)
-                elif space is not None and gtype in (4, 5, 6, 8, 9, 10):
-                    walk(off + 20, gend, space, None)
-                elif cell is not None and gtype in (2, 3):
-                    walk(off + 20, gend, None, 0)
-                elif cell is not None and gtype == 6:
-                    walk(off + 20, gend, None, lab)
-                elif cell and gtype in (8, 9, 10):
-                    walk(off + 20, gend, None, cell)
-                off = gend
-                continue
-            rtype, size, flags, _fid = _REC.unpack_from(buf, off)
-            body = off + 20
-            off = body + size
-            if rtype == b"PGRD":
-                if space is not None:
-                    add_pgrd(space, _record_data(buf, body, size, flags))
-                elif cell:
-                    add_interior(cell, _record_data(buf, body, size, flags))
-
-    _, hsize, _, _ = _REC.unpack_from(buf, 0)
-    walk(20 + hsize, len(data), None, None)
+    groups = {b"CELL", b"WRLD", b"PGRD"}
+    for kind, flags, _, space, cell, rec in E.IndexRecords(files, groups).select(groups):
+        if kind != b"PGRD" or flags & E.DELETED:
+            continue
+        if space is not None:
+            add_pgrd(space, rec)
+        else:
+            add_interior(cell, rec)
     for space, grid in worlds.items():
         grid._index()
         _join_cells(grid, links.get(space, []))
@@ -861,11 +835,11 @@ def _straight(grid: NavGrid, end: int, on: int) -> float:
     return max((u * x + v * y for u, v in (way(j, end) for j in grid.adj[end])), default=-1.0)
 
 
-def load(esm_path: Path, cache_dir: Path) -> NavGrid:
+def load(esm_path: Path, cache_dir: Path, plugins: Iterable[str | Path] | None = None) -> NavGrid:
     from vibqa.play import levers
 
-    grid = _add_drops(_join_gaps(_add_known_links(_load(esm_path, cache_dir))))
-    known = levers.load(Path(esm_path))
+    grid = _add_drops(_join_gaps(_add_known_links(_load(esm_path, cache_dir, plugins))))
+    known = levers.load(Path(esm_path), plugins)
     grid = _add_lifts(_add_secret_ways(_add_holes(grid, known.holes), known.cells), known.lifts)
     for cell, gates in known.cells.items():
         if (g := grid.interiors.get(cell)) is not None:
@@ -876,24 +850,27 @@ def load(esm_path: Path, cache_dir: Path) -> NavGrid:
     return grid
 
 
-def _load(esm_path: Path, cache_dir: Path) -> NavGrid:
-    p = Path(esm_path)
-    st = p.stat()
-    cache = Path(cache_dir) / f"navgrid_{p.name}_{st.st_size}_{int(st.st_mtime)}_v{NAV_VERSION}.json"
-    if cache.is_file():
-        doc = json.loads(cache.read_text(encoding="utf-8"))
-        interiors = {
-            int(k, 16): NavGrid(pts=[tuple(x) for x in v["pts"]], adj=v["adj"], z_tol=START_Z_TOL)
-            for k, v in (doc.get("interiors") or {}).items()
-        }
-        exteriors = {
-            int(k, 16): NavGrid(pts=[tuple(x) for x in v["pts"]], adj=v["adj"], primary=int(k, 16))
-            for k, v in doc["exteriors"].items()
-        }
-        return NavGrid(
-            pts=[tuple(x) for x in doc["pts"]], adj=doc["adj"], interiors=interiors, exteriors=exteriors
-        )
-    grid = build(p)
+def _load(esm_path: Path, cache_dir: Path, plugins: Iterable[str | Path] | None) -> NavGrid:
+    files = E.load_order(Path(esm_path), plugins)
+    cache = Path(cache_dir) / f"navgrid_{E.signature(files)}_v{NAV_VERSION}.json"
+    if not cache.is_file():
+        _write(build(files), cache)
+    doc = json.loads(cache.read_text(encoding="utf-8"))
+    interiors = {
+        int(k, 16): NavGrid(pts=[tuple(x) for x in v["pts"]], adj=v["adj"], z_tol=START_Z_TOL)
+        for k, v in (doc.get("interiors") or {}).items()
+    }
+    exteriors = {
+        int(k, 16): NavGrid(pts=[tuple(x) for x in v["pts"]], adj=v["adj"], primary=int(k, 16))
+        for k, v in doc["exteriors"].items()
+    }
+    pts = [tuple(x) for x in doc["pts"]]
+    return NavGrid(pts=pts, adj=doc["adj"], interiors=interiors, exteriors=exteriors)
+
+
+def _write(grid: NavGrid, cache: Path) -> None:
+    """Whoever makes the file reads it too: it has the points rounded, and what is worked out from them is
+    kept as well."""
     cache.parent.mkdir(parents=True, exist_ok=True)
     tmp = cache.with_suffix(f".{uuid.uuid4().hex}.tmp")
     doc = {
@@ -911,4 +888,3 @@ def _load(esm_path: Path, cache_dir: Path) -> NavGrid:
                 raise  # A concurrent reader can hold the published file open on Windows.
     finally:
         tmp.unlink(missing_ok=True)
-    return grid

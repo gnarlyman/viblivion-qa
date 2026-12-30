@@ -1703,7 +1703,8 @@ class PlaySession:
         if self.opt.senses >= 2:
             esm = self.cfg.game_dir / "Data" / "Oblivion.esm"
             if esm.is_file():  # without it only the goal's reviewed names are shown
-                plugins = sandbox_plugins(esm.parent, self.cfg.sandbox_config_dir / "Plugins.txt")
+                plugins = self.plugins = sandbox_plugins(
+                    esm.parent, self.cfg.sandbox_config_dir / "Plugins.txt")
                 self.names_index = load_index(esm, sessions_root(self.cfg) / "_cache", plugins)
                 if self.opt.senses >= 3 or self.opt.decision_mode == "rt-play":
                     self.quest_index = QuestIndex.load_data_dir(esm.parent, plugins)
@@ -1714,7 +1715,7 @@ class PlaySession:
                             # DLC stage text comes from the live index. Never infer a save item ordinal.
                             self.quest_catalog[int(key, 16)] = quest_log.Quest(record.name, ())
                 if self.opt.senses >= 3:  # pathgrid routes for go_to {marker}
-                    self.nav = navgrid.load(esm, sessions_root(self.cfg) / "_cache")
+                    self.nav = navgrid.load(esm, sessions_root(self.cfg) / "_cache", plugins)
                     if self.new_game:
                         self.world = world.load(esm, sessions_root(self.cfg) / "_cache", plugins)
                         self.world.evil = affiliations.evil(esm)
@@ -1749,7 +1750,7 @@ class PlaySession:
                         self.partners = partner.load(esm)
                         self.books = books.load(esm)
                         self.outlaws = keeper.outlaws(esm)
-                        self.ground = ground.load(esm, sessions_root(self.cfg) / "_cache")
+                        self.ground = ground.load(esm, sessions_root(self.cfg) / "_cache", plugins)
                         self.master, self.cache = esm, sessions_root(self.cfg) / "_cache"
                         self.dialogue_gates = dialogue_gates.catalog(esm)
                         self.gate_ends = quest_spots.gate_ends(esm)
@@ -1767,15 +1768,15 @@ class PlaySession:
                         self.unfeeling = immunity.load(esm)
                         self.poisons = poisons.load(esm)
                         bestiary.use(bestiary.load(esm))
-                        self.levers = levers.load(esm)
+                        self.levers = levers.load(esm, plugins)
                         floorroute.gated(self.nav, self.levers.walls)
                         crossings.add(self.nav, self.world,
-                                      crossings.load(self.nav, self.world, esm, self.cache))
+                                      crossings.load(self.nav, self.world, esm, self.cache, plugins))
                         self.levers = rooms.add(self.nav, self.levers, rooms.load(
-                            self.nav, self.world, esm, self.cache))
-                        ledges.add(self.nav, ledges.load(self.nav, esm, self.cache))
+                            self.nav, self.world, esm, self.cache, plugins))
+                        ledges.add(self.nav, ledges.load(self.nav, esm, self.cache, plugins))
                         outside.add(self.nav, self.world, outside.load(
-                            self.nav, self.world, esm, self.cache))
+                            self.nav, self.world, esm, self.cache, plugins))
                         self.world.atlas.walk_on(self.nav)
                         self.world.atlas.walk_on(self.nav, walks.load(
                             self.world.atlas.open_lands, self.world.files, self.cache,

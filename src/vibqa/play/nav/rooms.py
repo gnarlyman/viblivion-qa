@@ -17,7 +17,7 @@ import json
 import math
 import uuid
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor
 from functools import cache, cached_property
 from pathlib import Path
@@ -25,7 +25,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from vibqa.play import floorroute, levers, solid
+from vibqa.play import esm_names, floorroute, levers, solid
 
 VERSION = 1
 TILE = 64.0
@@ -192,15 +192,15 @@ def lay_out(placed: Any, cell: int, pts: list[Point], part: list[int], fronts: l
 _PLACED: list[solid.Placed] = []  # of one worker
 
 
-def _begin(master: Path, cache_dir: Path) -> None:
-    _PLACED[:] = [solid.load(master, cache_dir)]
+def _begin(*files: Any) -> None:
+    _PLACED[:] = [solid.load(*files)]
 
 
 def _room(job: tuple[int, list[Point], list[int], list[Point]]) -> Room | None:
     return lay_out(_PLACED[0], *job)
 
 
-def _bake(nav: Any, world: Any, master: Path, cache_dir: Path) -> dict[int, Room]:
+def _bake(nav: Any, world: Any, *files: Any) -> dict[int, Room]:
     jobs = []
     for cell, grid in nav.interiors.items():
         if grid.pts:
@@ -208,19 +208,19 @@ def _bake(nav: Any, world: Any, master: Path, cache_dir: Path) -> dict[int, Room
             jobs.append((cell, [tuple(p) for p in grid.pts], floorroute._whole(grid),
                          list(dict.fromkeys(p for p in doors if p))))
     jobs.sort(key=lambda job: -len(job[1]))  # the big ones first
-    with ProcessPoolExecutor(WORKERS, initializer=_begin, initargs=(master, cache_dir)) as pool:
+    with ProcessPoolExecutor(WORKERS, initializer=_begin, initargs=files) as pool:
         return {job[0]: room for job, room in zip(jobs, pool.map(_room, jobs, chunksize=2), strict=True)
                 if room}
 
 
-def load(nav: Any, world: Any, master: Path, cache_dir: Path) -> dict[int, Room]:
+def load(nav: Any, world: Any, master: Path, cache_dir: Path,
+         plugins: Iterable[str | Path] | None = None) -> dict[int, Room]:
     """Of every place with paths."""
-    stat = Path(master).stat()
-    source = f"{Path(master).name}_{stat.st_size}_{int(stat.st_mtime)}"
-    cache = Path(cache_dir) / f"rooms_{source}_v{VERSION}_{solid.VERSION}.npz"
+    cache = Path(cache_dir) / f"rooms_{esm_names.source(master, plugins)}_v{VERSION}_{solid.VERSION}.npz"
     if not cache.is_file():
-        solid.load(Path(master), Path(cache_dir))  # one makes the map, not each worker
-        found = _bake(nav, world, Path(master), Path(cache_dir))
+        files = Path(master), Path(cache_dir), plugins
+        solid.load(*files)  # one makes the map, not each worker
+        found = _bake(nav, world, *files)
         ends = np.cumsum([0, *(len(room.tiles) for room in found.values())])
         rest = json.dumps([[cell, int(end), list(room.nodes.items()), room.ways]
                            for (cell, room), end in zip(found.items(), ends[1:], strict=True)], default=float)

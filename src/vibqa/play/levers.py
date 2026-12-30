@@ -17,6 +17,7 @@ import struct
 import zlib
 from collections.abc import Callable, Iterable
 from functools import lru_cache
+from itertools import chain
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -133,9 +134,9 @@ class Levers(NamedTuple):
     smashers: dict[int, tuple[Smasher, ...]] = {}  # noqa: RUF012 - by place
 
 
-def load(master: Path) -> Levers:
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+def load(master: Path, plugins: Iterable[str | Path] | None = None) -> Levers:
+    files = E.load_order(master, plugins)
+    return _load(files, E.signature(files))
 
 
 def _name(script: str) -> str:
@@ -322,9 +323,12 @@ def _block(script: str, name: str) -> str:
     return found.group(1) if found else ""
 
 
+_FORMS = {b"SCPT", b"ACTI", b"STAT", b"QUST", b"DIAL", b"INFO"}  # read first, whichever file has them
+_PLACES = {b"CELL", b"WRLD", b"PGRD"}
+
+
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> Levers:
-    buf = memoryview(master.read_bytes())
+def _load(files: tuple[Path, ...], signature: str) -> Levers:
     scripts: dict[int, str] = {}
     things: dict[int, tuple[str, int]] = {}
     placed: dict[int, tuple[int, tuple[float, float, float], int]] = {}
@@ -341,68 +345,58 @@ def _load(master: Path, size: int, mtime_ns: int) -> Levers:
     leaves: set[int] = set()  # what looks like a door
     worked: set[str] = set()  # activated by name in some script
 
-    def walk(off: int, end: int, cell: int, land: int = 0) -> None:
-        while off + 20 <= end:
-            if buf[off:off + 4] == b"GRUP":
-                _, length, label, kind = E._GRP.unpack_from(buf, off)
-                label = struct.unpack("<I", label)[0]
-                walk(off + 20, off + length, label if kind in (6, 8, 9, 10) else cell,
-                     label if kind == 1 else land)
-                off += length
-                continue
-            tag, length, flags, fid = E._REC.unpack_from(buf, off)
-            body, off = off + 20, off + 20 + length
-            if tag not in (b"SCPT", b"ACTI", b"STAT", b"REFR", b"PGRD", b"QUST", b"INFO"):
-                continue
-            subs = list(E._subrecords(E._record_data(buf, body, length, flags)))
-            row = dict(subs)
-            for text in (data for name, data in subs if name == b"SCTX"):
-                worked.update(re.findall(r"^[^;\n]*?\b(\w+)\s*\.\s*activate\b", E._zstr(text).lower(), re.M))
-            if tag == b"SCPT":
-                scripts[fid] = re.sub(r";[^\n]*", "", E._zstr(row.get(b"SCTX", b""))).lower()
-            elif tag == b"ACTI":
-                models[fid] = E._zstr(row.get(b"MODL", b"")).casefold()
-            if tag == b"ACTI" and len(row.get(b"SCRI", b"")) == 4:
-                things[fid] = E._zstr(row.get(b"FULL", b"")), struct.unpack("<I", row[b"SCRI"])[0]
-            elif tag == b"STAT":
-                if piece := holes.shape(E._zstr(row.get(b"MODL", b""))):
-                    pieces[fid] = piece
-            elif tag == b"REFR" and len(row.get(b"NAME", b"")) == 4 and len(row.get(b"DATA", b"")) >= 12:
-                base = struct.unpack("<I", row[b"NAME"])[0]
-                if base in pieces and cell and len(row[b"DATA"]) >= 24:
-                    size = struct.unpack("<f", row[b"XSCL"])[0] if len(row.get(b"XSCL", b"")) == 4 else 1.0
-                    open_floors.setdefault(cell, []).append(
-                        holes.placed(pieces[base], struct.unpack_from("<6f", row[b"DATA"]), size))
-                if base in models and cell and b"EDID" in row:
+    source = E.IndexRecords(files, _FORMS | _PLACES)
+    for tag, flags, fid, land, cell, rec in chain(source.select(_FORMS), source.select(_PLACES)):
+        if flags & E.DELETED:
+            continue
+        cell = cell or 0
+        subs = list(E._subrecords(rec))
+        row = dict(subs)
+        for text in (data for name, data in subs if name == b"SCTX"):
+            worked.update(re.findall(r"^[^;\n]*?\b(\w+)\s*\.\s*activate\b", E._zstr(text).lower(), re.M))
+        if tag == b"SCPT":
+            scripts[fid] = re.sub(r";[^\n]*", "", E._zstr(row.get(b"SCTX", b""))).lower()
+        elif tag == b"ACTI":
+            models[fid] = E._zstr(row.get(b"MODL", b"")).casefold()
+        if tag == b"ACTI" and len(row.get(b"SCRI", b"")) == 4:
+            things[fid] = E._zstr(row.get(b"FULL", b"")), struct.unpack("<I", row[b"SCRI"])[0]
+        elif tag == b"STAT":
+            if piece := holes.shape(E._zstr(row.get(b"MODL", b""))):
+                pieces[fid] = piece
+        elif tag == b"REFR" and len(row.get(b"NAME", b"")) == 4 and len(row.get(b"DATA", b"")) >= 12:
+            base = struct.unpack("<I", row[b"NAME"])[0]
+            if base in pieces and cell and len(row[b"DATA"]) >= 24:
+                size = struct.unpack("<f", row[b"XSCL"])[0] if len(row.get(b"XSCL", b"")) == 4 else 1.0
+                open_floors.setdefault(cell, []).append(
+                    holes.placed(pieces[base], struct.unpack_from("<6f", row[b"DATA"]), size))
+            if base in models and cell and b"EDID" in row:
+                called[E._zstr(row[b"EDID"]).lower()] = fid
+                if "door" in models[base]:
+                    leaves.add(fid)
+                if base not in things:
+                    still[fid] = struct.unpack_from("<3f", row[b"DATA"]), cell
+            if base in things:
+                link = row.get(b"XESP", b"")
+                parent = struct.unpack_from("<I", link)[0] if len(link) >= 4 else 0
+                placed[fid] = base, struct.unpack_from("<3f", row[b"DATA"]), parent
+                rooms[fid] = cell
+                if len(row[b"DATA"]) >= 24:
+                    grown, at = row.get(b"XSCL", b""), struct.unpack_from("<6f", row[b"DATA"])
+                    size = struct.unpack("<f", grown)[0] if len(grown) == 4 else 1.0
+                    if box := Z.zone(models.get(base, ""), at[:3], size, at[5]):
+                        boxes[fid] = box
+                if land and len(row[b"DATA"]) >= 24:
+                    outside[fid] = land, struct.unpack_from("<3f", row[b"DATA"], 12)
+                if b"EDID" in row:
                     called[E._zstr(row[b"EDID"]).lower()] = fid
-                    if "door" in models[base]:
-                        leaves.add(fid)
-                    if base not in things:
-                        still[fid] = struct.unpack_from("<3f", row[b"DATA"]), cell
-                if base in things:  # the forms come before the cells in the file
-                    link = row.get(b"XESP", b"")
-                    parent = struct.unpack_from("<I", link)[0] if len(link) >= 4 else 0
-                    placed[fid] = base, struct.unpack_from("<3f", row[b"DATA"]), parent
-                    rooms[fid] = cell
-                    if len(row[b"DATA"]) >= 24:
-                        grown, at = row.get(b"XSCL", b""), struct.unpack_from("<6f", row[b"DATA"])
-                        size = struct.unpack("<f", grown)[0] if len(grown) == 4 else 1.0
-                        if box := Z.zone(models.get(base, ""), at[:3], size, at[5]):
-                            boxes[fid] = box
-                    if land and len(row[b"DATA"]) >= 24:
-                        outside[fid] = land, struct.unpack_from("<3f", row[b"DATA"], 12)
-                    if b"EDID" in row:
-                        called[E._zstr(row[b"EDID"]).lower()] = fid
-            elif tag == b"PGRD":
-                raw = row.get(b"PGRP", b"")
-                grids[cell] = bytes(raw), bytes(row.get(b"PGRR", b""))
-                for name, data in subs:
-                    if name == b"PGRL" and len(data) >= 8:
-                        ref, *points = struct.unpack(f"<{len(data) // 4}I", data[:len(data) // 4 * 4])
-                        closed[ref] = cell, tuple(struct.unpack_from("<3f", raw, 16 * n)
-                                                  for n in points if 16 * n + 12 <= len(raw))
-
-    walk(20 + E._REC.unpack_from(buf, 0)[1], len(buf), 0)
+        elif tag == b"PGRD":
+            raw = row.get(b"PGRP", b"")
+            grids[cell] = bytes(raw), bytes(row.get(b"PGRR", b""))
+            for name, data in subs:
+                if name == b"PGRL" and len(data) >= 8:
+                    ref, *points = struct.unpack(f"<{len(data) // 4}I", data[:len(data) // 4 * 4])
+                    closed[ref] = cell, tuple(struct.unpack_from("<3f", raw, 16 * n)
+                                              for n in points if 16 * n + 12 <= len(raw))
 
     def script(ref: int) -> str:
         return scripts.get(things[placed[ref][0]][1], "")
