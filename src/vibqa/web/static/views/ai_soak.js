@@ -1,6 +1,6 @@
 /** Read-only process history. Session lifetimes can span multiple engine processes. */
 import { esc } from "../api.js";
-import { getIfChanged, lastBodies, poll, sessionHref, sessionPages } from "./ai_shared.js";
+import { getIfChanged, lastBodies, poll, sessionHref, sessionPages, setHtml } from "./ai_shared.js";
 import { menuButton } from "./ai_watch.js";
 
 const url = "/api/ai/soak";
@@ -66,37 +66,130 @@ function detail(r) {
     </div>`;
 }
 
+const columns = [
+  ["name", "Career or session"], ["build", "Build"], ["pid", "PID"], ["until", "Last seen"],
+  ["uptime_s", "Uptime"], ["handovers", "Handovers"], ["chapters", "Chapters"],
+];
+const names = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+function compareRuns(a, b, key, direction) {
+  // Keep unknown builds last in either direction. Sort times before formatting them.
+  if (key === "build" && (a.build == null || b.build == null)) {
+    return Number(a.build == null) - Number(b.build == null);
+  }
+  const order = key === "name" ? names.compare(title(a), title(b)) : a[key] - b[key];
+  return direction * order;
+}
+
+function longestRuns(runs, scope) {
+  const ranked = runs.slice().sort((a, b) => b.uptime_s - a.uptime_s);
+  if (scope === "all") return ranked.slice(0, 10);
+  if (scope !== "builds") return ranked.filter(r => String(r.build) === scope).slice(0, 10);
+
+  // Take the ten longest distinct build records before ordering them by build number.
+  const best = new Map();
+  for (const run of ranked) {
+    if (run.build != null && !best.has(String(run.build))) best.set(String(run.build), run);
+    if (best.size === 10) break;
+  }
+  return [...best.values()].sort((a, b) => b.build - a.build);
+}
+
+function bars(rows, current) {
+  if (!rows.length) return '<p>No build numbers recorded yet.</p>';
+  const maximum = Math.max(1, ...rows.map(r => r.uptime_s));
+  return rows.map(r => `<button class="sk-bar" data-id="${esc(r.id)}" aria-pressed="${r === current}"
+      title="${esc(title(r))} · PID ${r.pid} · ${r.live ? "Running" : date(r.until)}">
+    <b>${r.build == null ? "—" : "#" + esc(r.build)}</b>
+    <span class="sk-track" aria-hidden="true"><i style="width:${100 * r.uptime_s / maximum}%"></i></span>
+    <strong>${elapsed(r.uptime_s)}</strong>
+    <span class="sk-bar-name">${esc(title(r))}</span>
+    <span class="sk-bar-pid">PID ${r.pid}</span>
+    ${r.live ? '<span class="sk-state live">Running</span>' : ""}
+  </button>`).join("");
+}
+
 export async function renderSoak(root, params) {
   root.innerHTML = `<div class="ai-all sk"><header>${menuButton()}<h1 class="page-title">Engine stability</h1>
     ${sessionPages("soak")}</header>
-    <div class="sk-status" role="status">Reading engine history…</div><div class="sk-body"></div></div>`;
+    <div class="sk-status" role="status">Reading engine history…</div>
+    <div class="sk-body hidden">
+      <div class="sk-detail"></div>
+      <section class="sk-chain sk-longest" aria-labelledby="sk-chart-title">
+        <div class="sk-flex"><h2 id="sk-chart-title">Longest runtimes</h2>
+          <select class="select select-sm" aria-label="Runtimes to compare"></select></div>
+        <p class="sk-caption"></p><div class="sk-bars"></div>
+      </section>
+      <div class="sk-flex"><h2>Process history</h2><span>Latest sample per process</span></div>
+      <div class="sk-table"><table aria-label="Process history"><thead><tr>
+        ${columns.map(([key, label]) => `<th scope="col"><button data-sort="${key}">${label}</button></th>`).join("")}
+      </tr></thead><tbody></tbody></table></div>
+      <button class="btn sk-more">Show more processes</button>
+      <p class="sk-note">Uptime follows one PID and process birth time. Write rates cover the three sealed journals only. A dash means the measurement is unavailable.</p>
+    </div></div>`;
   const body = root.querySelector(".sk-body"), status = root.querySelector(".sk-status");
-  let runs = [], selected = params.get("engine"), limit = 8;
+  const scope = body.querySelector("select");
+  let runs = [], selected = params.get("engine"), current, limit = 8;
+  let sortKey = "until", direction = -1;
+
+  function drawHistory() {
+    for (const button of body.querySelectorAll("[data-sort]")) {
+      const th = button.closest("th");
+      if (button.dataset.sort === sortKey) th.setAttribute("aria-sort", direction === 1 ? "ascending" : "descending");
+      else th.removeAttribute("aria-sort");
+    }
+    const list = runs.slice().sort((a, b) => compareRuns(a, b, sortKey, direction));
+    setHtml(body.querySelector("tbody"), list.slice(0, limit).map(r => `<tr class="${r === current ? "chosen" : ""}">
+      <td><button data-id="${esc(r.id)}" aria-pressed="${r === current}">${esc(title(r))}</button></td>
+      <td>${r.build == null ? "—" : "#" + esc(r.build)}</td><td>${r.pid}</td>
+      <td>${r.live ? "Running" : date(r.until)}</td><td>${elapsed(r.uptime_s)}</td>
+      <td>${r.handovers}</td><td>${r.chapters}</td></tr>`).join(""));
+    body.querySelector(".sk-more").hidden = limit >= runs.length;
+  }
+
+  function drawChart() {
+    body.querySelector(".sk-caption").textContent = scope.value === "builds"
+      ? "Best single run for each of the top 10 builds, newest build first."
+      : "Top 10 processes by uninterrupted uptime, longest first.";
+    setHtml(body.querySelector(".sk-bars"), bars(longestRuns(runs, scope.value), current));
+  }
+
   function draw() {
-    const current = runs.find(r=>r.id===selected) || runs.find(r=>r.live) || runs.find(r=>r.releases) || runs[0];
+    current = runs.find(r => r.id === selected) || runs.find(r => r.live) || runs.find(r => r.releases) || runs[0];
+    body.classList.toggle("hidden", !current);
     if (!current) {
       status.textContent = "No engine history yet. Runs appear when the first process sample is recorded.";
-      body.innerHTML = "";
       return;
     }
     status.textContent = `${runs.filter(r=>r.live).length} running · ${runs.length} processes · Longest recorded uptime ${elapsed(Math.max(...runs.map(r=>r.uptime_s)))}`;
-    const list = [current,...runs.filter(r=>r!==current)];
-    body.innerHTML = detail(current) + `<div class="sk-flex"><h2>Process history</h2><span>Latest sample per process</span></div>
-      <div class="sk-table"><table><thead><tr><th>Career or session</th><th>PID</th><th>Last seen</th><th>Uptime</th><th>Handovers</th><th>Chapters</th></tr></thead>
-      <tbody>${list.slice(0,limit).map(r=>`<tr class="${r===current?"chosen":""}"><td><button data-id="${esc(r.id)}" aria-pressed="${r===current}">${esc(title(r))}</button></td>
-      <td>${r.pid}</td><td>${r.live?"Running":date(r.until)}</td><td>${elapsed(r.uptime_s)}</td><td>${r.handovers}</td><td>${r.chapters}</td></tr>`).join("")}</tbody></table></div>
-      ${limit < runs.length ? '<button class="btn sk-more">Show more processes</button>' : ""}
-      <p class="sk-note">Uptime follows one PID and process birth time. Write rates cover the three sealed journals only. A dash means the measurement is unavailable.</p>`;
+    setHtml(body.querySelector(".sk-detail"), detail(current));
+    const builds = [...new Set(runs.filter(r => r.build != null).map(r => String(r.build)))].sort((a,b) => b-a);
+    const previous = scope.value;
+    if (setHtml(scope, `<option value="builds">Compare builds</option><option value="all">All processes</option>
+        ${builds.map(b => `<option value="${esc(b)}">Build #${esc(b)}</option>`).join("")}`)) {
+      if (previous === "all" || builds.includes(previous)) scope.value = previous;
+    }
+    drawChart();
+    drawHistory();
   }
-  body.addEventListener("click",e=>{
-    const button=e.target.closest("button");
+  scope.addEventListener("change", drawChart);
+  body.addEventListener("click", e => {
+    const button = e.target.closest("button");
     if (!button) return;
-    if (button.dataset.id) {
-      selected=button.dataset.id;
-      history.replaceState(null,"",`#ai?soak=1&engine=${encodeURIComponent(selected)}`);
+    const key = button.dataset.sort;
+    if (key) {
+      direction = key === sortKey ? -direction : key === "name" ? 1 : -1;
+      sortKey = key;
+      drawHistory();
+    } else if (button.dataset.id) {
+      selected = button.dataset.id;
+      history.replaceState(null, "", `#ai?soak=1&engine=${encodeURIComponent(selected)}`);
       draw();
       body.scrollIntoView({block:"start"});
-    } else if (button.classList.contains("sk-more")) { limit+=16; draw(); }
+    } else if (button.classList.contains("sk-more")) {
+      limit += 16;
+      drawHistory();
+    }
   });
   async function refresh() {
     try {
