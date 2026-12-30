@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.test_play_new_game import _session, fresh_launch  # noqa: F401
-from vibqa.play import esm_names, quest_guide
+from vibqa.play import esm_names, quest_guide, quest_spots
 from vibqa.play import session as S
 from vibqa.play.drivers import MockDriver
 
@@ -269,3 +269,15 @@ def test_where_the_ways_part(monkeypatch):
     assert not quest_guide.parting(ms10, 80, 95)  # Ulrich is dead, and only the report is left
     assert not quest_guide.parting(ms10, 90, 95)  # the letter goes to Garrus
     assert not quest_guide.parting(0x5, 10, 20)
+
+
+def test_a_step_can_name_the_spot_to_stand_at():
+    paranoia = int(entry_of("The Lady of Paranoia")["form"], 16)
+    (ref, cell, pos), = quest_guide.spots(paranoia, 60)
+    assert (ref, cell, len(pos)) == ("0002065D", 0x122F0, 3)
+    assert not quest_guide.spots(paranoia, 55) and not quest_guide.spots(paranoia, 70)
+    s = SimpleNamespace(quest_catalog={paranoia: SimpleNamespace(title="The Lady of Paranoia")},
+                        completed_quests=(), quest_spots={},
+                        cur={"active_quest": f"0x{paranoia:08X}", "active_quest_stage": 65})
+    assert [(title, spot.pos) for title, spot in quest_spots.aiming(s)] == [("The Lady of Paranoia", pos)]
+    assert not quest_spots.waiting(s)  # it says where to stand, not that being there is enough

@@ -408,6 +408,7 @@ def test_a_talk_is_overheard_crouched(eye, seen):
     s.step = step
     out = skills.overhear(s)
     assert out["outcome"] == "quiet" and out.get("seen", False) is seen and "eyed" not in out
+    assert out.get("hint") == (skills.NOT_YET if seen else None)  # nobody has spoken: they may still come
     assert kinds == ["hide", *["listen"] * 30, "hide"] and s.cur["body"]["sneaking"] == 0
 
 
@@ -418,6 +419,13 @@ def test_a_talk_that_was_heard_was_not_spoiled():
     s.step = lambda tf, kind: {**s.cur, "frames_run": tf.frames, "hud_since": heard.pop(0) if heard else []}
     out = skills.listen(s, skills.OVERHEAR_S, looks=60, rest=skills.PAUSES_S)
     assert not heard and out["steps"] == 8 + 6  # five looks of silence between two lines do not end it
+    assert out["eyed"] > 1 and out["spoke"]  # and what ends the talk well did not come
+    heard[:] = [["Will Anya assist us?"], ["Good. Keep your head down."]]
+    s.cur["body"] = {"sneaking": 1, "detected": 3}
+    s.step = lambda tf, kind: {**s.cur, "frames_run": tf.frames, "hud_since": heard.pop(0),
+                               "mode": 1 if heard else 2}
+    out = skills.listen(s, skills.OVERHEAR_S, looks=60, rest=skills.PAUSES_S)
+    assert out["outcome"] == "menu_opened" and "eyed" not in out  # the journal came up: it was heard
 
 
 def test_only_the_new_drivers_may_listen_unseen():
