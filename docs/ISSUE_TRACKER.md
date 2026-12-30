@@ -1168,7 +1168,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-941](issues/AI-941/README.md)**~~ | AI Play / Quests | **Fixed** by #239, seen live (batch1_neutral_136 t95: Haskill comes and speaks) | No action to cast a spell that a quest gave: Veyra cannot summon Haskill before Sheogorath | #239 |
 | ~~**[AI-942](issues/AI-942/README.md)**~~ | AI Play / Navigation | resolved — PR #241 (12781a0a); verified on batch1_good_135 seq=1639 (closed) and batch1_good_136 seq=1555 (open) | Vanua: the way out leads through a gate that only opens once the Helm is taken | PR #241 (12781a0a) |
 | ~~**[AI-943](issues/AI-943/README.md)**~~ | AI Play / navigation | resolved — PR #242 (7e60c9ae); lab: 7 of 9 jumps, before 0 | Jump onto a sill ends before the sill: forward is let go too early | PR #242 (7e60c9ae) |
-| **[AI-944](issues/AI-944/README.md)** | AI Play / navigation | **OPEN** | The gate on the way to a door is not found when the door hangs between two floors | - |
+| **[AI-944](issues/AI-944/README.md)** | AI Play / navigation | FIXED — PR #242 (7e60c9ae), lab944_d; live check pending | The gate on the way to a door is not found when the door hangs between two floors | PR #242 (7e60c9ae) |
 | ~~**[AI-945](issues/AI-945/README.md)**~~ | AI Play Issue | resolved — PR #241 (12781a0a); verified on batch1_neutral_133 mt=84 | Xedilian off-grid remote gates, static fake DOOR pads, and player-inert ACTIs | PR #241 (12781a0a) |
 | ~~**[AI-946](issues/AI-946/README.md)**~~ | AI Play Issue | resolved — PR #241 (12781a0a); verified on batch1_good_133 mt=106/121 + 1083 pytest | Locked-gate behind_a_gate bar, closed_door false regen poisoning, and unreachable-foe FightModel cost | PR #241 (12781a0a) |
 

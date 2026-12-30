@@ -15,3 +15,13 @@ symbol itself, and then left for another quest. The Cuirass quest cannot go on w
    (`Switch.pos`, -476), which `travel` and `go_to` do not ask for.
 
 **Not a cause:** no wrong note about the gate is in the saves.
+
+## Fixed by PR #242 (`7e60c9ae`)
+
+- The walk names the spot in front of the door, not the door itself, so the gate on the way is found.
+- For stairs under a lid in the floor, the height tells which side of the gate one is on. By the horizontal distance,
+  everything on the lid counted as behind the gate.
+- The symbol is used where it lies in the floor, not at the foot of the stairs (its own place).
+
+**Checked:** `lab944_d`, from `batch1_good_137_t00307`: symbol used in 184 frames, stairs open, door reached, basement
+entered. Before (`lab944_b`): `stuck` after 1,855 frames. Still to see live: `batch1_knight`.
