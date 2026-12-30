@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from vibqa.play import esm_names as E
-from vibqa.play import locks, quest_log, quest_spots, quest_things
+from vibqa.play import locks, quest_log, quest_spots, quest_things, skills
 from vibqa.play import protocol as P
 from vibqa.play.state.memory import world_memory
 
@@ -350,6 +350,11 @@ def note(session: Any, text: str) -> str | None:
     if not ref:
         return None
     said = world_memory(session).said
+    if skills.key_held(session, rows[-1]["before"], ref):
+        # "Door opened with Vitharn Armory Key." Twice the ghost inside threw Veyra out and locked the door
+        # again. The same words for the third time then passed for a refusal.
+        said.pop(ref, None)
+        return None
     old = said.get(ref) or {}
     bag, lacks = _bag(session), missing(session, target.get("base"))
     times = old.get("times", 0) + 1 if (old.get("text"), old.get("bag")) == (text, bag) else 1

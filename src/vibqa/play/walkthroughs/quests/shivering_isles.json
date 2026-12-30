@@ -1241,7 +1241,7 @@
     70,
     95
    ],
-   "do": "Get Althel's Arrows (Bat gro-Orkul keeps the armory) and give them to Althel.",
+   "do": "Get Althel's Arrows from the locked armory and give them to Althel. The armory key lies in the keep. Once the door is open, Bat gro-Orkul throws out whoever he notices near him and locks it again: sneak in or be invisible. To someone he likes very well (80) he gives the arrows.",
    "any_order": "Althel"
   },
   {

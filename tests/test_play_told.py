@@ -39,6 +39,19 @@ def test_it_tells_which_key_is_missing_and_who_has_it():
     assert told.refusal(s) is None and told.missing(s, BASE) is None
 
 
+@pytest.mark.parametrize("carried", [True, False])
+def test_what_the_game_says_when_a_key_opens_a_door_is_no_refusal(carried):
+    # batch1_neutral_168 opened the armory of Vitharn twice, was thrown out and found it locked again. From
+    # then on "Door opened with Vitharn Armory Key." stood for a refusal, and seven uses did nothing.
+    key = "00052252"
+    s = session(*([key] if carried else ["0000000F"]), base="00040130")
+    s.names_index.lock_keys, s.cur["hud"] = {DOOR: key}, ["Hard"]
+    for _ in range(3):
+        use(s)
+        told.note(s, "Door opened with Vitharn Armory Key.")
+    assert (told.refusal(s) is None) == carried
+
+
 def test_a_door_that_does_not_say_what_it_needs_is_tried_twice():
     s = session(base="00001234")
     use(s)
