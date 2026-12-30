@@ -498,7 +498,7 @@
 
 ---
 
-## Open AI Play Issues (224)
+## Open AI Play Issues (225)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1218,6 +1218,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-987](issues/AI-987/README.md)** | AI Play / planner | Fixed (#282); seen live: batch1_good_174 used the sparing switch at once | Shut in by a quest with only harmful ways on, a good character looks for a way out for good | - |
 | **[AI-988](issues/AI-988/README.md)** | AI Play / navigation | **OPEN** | After a quest opens a gate the search still calls it shut, and offers pads behind two shut ones | - |
 | ~~**[AI-989](issues/AI-989/README.md)**~~ | AI Play / rt-play, menus | **FIXED** (PR #285, `68bcd6f8`), seen live in `vanilla_new_good_001`, `vanilla_new_knight_001`, and `vanilla_new_evil_001` (all 3 passed `MainMenu` `1044` into `ImperialDungeon01` `0x0001FBB9`) | RtPilot._preempt treats MainMenu (1044) as an unexpected menu before world entry, stalling all new_game runs with 101 Tab presses | PR #285 |
+| **[AI-990](issues/AI-990/README.md)** | AI Play Issue (Character Creation) | **OPEN** | creation.Asked does not exclude existing career character names, allowing duplicate Elara and near-duplicate Veyrala across concurrent careers | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
