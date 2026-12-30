@@ -1241,7 +1241,10 @@
     70,
     95
    ],
-   "do": "Get Althel's Arrows from the locked armory and give them to Althel. The armory key lies in the keep. Once the door is open, Bat gro-Orkul throws out whoever he notices near him and locks it again: sneak in or be invisible. To someone he likes very well (80) he gives the arrows.",
+   "do": "Get Althel's Arrows from the locked armory and give them to Althel. The armory key lies in the keep. Once the door is open, Bat gro-Orkul throws out whoever he notices near him and locks it again: only invisible does one get past him. With a potion of invisibility, open the door and loot the arrows: that drinks it and takes them. Talking does not help: he stands far behind the locked door, and once it is open he does not talk.",
+   "unseen": [
+    "00012D23"
+   ],
    "any_order": "Althel"
   },
   {

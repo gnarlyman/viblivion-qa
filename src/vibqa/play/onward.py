@@ -47,6 +47,7 @@ from vibqa.play import (
     locks,
     loot,
     potions,
+    quest_guide,
     quest_log,
     quest_spots,
     quest_uses,
@@ -796,6 +797,11 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     plan["to"] = {"query": plan["to"]["query"], **_kept(hit)}
     if _leads_back(session, plan) or _door(session, hit) in (*plan["floors"], *plan["passed"]):
         return None  # from inside she asked for the street side of a door: she wanted to be outside
+    if hit.get(TAKEN) and quest_guide.unseen(ref := hit.get("ref")) and (
+            row := next((r for r in P.nearby_raw(obs) if r["ref"] == ref), None)) and not (
+            skills.shut_door_on_the_way(session, obs, list(row["pos"]))):
+        plan["next"] = "take"  # not a step nearer to it before she is invisible
+        return {"action": {"type": "loot", "ref": ref}, "why": f"unseen, for the {hit[TAKEN]}"}
     plan.update(door=_door(session, hit), beyond=bool(hit.get("getting_there") or plan["then"]), next="walk")
     return {"action": {"type": "travel", "option": i, **plan["foot"]},
             "why": f"on to {hit.get('name') or 'it'}"}

@@ -2330,6 +2330,20 @@ def shut_door_between(
     return min(found)[1] if found else None
 
 
+def shut_door_on_the_way(session: Any, obs: dict[str, Any], goal: list[float]) -> str | None:
+    """A shut swing door that the way to `goal` leads through. The gate of the armory of Vitharn is drawn 280
+    above its doorway and to the side of it, so its own spot counts as well."""
+    way = near.path(session, nav_for(session, obs), obs, goal, (), shut_gates(session))
+    between = way.points if way else []
+    for row in P.nearby_raw(obs):
+        if row["type"] == "DOOR" and gate_seen(session, row["ref"]) == "shut" and not is_load_door(
+                session, row["ref"]) and near.leads_through(obs["pos"], between, goal, row["pos"]):
+            return row["ref"]
+    points = [obs["pos"], *between, goal]
+    return next((door for a, b in zip(points, points[1:], strict=False)
+                 if (door := shut_door_between(session, {**obs, "pos": a}, b, math.inf))), None)
+
+
 LEAF_NEAR, LEAF_FRAME = 90.0, 40.0  # units to an open leaf she is stopped at, and of frame at its hinge
 BESIDE_IT, BEFORE_IT = 35.0, 80.0  # units from the middle of an open door: to the side, and to walk from
 

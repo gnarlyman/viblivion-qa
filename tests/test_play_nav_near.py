@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from vibqa.play import skills
 from vibqa.play.nav import near
 
 
@@ -48,6 +49,18 @@ def test_who_swims_and_wants_something_on_land_takes_the_paths(goal, by_path):
     session = SimpleNamespace(world=SimpleNamespace(water=lambda cell: 1000.0))
     lake = _at((0, 0, 898), inside=False, body={"swimming": 1, "in_water": 1, "underwater": 0})
     assert bool(near.path(session, grid, lake, [0, 900, goal]).points) == by_path
+
+
+@pytest.mark.parametrize("state, found", [(3, "00053025"), (1, None)])
+def test_a_shut_door_on_the_way_is_known_wherever_it_is_drawn(state, found):
+    # Recorded before the armory of Vitharn. The potion of invisibility was drunk before its locked door.
+    grid = SimpleNamespace(route=lambda here, goal, **_: [[-7705, -4646, 4], [-7832, -4640, 0], goal])
+    door = {"ref": "0x00053025", "base": "0x00040130", "ft": 24, "pos": [-7680.0, -4640.0, 0.0],
+            "mid": [-7623.2, -4649.0, 282.3], "rad": 403.0, "open_state": state, "locked": int(state == 3)}
+    obs = {**_at([-7649.1, -4668.5, 0.9]), "nearby": [door]}
+    session = SimpleNamespace(nav=SimpleNamespace(for_cell=lambda cell: grid), cur=obs,
+                              names_index=SimpleNamespace(load_doors=set()))
+    assert skills.shut_door_on_the_way(session, obs, [-7968.6, -4961.2, 47.2]) == found
 
 
 @pytest.mark.parametrize("met_from, turned", [(1.0, True), (-1.0, False)])

@@ -155,6 +155,11 @@ def test_parts_in_any_order_are_to_do_until_each_is_done(monkeypatch, done, now,
     assert quest_guide.consult(s, "Ghosts of Vitharn")["walkthrough_entry"]["now"]  # nothing known: as before
 
 
+def test_what_is_only_to_be_had_unseen_is_marked():
+    assert quest_guide.unseen("00012D23") and not quest_guide.unseen("00053025")
+    assert not quest_guide.unseen(None)
+
+
 def test_a_passage_must_speak_of_what_was_asked():
     passage = {"instruction": "Opportunities. Advancement in the guild opens new work."}
     assert not quest_guide.relates("Manual of Spellcraft", passage)

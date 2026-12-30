@@ -181,6 +181,18 @@ def spots(form: int, stage: int) -> list[tuple[str, int, tuple[float, float, flo
     return [(s["ref"], int(s["cell"], 16), tuple(s["pos"])) for s in now]
 
 
+@cache
+def _unseen() -> frozenset[str]:
+    return frozenset(
+        ref for entry in entries() for step in entry["steps"] for ref in step.get("unseen") or ())
+
+
+def unseen(ref: str | None) -> bool:
+    """Whether a script of the game foils whoever is noticed near this thing, so that it is only to be had
+    invisible. Bat gro-Orkul threw Veyra out of his armory each time, upright and crouched."""
+    return ref in _unseen()
+
+
 def _said(step: dict[str, Any]) -> str:
     return f"{step['branch']}: {step['do']}" if step.get("branch") else step["do"]
 

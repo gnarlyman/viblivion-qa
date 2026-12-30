@@ -144,6 +144,28 @@ def test_she_takes_the_quests_thing_unseen_and_nothing_else(monkeypatch):
     assert ("loot_open", 1) in log and s.cur["body"]["sneaking"] == 0  # crouched for it, and up again
 
 
+@pytest.mark.parametrize("door,potion,active,outcome", [
+    (None, "drunk", False, "done"), (None, "not_carried", True, "done"),
+    (None, "not_carried", False, "not_carried"), ("00053025", "drunk", False, "door_shut")])
+def test_what_is_guarded_is_taken_invisible_or_not_approached(monkeypatch, door, potion, active, outcome):
+    # Upright and crouched Veyra was thrown out of the armory of Vitharn. Invisible the arrows were taken.
+    s, log = _room(monkeypatch, wants="")
+    s.cur["crime_warning"], drunk = False, []
+    s.cur.setdefault("possessions", {})["effects"] = [{"code": "INVI", "active": 1}] if active else []
+    walk = loot.skills.go_to
+    monkeypatch.setattr(loot.quest_guide, "unseen", lambda ref: ref == "00000A01")
+    monkeypatch.setattr(loot.skills, "shut_door_on_the_way", lambda session, obs, goal: door)
+    monkeypatch.setattr(loot.skills, "go_to", lambda session, ref: log.append(("went", bool(
+        session.cur["body"]["sneaking"]))) or walk(session, ref))
+    monkeypatch.setattr(loot.potions, "drink", lambda session, query: drunk.append(query) or {
+        "outcome": potion, "steps": 5, "frames": 100})
+    out = loot.loot(s, "00000A01")
+    assert out["outcome"] == outcome and drunk == ([] if active or door else ["Invisibility"])
+    walks = [row[1] for row in log if row[0] == "went"]
+    assert walks == ([True] if outcome == "done" else []) and s.cur["body"]["sneaking"] == 0
+    assert outcome == "done" or out["hint"]
+
+
 def test_before_the_eyes_of_others_she_leaves_it(monkeypatch):
     s, log = _room(monkeypatch, seen=3)
     out = loot.loot(s, "00000A01")
