@@ -20,3 +20,6 @@ A door outside now has to stand on the land (within 250 units) or by a path at i
 - Lab `labfringe_5` (build 406): out by the ground door 00012DD2; `go_to 000120B2` refused at once with "Use another door of the same place: 000120B1".
 
 Limit: the shapes of buildings are not in this test, so stairs without a path are not seen.
+
+## Seen again 2026-12-30: down from a balcony by hand (`batch1_good_176`, turns 4900 to 5038, incident 175)
+Elara left the Museum of Oddities by the upper door and stood on its balcony in Crucible. `go_to 00012CA1`, the street door 565 units below, was offered as "17 m away" and ran 17 s and 30 s into `timeout`, with two looks at the ground of 6.7 s each. Going back in by the door she came by worked at once. The offer of a door at hand should ask the same route planner as `travel`: from this balcony only the way back leads there.
