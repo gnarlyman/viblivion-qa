@@ -20,6 +20,7 @@ from vibqa.play import esm_names as E
 from vibqa.play import magic as M
 from vibqa.play import protocol as P
 from vibqa.play.ui import holdings, menus
+from vibqa.play.ui.memory import ui_memory
 
 KIND = "sigil_stone"  # the menu
 TAB = "Miscellaneous tab"
@@ -165,7 +166,7 @@ def _call(plain: str, effects: list[dict[str, Any]], taken: set[str | None]) -> 
 def ready(session: Any) -> bool:
     """Whether there is something to do and nothing against it now."""
     obs = getattr(session, "cur", None) or {}
-    return (bool(getattr(session, "sigil_stones", None)) and "_sigil_failed" not in session.__dict__
+    return (bool(getattr(session, "sigil_stones", None)) and ui_memory(session).sigil_failed is None
             and obs.get("mode") == 1 and not skills._hostiles(obs, skills.HOSTILE_NEAR)
             and bool(uses(session)) and not foes.hint(session))
 
@@ -350,4 +351,4 @@ def work(run: _Work) -> tuple[list[dict[str, Any]], str | None]:
 
 def session_failed(session: Any, why: str) -> None:
     """Not again by itself in this session: something about the menu is not as expected."""
-    session.__dict__["_sigil_failed"] = why
+    ui_memory(session).sigil_failed = why

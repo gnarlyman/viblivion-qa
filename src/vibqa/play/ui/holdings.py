@@ -26,6 +26,7 @@ from vibqa.play.ui import (
     official,
     value_for_me,
 )
+from vibqa.play.ui.memory import ui_memory
 
 QUEST_THINGS = frozenset({"000250A0"})  # the Amulet of Kings cannot leave the pack
 BREW_VALUE, BREW_WEIGHT = 5, 0.5  # a careful guess for a practice potion: the save does not say
@@ -166,7 +167,7 @@ def stacks(session: Any, obs: dict[str, Any] | None = None) -> tuple[StackView, 
     source = ((getattr(session, "cur", None) if obs is None else obs) or {}).get("possessions") or {}
     seen = WorldSnapshot.from_obs({"possessions": source})
     out: list[StackView] = []
-    charges, dull = getattr(session, "saved_charge", None) or {}, getattr(session, "_dull_weapons", ())
+    charges, dull = getattr(session, "saved_charge", None) or {}, ui_memory(session).dull_weapons
     if seen.stacks_detailed:
         # What the game has said since the last look counts at once.
         return tuple(replace(s, charge=0.0) if s.form in dull else s for s in seen.stacks or ())

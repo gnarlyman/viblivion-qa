@@ -14,6 +14,7 @@ from typing import Any
 
 from vibqa.play import protocol as P
 from vibqa.play.ui import holdings, menus
+from vibqa.play.ui.memory import ui_memory
 
 MOST = 3  # things put down at once
 NEAR = 1500.0  # she goes back for them this far
@@ -269,7 +270,7 @@ def put_down(session: Any) -> tuple[list[str], int, int]:
     run.step({"type": "press", "key": "inventory"}, "shed_open")
     _let_fall(session, run, todo, down)
     run.close()
-    session.__dict__.setdefault("_put_down", []).extend(
+    ui_memory(session).put_down.extend(
         {"form": fid, "name": name, "cell": session.cur.get("cell_id")}
         for _, name, _, fid in todo if down.get(name))
     return list(down), run.steps, run.frames
@@ -290,7 +291,7 @@ def _drop(session: Any, todo: list[tuple[bool, float, str, str, str]], keep: boo
         if gone:
             down.append(name)
             if keep:
-                session.__dict__.setdefault("_put_down", []).append(
+                ui_memory(session).put_down.append(
                     {"form": fid, "name": name, "cell": session.cur.get("cell_id")})
     run.close()
     return down, run.steps, run.frames
@@ -308,7 +309,7 @@ def take_back(session: Any) -> list[str]:
     """After the fight: wait for the Burden to end, and pick up what she put down here."""
     from vibqa.play import care, loot, skills
 
-    here = [r for r in getattr(session, "_put_down", None) or () if r["cell"] == session.cur.get("cell_id")]
+    here = [r for r in ui_memory(session).put_down if r["cell"] == session.cur.get("cell_id")]
     if not here or session.cur.get("mode") != 1:
         return []
     run, got = loot._Search(session), []
@@ -333,6 +334,6 @@ def take_back(session: Any) -> list[str]:
             if skills._target_ref(session.cur) == ref and session.cur.get("crime_warning") is not True \
                     and run.pick_up():
                 got.append(row["name"])
-                session._put_down.remove(row)
+                ui_memory(session).put_down.remove(row)
                 break
     return got

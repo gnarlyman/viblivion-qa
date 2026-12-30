@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import care, immunity, prospects, session, skills
+from vibqa.play.ui.memory import ui_memory
 
 BOAR = "FF00118E"
 
@@ -370,7 +371,7 @@ def test_a_second_lost_fight_is_remembered_from_the_level_she_has_now(tmp_path, 
     assert not prospects._stood(later, later.cur, "000366BA", 288.0)
     # Plain steel in hand, and he is one for whom she draws the silver again.
     monkeypatch.setattr(immunity, "arms", lambda s: [((True, 9.0), "00025220", "Silver Shortsword", False)])
-    later._proved_unfeeling = {"000366BA"}
+    ui_memory(later).proved_unfeeling.add("000366BA")
     assert prospects._stood(later, later.cur, "000366BA", 288.0)
 
 

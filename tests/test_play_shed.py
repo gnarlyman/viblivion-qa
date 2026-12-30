@@ -8,6 +8,7 @@ import pytest
 from vibqa.play import apparel, chores, loot, shed, skills, staffs
 from vibqa.play import protocol as P
 from vibqa.play.ui import holdings
+from vibqa.play.ui.memory import ui_memory
 
 AXE, KATANA, BOOTS, WORN, BOOK, STAFF = "00035E6E", "000977C9", "00000B01", "00000B02", "00000B03", "00000B04"
 NAMES = {AXE: "Steel War Axe", KATANA: "Akaviri Katana", BOOTS: "Leather Boots", WORN: "Silver Shortsword",
@@ -78,7 +79,8 @@ def test_she_puts_it_down_and_remembers_where(monkeypatch):
 
     monkeypatch.setattr(skills, "menu_select", select)
     assert shed.put_down(s) == (["Steel War Axe"], 1, 6)
-    assert s._put_down == [{"form": AXE, "name": "Steel War Axe", "cell": "0x1"}] and done[-1] == "close"
+    assert ui_memory(s).put_down == [{"form": AXE, "name": "Steel War Axe", "cell": "0x1"}]
+    assert done[-1] == "close"
 
 
 @pytest.mark.parametrize("burden, foe, carried, got", [
@@ -90,7 +92,7 @@ def test_she_puts_it_down_and_remembers_where(monkeypatch):
 def test_she_takes_it_back_once_the_burden_is_gone(monkeypatch, burden, foe, carried, got):
     left = {"n": burden}
     s = _her(carried, effects=[dict(code="BRDN", active=True, remaining_s=burden)] if burden else ())
-    s._put_down = [{"form": AXE, "name": "Steel War Axe", "cell": "0x1"},
+    ui_memory(s).put_down = [{"form": AXE, "name": "Steel War Axe", "cell": "0x1"},
                    {"form": BOOTS, "name": "Leather Boots", "cell": "0x2"}]
     s.cur["nearby"] = [dict(ref="0xFF000001", base=f"0x{AXE}", ft=33, pos=[80.0, 0.0, 0.0], dist=80.0)]
     s.cur["pos"] = [0.0, 0.0, 0.0]
@@ -106,7 +108,7 @@ def test_she_takes_it_back_once_the_burden_is_gone(monkeypatch, burden, foe, car
     monkeypatch.setattr(loot, "_walk_to", lambda session, ref, sneak: None)
     monkeypatch.setattr(skills, "_target_ref", lambda cur: "FF000001")
     assert shed.take_back(s) == got
-    assert len(s._put_down) == 2 - len(got)
+    assert len(ui_memory(s).put_down) == 2 - len(got)
 
 
 @pytest.mark.parametrize("carried, gone", [(290.0, ["Leather Boots"]), (270.0, [])])
@@ -122,7 +124,7 @@ def test_what_better_armor_replaced_is_left_only_when_it_is_too_much(monkeypatch
         return {"steps": 1, "frames": 6, "outcome": "clicked"}
 
     monkeypatch.setattr(skills, "menu_select", select)
-    assert shed.let_go(s, ["Leather Boots"]) == gone and not getattr(s, "_put_down", [])
+    assert shed.let_go(s, ["Leather Boots"]) == gone and not ui_memory(s).put_down
 
 
 def _spare_goods(monkeypatch, s, goods):
@@ -240,17 +242,17 @@ def test_in_a_fight_a_second_piece_of_what_she_wears_goes_too(monkeypatch):
 
     monkeypatch.setattr(skills, "menu_select", select)
     assert shed.put_down(s)[0] == [NAMES[WORN]]
-    assert s._put_down == [{"form": spare, "name": NAMES[WORN], "cell": "0x1"}]
+    assert ui_memory(s).put_down == [{"form": spare, "name": NAMES[WORN], "cell": "0x1"}]
 
 
 def test_what_would_pin_her_again_stays_where_it_is(monkeypatch):
     s = _her(270.0)  # room for 10, the axe weighs 16
-    s._put_down = [{"form": AXE, "name": "Steel War Axe", "cell": "0x1"}]
+    ui_memory(s).put_down = [{"form": AXE, "name": "Steel War Axe", "cell": "0x1"}]
     s.cur["nearby"] = [dict(ref="0xFF000001", base=f"0x{AXE}", ft=33, pos=[80.0, 0.0, 0.0], dist=80.0)]
     s.cur["pos"] = [0.0, 0.0, 0.0]
     _bag(monkeypatch, s)
     monkeypatch.setattr(skills, "_hostiles", lambda cur, near: [])
-    assert shed.take_back(s) == [] and s._put_down
+    assert shed.take_back(s) == [] and ui_memory(s).put_down
 
 
 @pytest.mark.parametrize("what, lets, outcome, gone", [
@@ -284,7 +286,7 @@ def test_one_thing_is_put_down_by_its_name(monkeypatch, what, lets, outcome, gon
     monkeypatch.setattr(skills, "menu_select", select)
     out = shed.lay_down(s, what)
     assert out["outcome"] == outcome and left == gone
-    assert not getattr(s, "_put_down", None)  # she does not mean to come back for it
+    assert not ui_memory(s).put_down  # she does not mean to come back for it
     # Nor does a search of the room pick it up again. Elsewhere it is loot like any other.
     down = loot.laid_down(s)
     assert len(down) == len(gone)
