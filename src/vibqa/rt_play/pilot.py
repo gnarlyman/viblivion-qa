@@ -1083,7 +1083,7 @@ class RtPilot(SituationController):
                 not row.get("no_way") for row in (
                     *quest_spots.rows(s, title), *quest_uses.rows(s, title), *hearsay.rows(s, title),
                     *quest_spots.rows(s, title, quest_spots.aiming)))]
-        return self._led[1]
+        return [title for title in self._led[1] if not quest_spots.silent(s, title)]
 
     def _waits(self) -> bool:
         """A plan is on its way, and of the old one nothing is left, or only what rests on a step that has
@@ -1286,6 +1286,11 @@ class RtPilot(SituationController):
                 self.session.name_of(ref, None) if (ref := x.action.get("ref")) else x.action.get("query")
                 ).casefold():
             return "no talk with an enemy this near: fight it or lose it first"  # (AI-810)
+        if kind in GOES and (why := next((
+                why for title in quest_log.current(self.session)
+                if title.casefold() == str(x.action.get("query")).casefold()
+                and (why := quest_spots.silent(self.session, title))), None)):
+            return why
         if kind in GOES and (shut := quest_things.locked_away(self.session, str(x.action.get("query")))):
             return shut  # (AI-589)
         if x.action.get("past_enemies") and kind == "travel" and heels.chaser(self.session):
@@ -1987,7 +1992,8 @@ class RtPilot(SituationController):
 
     def _on_quest(self) -> bool:
         """Whether the quest she is on still binds her."""
-        if self.focus is None or not self.focus.holds(quest_log.current(self.session)) or self._foes():
+        if self.focus is None or not self.focus.holds(quest_log.current(self.session)) or self._foes() or (
+                quest_spots.silent(self.session, self.focus.quest)):
             return False
         return not any(x.state == "failed" for x in (self.plan.steps if self.plan else ()))
 

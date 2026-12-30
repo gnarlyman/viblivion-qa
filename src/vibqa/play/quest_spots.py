@@ -23,6 +23,7 @@ from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play import quest_guide, quest_targets
 from vibqa.play.quests.memory import quest_memory
+from vibqa.play.ui import memory as ui_memory
 
 CLOSE = 6000.0  # units from which on she is told of a spot
 KIND = "SPOT"  # of a row in a survey
@@ -34,6 +35,9 @@ AIM = 300.0  # units round a place a quest points at
 NAMELESS = {b"STAT", b"ACTI", b"CONT", b"LIGH", b"LVLC", b"SOUN"}  # kinds of things that may have no name
 NODE = 600.0  # units from a zone to a path point that tells how high the floor is
 LEVEL = 125.0  # units in height that are still the same floor
+CALLS = 5  # visits to a place a quest points at, without any news, after which it is left alone
+REST = 24.0  # game hours until she looks there again
+VISIT = 0.25  # game hours: who steps back into the place sooner is on the same visit
 INSIDE, STEP = 0.6, 40.0  # how far into a spot she walks, as a share of its radius, and as well as she can
 _IF = re.compile(r"(if|elseif)\b\s*(.*)")
 _NEAR = re.compile(r"player\s*\.\s*getdistance\s+\"?(\w+)\"?\s*(?:<=?)\s*(\d+)")
@@ -465,6 +469,45 @@ def aiming(session: Any) -> list[tuple[str, Spot]]:
             and not quest_targets.not_now(session, form, P.parse_hex_id(s.ref))]
 
 
+def _call(session: Any, obs: dict[str, Any]) -> None:
+    """Count her visits to the places that quests point at, for each stage anew. "The Lady of Paranoia" broke
+    in the game: its scene did not begin. batch1_neutral came back for it 16 times in 54 game hours, because
+    each new plan knew nothing of the last one's visit. The one other quest in 160 recordings that took more
+    than two visits moved on at the fourth."""
+    book, hours = ui_memory.ledger(session).setdefault("quest_calls", {}), _hours(session)
+    places = aiming(session)
+    if not places and not book:
+        return
+    now = {title: stage for _, title, stage in open_stages(session)}
+    for title in [t for t, call in book.items() if now.get(t) != call["stage"]]:
+        del book[title]
+    for title in dict.fromkeys(title for title, _ in places):
+        here = any(_off(s, obs["pos"]) < max(s.radius, AIM) and session.world.same_space(
+            obs["cell_id"], P.fmt_id(s.cell))
+                   for name, s in places if name == title)
+        call = book.get(title)
+        if here and call is None:
+            call = book[title] = {"stage": now[title], "times": 0, "at": -math.inf, "here": False}
+        if here and not call["here"] and hours - call["at"] >= VISIT:
+            call.update(times=call["times"] + 1, at=hours)
+        if call:
+            call["here"] = here
+
+
+def _hours(session: Any) -> float:
+    state = getattr(session, "_stash", None)
+    return float(state.get("hours") or 0.0) if isinstance(state, dict) else 0.0
+
+
+def silent(session: Any, title: str) -> str | None:
+    """Why this quest is left alone for now: she was where it points time and again, and it did not move."""
+    call = (ui_memory.ledger(session).get("quest_calls") or {}).get(title)
+    if not call or call["times"] < CALLS or (since := _hours(session) - call["at"]) >= REST:
+        return None
+    return (f"you have been where it points {call['times']} times and nothing came of it. Leave it alone, "
+            f"do another quest, and look there again in {max(1, round(REST - since))} hours")
+
+
 def _still(session: Any, form: int) -> Iterator[Spot]:
     """Spots that a script waited for at an earlier stage, and that the map still points at. Whoever fails
     Kynareth's trial goes back to the grove for it, and the stage of the quest stays at "failed" (AI-963)."""
@@ -606,6 +649,8 @@ def aim(session: Any, title: str) -> str | None:
     """The place without a name that this quest points at now, or None."""
     if not (hits := rows(session, title, aiming)):
         return None
+    if why := silent(session, title):
+        return f"Nothing happens there now: {why}."
     where = session.world.location_label(hits[0]["cell"], hits[0]["pos"])
     return f"It points at a spot now ({where}). travel with query \"{title}\" goes to that spot."
 
@@ -627,6 +672,7 @@ def told(session: Any, obs: dict[str, Any]) -> str | None:
     cell, pos = obs.get("cell_id"), obs.get("pos")
     if not cell or not pos:
         return None
+    _call(session, obs)
     near = []
     ahead = {(title, spot.ref): spot for title, spot in waiting(session)}
     for hit in rows(session) if ahead else ():

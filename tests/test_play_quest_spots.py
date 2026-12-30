@@ -447,3 +447,30 @@ def test_she_is_led_back_to_where_a_thing_has_to_be_left_as_long_as_she_carries_
     assert quest_spots.to_leave(session, session.cur) is None
     session._stash = {}
     assert [s.leave for _, s in quest_spots.waiting(session)] == [""]
+
+
+def test_a_quest_that_stays_silent_after_five_visits_is_left_alone_for_a_day():
+    """The scene of "The Lady of Paranoia" did not begin, and Veyra came back for it 16 times."""
+    s = _session(30, spots=(Spot("0003567E", AT, PERSISTENT, 300.0, 0, (("==", 30),), aim=True),))
+    away, there = [AT[0], AT[1] + 2000.0, AT[2]], list(AT)
+
+    def visit(hours):
+        for pos in (away, there, there):  # she stays a while, and that is one visit
+            s.cur["pos"], s._stash["hours"] = pos, hours
+            quest_spots.told(s, s.cur)
+
+    for n in range(quest_spots.CALLS - 1):
+        visit(n + 1.0)
+    visit(quest_spots.CALLS - 0.9)  # a step back into it is still the same visit
+    assert quest_spots.silent(s, "Legacy Lost") is None and "goes to that spot" in quest_spots.aim(
+        s, "Legacy Lost")
+    visit(10.0)
+    assert "5 times" in quest_spots.silent(s, "Legacy Lost")
+    assert "24 hours" in quest_spots.aim(s, "Legacy Lost")
+    s._stash["hours"] = 10.0 + quest_spots.REST
+    assert quest_spots.silent(s, "Legacy Lost") is None  # one look a day
+    visit(40.0)
+    assert quest_spots.silent(s, "Legacy Lost")
+    s.saved_journal = quest_log.SavedJournal(((0x2B8DB, 40, 0),), 0x2B8DB)  # it has moved after all
+    quest_spots.told(s, s.cur)
+    assert quest_spots.silent(s, "Legacy Lost") is None
