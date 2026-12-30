@@ -165,7 +165,7 @@ from vibqa.play.drivers import (
     DecisionRequest,
     Driver,
 )
-from vibqa.play.esm_names import NameIndex, load_index, sandbox_plugins
+from vibqa.play.esm_names import NameIndex, load_index, load_order, sandbox_plugins, signature
 from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, judge_ready, load_goal
 from vibqa.play.nav import ask, outside, rooms, walks
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
@@ -1778,8 +1778,9 @@ class PlaySession:
                             self.nav, self.world, esm, self.cache))
                         self.world.atlas.walk_on(self.nav)
                         self.world.atlas.walk_on(self.nav, walks.load(
-                            self.world.atlas.open_lands, esm, self.cache,
-                            navgrid.NAV_VERSION, crossings.VERSION, outside.VERSION, solid_map.VERSION))
+                            self.world.atlas.open_lands, signature(load_order(esm, plugins)), self.cache,
+                            world._VERSION, navgrid.NAV_VERSION, crossings.VERSION, outside.VERSION,
+                            solid_map.VERSION))
                         self.world.hanging(self.nav, self.ground, partial(footing.in_reach, self))
                         self.free_gear = free_gear.load(esm)
                         self.bonus_gear = bonuses.load(esm)

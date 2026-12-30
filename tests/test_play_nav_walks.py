@@ -39,11 +39,9 @@ def test_from_the_map_she_starts_at_the_nearest_stop():
 
 
 def test_the_walks_are_measured_once_and_say_the_same(tmp_path, monkeypatch):
-    master = tmp_path / "game.esm"
-    master.write_bytes(b"x")
     monkeypatch.setattr(walks, "ProcessPoolExecutor", _Here)
-    first = walks.load(lambda: {7: _land()}, master, tmp_path / "cache", 1)
-    again = walks.load(lambda: pytest.fail("measured twice"), master, tmp_path / "cache", 1)
+    first = walks.load(lambda: {7: _land()}, "base", tmp_path / "cache", 1)
+    again = walks.load(lambda: pytest.fail("measured twice"), "base", tmp_path / "cache", 1)
     known, fresh = _land(table=again[7]), _land()
     assert known.known and (first[7][1] == again[7][1]).all()
     monkeypatch.setattr(walks, "AROUND", 5000.0)  # beyond that the table tells
@@ -54,6 +52,18 @@ def test_the_walks_are_measured_once_and_say_the_same(tmp_path, monkeypatch):
     assert _land(table=again[7]).between((0.0, 3000.0, 0.0), DOORS[2]) == 9000
     other = walks.Walks(known.grid, {**DOORS, 5: (0.0, 0.0, 0.0)}, again[7])
     assert not other.known  # the table is of other doors
+
+
+def test_other_game_files_get_a_table_of_their_own(tmp_path, monkeypatch):
+    """The doors of the add-ons came into the world, and the table of the master file fitted no more: three
+    careers measured 834 doors one by one, and their games stood still for 6 to 8 minutes."""
+    monkeypatch.setattr(walks, "ProcessPoolExecutor", _Here)
+    grid = _land().grid
+    more = walks.Walks(grid, {**DOORS, 5: (0.0, 4000.0, 0.0)})
+    walks.load(lambda: {7: _land()}, "base", tmp_path, 1)
+    table = walks.load(lambda: {7: more}, "with add-ons", tmp_path, 1)[7]
+    assert walks.Walks(grid, {**DOORS, 5: (0.0, 4000.0, 0.0)}, table).known
+    assert _land(table=walks.load(dict, "base", tmp_path, 1)[7]).known
 
 
 class _Here:
