@@ -11,3 +11,5 @@ Veyra came back to Xedilian. The first gate (`0003B9BB`) stood open, one sees th
 ## 2026-12-29: fixed in the PR above, not yet seen in the game
 
 `levers._state` finds the variable that keeps how a gate stands by what the script does with it. Each save tells it (`quest_log`), and `levers.learn` takes it over. In the saves of `batch1_neutral_129` the gate reads open before the press and shut after it. 460 of 552 gates have such a variable. To watch: the next time Veyra enters Xedilian.
+
+Seen live: `batch1_neutral_131` turn 4968 and `_132` turn 194 walk through gate `0003B9BB` without pressing its button; the search shows it as `stands_open`.
