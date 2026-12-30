@@ -409,7 +409,7 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (76)
+## Open Harness / QA / Oracle Issues (77)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -494,6 +494,7 @@
 | **[H-523](issues/H-523/README.md)** | Harness / QA Issue | **OPEN** | tools/symbolize_dmp.py gives up on dumps whose symbols load: "Fault symbol unavailable" | - |
 | **[H-524](issues/H-524/README.md)** | Harness / Ops chat | Merged, rollout pending | ops_events keeps the whole message text for every streamed chat_delta | QA #176 (6221fd18) |
 | ~~**[H-525](issues/H-525/README.md)**~~ | Harness / QA Issue (crash tools) | FIXED by gnarlyman/viblivion-qa#231 (437948a3) | symbolize_dmp.py names no function: SYMBOL_INFOW.Value declared 4 bytes instead of 8 | #231 |
+| **[H-526](issues/H-526/README.md)** | Harness / QA Issue (WebUI Live Video) | **OPEN** | Windows ProactorEventLoop WinError 64 closes :8770 listening socket (killing all Live video WebSockets) and immutable frame URLs collide across restarted session IDs | - |
 
 ---
 
