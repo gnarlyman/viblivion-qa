@@ -24,6 +24,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
+from starlette.types import Receive, Scope, Send
 
 from vibqa.live import frames, settings
 from vibqa.live import state as live_state
@@ -119,6 +120,21 @@ class Streamers:
             raise HTTPException(503, "Live video stopped answering. Try again.") from exc
 
 
+class _RecordingResponse(FileResponse):
+    """Stop reading the old range from the recording drive when the viewer seeks away."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def watch_disconnect() -> None:
+            while (await receive())["type"] != "http.disconnect":
+                pass
+            transfer.cancel()
+
+        async with asyncio.TaskGroup() as tasks:
+            transfer = tasks.create_task(super().__call__(scope, receive, send))
+            watcher = tasks.create_task(watch_disconnect())
+            transfer.add_done_callback(lambda _: watcher.cancel())
+
+
 def _saved_clips(root: Path) -> dict[str, dict]:
     """Only completed MP4s written by the recorder. No network I/O for the library."""
     clips = {}
@@ -189,7 +205,7 @@ def register_video_routes(app: FastAPI, artifacts_root: Path) -> None:
             raise HTTPException(404, "Recording unavailable")
         if "," in request.headers.get("range", ""):
             raise HTTPException(416, "Request one range at a time")
-        return FileResponse(
+        return _RecordingResponse(
             source, media_type="video/mp4", filename=clip, content_disposition_type="inline",
             stat_result=info, headers={"Content-Encoding": "identity", "X-Content-Type-Options": "nosniff"},
         )

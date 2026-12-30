@@ -1,12 +1,13 @@
 """Saved videos can be browsed without the recording drive or a running game."""
 
+import asyncio
 import json
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vibqa.live.settings import recording_path
-from vibqa.web.ai_video import register_video_routes
+from vibqa.web.ai_video import _RecordingResponse, register_video_routes
 
 
 def client_for(root):
@@ -71,3 +72,30 @@ def test_only_completed_recorder_files_are_served(tmp_path):
     assert client.get(URL).json() == {"recordings": []}
     for path in (pending, unlisted, wrong):
         assert client.get(f"{URL}/{path.name}").status_code == 404
+
+
+def test_seek_cancels_old_range_on_disconnect(tmp_path):
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(b"0123456789")
+
+    async def exercise():
+        response = _RecordingResponse(path)
+        response.chunk_size = 2
+        chunks = []
+        first_chunk = asyncio.Event()
+
+        async def send(message):
+            if message["type"] == "http.response.body":
+                chunks.append(message["body"])
+                first_chunk.set()
+                await asyncio.sleep(0.01)
+
+        async def receive():
+            await first_chunk.wait()
+            return {"type": "http.disconnect"}
+
+        scope = {"type": "http", "method": "GET", "headers": [(b"range", b"bytes=2-")]}
+        await asyncio.wait_for(response(scope, receive, send), timeout=2)
+        assert chunks == [b"23"]
+
+    asyncio.run(exercise())
