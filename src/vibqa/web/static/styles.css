@@ -3113,3 +3113,28 @@ body:has(.ops-doc[open]) { overflow: hidden; }
   .rec-layout:not([hidden]) { grid-template-columns:minmax(0,1fr); }
   .rec-list { grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr)); max-height:none; }
 }
+
+/* Twitch channel and broadcast controls */
+.tw-grid [hidden] { display: none; }
+.tw-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 24px; }
+.tw-grid fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.tw-grid legend { padding: 0; margin-bottom: 10px; font-weight: 600; }
+.tw-grid label, .tw-grid summary { color: var(--text-2); font-size: 13px; }
+.tw-grid summary { cursor: pointer; }
+.tw-grid .select, .tw-grid .input { display: block; width: 100%; min-width: 0; margin-top: 4px; }
+.tw-account .settings-line { margin-bottom: 10px; }
+.tw-account .input { margin: 0; }
+.tw-grid details, .tw-grid details .settings-line, #tw-code { margin-top: 12px; }
+.tw-format { display: grid; grid-template-columns: minmax(0, 2fr) minmax(72px, .7fr) minmax(96px, 1fr); gap: 10px; margin: 12px 0 8px; }
+.tw-grid form .settings-line { flex-wrap: wrap; margin-top: 6px; }
+.tw-footer { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tw-status { text-transform: capitalize; }
+.tw-error:not(:empty) { font-size: 13px; margin-top: 10px; }
+@media (max-width: 1150px) {
+  .tw-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 650px) {
+  .tw-format { grid-template-columns: 1fr 1fr; }
+  .tw-format label:first-child { grid-column: 1 / -1; }
+  .tw-account .settings-line, .tw-footer { flex-wrap: wrap; }
+}
