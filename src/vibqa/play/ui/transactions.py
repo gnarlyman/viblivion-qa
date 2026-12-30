@@ -66,10 +66,14 @@ def _visible(obs):
     return [t for t in obs.get("menu_tiles") or () if t.get("v", True)]
 
 
-def _hijacked(obs: Observation, expected: int, *, allow_closed=False) -> bool:
+def screen(obs: Observation) -> int | None:
+    """The menu in front. Only the class tells her four own pages apart."""
     top = obs.get("top_menu")
-    if top == _BIG_FOUR and obs.get("menu_class"):
-        top = obs["menu_class"]  # the pack, the magic, the map and her figures say which they are only there
+    return obs["menu_class"] if top == _BIG_FOUR and obs.get("menu_class") else top
+
+
+def _hijacked(obs: Observation, expected: int, *, allow_closed=False) -> bool:
+    top = screen(obs)
     if top != expected and not (allow_closed and top == 0):
         return True
     if top == 0 and obs.get("mode") == 2:

@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import math
-import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, Literal, get_args
 
 from vibqa.play.combat import FightAssessment
-from vibqa.play.quests import DialogueCursor, DialogueOwner, DialogueStep
+from vibqa.play.quests import LEAVES_GAME, DialogueCursor, DialogueOwner, DialogueStep
 from vibqa.play.results import ActionCause, ActionResult, ActionStatus, Retry, Until
 from vibqa.play.state import CharState, WorldSnapshot
 from vibqa.play.ui import MenuStep, MenuTransactions, Search
@@ -236,14 +235,12 @@ def menu_hijacked(obs: Mapping[str, Any]) -> bool:
     if (
         menu.get("kind") in ("LoadMenu", "load_menu", "load_confirm", "modal", "menu_1038")
         or any(menu.get(k) for k in ("modal", "load_confirm", "load_menu", "LoadMenu"))
-        or any(
-            re.match(r"load (?:this |a )?(?:game|save)", str(t).strip(), re.I) for t in menu.get("text") or ()
-        )
+        or any(LEAVES_GAME.search(str(t)) for t in menu.get("text") or ())
     ):
         return True
     return any(
         tile.get("n") in ("confirm", "load_confirm", "LoadMenu")
-        or re.match(r"load (?:this |a )?(?:game|save)", str(tile.get("s", "")).strip(), re.I)
+        or LEAVES_GAME.search(str(tile.get("s", "")))
         for tile in obs.get("menu_tiles") or ()
         if tile.get("v", True)
     )

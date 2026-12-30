@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
@@ -10,6 +11,10 @@ from vibqa.play.results import ActionCause, ActionResult, ActionStatus, Retry, S
 from vibqa.play.state import WorldSnapshot
 
 _DIALOGUE, _PERSUASION = 1009, 1034
+_BOXES = (1001, 1011)  # a message with its answers, and the notice of a quest or a lesson
+# The game's own words: "Are you sure you want to load this game? All unsaved progress will be lost." and
+# "Return to the main menu?  Unsaved data will be lost."
+LEAVES_GAME = re.compile(r"\bload (?:this |a )?(?:game|save)|\bunsaved\b", re.I)
 Observation = Mapping[str, Any]
 
 
@@ -60,11 +65,11 @@ def _hijacked(obs):
         or obs.get("menu_class") not in (None, 0, obs.get("top_menu"))
     ):
         return True
-    return any(
-        t.get("n") in ("message_text", "confirm", "load_confirm", "LoadMenu")
-        or str(t.get("s", "")).casefold().startswith(("load game?", "load this game"))
-        for t in _tiles(obs)
-    )
+    # Every message box holds its text in a tile of this name. Over a conversation it is a box on top of it.
+    names = {"confirm", "load_confirm", "LoadMenu"}
+    if obs.get("top_menu") not in _BOXES:
+        names.add("message_text")
+    return any(t.get("n") in names or LEAVES_GAME.search(str(t.get("s", ""))) for t in _tiles(obs))
 
 
 def _speaking(obs):
@@ -104,27 +109,28 @@ class DialogueOwner:
 
     @staticmethod
     def guard(obs: Observation, menu: Observation | None = None) -> DialogueStep | None:
-        """Allow dialogue and plain one-button notices. Never accept a default confirmation."""
+        """Allow dialogue, and every message box that does not leave the running game: only a click on one
+        of its answers closes a box, so whoever decides has to see them."""
         if obs.get("mode") == 1 and not obs.get("top_menu") and not _hijacked(obs):
             return None
-        if obs.get("top_menu") in (1001, 1011, _DIALOGUE) and menu and not _hijacked(obs):
-            options = menu.get("options") or ()
-            text = " ".join(str(t) for t in menu.get("text") or ()).casefold()
+        if obs.get("top_menu") in (*_BOXES, _DIALOGUE) and menu and not _hijacked(obs):
+            text = " ".join(str(t) for t in menu.get("text") or ())
             if (
                 menu.get("kind") in ("generic", "message")
-                and len(options) == 1
-                and str(options[0].get("label")).casefold() == "ok"
-                and (
-                    obs.get("top_menu") == 1001
-                    or "quest" in text
-                    or any(t.get("n") == "qadd_quest_name" for t in _tiles(obs))
-                )
-                and "load" not in text
-                and "?" not in text
+                and menu.get("options")
+                and not LEAVES_GAME.search(text)
             ):
                 return None
         if _unsafe(obs) or (menu and menu.get("kind") not in (None, "dialogue")):
             return DialogueStep("cancel", DialogueCursor(), result=_interrupted())
+        return None
+
+    @staticmethod
+    def refusal(menu: Observation) -> int | None:
+        """The answer that turns a message box down. No key does."""
+        for option in menu.get("options") or ():
+            if str(option.get("label")).casefold() in ("no", "cancel"):
+                return option["i"]
         return None
 
     @staticmethod
