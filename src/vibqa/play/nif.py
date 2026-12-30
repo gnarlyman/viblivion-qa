@@ -108,7 +108,7 @@ def _geometry(r: _Reader) -> dict[str, Any]:
     return out
 
 
-def _points(r: _Reader, tail: bool = True) -> tuple[np.ndarray, int]:
+def _points(r: _Reader, tail: bool = True) -> tuple[np.ndarray, int, tuple[float, float, float, float]]:
     if r.version >= 0x0A010072:
         r.skip(4)
     n = r.one("H")
@@ -120,13 +120,13 @@ def _points(r: _Reader, tail: bool = True) -> tuple[np.ndarray, int]:
         r.skip(12 * n)
         if flags & 0xF000 and r.version >= 0x0A010000:
             r.skip(24 * n)
-    r.skip(16)
+    bound = r.take("4f")
     if r.one("B"):
         r.skip(16 * n)
     r.skip(8 * n * (flags & 63) + 2)
     if r.version >= 0x14000004:
         r.skip(4)
-    return corners, r.one("H") if tail else 0
+    return corners, r.one("H") if tail else 0, bound
 
 
 def _grains(r: _Reader) -> int:
@@ -138,16 +138,16 @@ def _grains(r: _Reader) -> int:
 
 
 def _shape_data(r: _Reader) -> dict[str, Any]:
-    corners, n = _points(r)
+    corners, n, bound = _points(r)
     r.skip(4)
     faces = r.array("<u2", n, 3) if r.version < 0x0A000103 or r.one("B") else np.zeros((0, 3), "<u2")
     for _ in range(r.one("H")):
         r.skip(2 * r.one("H"))
-    return {"corners": corners, "faces": faces}
+    return {"corners": corners, "faces": faces, "bound": bound}
 
 
 def _strips_data(r: _Reader) -> dict[str, Any]:
-    corners, _ = _points(r)
+    corners, _, bound = _points(r)
     lengths = r.take(f"{r.one('H')}H")
     faces = [np.zeros((0, 3), "<u2")]
     if r.version < 0x0A000103 or r.one("B"):
@@ -157,7 +157,7 @@ def _strips_data(r: _Reader) -> dict[str, Any]:
                 rows = np.stack([strip[:-2], strip[1:-1], strip[2:]], 1)
                 faces.append(rows[(rows[:, 0] != rows[:, 1]) & (rows[:, 1] != rows[:, 2])
                                   & (rows[:, 0] != rows[:, 2])])
-    return {"corners": corners, "faces": np.concatenate(faces)}
+    return {"corners": corners, "faces": np.concatenate(faces), "bound": bound}
 
 
 def _picture(r: _Reader) -> None:
@@ -500,12 +500,92 @@ def archive(path: Path) -> Archive | None:
         return None
 
 
+def _raw_bytes(data_folder: Path, model: str) -> bytes | None:
+    name = "meshes\\" + model.casefold().replace("/", "\\")
+    found = (files.read(name) for path in _archives(data_folder) if (files := archive(path)))
+    return next(filter(None, found), None)
+
+
+@lru_cache(maxsize=2000)
+def has_moving_parts(data_folder: Path, model: str) -> bool:
+    """Whether this NIF has animated parts. Fails open (True) when missing or unreadable."""
+    data = _raw_bytes(data_folder, model)
+    if data is None:
+        return True
+    try:
+        all_of, unknown = blocks(data)
+    except (ValueError, IndexError, struct.error, KeyError, zlib.error):
+        return True
+    return True if unknown else bool(nifmoves.moving(all_of))
+
+
+def _merge_bound(
+    b1: tuple[np.ndarray, float] | None, b2: tuple[np.ndarray, float] | None
+) -> tuple[np.ndarray, float] | None:
+    if b1 is None or b1[1] <= 0.0:
+        return b2 if (b2 is not None and b2[1] > 0.0) else None
+    if b2 is None or b2[1] <= 0.0:
+        return b1
+    c1, r1 = b1
+    c2, r2 = b2
+    d = c2 - c1
+    dist = float(np.linalg.norm(d))
+    if dist + r2 <= r1:
+        return c1, r1
+    if dist + r1 <= r2:
+        return c2, r2
+    new_r = 0.5 * (dist + r1 + r2)
+    new_c = c1 + (d / dist) * (new_r - r1) if dist > 1e-6 else c1
+    return new_c, new_r
+
+
+@lru_cache(maxsize=512)
+def rest_vertical_bound(data_folder: Path, model: str) -> tuple[float, float] | None:
+    """Gamebryo rest-pose `(center_z, z_span)` for vertically translating NIFs (`z_span >= 45`)."""
+    data = _raw_bytes(data_folder, model)
+    if data is None:
+        return None
+    try:
+        all_of, unknown = blocks(data)
+    except (ValueError, IndexError, struct.error, KeyError, zlib.error):
+        return None
+    if unknown or (z_span := nifmoves.vertical_span(all_of)) < 45.0:
+        return None
+
+    def walk(idx: int, turn: np.ndarray, move: np.ndarray, scale: float, depth: int = 0
+             ) -> tuple[np.ndarray, float] | None:
+        if not (0 <= idx < len(all_of)) or depth > 40:
+            return None
+        _, block = all_of[idx]
+        if "scale" not in block:
+            return None
+        nm = bytes(block.get("name") or b"").lower()
+        if b"editor" in nm or b"marker" in nm:
+            return None
+        s_here = float(block["scale"])
+        m2 = turn @ block["move"] + move
+        t2 = turn @ block["turn"] * s_here
+        s2 = scale * s_here
+        own: tuple[np.ndarray, float] | None = None
+        if "data" in block and 0 <= block["data"] < len(all_of):
+            bnd = all_of[block["data"]][1].get("bound")
+            if bnd is not None and bnd[3] > 0.0 and np.isfinite(bnd).all():
+                c = t2 @ np.array(bnd[:3], dtype=float) + m2
+                own = (c, float(bnd[3]) * s2)
+        for ch in block.get("children", ()):
+            own = _merge_bound(own, walk(ch, t2, m2, s2, depth + 1))
+        return own
+
+    merged = walk(0, np.eye(3), np.zeros(3), 1.0)
+    if merged is None or not np.isfinite(merged[0]).all():
+        return None
+    return (float(merged[0][2]), float(z_span))
+
+
 @lru_cache(maxsize=4000)
 def of(data_folder: Path, model: str, rest: bool = False) -> Mesh | None:
     """The solid shape of a model as records name it (Rocks/RockMoss01.NIF). None when it cannot be read."""
-    name = "meshes\\" + model.casefold().replace("/", "\\")
-    found = (files.read(name) for path in _archives(data_folder) if (files := archive(path)))
-    data = next(filter(None, found), None)
+    data = _raw_bytes(data_folder, model)
     if data is None:
         return None
     try:

@@ -144,3 +144,15 @@ def test_forward_and_observed_work_match_at_range():
     assert observed.rates("melee", None, 0)[0] == pytest.approx(20 / duration / 4)
     quick = _advance(pace, world, dict(frames=60, outcome="killed"), None)
     assert quick.dealt.mean == pytest.approx(work)
+
+
+def test_unreachable_secondary_foe_does_not_poison_fight_cost_or_verdict():
+    far_lich = Opponent("lich", 175, distance=2038, archetype="creature_melee", form="000C8C2C",
+                        reachable=False, incoming_dps=5)
+    world = FightWorld(5, 470, 475, (FOE, far_lich), mp=260, level=34, weapon_out=True)
+    result = assess(world)
+    assert result.foes[0].killable == "yes"
+    assert result.foes[1].killable == "no" and result.foes[1].why_not == "out_of_reach"
+    assert math.isfinite(result.total_cost) and result.total_cost > 0
+    assert result.p_win > 0
+    assert result.verdict == "fight"

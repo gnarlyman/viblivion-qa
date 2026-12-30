@@ -113,3 +113,12 @@ def test_pilot_moves_filters_in_world_refusal(monkeypatch):
     monkeypatch.setattr(rt_pilot.companions, "turned", lambda s, c: ())
     rows = p._moves({"mode": "game"}, lambda act: act)
     assert [r.action["type"] for r in rows] == ["attack"]
+
+
+def test_inert_activator_excluded_from_moves_and_lock_hint():
+    from vibqa.rt_play import moves as M
+
+    inert = {"ref": "000405A4", "type": "ACTI", "name": "Metal Gate", "dist": 120, "inert": True}
+    assert M._thing(inert, None) == []
+    seen = {"target": {**inert, "lock_prompt": "Hard"}}
+    assert M._lock(seen) == ""

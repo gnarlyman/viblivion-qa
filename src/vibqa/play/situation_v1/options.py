@@ -703,6 +703,15 @@ def generate_options(
             and state.player.target_door_state in ("open", "opening")
             and "door to" not in (state.player.target_name or "").casefold()
         )
+        target_track = state.tracks.get(state.player.target_ref)
+        target_obs = model_obs.get("target") or {}
+        live_hostile_target = (
+            state.player.target_type in ("CREA", "NPC_")
+            and (
+                (target_track is not None and target_track.hostile and not target_track.dead)
+                or (target_obs.get("hostile") and not target_obs.get("dead"))
+            )
+        )
         if is_local_open_door:
             door_lbl = state.player.target_name or "Door"
             door_st = str(state.player.target_door_state or "open").upper()
@@ -720,6 +729,8 @@ def generate_options(
                     survival_margin=exchange.survival_margin,
                 )
             )
+        elif live_hostile_target:
+            pass
         elif state.player.target_type in PLANTS and any(h.dist < PLANT_WAITS for h in hostiles):
             pass  # Veyra stopped for a Lady's Mantle with four Daedra behind her, and died (AI-851)
         else:

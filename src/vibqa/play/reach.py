@@ -163,18 +163,59 @@ def _above_her(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any
     return row["no_way"]
 
 
+def _live_door_between(session: Any, obs: dict[str, Any], spot: Any) -> bool:
+    """Whether a live closed locked door (or any known keyed door) lies between player and `spot`."""
+    pos = obs.get("pos")
+    if not pos or not spot:
+        return False
+    dx, dy = spot[0] - pos[0], spot[1] - pos[1]
+    seg_sq = dx * dx + dy * dy
+    if seg_sq < 1.0:
+        return False
+    mid_z = 0.5 * (pos[2] + spot[2])
+    keyed = combat_memory(session).keyed_doors
+    for d in obs.get("nearby") or ():
+        if d.get("ft") != 24 or d.get("open_state") != 3:
+            continue
+        d_ref = P.fmt_id(P.parse_hex_id(d.get("ref")))
+        if d.get("locked") != 1 and d_ref not in keyed:
+            continue
+        dp = d.get("mid") or d.get("pos")
+        if not dp or abs(dp[2] - mid_z) > STOREY:
+            continue
+        t = ((dp[0] - pos[0]) * dx + (dp[1] - pos[1]) * dy) / seg_sq
+        if not 0.05 < t < 0.95:
+            continue
+        if math.hypot(dp[0] - (pos[0] + t * dx), dp[1] - (pos[1] + t * dy)) <= IN_THE_DOOR:
+            return True
+    return False
+
+
 def _barred(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) -> bool:
     """Whether a shut gate keeps their blows from each other. One that landed counts for a while."""
     rows = combat_memory(session).behind_bars
     now, spot = obs.get("world_frame"), actor.get("pos")
-    if not isinstance(now, int) or levers.parts(session, obs.get("pos"), spot) is None:
+    live_door = isinstance(now, int) and _live_door_between(session, obs, spot)
+    if not isinstance(now, int) or (not live_door and levers.parts(session, obs.get("pos"), spot) is None):
         rows.pop(ref, None)
         return False
     health = obs.get("hp"), actor.get("hp")
     row = rows.setdefault(ref, {"health": health, "landed": -PROVEN})
-    if math.dist(obs["pos"][:3], spot[:3]) <= CLOSE and any(
-            isinstance(a, (int, float)) and isinstance(b, (int, float)) and b < a - 0.5
-            for a, b in zip(row["health"], health, strict=True)):
+    prev_us, prev_foe = row["health"]
+    now_us, now_foe = health
+    foe_hurt = (isinstance(prev_foe, (int, float)) and isinstance(now_foe, (int, float))
+                and now_foe < prev_foe - 0.5)
+    us_hurt = (isinstance(prev_us, (int, float)) and isinstance(now_us, (int, float))
+               and now_us < prev_us - 0.5)
+    other_threat = any(
+        a.get("hostile") == 1 and not a.get("dead") and P.fmt_id(P.parse_hex_id(a.get("ref"))) != ref
+        and P.parse_hex_id(a.get("after")) in (None, 0, P.PLAYER_REF)
+        for a in obs.get("nearby") or ()
+    )
+    if obs.get("pos") and spot and math.dist(obs["pos"][:3], spot[:3]) <= CLOSE and (
+        foe_hurt or (us_hurt and P.parse_hex_id(actor.get("after")) == P.PLAYER_REF
+                     and not live_door and not other_threat)
+    ):
         row["landed"] = now
     row["health"] = health
     return now - row["landed"] >= PROVEN
@@ -207,6 +248,8 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
     """Mark this observation in place. Called on every game step, before the attacker list reads it."""
     if not isinstance(obs, dict):
         return
+    if obs.get("mode", 1) == 1:
+        levers.observe_live(session, obs)
     memory = combat_memory(session)
     since = memory.no_way_since
     now, pos = obs.get("world_frame"), obs.get("pos")
@@ -240,6 +283,10 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
         if isinstance(now, int) and actor.get("pos"):
             paths[ref] = [t for t in paths.get(ref, ()) if 0 <= now - t[0] <= LATELY] + [(now, actor["pos"])]
         spot = actor.get("pos")
+        if _barred(session, obs, ref, actor):
+            beside.pop(ref, None)
+            actor.update(hostile=0, hostile_game=1, away=BEHIND)
+            continue
         if pos and spot and math.dist(pos[:3], spot[:3]) <= CLOSE and abs(pos[2] - spot[2]) <= LEVEL:
             beside[ref] = now
         if actor["can_reach"] or isinstance(now, int) and 0 <= now - beside.get(ref, -PROVEN) < PROVEN:
@@ -260,9 +307,6 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
                 since[ref] = {"at": now, "pos": spot, "no_way": no_way, "track": track, "been": been}
         no_way = ref in since and since[ref]["no_way"]
         stands_off = _stands_off(session, obs, ref, actor) or _over_an_edge(session, ref, actor, no_way)
-        if _barred(session, obs, ref, actor):
-            actor.update(hostile=0, hostile_game=1, away=BEHIND)
-            continue
         if actor.get("at_companion") and _above_her(session, obs, ref, actor):
             actor.update(hostile=0, hostile_game=1, away=NO_WAY)
             continue

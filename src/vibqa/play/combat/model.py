@@ -203,11 +203,21 @@ class FightModel:
             else:
                 reason = None
             spread = 1.8 if pace.dealt.count >= 3 else 2.3
-            elapsed += mid
-            share = 0.0 if shield >= elapsed else (1 - shield / elapsed)
-            damage = 0.0 if not share or not taken else taken * share * elapsed
-            cost += damage
-            pressure += taken * share
+            if math.isfinite(mid):
+                elapsed += mid
+                share = 0.0 if shield >= elapsed else (1 - shield / elapsed)
+                damage = 0.0 if not share or not taken else taken * share * elapsed
+                cost += damage
+                pressure += taken * share
+            elif foe.reachable is not False:
+                elapsed = math.inf
+                share = 1.0
+                damage = math.inf if taken else 0.0
+                cost = math.inf if taken else cost
+                pressure += taken
+            else:
+                share = 0.0
+                damage = 0.0
             views.append(
                 FoeView(
                     foe.ref,

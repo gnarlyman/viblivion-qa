@@ -1158,6 +1158,8 @@ class PlaySession:
         self, obs: dict[str, Any], turn: int, last: dict[str, Any] | None,
         *, decision_turn: dict | None = None,
     ) -> dict[str, Any]:
+        if isinstance(obs, dict) and obs.get("mode", 1) == 1:
+            levers.observe_live(self, obs)
         visible = self._senses(obs, turn, last, self.heard)
         if self.survey_query and visible["mode"] == "game":
             vision.refresh_survey(self, visible)
@@ -1305,7 +1307,7 @@ class PlaySession:
                     self.__dict__.pop("_no_prompt", None)
                     visible["locked_door"] = block
                     # AI-311: blocked_gates skips load doors, so the escape refusal keeps its own record.
-                    self.__dict__.setdefault("keyed_doors", set()).add(block)
+                    combat_memory(self).keyed_doors.add(block)
                     if key := skills.lock_hint(self, obs, block):
                         if not key.get("carried") and (has := locks.whereabouts(self, obs, key["id"])):
                             key["where"] = has
@@ -1316,7 +1318,7 @@ class PlaySession:
                         skills.no_lock_on(self, obs, target)):
                     self.blocked_gates.pop(target["ref"], None)
                     levers.unlocked(self, target["ref"])
-                    self.__dict__.get("keyed_doors", set()).discard(target["ref"])  # it is open by now
+                    combat_memory(self).keyed_doors.discard(target["ref"])  # it is open by now
                 if note := locks.note(self, visible.get("target")):
                     visible["target"] = {**visible["target"], "lock_note": note}
                 if block and (note := vision.shop_shut(self, block)):
@@ -3100,7 +3102,9 @@ class PlaySession:
         # No exchange took place. Damage on the approach (e.g. Harrada in sig_p24) is not
         # evidence that this creature beat us or that its entire kind is too strong.
         PlaySession._also_beaten(self, result)
-        if result.get("disconnected_above") or result.get("outcome") == "unreachable":
+        if result.get("disconnected_above") or result.get("outcome") in (
+            "unreachable", "closed_door", "door_shut", "blocked_view", "no_way", "refused",
+        ):
             return result
         hp1 = (self.cur or {}).get("hp")
         actor, it1 = PlaySession._actor_health(self.cur, ref)
@@ -3213,12 +3217,22 @@ class PlaySession:
         Troll went 80 -> 76.9 after recovering 2.8, while Haiku went 54 -> 9 and then died. The trapped
         rule (AI-317) had refused every escape before that fight."""
         recovered = (result.get("exchange") or {}).get("opponent_recovered_hp")
+        reach_info = result.get("reach")
+        no_hits_landed = (
+            isinstance(reach_info, dict)
+            and "our_hits" in reach_info
+            and len(reach_info.get("our_hits") or ()) < PlaySession.REGEN_SWINGS
+        )
         if (
             # People drink a potion or cast, and that runs out. A bowman with 16 health drank one, and no
             # Bandit Bowman was to be fought after that (AI-772).
             actor.get("type") == "NPC_"
             or actor.get("dead") or not isinstance(recovered, (int, float)) or recovered <= 0
             or (result.get("swings") or 0) < PlaySession.REGEN_SWINGS or result.get("casts")
+            or no_hits_landed
+            or result.get("outcome") in (
+                "closed_door", "door_shut", "blocked_view", "no_way", "unreachable", "refused",
+            )
             or net > PlaySession.REGEN_NET and result.get("outcome") != "hopeless"
         ):
             return None
@@ -3362,7 +3376,15 @@ class PlaySession:
                 continue  # from before AI-825: perhaps she never struck it
             keep = ("name", "you_lost", "it_lost_pct", "blows", "cells", "level", "regenerates", "weapon",
                     "armor")
-            strong.setdefault(base, {k: entry[k] for k in keep if k in entry})
+            row = {k: entry[k] for k in keep if k in entry}
+            if row.get("regenerates"):
+                kind_info = bestiary.kind(base, level if isinstance(level, int) else None)
+                if kind_info.person or (kind_info.name and kind_info.takes_back <= 0):
+                    row.pop("regenerates", None)
+                    row.pop("weapon", None)
+                    if "it_lost_pct" not in row and "you_lost" not in row:
+                        continue
+            strong.setdefault(base, row)
 
     @staticmethod
     def _cell_key(cell: Any) -> str | None:
@@ -3663,10 +3685,17 @@ class PlaySession:
         `Cheydinhal`, `Bruma` and `Chorrol` 72 units away in `nearby` and kept walking back to them.
         """
         signs = self.__dict__.setdefault("_signpost_refs", set())
+        cur = getattr(self, "cur", None) or {}
+        raw_items = [cur.get("target"), *(cur.get("nearby") or ())]
+        bases = {
+            P.fmt_id(P.parse_hex_id(r.get("ref"))): P.parse_hex_id(r.get("base"))
+            for r in raw_items if isinstance(r, dict) and r.get("ref") and r.get("base")
+        }
         for row in [visible.get("target"), *(visible.get("nearby") or ())]:
             if not isinstance(row, dict) or row.get("type") != "ACTI" or row.get("signpost"):
                 continue
-            row.update(levers.row_note(self, P.fmt_id(P.parse_hex_id(row.get("ref"))) or ""))
+            norm_ref = P.fmt_id(P.parse_hex_id(row.get("ref"))) or ""
+            row.update(levers.row_note(self, norm_ref, base=bases.get(norm_ref)))
             name = str(row.get("name") or "")
             if vision.is_road_sign(name):
                 row.update(name=f"Road sign: {name}", signpost=True,
@@ -3676,7 +3705,7 @@ class PlaySession:
     def _mark_locked_doors(self, visible: dict[str, Any]) -> None:
         """A door she has stood at and found locked, without its key. From afar it looks like any other, and
         rt_shara_08 walked to the same one four times (AI-559)."""
-        shut = self.__dict__.get("keyed_doors") or ()
+        shut = combat_memory(self).keyed_doors
         for row in visible.get("nearby") or () if shut else ():
             if row.get("ref") in shut:
                 key = skills.lock_hint(self, self.cur, row["ref"]) or {}
@@ -3690,8 +3719,14 @@ class PlaySession:
 
     def _mark_other_levels(self, visible: dict[str, Any]) -> None:
         """What is on a level of this place that no known way leads to. It is no thing at hand (AI-573)."""
+        if not P.is_interior(self.cur):
+            return
+        barred = levers.doors_off(self)
+        for row in visible.get("nearby") or ():
+            if row.get("type") == "DOOR" and row.get("ref") in barred:
+                row["no_way"] = True
         far = [r for r in visible.get("nearby") or () if (r.get("dist") or 0) > floorroute.OTHER_LEVEL]
-        if not far or not P.is_interior(self.cur):
+        if not far:
             return
         at = {r["ref"]: r["pos"] for r in P.nearby_raw(self.cur)}
         for row in far:
@@ -4002,7 +4037,7 @@ class PlaySession:
         gang members hit it, and died. In a fight, a door already known to need a key is no escape."""
         ref = str(action.get("ref") or "").upper().replace("0X", "").zfill(8)
         obs = getattr(self, "cur", None) or {}
-        known = set(getattr(self, "blocked_gates", None) or {}) | (self.__dict__.get("keyed_doors") or set())
+        known = set(getattr(self, "blocked_gates", None) or {}) | set(combat_memory(self).keyed_doors)
         if ref not in known or not skills._hostiles(obs, 1500.0):
             return None
         if (skills.lock_key(self, obs, ref) or {}).get("carried"):
@@ -4373,7 +4408,7 @@ class PlaySession:
         """Pure in-world refusals shared between move generation and execution."""
         typ = action.get("type")
         if typ == "retreat" and (
-            refusal := self._finish_instead(action) or PlaySession._archer_instead(self, action)
+            refusal := PlaySession._finish_instead(self, action) or PlaySession._archer_instead(self, action)
         ):
             return refusal
         return (
@@ -5410,7 +5445,7 @@ class PlaySession:
         if typ == "set_hours" and (refusal := self._sun_wait(action)):
             return lambda: refusal
         if typ in ("retreat", "heal", *PlaySession.OVERLOAD_REFUSED, *PlaySession.TRAPPED_REFUSED) and (
-            refusal := self.in_world_refusal(action)
+            refusal := PlaySession.in_world_refusal(self, action)
         ):
             return lambda: refusal
         if refusal := PlaySession._closing_before_drinking(self, action):

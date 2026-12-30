@@ -166,6 +166,11 @@ def orient(session: Any, visible: dict[str, Any]) -> None:
             ref = item.get("ref")
             item.update(door_context(session.world, history, ref, memory=memory,
                                      came_by=getattr(session, "came_by", None)))
+            if (getattr(session.world, "files", "")
+                    and not item.get("leads_to") and not item.get("passage")
+                    and (rid := P.parse_hex_id(ref)) and rid < 0xFF000000
+                    and rid not in getattr(session.world, "_by_ref", {})):
+                item["unreachable"] = True
             if item.get("passage") == "local gate" and (note := skills.swing_note(session, ref)):
                 # v15an t25-29: marked shut 38 units away with its centre 48 above, the gate was
                 # no longer under the crosshair and the driver pitched the view until it stalled.
@@ -1233,8 +1238,9 @@ def _not_back(obs: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]
 def refresh_survey(session: Any, visible: dict) -> None:
     """Carry the query across an exterior boundary or a route leg, never its old options."""
     cell = session.cur.get("cell_id")
+    cached = getattr(session, "survey", None)
     if cell != session.survey_cell:
-        first = session.survey[0] if session.survey else {}
+        first = cached[0] if cached else {}
         via = first.get("getting_there") or {}
         world = session.world
         if not (cell and hasattr(world, "same_space") and (
@@ -1245,9 +1251,9 @@ def refresh_survey(session: Any, visible: dict) -> None:
             session.survey = []
             return
         session.survey_cell = cell
-    if cell == session.survey_cell and session.survey and skills._hostiles(session.cur, skills.HOSTILE_NEAR):
+    if cell == session.survey_cell and cached and skills._hostiles(session.cur, skills.HOSTILE_NEAR):
         visible["survey_query"] = session.survey_query
-        visible["survey"] = compact(session.survey)
+        visible["survey"] = compact(cached)
         return
     session.survey = survey(session, session.survey_query)
     visible["survey_query"] = session.survey_query

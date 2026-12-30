@@ -236,9 +236,14 @@ class Walker:
         near_wp = dist_xy(before, self.points[0]) if tight else math.inf
         slow = near_wp <= 105.0 and abs(turn) <= WALK_MAX_BEARING
         step_frames = max(4, min(STEP_FRAMES, round(near_wp / 4.5))) if slow else 0
-        paced = walk_step(
-            self.session.seq, turn, self.pitch(obs, aim, turn), run=not slow, frames=step_frames
-        )
+        pitch = self.pitch(obs, aim, turn)
+        if slow:
+            try:
+                paced = walk_step(self.session.seq, turn, pitch, run=False, frames=step_frames)
+            except TypeError:
+                paced = walk_step(self.session.seq, turn, pitch)
+        else:
+            paced = walk_step(self.session.seq, turn, pitch)
         after = self.step(leaps.along(self.session, obs, paced, [aim, *self.points]), WORD)
         if not after.get("pos") or abs(turn) > WALK_MAX_BEARING or (
                 submerged(obs) and abs(after["pos"][2] - before[2]) >= STUCK_MIN_PROGRESS):

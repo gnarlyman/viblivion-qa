@@ -27,29 +27,43 @@ def _skip(size: int) -> Read:
 def _keys(r: Any, wide: int, size: int = 4) -> bool:
     """A list of keys, each with a time and a value of so many numbers. Whether that changes, and not too
     slowly to tell."""
+    return _keys_span(r, wide, size)[0]
+
+
+def _keys_span(r: Any, wide: int, size: int = 4) -> tuple[bool, float]:
+    """Read a key list, returning `(changes, z_span)` (nonzero `z_span` for 3D float keys)."""
     if not (n := r.one("I")):
-        return False
+        return False, 0.0
     kind = r.one("I")
     rest = wide * size * (2 if kind == 2 else 0) + (12 if kind == 3 else 0)
     if size != 4:
         r.skip(n * (4 + wide * size + rest))
-        return True
-    return _change(r, n, wide, rest, kind == _STEPS)
+        return True, 0.0
+    return _change_span(r, n, wide, rest, kind == _STEPS)
 
 
 def _change(r: Any, n: int, wide: int, rest: int, steps: bool = False) -> bool:
+    return _change_span(r, n, wide, rest, steps)[0]
+
+
+def _change_span(r: Any, n: int, wide: int, rest: int, steps: bool = False) -> tuple[bool, float]:
     rows = []
     for _ in range(n):
         rows.append(r.take(f"{1 + wide}f"))
         r.skip(rest)
-    return any(abs(a - b) > STIRS * (0.0 if steps else then[0] - now[0])
-               for now, then in itertools.pairwise(rows) for a, b in zip(now[1:], then[1:], strict=True))
+    changed = any(abs(a - b) > STIRS * (0.0 if steps else then[0] - now[0])
+                  for now, then in itertools.pairwise(rows) for a, b in zip(now[1:], then[1:], strict=True))
+    z_span = 0.0
+    if wide == 3 and len(rows) >= 2:
+        zs = [row[3] for row in rows]
+        z_span = float(max(zs) - min(zs))
+    return changed, z_span
 
 
 def _listed(wide: int, size: int = 4) -> Read:
     def read(r: Any) -> dict[str, Any]:
-        _keys(r, wide, size)
-        return {}
+        _, span = _keys_span(r, wide, size)
+        return {"z_span": span} if wide == 3 and size == 4 else {}
     return read
 
 
@@ -62,8 +76,14 @@ def _turns(r: Any) -> dict[str, Any]:
             changes += [_keys(r, 1) for _ in range(3)]
         else:
             changes.append(_change(r, n, 4, 12 if kind == 3 else 0, kind == _STEPS))
-    changes += [_keys(r, 3), _keys(r, 1)]
-    return {"changes": any(changes)}
+    moved, z_span = _keys_span(r, 3)
+    changes += [moved, _keys(r, 1)]
+    return {"changes": any(changes), "z_span": z_span}
+
+
+def vertical_span(blocks: list[tuple[bytes, dict[str, Any]]]) -> float:
+    """Maximum vertical translation span across animated transform/position data blocks."""
+    return max((float(b.get("z_span") or 0.0) for _, b in blocks), default=0.0)
 
 
 def _timed(r: Any) -> int:
