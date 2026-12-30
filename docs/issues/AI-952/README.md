@@ -8,3 +8,6 @@ At 01:50 Veyra had to wait for a meeting at midnight. The planner asked for `wai
 
 ## Plan
 Remember the clock at which a plan was asked for. The hour is "already" there only if it came after that, or if it is that very hour now.
+
+## Fixed in #249
+A plan remembers the clock at which it was asked for. An hour that was over before that means the next one.
