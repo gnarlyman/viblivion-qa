@@ -13,3 +13,5 @@ The harness sees the reason during the talk: the disposition it needs and has, o
 A visit that failed for a known reason is kept with that reason until it changes: disposition too low (needed, reached, best reachable by bribe and charm), or an item that is not in the pack (which ones count, from the dialogue conditions). The planner reads it next to the quest, as `play/quest_news.py` does for dead people and unbeatable foes (AI-1001).
 
 Related: AI-917 (museum), AI-1001.
+
+**A third case (incident 186, `batch1_neutral_181`):** `carry 00018D96` was planned 9 more times after it had been given up for the session, with trips back to Milchar in between. A target given up for the session belongs to the same rule: the planner has to read it next to the quest.
