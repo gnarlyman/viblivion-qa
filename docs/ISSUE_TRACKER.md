@@ -494,7 +494,7 @@
 
 ---
 
-## Open AI Play Issues (170)
+## Open AI Play Issues (171)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1160,6 +1160,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-933](issues/AI-933/README.md)** | AI Play / nav | **OPEN** | Stands before a door with somebody in the crosshair, and takes the door for unreachable | - |
 | **[AI-934](issues/AI-934/README.md)** | AI Play / nav | **OPEN** | A lever that opens for good counts as a shut gate once she gets stuck near it | - |
 | **[AI-935](issues/AI-935/README.md)** | AI Play / quests | **OPEN** | A quest's thing is looked for by name, and another copy far away is offered | - |
+| **[AI-936](issues/AI-936/README.md)** | AI Play / nav | Fixed by #190 | Runs in a circle between two floors though the door is on the one she stands on | #190 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
