@@ -1,4 +1,4 @@
-"""Static places, placements and directed load-door routes from the supplied Oblivion.esm.
+"""Static places, placements and directed load-door routes from the master and active plugins.
 
 Coordinates describe the master file. Actor records are historical spawn placements, and the
 index has no information about current actors, loot, locks or quest-dependent accessibility.
@@ -8,7 +8,6 @@ index has no information about current actors, loot, locks or quest-dependent ac
 from __future__ import annotations
 
 import gzip
-import hashlib
 import json
 import math
 import re
@@ -33,7 +32,7 @@ if TYPE_CHECKING:
     from vibqa.play.nav.outside import Island
     from vibqa.play.nav.plan import Atlas, Reach
 
-_VERSION = 38
+_VERSION = 39
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -1694,31 +1693,7 @@ class World:
 def _records(
     buf: memoryview, off: int, end: int, world: int | None = None, cell: int | None = None
 ) -> Iterator:
-    """Walk TES4 record groups while retaining the world and cell context of placed records."""
-    while off + E._REC.size <= end:
-        if buf[off : off + 4] == b"GRUP":
-            _, size, label, group = E._GRP.unpack_from(buf, off)
-            start, stop = off + E._GRP.size, off + size
-            if not start <= stop <= end:
-                raise ValueError("Invalid ESM group size")
-            lab = struct.unpack("<I", label)[0]
-            if group == 0 and label in _TOP_GROUPS:
-                yield from _records(buf, start, stop)
-            elif group == 1:
-                yield from _records(buf, start, stop, world=lab)
-            elif group in E._CELL_CHILD_GROUPS:
-                yield from _records(buf, start, stop, world, lab)
-            elif group in (2, 3, 4, 5):
-                yield from _records(buf, start, stop, world)
-            off = stop
-            continue
-        kind, size, flags, ref = E._REC.unpack_from(buf, off)
-        body = off + E._REC.size
-        off = body + size
-        if off > end:
-            raise ValueError("Invalid ESM record size")
-        if kind in _TOP_GROUPS or (kind in _PLACED_TYPES and cell is not None):
-            yield kind, flags, ref, world, cell, body, size
+    yield from E.record_offsets(buf, off, end, _TOP_GROUPS, world, cell)
 
 
 def _placement(kind: bytes, cell: int, subs: dict[bytes, bytes]) -> _Placement | None:
@@ -1857,19 +1832,17 @@ def _required_stages(fields) -> list[tuple[int, int, int]]:
         flags, limit, fn, form = struct.unpack_from("<B3xfII", value)
         if (
             fn == 58 and flags & 31 == 0 and flags >> 5 <= 5
-            and 0 < form < 0x01000000 and 0 <= limit <= 255 and limit.is_integer()
+            and 0 < form < 0xFF000000 and 0 <= limit <= 255 and limit.is_integer()
         ):
             checks.append((form, flags >> 5, int(limit)))
     return checks
 
 
 def _index(
-    esm_path: Path,
+    paths: tuple[Path, ...],
 ) -> tuple[dict[int, _Cell], dict[int, str], list[_Record], dict, dict, dict, dict, dict, dict]:
-    buf = memoryview(esm_path.read_bytes())
-    kind, header_size, _, _ = E._REC.unpack_from(buf)
-    if kind != b"TES4":
-        raise ValueError("Expected a TES4 master file")
+    esm_path = paths[0]
+    source = E.IndexRecords(paths, _TOP_GROUPS | {b"FACT"})
     forms: dict[int, tuple[str, str]] = {}
     meshes = {}
     cells: dict[int, _Cell] = {}
@@ -1885,25 +1858,28 @@ def _index(
     locks = set()
     lock_states, scripted_doors = {}, set()
     door_owners = {}
-    guilds = {ref for _, ref, raw in E.group_records({b"FACT"}, buf, E._REC.size + header_size, len(buf))
-              if b"MNAM" in dict(E._subrecords(raw))}  # with titles for its ranks
+    guilds, aims = set(), set()
+    for kind, flags, ref, _, _, raw in source.select({b"FACT", b"QUST"}):
+        if flags & _DELETED:
+            continue
+        if kind == b"FACT" and b"MNAM" in dict(E._subrecords(raw)):
+            guilds.add(ref)
+        elif kind == b"QUST":
+            aims.update(struct.unpack_from("<I", v)[0] for tag, v in E._subrecords(raw)
+                        if tag == b"QSTA" and len(v) >= 4)
     fetched, later = set(), set()
-    aims = {struct.unpack_from("<I", data)[0] for _, _, quest in E.group_records(
-        {b"QUST"}, buf, E._REC.size + header_size, len(buf))
-        for tag, data in E._subrecords(quest) if tag == b"QSTA" and len(data) >= 4}
     leads: dict[int, list[int]] = {}
     waters, fires = {}, set()  # the water of a cell or a world, and the kinds that burn
     catalog = magic.catalog(esm_path)
     restorative_spells, deadly_spells = catalog.restorative_spells, catalog.deadly_spells
     skills = advancement.training(esm_path)
-    for kind, flags, ref, world, cell, body, size in _records(buf, E._REC.size + header_size, len(buf)):
+    for kind, flags, ref, world, cell, raw in source.select(_TOP_GROUPS):
         if flags & _DELETED or ref == 0x14:  # deleted or player reference
             continue
         # The Gatekeeper too stands there eight times, once for each range of levels, and the quest switches
         # one on. life_01_050 was led to a skeleton of that name three times (AI-516).
         if flags & _DISABLED and kind not in _PLACED_TYPES:
             continue
-        raw = E._record_data(buf, body, size, flags)
         subs = dict(E._subrecords(raw))
         if kind in (b"SCPT", b"QUST"):
             for tag, text in E._subrecords(raw):  # a quest has a script for each of its stages
@@ -2014,7 +1990,7 @@ def _index(
     grids = {(info.world, *info.grid): cell for cell, info in sorted(
         cells.items(), key=lambda row: row[0] not in vague) if info.grid is not None}
     sealed = E.sealed_doors(lock_states, {ref: placements[ref].link for ref in lock_states},
-                            lambda ref: placements[ref].base, scripted_doors, buf, Path(esm_path).parent,
+                            lambda ref: placements[ref].base, scripted_doors, source.master, None,
                             {ref for ref, owner in door_owners.items() if owner in guilds})
     records = []
     scenery = defaultdict(lambda: defaultdict(list))
@@ -2107,12 +2083,10 @@ def _index(
     return cells, worlds, records, risks, providers, books, owners, schedules, packed
 
 
-def load(esm_path: Path, cache_dir: Path) -> World:
-    """Load or build the versioned static index for the supplied master file."""
-    p = Path(esm_path).resolve()
-    st = p.stat()
-    source = hashlib.sha256(str(p).encode("utf-8")).hexdigest()[:12]
-    cache = Path(cache_dir) / f"esm_world_{source}_{st.st_size}_{st.st_mtime_ns}_v{_VERSION}.json.gz"
+def load(esm_path: Path, cache_dir: Path, plugins: Iterable[str | Path] | None = None) -> World:
+    """Load or build the versioned placement index for the active load order."""
+    paths = E.load_order(Path(esm_path).resolve(), plugins)
+    cache = Path(cache_dir) / f"esm_world_{E.signature(paths)}_v{_VERSION}.json.gz"
     if cache.is_file():
         try:
             with gzip.open(cache, "rt", encoding="utf-8") as stream:
@@ -2131,7 +2105,7 @@ def load(esm_path: Path, cache_dir: Path) -> World:
             )
         except (ValueError, TypeError, KeyError, AttributeError, OSError, EOFError, zlib.error):
             pass  # Regenerate an unreadable cache from the master file.
-    cells, worlds, records, risks, providers, books, owners, schedules, scenery = _index(p)
+    cells, worlds, records, risks, providers, books, owners, schedules, scenery = _index(paths)
     cache.parent.mkdir(parents=True, exist_ok=True)
     # Competing sessions can build the same index. Publish a complete cache atomically.
     with NamedTemporaryFile(dir=cache.parent, delete=False) as stream:
