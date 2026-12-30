@@ -614,3 +614,80 @@ def test_session_ini_overrides_and_cli_flags() -> None:
     assert (parsed.width, parsed.height, parsed.music) == (1440, 1080, True)
     defaults = parser.parse_args(["play", "start", "--build-id", "408"])
     assert (defaults.width, defaults.height, defaults.music) == (640, 480, False)
+
+
+def test_decision_feed_engine_uptime_and_pid_reuse_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sdir = _make_sample_session(tmp_path)
+    game_path = tmp_path / "ai_sessions" / "_careers" / "hero" / "game.json"
+    since_ts = 1_798_638_589.0  # 2026-12-30T13:49:49+00:00
+    born_ticks = int(since_ts * 10_000_000) + overlay._WIN_EPOCH_100NS
+    game_path.write_text(
+        json.dumps({"pid": 30260, "born": born_ticks, "since": "2026-12-30T13:49:49+00:00"}),
+        encoding="utf-8",
+    )
+
+    # Exact (pid, born) match uses game.json since timestamp.
+    monkeypatch.setattr(
+        overlay, "probe_process", lambda pid: ("alive", born_ticks) if pid == 30260 else ("dead", None)
+    )
+    feed = overlay.DecisionFeed(tmp_path, refresh_interval_s=0.5)
+    snap = feed.poll("hero", sdir, force=True, game_pid=30260, wall_now=since_ts + 3725.0)
+    assert snap.engine_uptime_s == pytest.approx(3725.0)
+    assert snap.uptime_s == pytest.approx(425.0)
+    assert overlay._timer_labels(snap) == ("Played 7m 05s", "Engine 1h 02m 05s")
+
+    # Dead process returns 0.0 (never a stale timer).
+    monkeypatch.setattr(overlay, "probe_process", lambda _pid: ("dead", None))
+    dead_snap = feed.poll("hero", sdir, force=True, game_pid=30260, wall_now=since_ts + 4000.0)
+    assert dead_snap.engine_uptime_s == 0.0
+
+    # Without game.json, Windows FILETIME birth timestamp provides exact elapsed runtime.
+    game_path.unlink()
+    newer_born = int((since_ts + 100.0) * 10_000_000) + overlay._WIN_EPOCH_100NS
+    monkeypatch.setattr(overlay, "probe_process", lambda _pid: ("alive", newer_born))
+    monkeypatch.setattr(overlay.sys, "platform", "win32")
+    filetime_snap = overlay.DecisionFeed(tmp_path).poll(
+        "hero", sdir, force=True, game_pid=40001, wall_now=since_ts + 400.0
+    )
+    assert filetime_snap.engine_uptime_s == pytest.approx(300.0)
+
+    # Mismatched born in game.json (PID reused) must ignore game.json since timestamp.
+    game_path.write_text(
+        json.dumps({"pid": 40001, "born": born_ticks, "since": "2026-12-30T13:49:49+00:00"}),
+        encoding="utf-8",
+    )
+    reuse_snap = overlay.DecisionFeed(tmp_path).poll(
+        "hero", sdir, force=True, game_pid=40001, wall_now=since_ts + 400.0
+    )
+    assert reuse_snap.engine_uptime_s == pytest.approx(300.0)
+
+
+def test_overlay_compositor_renders_engine_timer_and_invalidates_cache(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    sdir = _make_sample_session(tmp_path)
+    base_snap = overlay.DecisionFeed(tmp_path).poll("hero", sdir, force=True)
+    snap_zero = replace(base_snap, uptime_s=266_551.0, engine_uptime_s=0.0)
+    snap_live = replace(base_snap, uptime_s=266_551.0, engine_uptime_s=27_668.0)
+    snap_tick = replace(base_snap, uptime_s=266_551.0, engine_uptime_s=27_669.0)
+    assert snap_live.display_key() != snap_zero.display_key()
+    assert snap_tick.display_key() != snap_live.display_key()
+
+    game_sb = _solid_game_frame(1440, 1080, (25, 110, 60))
+    comp = overlay.OverlayCompositor(
+        canvas_width=1920, canvas_height=1080, game_width=1440, game_height=1080,
+        overlay_enabled=True, overlay_layout="sidebar",
+    )
+    sb_zero = comp.compose(game_sb, snap_zero)
+    sb_live = comp.compose(game_sb, snap_live)
+    assert sb_live.shape == (1080, 1920, 3) and sb_live.dtype == np.uint8
+    assert not np.array_equal(sb_zero[:, 1440:], sb_live[:, 1440:])
+
+    comp.update_config(overlay_enabled=True, overlay_layout="hud")
+    game_hud = _solid_game_frame(1920, 1080, (25, 110, 60))
+    hud_zero = comp.compose(game_hud, snap_zero)
+    hud_live = comp.compose(game_hud, snap_live)
+    assert hud_live.shape == (1080, 1920, 3) and hud_live.dtype == np.uint8
+    assert not np.array_equal(hud_zero[:300, 1400:], hud_live[:300, 1400:])
