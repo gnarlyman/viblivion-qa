@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import re
+from typing import Any
 
 from vibqa.play import pits
 from vibqa.play import protocol as P
@@ -180,16 +181,29 @@ def trapped(session, obs: dict, rows: list[dict]) -> set[str]:
                 got.add(j)
                 free.append(j)
     kept, out = world_memory(session).trapped, set()
-    side = start if start is not None else tuple(round(v / BESIDE) for v in obs["pos"][:3])
+    zone_key = tuple(sorted(z.pos for z in zones))
+    comp_side = ("got", min(got)) if start is not None and got else None
+    pos_side = tuple(round(v / BESIDE) for v in obs["pos"][:3])
+    shared_floors: list[tuple[list[float], Any]] = []
     for row in rows:
         if not row.get("pos") or math.dist(row["pos"], obs["pos"]) <= BESIDE and not any(
                 z.crossed(obs["pos"], row["pos"]) for z in zones):
             continue
         at = _beside(grid, zones, row["pos"])
         if at is None and min(math.dist(z.pos, row["pos"]) for z in zones) <= DEAD_END:
-            key = row["ref"], side, tuple(z.pos for z in zones)
+            near_got = (
+                [i for _, i in grid.near(row["pos"][0], row["pos"][1], DEAD_END) if i in got]
+                if comp_side is not None
+                else []
+            )
+            if comp_side is not None and near_got:
+                key = row["ref"], comp_side, zone_key
+                ends = [list(grid.pts[i][:3]) for i in near_got]
+            else:
+                key = row["ref"], pos_side, zone_key
+                ends = [list(obs["pos"][:3]), *(list(grid.pts[i][:3]) for i in near_got)]
             if key not in kept:
-                kept[key] = _past(session, obs, grid, zones, got, row["pos"])
+                kept[key] = _past(session, obs, zones, row["pos"], ends, shared_floors)
             behind = kept[key]
         else:
             behind = at is not None and start is not None and at not in got
@@ -205,15 +219,21 @@ def _beside(grid, zones: list[Z.Zone], pos) -> int | None:
     return next((i for _, i in sorted(near) if not any(z.crossed(grid.pts[i], pos) for z in zones)), None)
 
 
-def _past(session, obs: dict, grid, zones: list[Z.Zone], got: set[int], pos) -> bool:
+def _past(session, obs: dict, zones: list[Z.Zone], pos, ends: list[list[float]],
+          shared_floors: list[tuple[list[float], Any]]) -> bool:
     """The same for a thing that lies off the paths, by the floors and walls themselves."""
     from vibqa.play import footing
 
-    floors = footing._surfaces(session, {**obs, "pos": list(pos)}, DEAD_END, keep=False)
+    floors = next(
+        (kept for center, kept in shared_floors
+         if max(abs(pos[0] - center[0]), abs(pos[1] - center[1])) <= CLUSTER_PAD),
+        None,
+    )
     if floors is None:
-        return False
-    ends = [list(obs["pos"][:3]), *(
-        list(grid.pts[i][:3]) for _, i in grid.near(pos[0], pos[1], DEAD_END) if i in got)]
+        floors = footing._surfaces(session, {**obs, "pos": list(pos)}, DEAD_END + CLUSTER_PAD, keep=False)
+        if floors is None:
+            return False
+        shared_floors.append((list(pos[:3]), floors))
     found = floors.ways(list(pos[:3]), ends, 2 * DEAD_END, fall=footing.BACK_UP, leaps=False)
     if not found:
         return False
@@ -226,6 +246,7 @@ TRAPS = 2200.0  # units: traps this near are thought of
 SPRUNG = 1200.0  # units that a way round a trap may be longer than the one through it
 BESIDE, FLOOR = 260.0, 170.0  # from a point of the path grid to a thing beside it, and in height
 DEAD_END = 1200.0  # units from the trap to a thing off the paths
+CLUSTER_PAD = 250.0  # extra padding so clustered off-path items share one Surfaces build
 _CONTACT_MARGIN = 192
 _FLAME = 110.0  # how far from the origin of a flame a route keeps
 
