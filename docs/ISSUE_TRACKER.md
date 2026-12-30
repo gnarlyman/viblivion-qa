@@ -499,7 +499,7 @@
 
 ---
 
-## Open AI Play Issues (233)
+## Open AI Play Issues (234)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1228,6 +1228,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-996](issues/AI-996/README.md)** | AI play / combat | **OPEN** | No character can shoot a bow: every fight is fought with the blade | - |
 | **[AI-997](issues/AI-997/README.md)** | AI Play / Navigation | IN SOAK (#297, unverified live) | The two halves of New Sheoth send her to and fro through the gate between them | #297 |
 | **[AI-998](issues/AI-998/README.md)** | AI Play / Safety | IN SOAK (#297, unverified live) | Hanging in a rock counts as a long fall: she only waits | #297 |
+| **[AI-999](issues/AI-999/README.md)** | AI Play / Dialogue | **OPEN** | No action takes the bed that an innkeeper offers | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
