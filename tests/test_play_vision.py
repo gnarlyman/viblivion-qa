@@ -1159,6 +1159,22 @@ def test_a_person_in_the_way_is_no_wall():
     assert skills.go_to(s, "00000088")["steps"] > 0
 
 
+def test_a_person_behind_her_does_not_stand_in_the_way():
+    """batch1_good_157 walked at the closed gate of Castle Anvil six times, and was told each time to give a
+    guard behind them a moment (AI-965)."""
+    s = _scene()
+    s.new_game, s.stuck_targets = True, {}
+    s.cur["nearby"] = [dict(ref="88", ft=24, pos=[0, 500, 0]),
+                       dict(ref="99", ft=35, pos=[30, -60, 0], dead=0, hostile=0)]
+    def step(tf, kind):
+        s.seq += 1
+        return {**s.cur, "frames_run": tf.frames}
+    s.step = step
+    first = skills.go_to(s, "00000088")
+    assert first["outcome"] == "stuck" and "Someone stands" not in first.get("hint", "")
+    assert s.stuck_targets["00000088"] == 1  # it counts as a failed way
+
+
 @pytest.mark.parametrize("label", ["Enter character name.", "AlreadyNamed", "Hero|"])
 def test_character_name_never_types_blindly_or_twice(label, monkeypatch):
     s = _scene()
