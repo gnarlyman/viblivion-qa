@@ -389,7 +389,8 @@ def tile_named(obs: dict[str, Any], *words: str) -> dict[str, Any] | None:
 
 def load_save(hand: Hand) -> None:
     """Load SAVE_NAME as a player does: the pause menu, Load, the save, Yes. The list is read when the menu
-    opens, so one that is open already (the game shows it after a death) is closed first."""
+    opens, so one that is open already (the game shows it after a death) is closed first. The one a failed
+    quest forces on her cannot be closed; its row does as well, as the game opens the file by its name."""
     listed = asked = False
     escapes = 0
     for _ in range(LOAD_STEPS):
@@ -402,13 +403,11 @@ def load_save(hand: Hand) -> None:
             else:
                 hand.press(ESCAPE, "open the pause menu")
         elif menu == LOAD_MENU:
-            if not listed:
-                button = tile_named(obs, "return")
-                if button is None:
-                    raise CannotTakeOver("the Load menu has no way back")
+            if not listed and (button := tile_named(obs, "return")):
                 hand.click(button, "close the old list")
             elif row := tile_named(obs, SAVE_NAME):
                 hand.click(row, "choose the save")
+                listed = True
             else:
                 raise CannotTakeOver("the save is not in the list")
         elif menu == PAUSE_MENU:

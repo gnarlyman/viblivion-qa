@@ -64,6 +64,7 @@ class Menus:
         row = [_tile(1, "weye\nPlay Time: 1:00", 100.0)] if self.rows else []
         return {
             "old_list": [_tile(1, "weye\nPlay Time: 0:10", 100.0), _tile(2, "Return", 700.0)],
+            "forced": row,
             "pause": [_tile(1, "Save", 100.0), _tile(2, "Load", 200.0), _tile(3, "Options", 300.0)],
             "list": [*row, _tile(2, "Return", 700.0)],
             "ask": [_tile(1, "Load this game?", 100.0), _tile(2, "Yes", 200.0), _tile(3, "No", 300.0)],
@@ -71,7 +72,7 @@ class Menus:
         }.get(self.screen, [])
 
     def _obs(self) -> dict[str, Any]:
-        menu = {"old_list": 1038, "list": 1038, "pause": 1013, "ask": 1001,
+        menu = {"old_list": 1038, "forced": 1038, "list": 1038, "pause": 1013, "ask": 1001,
                 "notice": 1001}.get(self.screen, 0)
         return {"seq": self.seq, "mode": 2 if menu else 1, "top_menu": menu,
                 "hp": 0.0 if self.screen == "dead" else 50.0, "cell_id": "0x1",
@@ -103,8 +104,8 @@ class Menus:
             self.screen, self.save = "alive", self.listed
         elif what == "Load":
             self.screen, self.listed = "list", (self.place / "Saves" / "weye.ess").read_bytes()
-        elif what == "weye":
-            self.screen = "ask"
+        elif what == "weye":  # the game opens the file of the row by its name, however old the list is
+            self.screen, self.listed = "ask", (self.place / "Saves" / "weye.ess").read_bytes()
         elif what == "Return":
             self.screen = "pause"
         elif what == "Done":
@@ -173,17 +174,26 @@ def test_the_save_is_loaded_in_the_running_game(tmp_path: Path, start: str) -> N
     assert "vitals" not in game.adopted[0]  # the way through the menus is no part of the record
 
 
+def test_the_load_menu_of_a_failed_quest_has_no_return(tmp_path: Path) -> None:
+    """batch1_good_121: "Martin has been slain." The game shows its list with nothing but the saves on it."""
+    game = Menus(tmp_path / "game", start="forced")
+    _over(tmp_path, game)
+    assert game.save == b"the save to play from"
+    assert game.clicks == ["weye", "Yes"] and game.returncode is None
+
+
+@pytest.mark.parametrize("start", ["dead", "forced"])
+def test_a_save_that_is_not_listed_is_no_crash_wherever_it_starts(tmp_path: Path, start: str) -> None:
+    game = Menus(tmp_path / "game", start=start, rows=False)
+    with pytest.raises(running.CannotTakeOver):
+        _over(tmp_path, game)
+    game.returncode = 0
+
+
 def test_a_crash_while_loading_is_the_games(tmp_path: Path) -> None:
     game = Menus(tmp_path / "game", dies=True)
     with pytest.raises(running.GameDied):
         _over(tmp_path, game)
-
-
-def test_a_save_that_is_not_listed_is_no_crash(tmp_path: Path) -> None:
-    game = Menus(tmp_path / "game", rows=False)
-    with pytest.raises(running.CannotTakeOver):
-        _over(tmp_path, game)
-    game.returncode = 0
 
 
 def test_a_game_nobody_goes_on_with_quits_and_leaves_nothing(
