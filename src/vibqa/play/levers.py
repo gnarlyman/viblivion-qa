@@ -143,6 +143,10 @@ class Levers(NamedTuple):
     # Of a gate: its script, the variable that keeps how it stands, and its value while the way is free. Of a
     # lever that works gates or bridges from afar: the variable that keeps whether it was used, and 1.
     states: dict[int, tuple[int, int, int]] = {}  # noqa: RUF012
+    # Vertical gates whose live NiBound mid Z distinguishes rest (shut) vs open: ref -> (rest_dz, scale).
+    poses: dict[int, tuple[float, float]] = {}  # noqa: RUF012
+    # Named ACTI base forms whose activation by the player does nothing.
+    inert: frozenset[int] = frozenset()
 
 
 def load(master: Path, plugins: Iterable[str | Path] | None = None) -> Levers:
@@ -239,6 +243,42 @@ def _guarded(block: str) -> Iterable[tuple[str, tuple[str, ...]]]:
             guards.pop()
         elif line:
             yield line, tuple(guards)
+
+
+def _player_activates(script: str) -> bool:
+    """Whether an OnActivate block executes any substantive command when activated by the player."""
+    body = _block(script, "onactivate")
+    if not body:
+        return False
+    # Each stack frame: (excluded_for_player, prior_branch_was_player_only)
+    stack: list[tuple[bool, bool]] = []
+    for raw in body.splitlines():
+        line = " ".join(raw.split())
+        if not line:
+            continue
+        if line.startswith("if "):
+            cond = line[3:].strip("() ")
+            p_excl = bool(re.search(r"\bisactionref\s+player\s*(?:==\s*0|!=\s*1)\b", cond))
+            p_only = bool(re.fullmatch(r"isactionref\s+player\s*==\s*1", cond))
+            stack.append((p_excl, p_only))
+        elif stack and line.startswith(("elseif ", "else if ")):
+            cond = line.split("if ", 1)[1].strip("() ")
+            _, prev_only = stack.pop()
+            now_excl = prev_only or bool(re.search(r"\bisactionref\s+player\s*(?:==\s*0|!=\s*1)\b", cond))
+            now_only = prev_only or bool(re.fullmatch(r"isactionref\s+player\s*==\s*1", cond))
+            stack.append((now_excl, now_only))
+        elif stack and (line == "else" or line.startswith("else ")):
+            _, prev_only = stack.pop()
+            stack.append((prev_only, prev_only))
+        elif stack and line == "endif":
+            stack.pop()
+        elif not any(excl for excl, _ in stack):
+            if re.match(r"^(?:message|messagebox)\b", line) or line == "return":
+                continue
+            if re.match(r"^set\s+(?:myself|myparent)\s+to\b", line):
+                continue
+            return True
+    return False
 
 
 def _shut_at_first(script: str) -> bool:
@@ -470,6 +510,8 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
     pieces: dict[int, tuple[float, float, float, float]] = {}
     open_floors: dict[int, list[holes.Hole]] = {}
     models: dict[int, str] = {}
+    named_actis: dict[int, int] = {}
+    upright_scales: dict[int, float] = {}
     still: dict[int, tuple[tuple[float, float, float], int]] = {}  # called by name, without a script
     leaves: set[int] = set()  # what looks like a door
     worked: set[str] = set()  # activated by name in some script
@@ -487,7 +529,8 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
         subs = list(E._subrecords(rec))
         row = dict(subs)
         for text in (data for name, data in subs if name == b"SCTX"):
-            worked.update(re.findall(r"^[^;\n]*?\b(\w+)\s*\.\s*activate\b", E._zstr(text).lower(), re.M))
+            worked.update(re.findall(r"^[^;\n]*?\b(\w+)\s*\.\s*(?:activate|playgroup\s+forward)\b",
+                                     E._zstr(text).lower(), re.M))
         if tag == b"SCPT":
             scripts[fid] = re.sub(r";[^\n]*", "", E._zstr(row.get(b"SCTX", b""))).lower()
             numbers = [struct.unpack_from("<I", data)[0] for name, data in subs if name == b"SLSD"]
@@ -495,8 +538,13 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
             variables[fid] = dict(zip(names, numbers, strict=False))
         elif tag == b"ACTI":
             models[fid] = E._zstr(row.get(b"MODL", b"")).casefold()
-        if tag == b"ACTI" and len(row.get(b"SCRI", b"")) == 4:
-            things[fid] = E._zstr(row.get(b"FULL", b"")), struct.unpack("<I", row[b"SCRI"])[0]
+            full_name = E._zstr(row.get(b"FULL", b""))
+            scr_raw = row.get(b"SCRI", b"")
+            scr_id = struct.unpack("<I", scr_raw)[0] if len(scr_raw) == 4 else 0
+            if full_name:
+                named_actis[fid] = scr_id
+            if scr_id:
+                things[fid] = full_name, scr_id
         elif tag == b"STAT":
             if piece := holes.shape(E._zstr(row.get(b"MODL", b""))):
                 pieces[fid] = piece
@@ -520,6 +568,8 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
                 if len(row[b"DATA"]) >= 24:
                     grown, at = row.get(b"XSCL", b""), struct.unpack_from("<6f", row[b"DATA"])
                     size = struct.unpack("<f", grown)[0] if len(grown) == 4 else 1.0
+                    if abs(at[3]) < 0.05 and abs(at[4]) < 0.05:
+                        upright_scales[fid] = size
                     if "stair" in models.get(base, ""):
                         stairs[fid] = at, size
                     if box := Z.zone(models.get(base, ""), at[:3], size, at[5]):
@@ -590,7 +640,9 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
     for ref in doors:  # the path grid names no points for these
         base, pos, _ = placed[ref]
         points = _astride(pos, *grids[rooms[ref]]) if rooms[ref] in grids else ()
-        if points and base in kinds or ref in switches or ref in triggers or ref in plates:
+        shut_gate = _shut_at_first(script(ref)) and (base in kinds or "enablelinkedpathpoints" in script(ref))
+        if (points and (base in kinds or shut_gate)) or shut_gate or (
+                ref in switches or ref in triggers or ref in plates):
             closed[ref] = rooms[ref], points
             gates.add(ref)
     drops = {P.fmt_id(ref): Drop(ref, things[base][0], rooms[ref], pos, placed[parent][1])
@@ -643,11 +695,31 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
         cells.setdefault(gate.cell, []).append(gate)
         for switch in gate.switches:
             works.setdefault(switch.ref, []).append(gate)
+    lifts_map = _lifts(placed, rooms, lambda ref: things[placed[ref][0]][0], script)
+    poses: dict[int, tuple[float, float]] = {}
+    if gates:
+        from vibqa.play import nif
+
+        for ref in gates:
+            if (scale := upright_scales.get(ref)) is None:
+                continue
+            if vb := nif.rest_vertical_bound(files[0].parent, models.get(placed[ref][0], "")):
+                poses[ref] = (vb[0] * scale, scale)
+    active_bases = (
+        {placed[r][0] for s in works if (r := P.parse_hex_id(s)) in placed}
+        | {placed[d.ref][0] for d in drops.values() if d.ref in placed}
+        | {placed[r][0] for ls in lifts_map.values() for lf in ls for c in lf.calls
+           if (r := P.parse_hex_id(c.ref)) in placed}
+    )
+    inert = frozenset(
+        base for base, scr_id in named_actis.items()
+        if base not in active_bases and (scr_id == 0 or not _player_activates(scripts.get(scr_id, "")))
+    )
     return Levers({cell: tuple(rows) for cell, rows in cells.items()},
                   {ref: tuple(rows) for ref, rows in works.items()}, drops,
-                  _lifts(placed, rooms, lambda ref: things[placed[ref][0]][0], script), walls,
+                  lifts_map, walls,
                   {cell: tuple(rows) for cell, rows in open_floors.items()},
-                  _smashers(placed, rooms, models, boxes), tuple(requirements), states)
+                  _smashers(placed, rooms, models, boxes), tuple(requirements), states, poses, inert)
 
 
 # --- What she knows of the gates here ---
@@ -783,6 +855,95 @@ def _unlocks(session: Any, ref: str, level: Any) -> bool:
     if kept is None or kept[0] is not session.cur:
         kept = memory.picks_and_skill = session.cur, locks.picks_carried(session), locks.security(session)
     return locks.worth_it(level, kept[2], kept[1], door=True)
+
+
+def _lock_word(level: Any) -> str | None:
+    if not isinstance(level, (int, float)):
+        return None
+    val = int(level)
+    if val >= E.NEEDS_KEY:
+        return "needs a key"
+    if val <= 7:
+        return "very easy"
+    if val <= 20:
+        return "easy"
+    if val <= 40:
+        return "average"
+    if val <= 80:
+        return "hard"
+    return "very hard"
+
+
+def observe_live(session: Any, obs: dict[str, Any] | None) -> None:
+    """Update gate open/shut state and interior door locks from live shim `obs['nearby']` telemetry."""
+    from vibqa.play import skills
+    from vibqa.play.combat.memory import combat_memory
+
+    levers = getattr(session, "levers", None)
+    if not isinstance(levers, Levers) or not isinstance(obs, dict) or not obs.get("nearby"):
+        return
+    known, by_ref, changed = _known(session), _by_ref(session, levers), False
+    interior = P.is_interior(obs)
+    names_index = getattr(session, "names_index", None)
+    load_doors = getattr(names_index, "load_doors", None) or ()
+    names_map = getattr(names_index, "names", None) or {}
+    mem = combat_memory(session)
+    for row in obs.get("nearby") or ():
+        ft = row.get("ft")
+        ref_int = P.parse_hex_id(row.get("ref"))
+        if not ref_int:
+            continue
+        ref_str = P.fmt_id(ref_int)
+        if ft == 18 and ref_int in levers.poses and row.get("pos") and row.get("mid"):
+            rest_dz, scale = levers.poses[ref_int]
+            diff = abs((row["mid"][2] - row["pos"][2]) - rest_dz)
+            gate = by_ref.get(ref_str)
+            if gate is not None:
+                want = (
+                    gate.first if diff >= 28.0 * scale
+                    else (not gate.first if diff <= 15.0 * scale else None)
+                )
+                if want is not None and (known.get(ref_str) or {}).get("open") is not want:
+                    _opened(session, gate, want)
+                    changed = True
+        elif ft == 24 and interior:
+            if row.get("open_state") in (1, 2) or row.get("locked") == 0:
+                mem.keyed_doors.discard(ref_str)
+                if ref_str in known and ("lock" in known[ref_str] or "passage" in known[ref_str]):
+                    unlocked(session, ref_str)
+                    changed = True
+            elif row.get("open_state") == 3 and row.get("locked") == 1:
+                word = _lock_word(row.get("lock_level"))
+                if word is None:
+                    continue
+                if word == "needs a key" and not (
+                        skills.lock_key(session, obs, ref_str) or {}).get("carried"):
+                    mem.keyed_doors.add(ref_str)
+                if _unlocks(session, ref_str, word):
+                    unlocked(session, ref_str)
+                elif row.get("link") or ref_str in load_doors:
+                    if not _no_way(session, ref_str):
+                        known.setdefault(ref_str, {})["passage"] = word
+                        _note(session, ref_str, False)
+                        changed = True
+                elif row.get("pos") and not any(g.ref == ref_str and not g.locked for g in here(session)):
+                    prev = known.get(ref_str)
+                    if prev is None or "lock" not in prev:
+                        known[ref_str] = {
+                            "open": True, "lock": word, "pos": list(row["pos"]),
+                            "cell": P.parse_hex_id(obs.get("cell_id")),
+                            "name": str(names_map.get(ref_int) or "door"),
+                        }
+                        if not _locked(session).get(ref_str):
+                            del known[ref_str]
+                        else:
+                            _note(session, ref_str, False)
+                            changed = True
+                    elif is_open(session, _locked(session)[ref_str]) is not False:
+                        _note(session, ref_str, False)
+                        changed = True
+    if changed:
+        tell(session)
 
 
 def lock(session: Any, door: dict[str, Any]) -> None:
@@ -1924,6 +2085,30 @@ def _behind(session: Any) -> set[str]:
         for gate in dict.fromkeys(floor.of.values()):
             if (row := _known(session).get(gate.ref)) is not None:
                 row["doors"] = sorted(door for door, by in off.items() if by == gate.ref)
+    pos = (getattr(session, "cur", None) or {}).get("pos")
+    off_grid = [g for g in here(session) if g.at and not g.points
+                and is_open(session, g) is not True
+                and (is_open(session, g) is False or g.first)
+                and not in_reach(session, g) and not _plates_here(session, g)]
+    if off_grid and pos and (floor := _floor(session, bare=True)) and (
+            spot_idx := floor.spot(pos)) is not None:
+        ax, ay = floor.pts[spot_idx][:2]
+        for door in floorroute._doors_by_cell(world).get(cell, ()):
+            dref = P.fmt_id(door.ref)
+            if dref in off or not door.pos:
+                continue
+            dx, dy = door.pos[0] - ax, door.pos[1] - ay
+            seg_sq = dx * dx + dy * dy
+            if seg_sq < 1.0:
+                continue
+            for g in off_grid:
+                if math.dist(g.at[:2], door.pos[:2]) > 500.0 or abs(g.at[2] - door.pos[2]) > FLOOR:
+                    continue
+                t = ((g.at[0] - ax) * dx + (g.at[1] - ay) * dy) / seg_sq
+                if 0.05 <= t <= 0.95 and math.hypot(
+                        g.at[0] - (ax + t * dx), g.at[1] - (ay + t * dy)) <= BLOCKS:
+                    off[dref] = g.ref
+                    break
     return set(off)
 
 
@@ -2049,7 +2234,20 @@ def _shut(gate: Gate, near: Switch | None = None, empty: Switch | None = None) -
     return text + "No lever for it is known here. Look for another way round, or leave it."
 
 
-def row_note(session: Any, ref: str) -> dict[str, Any]:
+def player_inert(session: Any, ref: str, base: int | None = None) -> bool:
+    """Whether activating this named ACTI as the player does nothing."""
+    levers = getattr(session, "levers", None)
+    if not isinstance(levers, Levers) or not levers.inert:
+        return False
+    if base is None:
+        rid = P.parse_hex_id(ref)
+        world = getattr(session, "world", None)
+        rec = (getattr(world, "_by_ref", None) or {}).get(rid) if rid else None
+        base = getattr(rec, "base", None)
+    return base in levers.inert
+
+
+def row_note(session: Any, ref: str, base: int | None = None) -> dict[str, Any]:
     """What a switch or a gate in sight is for."""
     levers = getattr(session, "levers", None)
     if not isinstance(levers, Levers):
@@ -2064,9 +2262,11 @@ def row_note(session: Any, ref: str) -> dict[str, Any]:
         return {"opens": gates[0].name, **({"used": True} if done else needs)}
     gate = next((g for g in here(session) if g.ref == ref), None)
     if gate is None or is_open(session, gate):
-        return {"stands_open": True} if gate else {}
-    if not gate.switches and not _bars(session, gate):
-        return {}
+        if gate:
+            return {"stands_open": True}
+        return {"inert": True} if player_inert(session, ref, base) else {}
+    if not gate.switches and not (_bars(session, gate) or gate.first):
+        return {"inert": True} if player_inert(session, ref, base) else {}
     return {"opened_by": _by(session, gate.switches[0])} if gate.switches else {
         "no_switch": True}
 

@@ -21,6 +21,7 @@ from vibqa.play import (
     foes,
     kit,
     leveling,
+    levers,
     loot,
     protocol,
     readiness,
@@ -1187,8 +1188,15 @@ def open_between(session: Any, door: str) -> dict[str, Any]:
         aimed = skills.go_to(session, door, open_gates=False)  # it may stop early, with the foe so near
         out.update(steps=aimed["steps"], frames=aimed["frames"])
     now = session.cur
-    if (now.get("mode") != 1 or _closed_door(now) != door or skills.locked_target(now) == door
-            or now.get("crime_warning") is not False or skills.is_load_door(session, door)):
+    if now.get("mode") != 1 or _closed_door(now) != door:
+        return out
+    if skills.locked_target(now) == door:
+        combat_memory(session).keyed_doors.add(door)
+        raw_door = next((r for r in protocol.nearby_raw(now) if r["ref"] == door), None)
+        if raw_door and raw_door.get("pos"):
+            levers.lock(session, raw_door)
+        return out
+    if now.get("crime_warning") is not False or skills.is_load_door(session, door):
         return out
     obs = session.step(protocol.compile_action({"type": "activate"}, session.seq), "duel_open_door")
     took = int(obs.get("frames_run") or 0)

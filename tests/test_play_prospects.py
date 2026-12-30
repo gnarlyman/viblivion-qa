@@ -334,3 +334,36 @@ def test_she_runs_when_there_is_a_reason_to(hp, foes, runs):
     assert exchange.recommendation != "commit"
     ids = {o.option_id for o in options}
     assert ("escape_via_travel" in ids) == ("retreat_from_hostile" in ids) == runs, exchange
+
+
+def test_regenerates_ignores_closed_door_and_zero_hit_exchanges():
+    s = NS(cur={"cell_id": "0x01001E1A"}, name_of=lambda *a: "Dread Zombie",
+           too_strong={}, _stash={"hours": 1.0})
+    actor = {"base": "0009F955", "type": "CREA", "hp": 340.0, "hp_base": 340.0, "dead": 0}
+    base_res = {"swings": 11, "exchange": {"opponent_recovered_hp": 6.7}, "reach": {"our_hits": []}}
+    assert PlaySession._regenerates(s, "FF0082AD", actor, base_res, 0.0, 460.0) is None
+    closed = {**base_res, "outcome": "closed_door", "reach": {"our_hits": [100, 110, 120]}}
+    assert PlaySession._regenerates(s, "FF0082AD", actor, closed, 0.0, 460.0) is None
+    assert not s.too_strong
+
+
+def test_no_lost_cause_keeps_attack_after_disrupted_move():
+    zombie = {"ref": "FF0082AD", "type": "CREA", "name": "Dread Zombie", "hostile": True,
+              "dist": 200, "killable": False, "outlook": "regenerates"}
+    for out in ("hp_drop", "same_blocked_route", "stuck", "blocked"):
+        rows = moves.listed({"nearby": [zombie], "last": {"result": {"outcome": out}}})
+        assert "attack" in {m.action["type"] for m in rows}, out
+    rows_calm = moves.listed({"nearby": [zombie], "last": {"result": {"outcome": "retreated"}}})
+    assert "attack" not in {m.action["type"] for m in rows_calm}
+
+
+def test_live_hostile_under_crosshair_omits_activate_target():
+    zombie = EntityTrack(ref_id="FF0082AD", entity_type="CREA", name="Dread Zombie", dist=80.0,
+                         hostile=True, dead=False, hp=340.0, visible_now=True)
+    player = PlayerState(hp=450.0, max_hp=475.0, target_ref="FF0082AD", target_type="CREA",
+                         target_name="Dread Zombie")
+    state = SituationState(player=player, tracks={"FF0082AD": zombie})
+    seen = {"target": {"ref": "FF0082AD", "type": "CREA", "hostile": True, "dead": False},
+            "nearby": [{"ref": "FF0082AD", "type": "CREA", "hostile": True, "dead": False}]}
+    options, _ = generate_options(state, seen)
+    assert "activate_target" not in {o.option_id for o in options}

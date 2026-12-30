@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from vibqa.play.nav.outside import Island
     from vibqa.play.nav.plan import Atlas, Reach
 
-_VERSION = 42
+_VERSION = 43
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -1877,7 +1877,7 @@ def _index(
     owners = {}
     editor_names, given = {}, set()
     locks = set()
-    lock_states, scripted_doors = {}, set()
+    lock_states, scripted_doors, door_models = {}, set(), {}
     door_owners = {}
     guilds, aims = set(), set()
     goods, contents, refilled, by_lot, stock = {}, {}, set(), set(), set()
@@ -2014,6 +2014,8 @@ def _index(
             worlds[ref] = name
         else:
             forms[ref] = (kind.decode("ascii"), name)
+            if kind == b"DOOR":
+                door_models[ref] = E._zstr(subs.get(b"MODL", b""))
             if kind == b"DOOR" and b"SCRI" in subs:
                 scripted_doors.add(ref)
             if kind == b"DOOR" and (places := [
@@ -2030,6 +2032,19 @@ def _index(
     sealed = E.sealed_doors(lock_states, {ref: placements[ref].link for ref in lock_states},
                             lambda ref: placements[ref].base, scripted_doors, source.files, None,
                             {ref for ref, owner in door_owners.items() if owner in guilds})
+    from vibqa.play import nif
+
+    for dref, dplaced in placements.items():
+        if (
+            dref not in sealed
+            and forms.get(dplaced.base, ("", ""))[0] == "DOOR"
+            and dplaced.link is None
+            and dplaced.base not in scripted_doors
+            and dplaced.base not in leads
+            and (dmodl := door_models.get(dplaced.base))
+            and not nif.has_moving_parts(esm_path.parent, dmodl)
+        ):
+            sealed.add(dref)
     records = []
     scenery = defaultdict(lambda: defaultdict(list))
     location_cells = {}

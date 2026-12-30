@@ -343,3 +343,37 @@ def test_an_archer_on_the_wall_is_let_go_though_it_shoots_at_a_friend(monkeypatc
     reach.observe(s, obs)
     assert bool(skills._hostiles(obs, 1500.0)) is counts
     assert (reach.refusal(obs, "FF00186E") is None) is counts
+
+
+def test_live_locked_door_bars_close_foe_without_beside_stamp_or_third_party_clear():
+    """Enemy standing 100u behind a closed lock_level=100 door is behind_a_gate immediately, never stamps
+    was_beside, and player HP loss caused by a separate hostile does not clear behind_bars."""
+    s = SimpleNamespace(
+        cur={"mode": 1, "cell_id": "0x01001E1A", "cflags": 1, "pos": [0.0, 0.0, 0.0], "hp": 200.0,
+             "world_frame": 100, "nearby": []},
+        _stash={"hours": 1.0},
+    )
+    gate_door = {"ref": "0x01001E1F", "ft": 24, "pos": [50.0, 0.0, 0.0], "open_state": 3,
+                 "locked": 1, "lock_level": 100}
+    behind_foe = {"ref": "0xFF0082AA", "ft": 36, "pos": [100.0, 0.0, 0.0], "hp": 120.0,
+                  "hostile": 1, "dead": 0, "can_reach": 1, "after": "0x00000014"}
+    other_foe = {"ref": "0xFF0082BB", "ft": 36, "pos": [-40.0, 0.0, 0.0], "hp": 100.0,
+                 "hostile": 1, "dead": 0, "can_reach": 1, "after": "0x00000014"}
+    obs1 = {"mode": 1, "cell_id": "0x01001E1A", "cflags": 1, "pos": [0.0, 0.0, 0.0], "hp": 200.0,
+            "world_frame": 100, "nearby": [gate_door, behind_foe, other_foe]}
+    reach.observe(s, obs1)
+    assert behind_foe["away"] == reach.BEHIND and behind_foe["hostile"] == 0
+    assert "FF0082AA" not in reach.combat_memory(s).was_beside
+    # Separate hostile damages player while behind_foe is behind the locked gate: stays barred.
+    behind_foe2 = {**behind_foe, "hostile": 1}
+    behind_foe2.pop("away", None)
+    obs2 = {**obs1, "hp": 150.0, "world_frame": 110, "nearby": [gate_door, behind_foe2, other_foe]}
+    reach.observe(s, obs2)
+    assert behind_foe2["away"] == reach.BEHIND and behind_foe2["hostile"] == 0
+    # Once the gate opens, the foe is no longer barred.
+    open_door = {**gate_door, "open_state": 1, "locked": 0}
+    behind_foe3 = {**behind_foe, "hostile": 1}
+    behind_foe3.pop("away", None)
+    obs3 = {**obs1, "hp": 150.0, "world_frame": 120, "nearby": [open_door, behind_foe3, other_foe]}
+    reach.observe(s, obs3)
+    assert behind_foe3.get("away") is None and behind_foe3["hostile"] == 1

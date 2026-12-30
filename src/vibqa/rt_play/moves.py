@@ -138,7 +138,13 @@ def _no_lost_cause(seen: dict[str, Any], rows: list[Move]) -> list[Move]:
     beside each of them, and batch1_neutral_054 struck at a Gloom Wraith all the same. Of seven such fights
     three were her death, and the one she won was the plan's: the troll was all but dead (AI-833)."""
     lost = {r["ref"] for r in seen.get("nearby") or () if r.get("killable") is False}
-    if not lost or seen.get("menu") or not any(r.action["type"] in LEAVES for r in rows):
+    last_out = ((seen.get("last") or {}).get("result") or {}).get("outcome")
+    if (
+        not lost
+        or seen.get("menu")
+        or last_out in ("hp_drop", "same_blocked_route", "stuck", "blocked")
+        or not any(r.action["type"] in LEAVES for r in rows)
+    ):
         return rows
     return [r for r in rows if r.source == "plan" or r.action["type"] != "attack"
             or r.action.get("ref") not in lost]
@@ -310,7 +316,7 @@ def _lock(seen: dict[str, Any]) -> str | None:
     """What it means to open the locked door before her, "" when it would be burglary, None when it is not
     locked or she has the key. "" too for a gate, which only its switch moves, and for a switch that has
     done its work (AI-571)."""
-    if any((seen.get("target") or {}).get(k) for k in ("used", *GATE)):
+    if any((seen.get("target") or {}).get(k) for k in ("used", "inert", *GATE)):
         return ""
     door, note = seen.get("target") or {}, str((seen.get("target") or {}).get("lock_note") or "")
     if not door.get("lock_prompt") or note.startswith(KEY_NOTE.split("(")[0]):
@@ -368,7 +374,8 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_h
            healths: dict[Any, Any] | None = None) -> list[Move]:
     """`at_hand`: what one press would use or take now. `healths`: how much each enemy has left."""
     ref, kind, name = row.get("ref"), row.get("type"), row.get("name")
-    if not ref or any(row.get(k) for k in ("destroyed", "unreachable", "signpost", "locked", "no_way")):
+    if not ref or any(row.get(k) for k in (
+            "destroyed", "unreachable", "signpost", "locked", "no_way", "inert")):
         return []
     called, key = name or "something without a name", f"{name or kind}_{ref}".replace(" ", "_")
     if kind in ("NPC_", "CREA"):

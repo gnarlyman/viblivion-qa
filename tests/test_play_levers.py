@@ -1159,3 +1159,59 @@ def test_scc_condensation_matches_bruteforce_on_directed_multigate_graph():
                 brute_shut -= more
             assert set(fast_free) == set(free)
             assert fast_left == brute_shut
+
+
+def test_player_activates_handles_if_elseif_remote_gate_script():
+    remote = """scn NDARGateNORESETSCRIPT
+begin onActivate
+    if isActionRef player == 1
+        if open == 0
+            message " This gate is opened remotely."
+        endif
+    elseif isActionRef mySelf == 0 && busy == 0
+        playgroup forward 0
+        set open to 1
+        enableLinkedPathPoints
+    endif
+end"""
+    switch = """scn ARSwitch01SCRIPT
+begin onActivate
+    if busy == 0
+        set target to getParentRef
+        target.activate mySelf 1
+    endif
+end"""
+    assert not levers._player_activates(remote.lower())
+    assert levers._player_activates(switch.lower())
+
+
+def test_observe_live_vertical_pose_and_offgrid_alcove_doors_off():
+    gate = levers.Gate("000405A2", "Metal Gate", 1, (POINTS[4],), (), first=True, marked=False)
+    alcove = levers.Gate("000405A1", "Metal Gate", 1, (), (), at=(500.0, 0.0, 0.0), first=True, marked=False)
+    adj = [[j for j in (i - 1, i + 1) if 0 <= j < 9] for i in range(9)]
+    grid = navgrid.NavGrid(pts=list(POINTS), adj=adj, z_tol=navgrid.START_Z_TOL)
+    d_alcove = W._Record(0xA1, 1, "DOOR", "Door", (700.0, 0.0, 0.0), 0xB1, (650.0, 0.0, 0.0, 0.0))
+    d_open = W._Record(0xA2, 1, "DOOR", "Door", (100.0, 400.0, 0.0), 0xB2, (100.0, 350.0, 0.0, 0.0))
+    d_out1 = W._Record(0xB1, 2, "DOOR", "Door", (0.0, 0.0, 0.0), 0xA1, (0.0, 0.0, 0.0, 0.0))
+    d_out2 = W._Record(0xB2, 2, "DOOR", "Door", (100.0, 0.0, 0.0), 0xA2, (100.0, 0.0, 0.0, 0.0))
+    world = W.World({1: W._Cell("Xed", None, None), 2: W._Cell("Hall", None, None)}, {},
+                    [d_alcove, d_open, d_out1, d_out2])
+    s = SimpleNamespace(
+        world=world, nav=SimpleNamespace(for_cell=lambda c: grid if c == 1 else None, told={}),
+        levers=levers.Levers({1: (gate, alcove)}, {}, poses={0x405A2: (261.1, 1.0)}, inert=frozenset({0x55})),
+        _stash={"hours": 5.0},
+        cur={"mode": 1, "cell_id": "0x00000001", "cflags": 1, "pos": [0.0, 0.0, 0.0], "world_frame": 10,
+             "nearby": [{"ref": "0x000405A2", "ft": 18, "pos": [800.0, 0.0, 0.0],
+                         "mid": [800.0, 0.0, 219.2]}]},
+    )
+    levers.observe_live(s, s.cur)
+    assert levers.is_open(s, gate) is True
+    assert levers.row_note(s, "000405A2") == {"stands_open": True}
+    assert levers.row_note(s, "000405A1") == {"no_switch": True}
+    assert levers.row_note(s, "00099999", base=0x55) == {"inert": True}
+    assert levers.doors_off(s) == {"000000A1"}
+    # Once the vertical gate drops back to rest pose, observe_live marks it shut again.
+    s.cur["nearby"][0]["mid"] = [800.0, 0.0, 261.1]
+    levers.observe_live(s, s.cur)
+    assert levers.is_open(s, gate) is False
+    assert levers.row_note(s, "000405A2") == {"no_switch": True}
