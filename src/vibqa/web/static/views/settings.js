@@ -1,4 +1,4 @@
-/** Settings: AI session recordings, and the mods that scenarios download from Nexus Mods. */
+/** Settings: providers, Twitch, AI session recordings and the mods that scenarios download from Nexus Mods. */
 
 import { apiGet, cardHead, esc, pageHeader, showToast } from "../api.js";
 import { playRequest } from "./ai_start.js";
@@ -33,9 +33,9 @@ async function busy(button, label, work) {
 }
 
 export async function renderSettings(root) {
-  root.innerHTML = `${pageHeader({ title: "Settings" })}<section class="card"></section><section class="card"></section><section class="card"></section>`;
-  const [providersCardEl, video, mods] = root.querySelectorAll("section");
-  await Promise.all([providersCard(providersCardEl), videoCard(video), modsCard(mods)]);
+  root.innerHTML = `${pageHeader({ title: "Settings" })}<section class="card" id="twitch"></section><section class="card"></section><section class="card"></section><section class="card"></section>`;
+  const [twitch, providersCardEl, video, mods] = root.querySelectorAll("section");
+  await Promise.all([twitchCard(twitch), providersCard(providersCardEl), videoCard(video), modsCard(mods)]);
 }
 
 async function providersCard(card) {
@@ -359,4 +359,194 @@ function modsTable({ mods, inbox }, account) {
   const missing = mods.some((mod) => mod.state === "missing");
   return `<div class="table-wrap"><table class="data-table mods-table"><thead><tr><th>Mod</th><th class="is-extra">Scenarios</th><th class="is-extra">Size</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
     ${byHand && missing ? `<div class="settings-hint">To get one yourself: open the mod's page, download the file named above, save it in <span class="mono">${esc(inbox)}</span> and select Check inbox.</div>` : ""}`;
+}
+
+async function twitchCard(card) {
+  const path = "/api/settings/twitch";
+  const head = cardHead("Twitch broadcast", { sub: "Stream one career at 1080p" });
+  let data;
+  try {
+    data = await apiGet(path);
+  } catch (error) {
+    card.innerHTML = head + bad(error.message);
+    return;
+  }
+  const cfg = data.settings;
+  const check = (id, label) => `<label><input type="checkbox" name="${id}" ${cfg[id] ? "checked" : ""}> ${label}</label>`;
+  card.innerHTML = `${head}
+    <div class="tw-grid">
+      <fieldset class="tw-account">
+        <legend>Channel</legend>
+        <div class="settings-line"><strong class="tw-channel"></strong>
+          <button class="btn" id="tw-disconnect">Disconnect</button></div>
+        <div class="tw-connect">
+          <label for="tw-client">Public client ID</label>
+          <div class="settings-line">
+            <input id="tw-client" class="input mono" spellcheck="false" autocomplete="off" maxlength="128">
+            <button id="tw-connect" class="btn">Connect Twitch</button>
+          </div>
+          <div class="settings-hint">Use a public app from the <a href="https://dev.twitch.tv/console/apps" target="_blank" rel="noopener noreferrer">Twitch developer console</a>.</div>
+          <div id="tw-code" role="status" hidden>
+            <a target="_blank" rel="noopener noreferrer">Open Twitch</a> and approve code <strong class="mono"></strong>.
+            <div class="settings-hint">Waiting for approval…</div>
+          </div>
+          <details><summary>Use a stream key instead</summary>
+            <div class="settings-line">
+              <input id="tw-key" class="input mono" type="password" autocomplete="new-password" aria-label="Twitch stream key" placeholder="live_…" maxlength="517">
+              <button class="btn" id="tw-key-save">Save key</button>
+            </div>
+            <div class="settings-hint">${window.isSecureContext ? "Stored on the QA server. The saved key is never displayed." : "Use HTTPS or open this page on the QA server to enter a key."}</div>
+          </details>
+        </div>
+      </fieldset>
+      <form>
+        <fieldset>
+          <legend>Broadcast settings</legend>
+          <label>Career<select class="select" name="career" required>
+            <option value="">Choose a career</option>
+            ${data.careers.map(c => `<option value="${esc(c.career)}">${esc(c.character_name || c.career)} · ${esc(c.career)}</option>`).join("")}
+          </select></label>
+          <div class="settings-hint tw-source"></div>
+          <div class="tw-format">
+            <label>Layout<select class="select" name="overlay_layout">
+              <option value="sidebar">Sidebar · 1440×1080</option>
+              <option value="hud">HUD · 1920×1080</option>
+            </select></label>
+            <label>FPS<select class="select" name="fps"><option>30</option><option>60</option></select></label>
+            <label>Video kbps<input class="input" name="bitrate_kbps" required min="2500" max="8000" type="number"></label>
+          </div>
+          <div class="settings-line">${check("overlay_enabled", "Overlay")}${check("music_enabled", "Music")}${check("prepare_career", "Prepare career")}</div>
+          <div class="settings-line"><button class="btn" type="submit">Save settings</button>
+            ${check("rollover_now", "Roll over career now")}</div>
+          <div class="settings-hint">Rollover asks the running career to switch sessions at its next save.</div>
+        </fieldset>
+      </form>
+    </div>
+    <div class="tw-footer">
+      <div><strong class="tw-status" role="status"></strong><div class="settings-hint tw-stats"></div></div>
+      <button id="tw-stream" class="btn btn-primary"></button>
+    </div>
+    <div class="tw-error ai-folder-bad" role="alert"></div>`;
+  const el = selector => card.querySelector(selector);
+  const form = el("form"), fields = form.elements, stream = el("#tw-stream"), code = el("#tw-code");
+  for (const id of ["career", "overlay_layout", "fps", "bitrate_kbps"]) fields[id].value = cfg[id];
+  el("#tw-key-save").disabled = el("#tw-key").disabled = !window.isSecureContext;
+  let working = false, generation = 0, pollTimer;
+  function paint() {
+    const { auth, state } = data;
+    const source = data.careers.find(c => c.career === fields.career.value);
+    el(".tw-source").textContent = source ? [
+      source.session_id, source.build_id && `#${source.build_id}`, source.size?.join("×"),
+    ].filter(Boolean).join(" · ") : "";
+    el(".tw-channel").textContent = auth.connected ? auth.display_name || auth.login || "Stream key saved" : "Not connected";
+    el(".tw-channel").classList.toggle("ai-folder-ok", auth.connected);
+    el(".tw-connect").hidden = auth.connected;
+    el("#tw-disconnect").hidden = !auth.connected && code.hidden;
+    el("#tw-disconnect").textContent = auth.connected ? "Disconnect" : "Cancel";
+    el("#tw-connect").disabled = !code.hidden;
+    el(".tw-status").textContent = state.running ? [state.state, state.career, state.holding_slate && "Holding screen"].filter(Boolean).join(" · ") : "Offline";
+    el(".tw-status").classList.toggle("ai-folder-ok", state.running);
+    el(".tw-stats").textContent = state.last_error || (state.running ?
+      [state.encoder, `${Math.floor((state.uptime_s || 0) / 60)} min`, `${state.frames_sent || 0} frames`,
+        `${state.dropped_frames || 0} dropped`, state.sound_active ? "Audio active" : "No audio"].filter(Boolean).join(" · ")
+      : !auth.connected ? "Connect Twitch to go live." : !source ? "Choose a career to broadcast." : "");
+    for (const group of card.querySelectorAll("fieldset")) group.disabled = working || state.running;
+    const dirty = Object.entries(readSettings()).some(([k, v]) => k === "rollover_now" ? v : data.settings[k] !== v);
+    stream.disabled = working || (!state.running && (!auth.connected || !source || dirty));
+    stream.textContent = state.running ? "Stop broadcast" : "Start broadcast";
+  }
+  function endCode() {
+    clearTimeout(pollTimer);
+    code.hidden = true;
+    code.querySelector("strong").textContent = "";
+    code.querySelector("a").removeAttribute("href");
+  }
+  async function run(task) {
+    if (working) return;
+    generation++;
+    working = true;
+    el(".tw-error").textContent = "";
+    paint();
+    try {
+      await task();
+    } catch (error) {
+      el(".tw-error").textContent = error.message;
+    } finally {
+      working = false;
+      paint();
+    }
+  }
+  function poll(seconds) {
+    pollTimer = setTimeout(async () => {
+      if (!card.isConnected || code.hidden) return;
+      if (working) return poll(seconds);
+      pollTimer = null;
+      await run(async () => {
+        try {
+          const result = await playRequest(path + "/oauth/poll", {});
+          if (result.pending) return poll(result.interval);
+          data.auth = result.auth;
+        } finally {
+          if (pollTimer === null) endCode();
+        }
+      });
+    }, seconds * 1000);
+  }
+  el("#tw-connect").onclick = () => run(async () => {
+    const result = await playRequest(path + "/oauth/start", { client_id: el("#tw-client").value.trim() });
+    code.querySelector("a").href = result.verification_uri;
+    code.querySelector("strong").textContent = result.user_code;
+    code.hidden = false;
+    poll(result.interval);
+  });
+  el("#tw-disconnect").onclick = () => run(async () => {
+    data.auth = (await playRequest(path + "/auth", {}, "DELETE")).auth;
+    endCode();
+  });
+  el("#tw-key-save").onclick = () => run(async () => {
+    const stream_key = el("#tw-key").value.trim();
+    el("#tw-key").value = "";
+    data.auth = (await playRequest(path + "/key", { stream_key }, "PUT")).auth;
+    endCode();
+  });
+  function readSettings() {
+    const body = {};
+    for (const input of fields) {
+      if (input.name) body[input.name] = input.type === "checkbox" ? input.checked :
+        ["fps", "bitrate_kbps"].includes(input.name) ? Number(input.value) : input.value;
+    }
+    return body;
+  }
+  form.oninput = paint;
+  form.onsubmit = event => {
+    event.preventDefault();
+    run(async () => {
+      const saved = await playRequest(path, readSettings(), "PUT");
+      data.settings = saved.settings;
+      fields.rollover_now.checked = false;
+      showToast(saved.handover ? "Settings saved and rollover requested" : "Broadcast settings saved");
+    });
+  };
+  stream.onclick = () => run(async () => {
+    data.state = (await playRequest(path + "/stream", { on: !data.state.running })).state;
+  });
+  paint();
+  async function refresh() {
+    if (!card.isConnected) return;
+    const before = generation;
+    try {
+      if (!working && !document.hidden) {
+        const result = await apiGet(path);
+        if (before === generation) {
+          data = result;
+          if (data.auth.connected) endCode();
+          paint();
+        }
+      }
+    } catch {
+      el(".tw-stats").textContent = "Unable to refresh broadcast status. Retrying…";
+    }
+    setTimeout(refresh, 5000);
+  }
+  setTimeout(refresh, 5000);
 }
