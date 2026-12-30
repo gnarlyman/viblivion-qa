@@ -486,6 +486,30 @@ def test_a_locked_door_on_the_way_is_opened_with_its_key(monkeypatch, carried):
     assert onward.decide(s, view, "") is None  # the key did not fit: once is enough
 
 
+@pytest.mark.parametrize("action,then", [
+    ({"type": "travel", "option": 0}, {"type": "survey", "query": "Rasheda"}),
+    ({"type": "go_to", "ref": "00012D23"}, {"type": "survey", "query": "Althel's Arrows"})])
+@pytest.mark.parametrize("took", [{"Armory Key": 1}, {}])
+def test_the_key_that_lies_about_is_fetched_and_the_way_goes_on(monkeypatch, action, then, took):
+    """batch1_neutral_168 stood before the armory of Vitharn, with its key on the other side of the keep."""
+    key = {"type": "KEYM", "name": "Armory Key", "ref": "00095269", "cell": HALL, "dist": 900.0,
+           "can_approach": True, "take": "Armory Key"}
+    monkeypatch.setattr(onward.locks, "to_fetch", lambda s, ref: "Armory Key" if ref == GATE else None)
+    s = player([smith()])
+    s.name_of = lambda ref, base: "Althel's Arrows" if ref == "00012D23" else None
+    s.cur = world(HALL, None, nearby=[
+        {"ref": "0x00012D23", "base": "0x0001E972", "ft": 34, "dist": 500.0, "pos": [0, 500, 0]}])
+    onward.asked(s, action, s.cur)
+    out = onward.decide(s, seen(last={"result": {"outcome": "locked_door", "blocked_by": GATE}}), "")
+    assert out[0]["action"] == {"type": "survey", "query": "Armory Key"}
+    s.survey, s.survey_query = [key], "Armory Key"
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0}
+    s.cur = world(HALL, None, nearby=[{"ref": "0x00095269", "ft": 27, "dist": 60.0, "pos": [0, 0, 0]}])
+    assert onward.decide(s, seen("arrived"), "")[0]["action"] == {"type": "loot", "ref": "00095269"}
+    out = onward.decide(s, seen(last={"result": {"outcome": "done", "took": took}}), "")
+    assert (out and out[0]["action"]) == (then if took else None)
+
+
 @pytest.mark.parametrize("carried", [1, 0])
 def test_a_key_in_hand_answers_the_crime_mark_of_a_locked_door(monkeypatch, carried):
     """shara_after_014 had the Countess' key to the private quarters. The lock is on the door's far side."""

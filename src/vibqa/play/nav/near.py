@@ -24,6 +24,7 @@ GOAL_NODE = 260.0  # path points this near a goal are where its route can end
 BLIND_DROP_MAX = 300.0  # without a path, a goal this far below...
 BLIND_DROP_SLOPE = 0.5  # ...and steeper than this drop per unit of ground distance is not walked
 BESIDE_GATE = 150.0  # who wants something this near a gate wants the gate
+DOORWAY, DOOR_HEIGHT = 110.0, 150.0  # a way that crosses the plane of a door this near to it leads through it
 UNSAFE = "No connected path down. Stay on this level and survey for a door across the walkway."
 
 
@@ -48,6 +49,7 @@ def path(session: Any, grid: Any, obs: dict[str, Any], goal: Sequence[float],
             not hasattr(grid, "near") or grid.near(to[0], to[1], LAND_GOAL_NODE))
         way = Near(route(grid, from_level(grid, obs), to, avoid, **(
             {"off_factor": OFF_GRID_LAND} if among else {})))
+        way = _not_through(grid, obs["pos"], to, avoid, shut or {}, way.points) or way
     if indoors:
         if hasattr(grid, "over_pit") and grid.over_pit(way.points[-1] if way.points else obs["pos"], to):
             return None
@@ -89,14 +91,41 @@ def _falls(here: Sequence[float], there: Sequence[float], slope: float) -> bool:
 def _round_gates(grid: Any, here: list[float], goal: list[float], avoid: list[list[float]],
                  shut: Mapping[str, Any]) -> Near | None:
     """Round the gates that are between here and there. The gate itself stays a goal like any other."""
-    def side(p: Sequence[float], point: Sequence[float], normal: Sequence[float]) -> float:
-        return sum((p[i] - point[i]) * normal[i] for i in range(2))
-
     gates = {ref: point for ref, (point, normal) in shut.items()
-             if side(here, point, normal) > 0 > side(goal, point, normal)
+             if _side(here, point, normal) > 0 > _side(goal, point, normal)
              and dist_xy(goal, point) > BESIDE_GATE}
     points = grid.detour(here, goal, avoid, list(gates.values())) if gates and hasattr(grid, "detour") else []
     return Near(points, frozenset(gates)) if points else None
+
+
+def _side(p: Sequence[float], point: Sequence[float], normal: Sequence[float]) -> float:
+    return sum((p[i] - point[i]) * normal[i] for i in range(2))
+
+
+def _not_through(grid: Any, here: list[float], goal: list[float], avoid: list[list[float]],
+                 shut: Mapping[str, Any], points: list[list[float]]) -> Near | None:
+    """Round the gates that this way goes through, whichever side the goal is on. Veyra stood before the
+    locked armory of Vitharn. The nearest path point lay behind its door, and each way began with that."""
+    gates = {ref: point for ref, (point, normal) in shut.items()
+             if _side(here, point, normal) > 0 and dist_xy(goal, point) > BESIDE_GATE
+             and leads_through(here, points, goal, point)}
+    more = grid.detour(here, goal, avoid, list(gates.values())) if gates and hasattr(grid, "detour") else []
+    return Near(more, frozenset(gates)) if more else None
+
+
+def leads_through(here: Sequence[float], way: Sequence[Sequence[float]], goal: Sequence[float],
+                  door: Sequence[float]) -> bool:
+    """Whether the way from here to `goal` by these points crosses the doorway from this side."""
+    side = [here[i] - door[i] for i in range(2)]
+    points = [here, *way, goal]
+    for a, b in zip(points, points[1:], strict=False):
+        before, after = (sum((p[i] - door[i]) * side[i] for i in range(2)) for p in (a, b))
+        if before > 0 >= after:
+            t = before / (before - after)
+            at = [a[i] + t * (b[i] - a[i]) for i in range(3)]
+            if dist_xy(at, door) <= DOORWAY and abs(at[2] - door[2]) <= DOOR_HEIGHT:
+                return True
+    return False
 
 
 def _down(session: Any, grid: Any, obs: dict[str, Any], goal: list[float], avoid: list[list[float]]

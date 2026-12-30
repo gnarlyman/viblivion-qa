@@ -6,8 +6,12 @@ was Hard, the rule asked for Security 50, and she was told to leave. The game op
 
 from __future__ import annotations
 
-from typing import Any
+import struct
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, NamedTuple
 
+from vibqa.play import esm_names as E
 from vibqa.play import leveling, skills
 from vibqa.play import protocol as P
 from vibqa.play.state.memory import world_memory
@@ -81,6 +85,53 @@ def carriers(session: Any, key: str) -> list[str]:
             if key in items and base in names and len(items & keys) <= RING]
 
 
+class Lying(NamedTuple):
+    ref: str
+    cell: int
+    pos: tuple[float, float, float]
+
+
+def load(master: Path, plugins: E.Plugins = None) -> dict[str, tuple[Lying, ...]]:
+    """The keys that lie about somewhere, by the key. What a quest switches on is not counted."""
+    return _load(*E.active(master, plugins))
+
+
+@lru_cache(maxsize=2)
+def _load(paths: E.Files, _: str) -> dict[str, tuple[Lying, ...]]:
+    out: dict[str, tuple[Lying, ...]] = {}
+    for key, ref, cell, record in E.standing(paths, {form for _, form, _ in E.records(paths, {b"KEYM"})}):
+        row = dict(E._subrecords(record))
+        if b"XESP" not in row and len(row.get(b"DATA", b"")) >= 12:
+            here = Lying(P.fmt_id(ref), cell or 0, struct.unpack_from("<3f", row[b"DATA"]))
+            out[P.fmt_id(key)] = (*out.get(P.fmt_id(key), ()), here)
+    return out
+
+
+def lying(session: Any, key: str) -> list[dict[str, Any]]:
+    """Where this key lies about for her to take, as rows of a survey: free, and with a way there."""
+    known, obs = (getattr(session, "keys_lying", None) or {}).get(key), getattr(session, "cur", None) or {}
+    if not known or not obs.get("pos"):
+        return []
+    ranks = (getattr(session, "saved_stats", None) or {}).get("faction_ranks") or {}
+    name, here = session.name_of(None, key), P.fmt_id(P.parse_hex_id(obs["cell_id"]))
+    free = [("KEYM", name, k.ref, k.cell, k.pos) for k in known
+            if session.world.owner_match(k.ref, P.fmt_id(k.cell), ranks) is not False]
+    return [{**row, "take": name} for row in session.world.spots(free, obs["cell_id"], obs["pos"])
+            if row.get("can_approach") or row.get("getting_there") or row.get("cell") == here]
+
+
+def rows(session: Any, term: str) -> list[dict[str, Any]]:
+    """The same for a key by its name."""
+    return [row for key in getattr(session, "keys_lying", None) or ()
+            if (session.name_of(None, key) or "").casefold() == term for row in lying(session, key)]
+
+
+def to_fetch(session: Any, ref: str | None) -> str | None:
+    """The name of the key to this locked door, when she has none and one lies there for her to take."""
+    key = skills.lock_hint(session, session.cur, ref) if ref else None
+    return key["name"] if key and key["carried"] is False and lying(session, key["id"]) else None
+
+
 def whereabouts(session: Any, obs: dict[str, Any], key: str) -> str | None:
     """Who has the key to a door. Shara stood 600 from the bones of Warden Kastav, whose key opens the way to
     the last cursed Blade, and "would not spend more time on his remains" (shara_after_064)."""
@@ -88,6 +139,9 @@ def whereabouts(session: Any, obs: dict[str, Any], key: str) -> str | None:
     for e in sorted(obs.get("nearby") or (), key=lambda e: e.get("dist") or 0.0):
         if e.get("dead") == 1 and (name := known.get(P.parse_hex_id(e.get("base")))):
             return f"{name} had it and lies dead near here: loot {P.fmt_id(P.parse_hex_id(e.get('ref')))}."
+    if around := lying(session, key):
+        where = session.world.location_label(around[0]["cell"], around[0]["pos"])
+        return f"One lies in {where}: travel with query \"{around[0]['take']}\" goes there and takes it."
     names = sorted({name for name in known.values() if name})
     return f"By the game data {' or '.join(names)} has it." if 0 < len(names) <= 2 else None
 
@@ -173,6 +227,8 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
         return None
     level, skill, picks = target.get("lock_prompt"), security(session), picks_carried(session)
     p, door = chance(level, skill), target["type"] == "DOOR"
+    if door and level and target.get("crime_warning"):
+        return "To pick this lock is a crime. Look for its key, or for another way."
     if p is None or p >= 0.2 and picks > 3:
         return None
     if not worth_it(level, skill, picks, door=door):

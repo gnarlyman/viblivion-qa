@@ -50,6 +50,17 @@ def test_who_swims_and_wants_something_on_land_takes_the_paths(goal, by_path):
     assert bool(near.path(session, grid, lake, [0, 900, goal]).points) == by_path
 
 
+@pytest.mark.parametrize("met_from, turned", [(1.0, True), (-1.0, False)])
+def test_a_shut_gate_that_the_way_goes_out_and_back_through_is_gone_round(met_from, turned):
+    # The numbers of the armory of Vitharn: from its door back to the bailey.
+    gate, here, goal = [-7680.0, -4640.0, 0.0], (-7649, -4695, 2), [-6660, -5490, -2]
+    grid = SimpleNamespace(route=lambda here, goal, **_: [[-7705, -4646, 4], [-7541, -4641, 4], goal],
+                           detour=lambda here, goal, avoid, gates: [[-7541, -4641, 4]])
+    shut = {"00053025": (gate, [met_from * (here[i] - gate[i]) for i in range(2)])}
+    way = near.path(SimpleNamespace(), grid, _at(here), goal, shut=shut)
+    assert (way.round == {"00053025"}) == turned and (way.points[0][0] == -7541) == turned
+
+
 def test_a_shut_gate_is_gone_round_only_from_the_side_it_was_met_on():
     asked, round_it = [], [[300.0, 300.0, 0.0]]
     grid = SimpleNamespace(route=lambda here, goal, **_: [goal],

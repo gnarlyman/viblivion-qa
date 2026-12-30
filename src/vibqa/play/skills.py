@@ -200,9 +200,6 @@ def _travel_pause(session: Any, obs: dict) -> tuple[int, str] | None:
     return None
 
 
-DOORWAY, DOOR_HEIGHT = 110.0, 150.0  # a way that crosses the plane of a door this near to it leads through it
-
-
 def shut_gates(session: Any) -> dict[str, Any]:
     """The gates that do not open for her, each with its spot and the side she met it from. In this area only,
     and the gate itself can still be a goal."""
@@ -224,16 +221,7 @@ def _through(grid: Any, here: list[float], goal: list[float], door: list[float],
     way = near.route(grid, here, goal, avoid, off_factor=near.OFF_GRID_LAND) if grid is not None else []
     if not way:
         return True  # nothing is known but the straight line
-    side = [here[i] - door[i] for i in range(2)]
-    points = [here, *way, goal]
-    for a, b in zip(points, points[1:], strict=False):
-        before, after = (sum((p[i] - door[i]) * side[i] for i in range(2)) for p in (a, b))
-        if before > 0 >= after:
-            t = before / (before - after)
-            at = [a[i] + t * (b[i] - a[i]) for i in range(3)]
-            if _dist_xy(at, door) <= DOORWAY and abs(at[2] - door[2]) <= DOOR_HEIGHT:
-                return True
-    return False
+    return near.leads_through(here, way, goal, door)
 
 
 def lock_key(session, obs, ref):
