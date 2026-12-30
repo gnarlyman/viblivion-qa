@@ -40,3 +40,5 @@ The gate of the fort (`010026A0`) is opened by a script of `Knights.esp` and is 
 - Live traversal remains unverified. Watch the uphill jump, plate contacts and activation of the Priory symbol on the next playthrough.
 
 Seen live in batch1_good_134 (t2749-2757): Elara went by the broken edge, jumped down behind the entrance and through door 01001E29 into The Lost Catacombs, the first time for any character. The session before had lost the way by AI-940.
+
+batch1_good_136 t564: Elara took the Helm of the Crusader. They went by the broken edge, down behind the entrance, through the Lost Catacombs (jump) and back into the Shrine.
