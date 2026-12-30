@@ -82,10 +82,12 @@ from vibqa.play.brain import (
     onward_state,
 )
 from vibqa.play.drivers import Decision
+from vibqa.play.quests import DialogueOwner
 from vibqa.play.results import ActionCause, ActionResult, ActionStatus, StateDelta
 from vibqa.play.situation_v1.runner import SituationController
 from vibqa.play.soak import QuarantineLedger
 from vibqa.play.state import WorldSnapshot
+from vibqa.play.ui import screen
 from vibqa.play.viewer import on_disk
 from vibqa.rt_play import ledger
 from vibqa.rt_play import moves as M
@@ -527,17 +529,17 @@ class RtPilot(SituationController):
         s, obs = self.session, self.session.cur
         state = onward_state(s)
         menu = seen.get("menu") or {}
-        top = obs.get("top_menu")
+        top = screen(obs)
         kind = menu.get("kind")
         # Existing skills own known screens. A mismatched screen or modal never inherits that ownership.
         known = kind and kind == V3.MENU_NAMES.get(top)
         owned = (top is None and kind == "dialogue") or (
             known and kind not in ("pause", "title", "message", "generic"))
         if top in (1001, 1011):
-            from vibqa.play.quests import DialogueOwner
-
             owned = DialogueOwner.guard(obs, menu) is None
         signals = {**obs, "menu": menu}
+        if top is not None:
+            signals["top_menu"] = top
         for flag in ("load_menu", "LoadMenu", "load_confirm", "modal"):
             if seen.get(flag):
                 signals[flag] = True
@@ -556,7 +558,8 @@ class RtPilot(SituationController):
             return None
         self.brain = choice.state
         if choice.action == "cancel":
-            action = {"type": "press", "key": "tab"}
+            no = DialogueOwner.refusal(menu) if top in (1001, 1011) else None
+            action = {"type": "press", "key": "tab"} if no is None else {"type": "menu_select", "option": no}
         elif choice.action == "escape_lava":
             if state.lava_tries >= lava.TRIES:
                 return None

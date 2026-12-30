@@ -58,6 +58,62 @@ def test_hijack_precedes_onward_even_with_highlighted_yes(flying, raw):
     assert dec["tier"] is Tier.MENU_OR_DIALOGUE and not s.driver.decision.asked
 
 
+def _box(top, text, *labels):
+    """A message box as the game reports it: batch1_neutral_120 t158, batch1_neutral_123 t18."""
+    tiles = [dict(i=0, p=-1, n="background", id=1, tg=1, v=1)] if top == 1001 else []
+    tiles.append(dict(i=1, p=-1, n="message_text" if top == 1001 else "map_item_body", tg=0, v=1, s=text))
+    for n, label in enumerate(labels, 1):
+        name = f"button_{n}" if top == 1001 else "qadd_button"
+        tiles.append(dict(i=10 * n, p=-1, n=name, id=3 + n, tg=1, v=1))
+        tiles.append(dict(i=10 * n + 1, p=10 * n, n=f"{name}_text", id=-1, tg=0, v=1, s=label))
+    menu = dict(kind="message" if top == 1001 else "generic", text=[text],
+                options=[dict(i=i, label=label) for i, label in enumerate(labels)])
+    return dict(mode=2, top_menu=top, menu_class=top, menu_tiles=tiles), menu
+
+
+@pytest.mark.parametrize("top, text, labels", [
+    (1011, "I should place the Focus Crystal in its Judgment Nexus to continue.", ["Continue"]),
+    (1011, "I've inherited an underground lair.", ["Continue", "Make this my active quest"]),
+    (1001, "Door opened with Key to Mania.", ["Ok"]),
+    (1001, "Make a pilgrimage to a Wayshrine of Julianos.", ["Done"]),
+    (1001, "Travel to Bruma East Gate?", ["Yes", "No"]),
+    (1001, "Before exiting the sewers, you may revise your character.",
+     ["Edit Race", "Edit Birthsign", "Edit Class", "Finished - Exit Sewers"]),
+])
+def test_who_decides_answers_the_games_message_boxes(flying, top, text, labels):
+    s, p = flying(life._Mind("pick_0"))
+    obs, menu = _box(top, text, *labels)
+    s.cur.update(obs)
+    s.driver.name = "a model"
+    reply, _ = p.decide(dict(menu=menu), 0, "")
+    assert reply["action"] == {"type": "menu_select", "option": 0}
+
+
+@pytest.mark.parametrize("page, kind", [(1002, "inventory"), (1023, "map"), (1022, "magic"), (1003, "stats")])
+def test_her_own_pages_are_no_hijack(flying, page, kind):
+    # batch1_good_110 t3925 dropped seven things she could not carry from the open pack.
+    s, p = flying(life._Mind("pick_0"))
+    s.cur.update(mode=2, top_menu=1, menu_class=page)
+    menu = dict(kind=kind, options=[dict(i=0, label="Orcish Gauntlets")])
+    assert p._preempt(dict(menu=menu), 0, "") is None
+    s.cur["menu_class"] = 1038
+    assert p._preempt(dict(menu=menu), 0, "")
+
+
+@pytest.mark.parametrize("text", [
+    "Are you sure you want to load this game? All unsaved progress will be lost.",
+    "Return to the main menu?  Unsaved data will be lost.",
+])
+@pytest.mark.parametrize("labels, no", [(["Yes", "No"], 1), (["No", "Yes"], 0)])
+def test_a_box_that_leaves_the_game_is_turned_down(flying, text, labels, no):
+    s, p = flying(life._Mind("pick_0"))
+    obs, menu = _box(1001, text, *labels)
+    s.cur.update(obs)
+    reply, dec = p.decide(dict(menu=menu), 0, "")
+    assert reply["action"] == {"type": "menu_select", "option": no}
+    assert dec["tier"] is Tier.MENU_OR_DIALOGUE and not s.driver.decision.asked
+
+
 def test_modal_appearing_during_choice_cancels(flying):
     s, p = flying(life._Mind())
     s.cur.update(mode=2, top_menu=1009)
