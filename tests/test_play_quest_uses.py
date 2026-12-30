@@ -128,6 +128,84 @@ def test_a_reward_is_not_waited_for():
     assert quest_uses.gifts(s) and quest_uses.how(s, "Canvas the Castle") is None
 
 
+LAY_ON = """
+ref self
+Begin ScriptEffectStart
+set self to GetSelf
+if ( Self == KellenRef )
+    Player.removespell LayHands
+    SetStage ND06 60
+else
+    Message "The spell has no effect.", 10
+endif
+End"""
+
+
+def _touch(path, script=LAY_ON):
+    """Knights of the Nine: stage 50 gives a spell that only Kellen can be healed with."""
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(b"SCPT", 0, _rec(b"SCPT", 0x10, _sub(b"SCTX", script.encode() + b"\0")))
+        + _group(b"QUST", 0, _rec(b"QUST", 0x50, _sub(b"EDID", b"ND06\0"), _sub(b"FULL", b"Mercy\0"),
+                                  _sub(b"INDX", b"\x28\0"), _sub(b"INDX", b"\x32\0"),
+                                  _sub(b"SCTX", b"Player.Addspell LayHands\0")))
+        + _group(b"SPEL", 0, _rec(
+            b"SPEL", 0x30, _sub(b"EDID", b"LayHands\0"), _sub(b"FULL", b"Lay Hands\0"),
+            *(part for code in (b"SEFF", b"REFA") for part in (
+                _sub(b"EFID", code), _sub(b"EFIT", struct.pack("<4s5I", code, 0, 0, 0, 1, 0)),
+                *((_sub(b"SCIT", struct.pack("<I", 0x10)),) if code == b"SEFF" else ())))))
+        + _group(struct.pack("<I", ROOM), 6, _rec(
+            b"ACHR", 0x60, _sub(b"EDID", b"KellenRef\0"), _sub(b"NAME", struct.pack("<I", 0x61)))))
+    return path
+
+
+LAY_HANDS = Gift("00000030", "Lay Hands", 50, "00000060")
+
+
+def test_a_spell_for_somebody_else_says_who(tmp_path):
+    assert quest_uses.load(_touch(tmp_path / "a.esm")).gifts == {0x50: (LAY_HANDS,)}
+    # one that anybody can be hit with is no way on with a quest
+    assert not quest_uses.load(_touch(tmp_path / "b.esm", LAY_ON.replace("Self == KellenRef", "GetDead == 0"))
+                               ).gifts
+
+
+def _for_kellen(monkeypatch, *, near=True, works_at=1, walk="arrived"):
+    from vibqa.play import chores, combat_magic, skills
+
+    s = _gifted(says="I can Lay Hands on Kellen.")
+    s.quest_uses = Uses({}, frozenset(), gifts={0x3151E: (LAY_HANDS._replace(stage=3),)})
+    s.names_index = SimpleNamespace(name_of=lambda ref, base: "Kellen" if ref == LAY_HANDS.to else None)
+    monkeypatch.setattr(combat_magic, "select", lambda _, name, power: (True, 1, 1))
+    monkeypatch.setattr(skills, "go_to", lambda _, ref: {"outcome": walk, "steps": 1, "frames": 1})
+    monkeypatch.setattr(skills, "_find", lambda obs, ref: {"ref": ref} if near else None)
+    monkeypatch.setattr(chores, "face", lambda *_: (0.0, ["0 mouse_move 5 0"], 3))
+    s.casts = 0
+
+    def step(turn, kind):
+        s.casts += "key_down 0x2E" in turn.text()
+        if s.casts >= works_at:
+            s.cur["possessions"]["spells"] = []
+        return s.cur
+
+    s.step = step
+    return s
+
+
+def test_it_is_cast_on_the_one_it_is_for(monkeypatch):
+    # batch1_good_147 and 153: "No open quest gave her a spell called Lay Hands".
+    s = _for_kellen(monkeypatch, works_at=2)  # Kellen steps aside once
+    assert "for Kellen" in quest_uses.how(s, "Canvas the Castle")
+    assert quest_uses.cast(s, "Lay Hands")["outcome"] == "cast" and s.casts == 2
+
+
+@pytest.mark.parametrize("more, outcome, casts", [
+    ({"near": False}, "gone", 0), ({"walk": "no_path"}, "no_path", 0),
+    ({"works_at": 99}, "cast_unconfirmed", quest_uses.TRIES)])
+def test_it_says_why_it_was_not_cast(monkeypatch, more, outcome, casts):
+    s = _for_kellen(monkeypatch, **more)
+    assert quest_uses.cast(s, "Lay Hands")["outcome"] == outcome and s.casts == casts
+
+
 @pytest.mark.parametrize("more", [{"done": (5,)}, {"spells": ()}])
 def test_a_spell_that_she_has_not_been_given_is_not_asked_for(more):
     assert quest_uses.gifts(_gifted(**more)) == []
