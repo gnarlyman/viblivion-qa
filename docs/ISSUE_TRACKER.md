@@ -1180,7 +1180,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-953](issues/AI-953/README.md)** | AI Play / Skills | FIXED in #250, live check pending | Listen has no unseen form: a talk to be overheard is spoiled night after night | #250 |
 | **[AI-954](issues/AI-954/README.md)** | AI Play / Gather | FIXED in #251, live check pending | Gather goes back to the ground of an earlier request instead of the plants beside the player | #251 |
 | **[AI-955](issues/AI-955/README.md)** | AI Play / Planner | FIXED in #252, live check pending | A quest named after its ruin: the way to its goal counts as 'already there' in the entrance | #252 |
-| **[AI-956](issues/AI-956/README.md)** | AI Play / navigation | **OPEN** | The bridge of light to the Mace of the Crusader is on no map: she runs into a wall until the session ends | - |
+| **[AI-956](issues/AI-956/README.md)** | AI Play / navigation | **FIXED, live check pending.** Lab `lab956_b` crossed the bridge and took the Mace. | The bridge of light to the Mace of the Crusader is on no map: she runs into a wall until the session ends | PR #253 |
 | **[AI-957](issues/AI-957/README.md)** | AI Play / gear | **OPEN** | Armor and weapons from a plugin count as nothing worn: relic boots swapped out for the 'empty' feet | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
