@@ -27,3 +27,14 @@ In Oblivion 1.2 PC (`!defined(XENON)`), `AudioManager` (`StopMovingSounds`, `Del
 
 ## Related
 - Work order Ticket #16 (`crash:b406:oblivion64.exe+0x1409d6`).
+
+## Seen live in the running soak games (2026-12-29 21:40 MST, build #406)
+`NiObjectGarbage::ObjectGarbageA` read from the memory of the three running games (`Oblivion64.exe+0xd44fe8`, read only). In each one `m_usMaxSize == m_usSize == m_usESize` and `m_usGrowBy == 1`, so nothing has ever been drained:
+
+| Career | PID | Uptime | Held sounds | Per hour | 65,535 reached at about |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| `batch1_neutral` | 32020 | 3.18 h | 38,852 | 12,200 | 23:50 |
+| `batch1_knight` | 31688 | 3.18 h | 33,593 | 10,600 | 00:40 |
+| `batch1_good` (new process after the crash) | 4944 | 0.25 h | 5,175 | 20,700 | 00:35 |
+
+The times assume an even rate; fights and open country make more sounds. Without a fix every game falls after roughly 3 to 6 hours of play. The same counter is a direct check of a fix: it has to go back down in a running game.
