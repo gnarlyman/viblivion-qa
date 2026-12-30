@@ -232,8 +232,8 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
                         {"type": "heal"}, "here"))
     ill = seen.get("conditions") or {}
     if ill.get("cure_carried"):
-        out.append(Move("cure", f"Cure your {' and '.join(ill['diseases'])}: drink one of the "
-                                f"{ill['cure_carried']} potions against it that you carry",
+        out.append(Move("cure", f"Cure your {' and '.join(ill['diseases'])}: use one of the "
+                                f"{ill['cure_carried']} cures for it that you carry",
                         {"type": "drink", "query": potions.CURE}, "here"))
     out += [Move(f"quest_{n}", f"Go on with the quest \"{title}\": travel to where it goes on",
                  {"type": "travel", "query": title}, "quest") for n, title in enumerate(quests, 1)]

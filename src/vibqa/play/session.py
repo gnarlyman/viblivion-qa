@@ -1354,7 +1354,8 @@ class PlaySession:
                 visible["vampirism"] = vampire
                 if ("now" in vampire or "dawn" in vampire) and (near := self._nearest_shelter(obs)):
                     vampire["nearest_shelter"] = near
-            if state := care.conditions(obs, getattr(self, "magic", None)):
+            other = care.other_cure(self) if care.turned_away(self) else ""
+            if state := care.conditions(obs, getattr(self, "magic", None), other):
                 visible["conditions"] = state
             if self.peak_hp:
                 visible["observed_hp_peak"] = self.peak_hp
@@ -4094,9 +4095,10 @@ class PlaySession:
             return None
         return (
             f"Casting Cure Disease needs Restoration {min(needs)}; yours is {rank} (last save), so a bought "
-            "copy would not cast. Cure at another town's chapel instead: activate its main altar (free), for "
+            "copy would not cast. " + (care.other_cure(self) if care.turned_away(self) else
+            "Cure at another town's chapel instead: activate its main altar (free), for "
             "example the Great Chapel of Julianos in Skingrad. A Cure Disease potion also works if a Barter "
-            "list shows one."
+            "list shows one.")
         )
 
     def _note_destroyed(self) -> dict[str, str]:
@@ -4377,6 +4379,7 @@ class PlaySession:
         carried = potions.find(self.cur, getattr(self, "magic", None), potions.CURE)
         return {"outcome": "refused", "frames": 0, "steps": 0, "hint": potions.SLEEPLESS + (
             f": close this menu and use drink with query \"{potions.CURE}\"." if carried else
+            ". " + care.other_cure(self) if care.turned_away(self) else
             ": pray at the main altar of a town chapel, once a day.")}
 
     OVERLOAD_REFUSED = ("evade", "retreat", "go_to", "move", "travel", "rejoin_path", "attack")

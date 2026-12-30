@@ -90,6 +90,32 @@ def test_an_ingredient_is_eaten_only_by_its_own_name(monkeypatch):
     assert (out["outcome"], out["left"], out["effects"]) == ("drunk", 1, [])
 
 
+def _herbs():
+    """Mandrake Root cures first, Elf Cup Cap only among its other effects."""
+    hurts = {"effect": "Damage Willpower", "hostile": True}
+    cures = {"effect": potions.CURE, "hostile": False}
+    KNOWN_HERBS = {"00033683": ("Mandrake Root", [cures, hurts], ["Mandrake"]),
+                   "00033673": ("Elf Cup Cap", [hurts, cures], ["Elf Cup"])}
+    known = {**KNOWN, **{fid: {"name": row[0], "kind": "ingredient"} for fid, row in KNOWN_HERBS.items()}}
+    return SimpleNamespace(**{**vars(MAGIC), "describe": lambda fid: known.get(fid, {}),
+                              "ingredients": KNOWN_HERBS})
+
+
+def test_an_ingredient_that_cures_first_is_a_cure():
+    # batch1_knight_134 went from altar to altar for 2,300 turns. One Mandrake Root ended it (AI-950).
+    magic = _herbs()
+    roots = [{"id": fid, "ft": 25, "count": 3} for fid in ("00033673", "00033683")]
+    s = _player(SEA)
+    s.magic = magic
+    s.cur["possessions"]["items"] += roots[:1]
+    assert potions.find(s.cur, magic, potions.CURE) is None
+    s.cur["possessions"]["items"] += roots[1:]
+    found = potions.find(s.cur, magic, potions.CURE)
+    assert (found["name"], found["effects"], found["eaten"]) == ("Mandrake Root", [potions.CURE], True)
+    s.cur["possessions"]["items"] += _obs(CURE)["possessions"]["items"]
+    assert "eaten" not in potions.find(s.cur, magic, potions.CURE)  # a potion first
+
+
 def test_she_is_told_what_ends_invisibility(monkeypatch):
     # batch1_knight_048 drank it in the mine and went out by the door, into the Clannfear (AI-824)
     monkeypatch.setitem(KNOWN, SEA, {"name": "Veil", "kind": "potion", "effects": [_effect(potions.UNSEEN)]})

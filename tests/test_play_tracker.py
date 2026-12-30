@@ -549,6 +549,9 @@ def test_a_disease_is_cured_before_the_last_packing(monkeypatch):
     s._stash.update(hours=10.0, blessing=17.0)  # prayed at five in the afternoon, sick again since
     cure = next(r for r in tracker.build(s, {}) if r["id"] == "cure")
     assert cure["state"] == "later" and "in 7 hours" in cure["why"]
+    s._stash.update(wicked=len(getattr(s, "completed_quests", None) or ()))  # it says "wicked one!"
+    cure = next(r for r in tracker.build(s, {}) if r["id"] == "cure")
+    assert cure["state"] == "open" and "turned you away" in cure["how"] and "Stendarr" not in cure["how"]
     s._stash.clear()
     sick.clear()
     rows = {r["id"]: r for r in tracker.build(s, {})}

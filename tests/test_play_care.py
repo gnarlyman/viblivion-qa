@@ -2300,3 +2300,28 @@ def test_outdoors_a_place_close_to_where_she_was_beaten_carries_the_danger(x, wa
     row = {"name": "Lady's Mantle", "cell": cell, "pos": [x, 900.0, 0.0]}
     PlaySession._flag_dangerous_places(SimpleNamespace(too_strong=strong, world=land), {"survey": [row]})
     assert ("danger" in row) is warned
+
+
+def test_an_altar_that_turns_her_away_is_not_a_cure():
+    # batch1_knight_134: "wait until after midnight and pray again", at two chapels, for 2,300 turns (AI-950).
+    herbs = SimpleNamespace(ingredients={
+        "0003366A": ("Clannfear Claws", [{"effect": "Cure Disease"}], []),
+        "00033683": ("Mandrake Root", [{"effect": "Cure Disease"}], ["Mandrake"])})
+    s = SimpleNamespace(_stash={"hours": 10.0}, completed_quests=["Dagon Shrine"], magic=herbs)
+    assert not care.turned_away(s) and not care.turned_away(SimpleNamespace())
+    care.note_blessing(s, {"kind": "message", "text": ["Repent your crimes, wicked one!"]}, None)
+    assert care.turned_away(s) and care.next_blessing(s) == 0
+    assert 'gather with query "Mandrake Root"' in care.other_cure(s)
+    s.completed_quests.append("Blood of the Daedra")  # more fame, perhaps
+    assert not care.turned_away(s)
+    care.note_blessing(s, {"kind": "message", "text": ["Repent your crimes, wicked one!"]}, 9.5)
+    care.note_blessing(s, {"kind": "message", "text": ["Your afflictions are banished!"]}, 9.5)
+    assert not care.turned_away(s) and care.next_blessing(s) == 15
+
+
+def test_stunted_magicka_is_not_waited_for():
+    effect = {"code": "STMA", "active": True, "magnitude": 1, "spell_id": "00098533"}
+    obs = {"possessions": {"effects_valid": True, "effects": [effect]}}
+    assert care.stunted(obs) and care.conditions(obs, None)["magicka"] == care.STUNTED
+    effect["active"] = False
+    assert not care.stunted(obs) and not care.stunted({})

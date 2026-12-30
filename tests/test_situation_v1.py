@@ -1565,6 +1565,9 @@ def test_wait_hour_recharge_offered_when_magicka_low_between_fights() -> None:
     assert "wait_hour_recharge" in by_id
     assert by_id["wait_hour_recharge"].action == {"type": "wait_hour"}
     assert by_id["wait_hour_recharge"].progress_score >= 0.90
+    # Astral Vapors: 20 of 200 magicka, and "Wait 1 hour to refill" a dozen times for nothing (AI-950)
+    seen = {**_model_obs(hp=100.0), "conditions": {"magicka": "It is stunted."}}
+    assert not any(o.option_id == "wait_hour_recharge" for o in generate_options(st, seen)[0])
 
 
 def test_self_heal_available_during_pursuit_before_contact() -> None:

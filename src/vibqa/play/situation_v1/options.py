@@ -646,7 +646,8 @@ def generate_options(
             )
 
     # 3. Safe HP & Magicka recharge between fights (1-hour wait instantly refills both!)
-    mp_ratio = state.player.mp / max(1.0, state.player.max_mp)
+    stunted = bool((model_obs.get("conditions") or {}).get("magicka"))  # waiting brings no magicka
+    mp_ratio = 1.0 if stunted else state.player.mp / max(1.0, state.player.max_mp)
     needs_recharge = not hostiles and (state.player.hp_ratio < 0.85 or mp_ratio < 0.75)
     # A refused wait advances no game frames. Repeating it cannot clear door pursuit.
     last = model_obs.get("last") or {}
