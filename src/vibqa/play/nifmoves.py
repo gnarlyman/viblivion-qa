@@ -78,7 +78,7 @@ def _turns(r: Any) -> dict[str, Any]:
             changes.append(_change(r, n, 4, 12 if kind == 3 else 0, kind == _STEPS))
     moved, z_span = _keys_span(r, 3)
     changes += [moved, _keys(r, 1)]
-    return {"changes": any(changes), "z_span": z_span}
+    return {"changes": any(changes), **({"z_span": z_span} if z_span else {})}
 
 
 def vertical_span(blocks: list[tuple[bytes, dict[str, Any]]]) -> float:

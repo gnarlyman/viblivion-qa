@@ -25,6 +25,7 @@ import hashlib
 import io
 import json
 import math
+import os
 import re
 import threading
 import time
@@ -33,6 +34,8 @@ from collections.abc import Callable, Container
 from copy import copy
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
+from pathlib import Path
+from queue import Empty
 from statistics import median
 from typing import Any
 
@@ -76,6 +79,7 @@ from vibqa.play.brain import (
     Arbiter,
     AsyncPlanner,
     BrainState,
+    Failure,
     PlannerRequest,
     PlanStep,
     build_vision_prompt,
@@ -85,7 +89,7 @@ from vibqa.play.drivers import Decision
 from vibqa.play.quests import DialogueOwner
 from vibqa.play.results import ActionCause, ActionResult, ActionStatus, StateDelta
 from vibqa.play.situation_v1.runner import SituationController
-from vibqa.play.soak import QuarantineLedger
+from vibqa.play.soak import ChurnDetector, QuarantineLedger, StuckLoopAlert, notify_play_incident
 from vibqa.play.state import WorldSnapshot
 from vibqa.play.ui import screen
 from vibqa.play.viewer import on_disk
@@ -444,6 +448,7 @@ class RtPilot(SituationController):
         self._origin: dict[str, Any] | None = None
         self._key: tuple[str, str, str] | None = None
         self.quarantine = QuarantineLedger()
+        self.churn = ChurnDetector()
         self._strikes: dict[tuple[str, str, str], Strike] = {}
         self._diagnosing: VisualJob | None = None
         self._detour: deque[PlanStep] = deque()
@@ -486,6 +491,7 @@ class RtPilot(SituationController):
             self.plan = self.focus = self._doing = self._key = self._origin = None
             self._ends.clear()
             self._strikes.clear()
+            self.churn.reset()
             self._last.clear()
             self._plan_failed = False
             self.lately.clear()
@@ -1553,11 +1559,130 @@ class RtPilot(SituationController):
         self._diagnosing = work
         return result
 
+    def _ops_db_path(self) -> Path | None:
+        if env := os.environ.get("VIBQA_OPS_DB"):
+            return Path(env)
+        sess_dir = getattr(self.session, "dir", None)
+        if isinstance(sess_dir, Path):
+            cand = sess_dir.parents[1] / "db" / "ops.sqlite"
+            if cand.is_file():
+                return cand
+        return None
+
+    def _build_id(self) -> int | None:
+        bid = (getattr(self.session, "build", None) or {}).get("id")
+        return bid if isinstance(bid, int) else None
+
     def _publish(self) -> None:
         try:
             self.quarantine.publish(self.session.dir)
         except OSError:
             self.errors += 1
+        sid = getattr(getattr(self.session, "dir", None), "name", "") or ""
+        build_id = self._build_id()
+        ops_db = self._ops_db_path()
+        while True:
+            try:
+                anom = self.quarantine.anomalies.get_nowait()
+            except Empty:
+                break
+            if anom.failures < 2 or ops_db is None:
+                continue
+            try:
+                from vibqa.ops.store import OpsStore
+
+                anom.submit(OpsStore(ops_db), session_id=sid, build_id=build_id)
+            except Exception:
+                pass
+
+    def _record_churn_alert(self, alert: StuckLoopAlert, *, turn: int) -> None:
+        s = self.session
+        obs = s.cur
+        self._log(
+            "suspected_issues.jsonl",
+            {**asdict(alert), "at": _now(), "source": "play.churn", "kind": "stuck_loop"},
+        )
+        self._wish = (
+            f"stuck loop ({alert.dry_turns} decisions without progress: {alert.top_summary}): "
+            "diagnose the obstacle or switch to a different quest"
+        )
+        if (
+            getattr(s.opt, "driver_images", False)
+            and not self._diagnosing
+            and hasattr(self.minds, "diagnose_visually")
+        ):
+            latest = s._latest_frame() if hasattr(s, "_latest_frame") else None
+            paths = tuple(dict.fromkeys(p for p in (alert.start_frame, latest) if p))
+            if paths:
+                key = ("stuck_loop", alert.top_target.casefold(), alert.quest_stage_hash)
+                strike = Strike(
+                    alert.top_summary,
+                    False,
+                    alert.fail_turns,
+                    obs.get("cell_id"),
+                    tuple(obs.get("pos") or ()),
+                    latest,
+                )
+                self._strikes.pop(key, None)
+                self._strikes[key] = strike
+                if len(self._strikes) > 32:
+                    self._strikes.pop(next(iter(self._strikes)))
+                failed = Failure(
+                    "stuck_loop",
+                    alert.top_target,
+                    obs.get("cell_id"),
+                    max(2, alert.fail_turns),
+                    ActionStatus.FAILED,
+                    ActionCause.UNCONFIRMED,
+                    None,
+                )
+                summary = (
+                    f"{alert.summary}. "
+                    "For a physical detour use action walk, owner nav and the intended target."
+                )
+                request = PlannerRequest(
+                    turn,
+                    WorldSnapshot.from_obs(obs),
+                    str(s.goal["goal_text"]),
+                    failure_summary=summary,
+                    blocked=failed,
+                )
+                job = Diagnosis(
+                    key, strike, request, paths, Decision(None, cost_usd=None), self.planner.epoch
+                )
+                self._vision = job
+                self._detour.clear()
+                self.planning = self._pending_reply = None
+                self.brain = replace(self.brain, refresh_pending=True)
+                work = VisualJob(job, lambda: job.run(self.minds, s.dir), time.monotonic())
+                work.done = self.planner.request(
+                    request.snapshot, goal=request.goal, context=work,
+                    blocked=failed, failure_summary=summary,
+                )
+                self._diagnosing = work
+        if ops_db := self._ops_db_path():
+            try:
+                from vibqa.ops.store import OpsStore
+
+                sid = getattr(getattr(s, "dir", None), "name", "") or ""
+                evidence = str(getattr(s, "dir", "") or "")
+                inc = alert.submit(
+                    OpsStore(ops_db),
+                    session_id=sid,
+                    build_id=self._build_id(),
+                    evidence_path=evidence,
+                )
+                notify_play_incident(
+                    ops_db,
+                    dedupe_key=alert.dedupe_key,
+                    session_id=sid,
+                    incident_id=inc.get("id"),
+                    kind="stuck_loop",
+                    summary=alert.summary,
+                    evidence_path=evidence,
+                )
+            except Exception:
+                pass
 
     def _take_vision(self) -> None:
         pending = self._diagnosing
@@ -1654,7 +1779,30 @@ class RtPilot(SituationController):
             # A pursuit across lava cannot resume safely from this shore.
             receipt = ActionResult(ActionStatus.IMPOSSIBLE, ActionCause.HAZARD,
                                    effect=receipt.effect, detail=receipt.detail)
+        move_target = self._key[1] if self._key else ""
         receipt = self._observe_result(what, kind, receipt, turn)
+        world = getattr(self.session, "world", None)
+        place = (
+            str(world.place(self.session.cur.get("cell_id")) or "")
+            if world is not None and hasattr(world, "place")
+            else ""
+        )
+        frame = (
+            self.session._latest_frame()
+            if getattr(self.session.opt, "driver_images", False) and hasattr(self.session, "_latest_frame")
+            else None
+        )
+        if alert := self.churn.observe(
+            turn=turn,
+            kind=kind,
+            target=move_target,
+            result=receipt,
+            obs=self.session.cur,
+            quest_stage_hash=self._stage(),
+            place=place,
+            frame_path=frame,
+        ):
+            self._record_churn_alert(alert, turn=turn)
         end = _label(receipt)
         self.lately.append((what, receipt))
         success = receipt.goal_met is True or (receipt.goal_met is None and (
@@ -1921,34 +2069,36 @@ class RtPilot(SituationController):
             **issue,
         }
         self._log("suspected_issues.jsonl", row)
-        try:
-            import os
-            from pathlib import Path
-
-            ops_db = os.environ.get("VIBQA_OPS_DB")
-            if not ops_db:
-                sess_dir = getattr(self.session, "dir", None)
-                if isinstance(sess_dir, Path):
-                    cand = sess_dir.parents[1] / "db" / "ops.sqlite"
-                    if cand.parent.is_dir():
-                        ops_db = str(cand)
-            if ops_db:
+        if ops_db := self._ops_db_path():
+            try:
                 from vibqa.ops.store import OpsStore
 
                 sid = getattr(getattr(self.session, "dir", None), "name", "") or ""
+                evidence = str(getattr(self.session, "dir", "") or "")
                 dk = f"planner:{issue['kind']}:{cell}:{issue.get('ref') or issue['summary'][:48]}"
-                OpsStore(Path(ops_db)).record_raw_incident(
+                inc = OpsStore(ops_db).record_raw_incident(
                     source="planner",
                     kind=issue["kind"],
                     summary=issue["summary"],
                     dedupe_key=dk,
                     session_id=sid,
                     severity="medium",
-                    evidence_path=str(getattr(self.session, "dir", "") or ""),
+                    evidence_path=evidence,
                     meta=row,
                 )
-        except Exception:
-            pass
+                if issue["kind"] == "engine_bug" or int(inc.get("hit_count") or 1) >= 2:
+                    notify_play_incident(
+                        ops_db,
+                        dedupe_key=dk,
+                        session_id=sid,
+                        incident_id=inc.get("id"),
+                        kind=issue["kind"],
+                        summary=issue["summary"],
+                        evidence_path=evidence,
+                        target_lead="agy-lead" if issue["kind"] == "engine_bug" else "claude-lead",
+                    )
+            except Exception:
+                pass
 
     def _still_wished(self, plan: Plan) -> str | None:
         """What was wrong with the plan before is no reason to replace this one. rt_life_51 had begun the last
