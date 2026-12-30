@@ -136,12 +136,14 @@ def add(nav: Any, found: dict[int, list[list[Any]]]) -> None:
                 for i, j in ((last, ends[1]), (ends[1], last)):
                     grid.adj[i].append(j)
                     grid.gaps.add((i, j))
+                    grid.found.add((i, j))
                     grid.risk[i, j] = PRICE
                 continue
             edge, land = (_joined(grid, end, points) for end, points in zip(
                 ends, (before, after[::-1]), strict=True))
             if edge not in grid.drops:
                 grid.drops[edge] = land
+                grid.found.add((edge, land))
         grid._index()
 
 
