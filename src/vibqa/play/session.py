@@ -5802,9 +5802,15 @@ class PlaySession:
                     elif schedule := vision.schedule_hint(self, action["query"]):
                         result["schedule_leads"] = schedule
                     elif ways := vision.ways_instead(self, action["query"]):
-                        self.survey, self.survey_query = ways, "exits"
-                        result["hint"] = ("Nothing by that name is known here. The survey now lists the ways "
-                                          "out of this place instead.")
+                        # "Torture Chamber" is a room without a name of its own. Veyra stood in the house
+                        # that holds it, was shown the way out first and took it.
+                        goals = quest_spots.in_here(self)
+                        self.survey = [{**row, "i": i} for i, row in enumerate([*goals, *ways])]
+                        self.survey_query = "exits"
+                        result["hint"] = ("Nothing by that name is known here. " + (
+                            f"But {goals[0]['name']} goes on in this same building: that spot comes first, "
+                            "then the ways out." if goals else
+                            "The survey now lists the ways out of this place instead."))
                     else:
                         result["hint"] = vision.empty_survey_hint(action["query"])
                     if not_there := vision.not_a_place(self, action["query"]):

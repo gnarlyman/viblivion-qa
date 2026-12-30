@@ -471,6 +471,13 @@ def test_a_quest_that_stays_silent_after_five_visits_is_left_alone_for_a_day():
     assert quest_spots.silent(s, "Legacy Lost") is None  # one look a day
     visit(40.0)
     assert quest_spots.silent(s, "Legacy Lost")
+    s._stash["quest_calls"]["Legacy Lost"].update(times=0)
+    for n in range(4 * quest_spots.CALLS):  # she never leaves, and sets out for it again and again
+        assert quest_spots.silent(s, "Legacy Lost") is None or n >= 2 * quest_spots.CALLS - 2
+        s._stash["hours"] += quest_spots.VISIT / 2
+        quest_spots.told(s, s.cur)
+        quest_spots.again(s, "Legacy Lost")
+    assert quest_spots.silent(s, "Legacy Lost")
     s.saved_journal = quest_log.SavedJournal(((0x2B8DB, 40, 0),), 0x2B8DB)  # it has moved after all
     quest_spots.told(s, s.cur)
     assert quest_spots.silent(s, "Legacy Lost") is None

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from test_play_world import _cell, _group, _placed, _rec, _sub
 
-from vibqa.play import foes, levers, navgrid, navguide, quest_log, skills, tracker, trip
+from vibqa.play import foes, levers, navgrid, navguide, plates, quest_log, skills, tracker, trip
 from vibqa.play import protocol as P
 from vibqa.play import world as W
 from vibqa.play.nav import ask, near
@@ -994,6 +994,39 @@ def test_plate_progress_resets_and_walking_restarts_in_order(monkeypatch):
     assert levers.pull(hall, gate)["outcome"] == levers.OVER
     assert walked == list(gate.plates)
     assert levers.is_open(hall, gate)
+
+
+@pytest.mark.parametrize("reset, straight", [((400, 80, 0), True), ((400, 40, 0), False)])
+def test_from_plate_to_plate_she_goes_straight_where_no_reset_is_near(monkeypatch, reset, straight):
+    """The path between two plates of Fort Bulwark leads over one that undoes the sequence."""
+    hall = _Hall()
+    gate = _gate(FAR)._replace(plates=tuple(POINTS[1:4]), ordered=True, radius=32, resets=(reset,),
+                              first=True)
+    hall.levers = levers.Levers({1: (gate,)}, {})
+    went = []
+
+    def tread(pos):
+        before, hall.cur = hall.cur, {**hall.cur, "pos": list(pos)}
+        levers._tread(hall, before)
+
+    def path(session, pos, within):
+        went.append("path")
+        if levers._next_plate(hall, gate):
+            tread(reset)
+        tread(pos)
+        return {"outcome": "arrived", "steps": 2, "frames": 10}
+
+    def cross(session, way):
+        went.append("straight")
+        tread((*way[0], 0.0))
+        return {"outcome": "crossed", "steps": 2, "frames": 10}
+
+    monkeypatch.setattr(skills, "_travel", path)
+    monkeypatch.setattr(plates, "cross", cross)
+    out = levers.pull(hall, gate)["outcome"]
+    assert went[0] == "path" and (out == levers.OVER) is straight
+    assert went.count("straight") == (2 if straight else went.count("straight"))
+    assert len(went) <= 2 * len(gate.plates)
 
 
 def test_a_partial_sequence_never_opens_a_gate_or_counts_as_a_way(monkeypatch):

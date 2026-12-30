@@ -1178,17 +1178,23 @@ def _next_plate(session: Any, gate: Gate) -> int:
     return 0
 
 
+def _nearest(a: Any, b: Any, p: Any) -> tuple[float, float]:
+    """Where on the straight way from `a` to `b` it is nearest to `p`, from 0 to 1, and how near."""
+    delta = [v - u for u, v in zip(a, b, strict=True)]
+    length2 = sum(d * d for d in delta)
+    along = sum((w - u) * d for w, u, d in zip(p, a, delta, strict=True))
+    t = max(0.0, min(1.0, along / length2)) if length2 else 0.0
+    return t, math.dist(p, [u + d * t for u, d in zip(a, delta, strict=True)])
+
+
 def _sequence(session: Any, gate: Gate, was: Any, now: Any) -> None:
     """Count distance triggers along this short stride, including reset plates, in crossing order."""
     from vibqa.play import loot
 
-    delta = [b - a for a, b in zip(was, now, strict=True)]
-    length2 = sum(d * d for d in delta)
     hits = []
     for i, plate in enumerate((*gate.plates, *gate.resets)):
-        along = sum((p - a) * d for p, a, d in zip(plate, was, delta, strict=True))
-        t = max(0.0, min(1.0, along / length2)) if length2 else 0.0
-        if math.dist(plate, [a + d * t for a, d in zip(was, delta, strict=True)]) < gate.radius:
+        t, off = _nearest(was, now, plate)
+        if off < gate.radius:
             hits.append((t, i))
     if not hits or is_open(session, gate):
         return
@@ -1940,9 +1946,19 @@ def _plates_here(session: Any, gate: Gate) -> list[tuple[float, float, float]]:
 def _step_on(session: Any, plate: tuple[float, float, float]) -> dict[str, Any]:
     """Walk inside this plate's trigger radius. The walk knows of
     walls and corners: rt_life_29 went straight for the first point of the path, against a wall, and gave the
-    plate up after six steps (AI-675)."""
-    from vibqa.play import skills
+    plate up after six steps (AI-675).
 
+    Between the plates of a sequence she goes straight, where that keeps clear of the ones that undo it. The
+    paths of Fort Bulwark lead past one of those, and Urzara lost the count there on every try (AI-969)."""
+    from vibqa.play import plates, skills
+
+    pos = session.cur["pos"]
+    for gate in here(session):
+        if gate.ordered and plate in gate.plates[1:] and gate.radius > plates.TIGHT and all(
+                _nearest(pos, plate, reset)[1] > gate.radius + plates.TIGHT for reset in gate.resets):
+            walk = plates.cross(session, [plate[:2]])
+            if walk["outcome"] != "stuck":
+                return {**walk, "outcome": "arrived"} if walk["outcome"] == "crossed" else walk
     zone = next((z for gate in here(session) for p, z in zip(gate.plates, gate.zones, strict=False)
                  if z and p == plate), None)
     within = min(UPON, zone.within()) if zone else UPON
@@ -2258,17 +2274,18 @@ def pull(session: Any, gate: Gate) -> dict[str, Any]:
             walk = navguide.back(session, gate.at)
             steps, frames = steps + walk["steps"], frames + walk["frames"]
         return {"outcome": OVER, "steps": steps, "frames": frames, "used": f"{switch.name} {switch.ref}"}
-    for _ in range(len(gate.plates) if gate.ordered else 1):
+    for _ in range(2 * len(gate.plates) if gate.ordered else 1):  # once more from the start
         if not (plates := _plates_here(session, gate)):
             break
+        count = _next_plate(session, gate)
         plate = plates[0]
         walk = _step_on(session, plate)
         steps, frames = steps + walk["steps"], frames + walk["frames"]
         if session.cur.get("mode") != 1 or walk["outcome"] in navguide.CUT:
             return {**walk, "steps": steps, "frames": frames}
         if gate.ordered and not is_open(session, gate):
-            if _next_plate(session, gate) <= gate.plates.index(plate):
-                break  # stopped short, or stepped on a reset
+            if count <= _next_plate(session, gate) <= gate.plates.index(plate):
+                break  # stopped short. After a reset she begins again
             continue
         if walk["outcome"] == "arrived" or is_open(session, gate):
             obs = session.step(P.compile_action({"type": "wait", "ms": SWING}, session.seq), "lever")

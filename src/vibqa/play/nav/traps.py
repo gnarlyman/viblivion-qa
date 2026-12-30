@@ -27,7 +27,8 @@ from vibqa.play.nav import walks
 LOSS = 0.4  # health: less is rounding
 BLADE = 250.0  # units: from here an enemy may have done it
 FAR = 1500.0  # units of path to look for a way out
-TRIES = 3  # times she leaves the same area. What she wants in there is worth its price then
+TRIES = 3  # times she leaves the same area. What she wants in there is worth its price then,
+SPARE = 2  # as long as she can pay it so many times
 NAME = "hazard_near"
 WHY = "a trap fires at whoever stands here: out of its area"
 HINT = "A trap fires at you here again and again, for as long as you stay in its area. Leave it first."
@@ -38,6 +39,7 @@ _REARMS = re.compile(r"^\s*begin\s+gamemode\b(?:(?!^\s*end\s*$).)*?\bset\s+trigg
 class TrapMemory:
     struck: str | None = None  # the area that she has lost health in and has not left since
     left: dict[str, int] = field(default_factory=dict)
+    cost: dict[str, float] = field(default_factory=dict)  # the most that one look showed her losing in it
 
 
 def _memory(session: Any) -> TrapMemory:
@@ -97,6 +99,7 @@ def observe(session: Any, before: dict[str, Any] | None, after: dict[str, Any]) 
         memory.struck = None
     if lost and here and not _foe_at(after):
         memory.struck = min(here)
+        memory.cost[memory.struck] = max(was - now, memory.cost.get(memory.struck, 0.0))
 
 
 def _foe_at(obs: dict[str, Any]) -> bool:
@@ -107,19 +110,21 @@ def _foe_at(obs: dict[str, Any]) -> bool:
 def firing(session: Any) -> bool:
     """Whether she has to get out of here before she does anything else."""
     memory, obs = _memory(session), getattr(session, "cur", None) or {}
-    return bool(memory.struck and obs.get("mode") == 1 and memory.left.get(memory.struck, 0) < TRIES
-                and not _foe_at(obs))
+    if not memory.struck or obs.get("mode") != 1 or _foe_at(obs):
+        return False
+    return memory.left.get(memory.struck, 0) < TRIES or obs["hp"] <= SPARE * memory.cost[memory.struck]
 
 
 def _way(session: Any, areas: list[zones.Zone]) -> list[list[float]]:
     """The shortest walk along the paths to a point outside of all of them."""
-    from vibqa.play import skills
+    from vibqa.play import navguide, skills
 
     pos = session.cur["pos"]
+    clear = zones.BODY + navguide.RETRACE_ARRIVE  # the walk ends that far from the point
     grid = skills.nav_for(session, session.cur)
     at = walks.anchor(grid, pos) if hasattr(grid, "near") else None
     far = walks.follow(grid.pts, grid.adj, at[0], FAR) if at else {}
-    if off := [i for i in far if not any(_in(area, grid.pts[i]) for area in areas)]:
+    if off := [i for i in far if not any(area.crossed(grid.pts[i], grid.pts[i], clear) for area in areas)]:
         return [[float(v) for v in grid.pts[i]] for i in walks.back(grid.pts, grid.adj, far, min(
             off, key=far.get))]
     area = areas[0]

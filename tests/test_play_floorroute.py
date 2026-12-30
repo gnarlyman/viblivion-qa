@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from test_play_nav_plan import doors
 
-from vibqa.play import floorroute, navgrid, session, skills, vision
+from vibqa.play import floorroute, navgrid, quest_spots, session, skills, vision
 from vibqa.play import world as atlas
 from vibqa.play.nav import ask, near, outside, rooms
 
@@ -230,6 +230,26 @@ def test_a_search_indoors_that_finds_nothing_shows_the_ways_out():
     assert not s.survey and "ways out" not in out["hint"]
     s.cur["cflags"] = 0
     assert vision.ways_instead(s, "Castle Gatehouse") == []
+
+
+def test_a_room_without_a_name_is_looked_for_where_the_quest_goes_on_in_here(monkeypatch):
+    # batch1_neutral_152: "Torture Chamber", in the House of Dementia. She took the door to the Palace Grounds
+    nav, world = _sewer()
+    s = SimpleNamespace(nav=nav, world=world, new_game=True, stuck_targets={}, name_of=lambda *a: "",
+                        saved_stats=None, cur={"cell_id": "0x00000001", "pos": HERE, "yaw": 0.0, "cflags": 1,
+                                               "mode": 1, "nearby": []})
+    here, there = ({"name": "The Lady of Paranoia", "ref": "00000099", "cell": f"0000000{n}", "pos": HERE}
+                   for n in (1, 4))
+    monkeypatch.setattr(quest_spots, "rows", lambda session, term="", among=quest_spots.waiting: (
+        [here, there] if among is quest_spots.aiming and not term else []))
+    monkeypatch.setattr(quest_spots, "silent", lambda session, title: None)
+    out = session.PlaySession._skill_for(s, {"type": "survey", "query": "Torture Chamber"})()
+    assert out["count"] == 0 and "The Lady of Paranoia goes on in this same building" in out["hint"]
+    assert s.survey[0]["ref"] == "00000099" and len(s.survey) > 1
+    assert [h["i"] for h in s.survey] == list(range(len(s.survey)))
+    monkeypatch.setattr(quest_spots, "silent", lambda session, title: "leave it")
+    out = session.PlaySession._skill_for(s, {"type": "survey", "query": "Torture Chamber"})()
+    assert "ways out of this place instead" in out["hint"]
 
 
 def test_the_doors_ahead_are_forgotten_outside():
