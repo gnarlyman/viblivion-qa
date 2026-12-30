@@ -21,8 +21,8 @@ from itertools import chain
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from vibqa.play import dialogue_gates, holes
 from vibqa.play import esm_names as E
-from vibqa.play import holes
 from vibqa.play import protocol as P
 from vibqa.play import zones as Z
 from vibqa.play.state.memory import world_memory
@@ -64,6 +64,8 @@ class Switch(NamedTuple):
     name: str
     pos: tuple[float, float, float]
     cell: int = 0  # when it may be somewhere else than its gate
+    # What has to be put into it, and its name: a Judgment Nexus of Xedilian takes a Focus Crystal.
+    needs: tuple[int, str] | None = None
 
 
 class Gate(NamedTuple):
@@ -91,6 +93,7 @@ class Gate(NamedTuple):
     # goes again.
     locks: int = 0
     until: int = 99
+    leaf: tuple[float, float, float] | None = None  # where the bars themselves are, among its points
 
 
 class Drop(NamedTuple):
@@ -325,6 +328,9 @@ def _block(script: str, name: str) -> str:
 
 _FORMS = {b"SCPT", b"ACTI", b"STAT", b"QUST", b"DIAL", b"INFO"}  # read first, whichever file has them
 _PLACES = {b"CELL", b"WRLD", b"PGRD"}
+_ITEMS = {b"ALCH", b"AMMO", b"APPA", b"ARMO", b"BOOK", b"CLOT", b"INGR", b"KEYM", b"MISC", b"SGST", b"SLGM",
+          b"WEAP"}
+_PUT_IN = re.compile(r"\bplayer\s*\.\s*getitemcount\s+(\w+)\s*(?:>\s*0|>=\s*1|==\s*1)\b")
 
 
 @lru_cache(maxsize=2)
@@ -344,8 +350,13 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
     still: dict[int, tuple[tuple[float, float, float], int]] = {}  # called by name, without a script
     leaves: set[int] = set()  # what looks like a door
     worked: set[str] = set()  # activated by name in some script
+    items: dict[str, tuple[int, str]] = {}  # by the name that scripts use
 
-    source = E.IndexRecords(files, _FORMS | _PLACES)
+    source = E.IndexRecords(files, _FORMS | _ITEMS | _PLACES)
+    for _, flags, fid, _, _, rec in source.select(_ITEMS):
+        row = dict(E._subrecords(rec))
+        if b"EDID" in row and not flags & E.DELETED:
+            items[E._zstr(row[b"EDID"]).lower()] = fid, E._zstr(row.get(b"FULL", b""))
     for tag, flags, fid, land, cell, rec in chain(source.select(_FORMS), source.select(_PLACES)):
         if flags & E.DELETED:
             continue
@@ -421,11 +432,13 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
         if not name or ref in gates or ref in doors or (
                 "getparentref" not in script(ref) or ".activate" not in script(ref)):
             continue
+        put_in = {items.get(item) for item in _PUT_IN.findall(_block(script(ref), "onactivate"))}
+        needs = put_in.pop() if len(put_in) == 1 else None
         for _ in range(CHAIN):  # a switch can work a gate by way of another thing, and one gate the next
             if parent not in placed:
                 break
             if parent in gates or parent in doors:
-                switches.setdefault(parent, []).append(Switch(P.fmt_id(ref), name, pos))
+                switches.setdefault(parent, []).append(Switch(P.fmt_id(ref), name, pos, needs=needs))
             parent = placed[parent][2]
     for ref in doors:  # the path grid names no points for these
         base, pos, _ = placed[ref]
@@ -456,7 +469,8 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
                     at=None if points else placed[ref][1], hidden=ref in walled,
                     plates=tuple(placed[plate][1] for plate in plates.get(ref, ())),
                     zones=tuple(map(boxes.get, plates.get(ref, ()))),
-                    first=bool(points) and _shut_at_first(script(ref)), called=ref in quests)
+                    first=bool(points) and _shut_at_first(script(ref)), called=ref in quests,
+                    leaf=placed[ref][1])
         cells.setdefault(cell, []).append(gate)
         for switch in gate.switches:
             works.setdefault(switch.ref, []).append(gate)
@@ -729,7 +743,17 @@ def observe(session: Any, before: dict[str, Any], text: str) -> None:
     if works and works[0].locks:
         return _drawn(session, ref, works)
     for gate in works:
+        if any(s.ref == ref and _lacks(before, s) for s in gate.switches):
+            continue  # nothing happened
         _opened(session, gate, gate.facing is not None or not is_open(session, gate))
+
+
+def _lacks(obs: dict[str, Any], switch: Switch) -> bool:
+    """Whether the switch wants something that she does not carry. Veyra used a Judgment Nexus before she
+    had a Focus Crystal. The gate counted as open and the Nexus as used from then on, and with the crystal in
+    hand she looked for another one for half an hour."""
+    has = dialogue_gates.carried(obs.get("possessions")) if switch.needs else None
+    return has is not None and not has.get(switch.needs[0])
 
 
 def _tread(session: Any, before: dict[str, Any]) -> None:
@@ -880,9 +904,22 @@ class _Floor:
                 continue
             mid = [[sum(self.pts[j][k] for j in own) / len(own) for k in (0, 1)]
                    for own in ([j for j in self.adj[c] if j in side] for side in sides)]
-            ahead = sum((mid[1][k] - mid[0][k]) * (pos[k] - at[k]) for k in (0, 1))
+            bars = self._bars_at(c)
+            ahead = sum((mid[1][k] - mid[0][k]) * (pos[k] - bars[k]) for k in (0, 1))
             out |= sides[0 if ahead > 0 else 1].keys()
         return out
+
+    def _bars_at(self, c: int) -> Any:
+        """Where the bars are that close this point. A gate may close the point on either side of it. Between
+        the two, both sides counted as beyond the gate, and Veyra had no switch on hers."""
+        at, leaf = self.pts[c], self.of[c].leaf
+        for other in self.adj[c] if leaf else ():
+            if self.of.get(other) is self.of[c]:
+                way = [b - a for a, b in zip(at[:2], self.pts[other][:2], strict=True)]
+                along = sum(d * (v - a) for d, v, a in zip(way, leaf, at, strict=False))
+                if 0 <= along <= sum(d * d for d in way):
+                    return leaf
+        return at
 
     def reached(self, start: int, through: Callable[[int], bool], falls: bool = True) -> dict[int, int]:
         """Every point one can get to from `start`, with the one before it."""
@@ -1146,7 +1183,10 @@ def _reach(session: Any, floor: _Floor) -> tuple[Any, set[Gate]]:
     if start is None:
         return {}, set()
     state = {gate: is_open(session, gate) for gate in dict.fromkeys(floor.of.values())}
-    key = session.cur.get("cell_id"), start, len(floor.drops), tuple(state.values())
+    # Nobody can work these now, wherever their switches are.
+    dead = {gate for gate in state if gate.switches and not gate.plates and all(
+        _lacks(session.cur, s) for s in gate.switches)}
+    key = session.cur.get("cell_id"), start, len(floor.drops), tuple(state.values()), frozenset(dead)
     kept = world_memory(session).reached
     if kept and kept[0] == key:
         return kept[1]
@@ -1155,7 +1195,7 @@ def _reach(session: Any, floor: _Floor) -> tuple[Any, set[Gate]]:
     # plate behind it opens the way out, and batch1_neutral_095 heard that no switch was known (AI-874).
     free, shut = floor.opened_from(start, {
         gate for gate, now in state.items() if not (now is None and gate.called) and (
-            _bars(session, gate) or now is None and gate.first)})
+            _bars(session, gate) or now is None and gate.first)}, only=state.keys() - dead)
     walls = {gate for gate in shut if (opens := floor.openers(gate)) and None not in opens
              and (state[gate] is False or _starts_shut(gate) and not gate.called)}
     world_memory(session).reached = key, (free, walls)
@@ -1171,7 +1211,7 @@ def in_reach(session: Any, gate: Gate) -> list[Switch]:
         return []
     floor = _floor(session, bare=True)
     free = _reach(session, floor)[0] if floor else {}
-    rows = [s for s in gate.switches if not s.cell and (
+    rows = [s for s in gate.switches if not s.cell and not _lacks(session.cur, s) and (
         floor and floor.beside(s) in free or navguide.own_way(session, s.pos) is not None)]
     return sorted(rows, key=lambda s: math.dist(s.pos, pos))
 
@@ -1207,11 +1247,19 @@ def met(session: Any, out: dict[str, Any], goal: Any) -> Gate | None:
         return None
     gate = across(session, goal, lambda gate: any(
         math.dist(p, at) <= NEAR for p in gate.points for at in met_at)) if pos and met_at else None
-    gate = gate or _against(session, [at for at in met_at if at])
+    gate = gate or _against(session, [at for at in met_at if at]) or _faced(session, out)
     if gate is None:
         return None
     _note(session, gate.ref, False)
     return gate
+
+
+def _faced(session: Any, out: dict[str, Any]) -> Gate | None:
+    """The gate that she got stuck before and looks at, whatever is known of it and of the way to the goal.
+    The way to a pad in Xedilian ends off the paths, so no gate was on it, and one that counted as open held
+    Veyra up nine times."""
+    target = _looks_at(session) if out.get("outcome") != "timeout" else None
+    return next((gate for gate in here(session) if gate.ref == target and not gate.hole), None)
 
 
 def stops(session: Any) -> Gate | None:
@@ -1447,10 +1495,10 @@ def pull(session: Any, gate: Gate) -> dict[str, Any]:
             return {"outcome": OVER, "steps": steps + 1, "frames": frames + int(obs.get("frames_run") or 0),
                     "used": "the plate in the floor"}
     return {"outcome": SHUT, "steps": steps, "frames": frames, "blocked_by": gate.ref,
-            "hint": _shut(gate, near)}
+            "hint": _shut(gate, near, next((s for s in gate.switches if _lacks(session.cur, s)), None))}
 
 
-def _shut(gate: Gate, near: Switch | None = None) -> str:
+def _shut(gate: Gate, near: Switch | None = None, empty: Switch | None = None) -> str:
     if gate.locked:
         return (f"The {gate.name} {gate.ref} on the only way there is locked. She has no key for it, and too "
                 "little skill or too few lockpicks to pick it. Look for its key or for another way out, or "
@@ -1459,6 +1507,9 @@ def _shut(gate: Gate, near: Switch | None = None) -> str:
     if near:
         return text + (f"{near.name} {near.ref} opens it, on this side, but the walk to it ended early: "
                        "go_to that ref and activate it.")
+    if empty:
+        return text + (f"{empty.name} {empty.ref} opens it once a {empty.needs[1]} is put into it, and she "
+                       "carries none: find one first.")
     if gate.switches:
         name = f"{gate.switches[0].name} {gate.switches[0].ref}"
         return text + (f"{name} opens it, and that is on the other side or out of reach. Another door of "
@@ -1475,7 +1526,10 @@ def row_note(session: Any, ref: str) -> dict[str, Any]:
         return {"opens": DROPS}
     if gates := levers.works.get(ref):
         done = _used(session, ref) if gates[0].locks else is_open(session, gates[0])
-        return {"opens": gates[0].name, **({"used": True} if done else {})}
+        switch = next(s for s in gates[0].switches if s.ref == ref)
+        needs = {"needs": switch.needs[1], "carried": not _lacks(session.cur, switch)} if (
+            switch.needs and not done) else {}
+        return {"opens": gates[0].name, **({"used": True} if done else needs)}
     gate = next((g for g in here(session) if g.ref == ref), None)
     if gate is None or is_open(session, gate):
         return {"stands_open": True} if gate else {}
