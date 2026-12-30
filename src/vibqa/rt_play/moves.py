@@ -156,6 +156,9 @@ def question(menu: dict[str, Any]) -> bool:
 def _menu(seen: dict[str, Any], wanted: str, lost: bool) -> list[Move]:
     menu = seen["menu"]
     kind = menu.get("kind")
+    if kind == "pause":  # to load, to save and to quit are the harness's business
+        return [Move("close", "Go on with the game", {"type": "menu_select", "option": row["i"]}, "menu")
+                for row in menu.get("options") or () if row.get("label") == "Return"]
     heavy = seen.get("over_encumbered") and kind == "inventory"
     out = [Move("lighten", LIGHTEN, {"type": "drop"}, "menu")] if heavy else []
     for chore in ("sell", "buy", "repair"):  # one action for a whole page of clicks

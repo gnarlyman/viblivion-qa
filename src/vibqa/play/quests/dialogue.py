@@ -12,6 +12,9 @@ from vibqa.play.state import WorldSnapshot
 
 _DIALOGUE, _PERSUASION = 1009, 1034
 _BOXES = (1001, 1011)  # a message with its answers, and the notice of a quest or a lesson
+_PAUSE = 1013
+_TAB_CLOSES = (1002, 1008)  # the pack and a container: Escape would open the pause menu on top
+TAB, ESCAPE = 0x0F, 0x01
 # The game's own words: "Are you sure you want to load this game? All unsaved progress will be lost." and
 # "Return to the main menu?  Unsaved data will be lost."
 LEAVES_GAME = re.compile(r"\bload (?:this |a )?(?:game|save)|\bunsaved\b", re.I)
@@ -126,12 +129,19 @@ class DialogueOwner:
         return None
 
     @staticmethod
-    def refusal(menu: Observation) -> int | None:
-        """The answer that turns a message box down. No key does."""
+    def refusal(obs: Observation, menu: Observation) -> int | None:
+        """The answer that turns a message box down, or leaves the pause menu. No key does."""
+        top = obs.get("top_menu")
+        answers = ("no", "cancel") if top in _BOXES else ("return",) if top == _PAUSE else ()
         for option in menu.get("options") or ():
-            if str(option.get("label")).casefold() in ("no", "cancel"):
+            if str(option.get("label")).casefold() in answers:
                 return option["i"]
         return None
+
+    @staticmethod
+    def way_out(obs: Observation) -> int:
+        """The key that leaves what came instead of a talk."""
+        return TAB if obs.get("top_menu") in _TAB_CLOSES and not _hijacked(obs) else ESCAPE
 
     @staticmethod
     def free_round(obs: Observation) -> bool:

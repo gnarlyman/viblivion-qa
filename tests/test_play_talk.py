@@ -22,6 +22,7 @@ from vibqa.play import (
     v3,
     whereabouts,
 )
+from vibqa.play.results import ActionCause, ActionResult, ActionStatus, Retry
 
 REF = "0002350D"
 
@@ -284,6 +285,23 @@ def test_nobody_is_asked_with_an_enemy_near(monkeypatch):
     s = _session(monkeypatch, TOPICS, mode=1)
     monkeypatch.setattr(skills, "_hostiles", lambda *a: [1])
     assert talk.ask(s, REF)["outcome"] == "hostile_near" and not s.clicked
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_the_dead_are_not_asked(monkeypatch, known):
+    """batch1_good_124 t5099 asked Eldamil, who lay dead: that opened the body, and Escape the pause menu."""
+    s, walks = _session(monkeypatch, TOPICS, mode=1), []
+    body = {"pos": [0, 0, 0], "nearby": [{"ref": f"0x{REF}", "ft": 35, "pos": [0, 0, 0], "dead": 1}]}
+    if known:
+        s.cur.update(body)
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: walks.append(ref) or s.cur.update(body) or dict(
+        outcome="arrived", steps=1, frames=1))
+    monkeypatch.setattr(loot._Search, "step", lambda *a: pytest.fail("she spoke to a body"))
+    out = talk.ask(s, REF)
+    assert out["outcome"] == "already_dead" and "dead" in out["hint"] and len(walks) == (not known)
+    result = ActionResult.from_legacy("ask", out)
+    assert (result.status, result.cause, result.retry) == (
+        ActionStatus.IMPOSSIBLE, ActionCause.TARGET_GONE, Retry.NEVER)
 
 
 def test_ask_needs_a_person_in_the_world_and_none_in_a_conversation():
