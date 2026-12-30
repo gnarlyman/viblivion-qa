@@ -1152,7 +1152,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-925](issues/AI-925/README.md)**~~ | AI Play / Harness | Resolved by #221 and #225: all navigation tables read every active game file | Table of walking distances ignored once add-on doors are known: starts take 6 to 8 minutes | #225 |
 | ~~**[AI-926](issues/AI-926/README.md)**~~ | AI Play / menus | Fixed (PR #224) | ask opened a body, Escape brought up the pause menu, and Tab was pressed there until the session stalled | PR #224 |
 | ~~**[AI-927](issues/AI-927/README.md)**~~ | AI play / navigation | Resolved offline in #227 and #228. Live traversal pending observation. | No way is known across the Shrine of the Crusader: its paths lie in pieces | #227 · #228 |
-| **[AI-928](issues/AI-928/README.md)** | AI play / gates and levers | Fixed in #226, watching Veyra in Xedilian | A switch that wants an item counted as used, and the shut gate before her as open | #226 |
+| ~~**[AI-928](issues/AI-928/README.md)**~~ | AI play / gates and levers | Fixed in #226, seen live in batch1_neutral_133 | A switch that wants an item counted as used, and the shut gate before her as open | #226 |
 | ~~**[AI-929](issues/AI-929/README.md)**~~ | AI play / nav | Fixed in #229 | A gate that only its quest opens counted as a way before it was there | #229 |
 | **[AI-930](issues/AI-930/README.md)** | AI play / nav | Fixed in #229, watching Veyra's next walk to Vanua | On a ruin above a lake, no way down to the door under water | #229 |
 | ~~**[AI-931](issues/AI-931/README.md)**~~ | AI play / nav | Fixed in #230, seen live in batch1_neutral_131/_132 | An open gate was taken for shut, and the button shut it | #230 |

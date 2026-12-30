@@ -17,3 +17,5 @@
 **Check:** `tests/test_play_levers.py`; the recorded stop of turn 16842 now gives "gate shut, Nexus in reach, crystal carried".
 
 Fixed in #226. The recorded stop now gives: gate shut, Nexus in reach, crystal carried.
+
+Seen live in `batch1_neutral_133` turn 1736: she carried the third Focus Crystal to its Judgment Nexus and used it ("I've placed the third and final Focus Crystal into its Judgment Nexus").
