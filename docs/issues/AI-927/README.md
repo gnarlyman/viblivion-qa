@@ -20,3 +20,12 @@
 ## Also: the two inner floors of Fort Bulwark (2026-12-29)
 
 The gate of the fort (`010026A0`) is opened by a script of `Knights.esp` and is known as a door since the tables of all active files were built. Two floors behind it (`01001CF2`, `01001432`) still have no way: their doors `01000FE0` and `01000FDE` stand on pieces of the paths (189, 215) that nothing leads to. Same question as in the Shrine.
+
+## 2026-12-29, evening: the Shrine half is merged (#227)
+
+- There is no scripted floor that appears in the Shrine. One has to jump.
+- From Vanua only door `01001857` can be reached; it leads to part 0 of the Shrine. No way up to door `01001856` (upper level, part 199) was found; there is only a drop from there.
+- The way: Vanua `01001857` -> Shrine part 0 -> jump up to 17 (rise 106 of at most 112 units) -> 39 -> 43 -> 127 -> `01001E29` -> Lost Catacombs, over the gap -> `01001E27` / `01001E28` -> down to the Helm.
+- `play/nav/jumps.py` finds such jumps for every place whose paths lie in pieces: 65 places, 89 ways on the live load order.
+- **Not yet seen in the game.** To watch: the first jump behind the entrance, and whether the rock `01001E1E` above it is in the way.
+- Still open: Fort Bulwark (three plates in order, then a fourth; eight decoys) and the ring gate of the Priory (`levers.py`, Codex).
