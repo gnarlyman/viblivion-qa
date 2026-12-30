@@ -1184,7 +1184,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-957](issues/AI-957/README.md)** | AI Play / gear | **FIXED, live check pending.** | Armor and weapons from a plugin count as nothing worn: relic boots swapped out for the 'empty' feet | PR #253 |
 | **[AI-958](issues/AI-958/README.md)** | AI Play / trade | **FIXED, live check pending.** | A shop that sells the thing under a slightly different name says 'not on their shelves' | PR #254 |
 | **[AI-959](issues/AI-959/README.md)** | AI Play / game data | Rounds 1-3 merged (#255, #257, #260). Round 4 (advancement.py) is open | Most game tables read only the main file and miss what the plugins add | PR #255 · PR #257 · #260 |
-| **[AI-960](issues/AI-960/README.md)** | AI Play / rt-play | **OPEN** | Standing still under fire: choices are thrown away at every hit, and a trap ends the flight | - |
+| **[AI-960](issues/AI-960/README.md)** | AI Play / rt-play | Fixed by #256 and #258, live check. The cost of one look around (about 1 s outdoors, twice per move) is still to be cut | Standing still under fire: choices are thrown away at every hit, and a trap ends the flight | #256 #258 |
 | **[AI-961](issues/AI-961/README.md)** | AI Play / levers | **OPEN** | A handle behind the drawbridge that it opens is offered as a move | - |
 | **[AI-962](issues/AI-962/README.md)** | AI Play / Quests | **OPEN** | A quest's spell for somebody else is never cast (Lay Hands on Kellen) | - |
 
