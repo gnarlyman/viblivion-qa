@@ -1228,7 +1228,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-996](issues/AI-996/README.md)** | AI play / combat | **OPEN** | No character can shoot a bow: every fight is fought with the blade | - |
 | **[AI-997](issues/AI-997/README.md)** | AI Play / Navigation | IN SOAK (#297, unverified live) | The two halves of New Sheoth send her to and fro through the gate between them | #297 |
 | **[AI-998](issues/AI-998/README.md)** | AI Play / Safety | IN SOAK (#297, unverified live) | Hanging in a rock counts as a long fall: she only waits | #297 |
-| **[AI-999](issues/AI-999/README.md)** | AI Play / Dialogue | **OPEN** | No action takes the bed that an innkeeper offers | - |
+| **[AI-999](issues/AI-999/README.md)** | AI Play / Dialogue | IN SOAK (#298, unverified live) | No action takes the bed that an innkeeper offers | #298 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
