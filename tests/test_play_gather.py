@@ -363,7 +363,8 @@ def test_the_ground_the_map_took_her_to_is_not_taken_for_one_already_picked(monk
                       ("Near Water's Edge", 131000, 1000), ("Near Applewatch", 405000, 274000)))
     lettuce = {"ref": "00000C01", "base": "0000F001", "ft": FLOR, "pos": [131000.0, 0.0, 0.0]}
     s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0, 0, 0], "nearby": [], "cell_id": "00000002",
-                                    "hp": 100, "possessions": {"items": []}}, gather_ground=water,
+                                    "hp": 100, "possessions": {"items": []}},
+                        gather_ground=water, gather_wish="lettuce",
                         magic=SimpleNamespace(harvests={"0000F001": ("000A7924", "Lettuce")}, ingredients={}),
                         world=SimpleNamespace(same_space=lambda a, b: True))
     monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: far)
@@ -375,6 +376,19 @@ def test_the_ground_the_map_took_her_to_is_not_taken_for_one_already_picked(monk
     out = gather.gather(s, "Lettuce")
     assert out["took_the_map_to"] == "Water's Edge" and out["walked_to_ground"]["near"] == "Near Water's Edge"
     assert [row["plant"] for row in out["visited"]] == ["Lettuce"]
+
+
+def test_the_ground_of_an_earlier_wish_is_forgotten(monkeypatch):
+    # batch1_knight_136 had asked for Mandrake in Chorrol. In the Gold Coast "gather" took her back (AI-954).
+    far, near = ({"near": name, "pos": [x, 0, 0], "dist": x, "plants": {plant: 9}} for name, x, plant in (
+        ("Near Hackdirt", 90000, "Mandrake Root"), ("Near Camp Ales", 5000, "Lady's Mantle Leaves")))
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 100, "nearby": [],
+                                    "possessions": {"items": []}}, gather_ground=far,
+                        gather_wish="mandrake root", magic=SimpleNamespace(harvests={}, ingredients={}))
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: near)
+    monkeypatch.setattr(skills, "travel", lambda session, pos, door=None: {"outcome": "menu_opened"})
+    assert gather.gather(s)["walked_to_ground"]["near"] == "Near Camp Ales"
+    assert gather.gather(s)["walked_to_ground"]["near"] == "Near Camp Ales" and s.gather_ground is near
 
 
 def test_plants_beyond_a_door_are_told_as_such(monkeypatch):
