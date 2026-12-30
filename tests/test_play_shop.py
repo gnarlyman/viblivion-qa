@@ -98,7 +98,17 @@ def test_the_whole_stock_is_searched_and_the_shield_on_the_last_page_bought(monk
     out = market.buy(s, "steel shield")
     assert out["outcome"] == "bought" and out["your_gold"] == 293 and out["put_on"] == ["Steel Shield"]
     s.cur["mode"] = 2
-    assert market.buy(s, "Daedric Shield")["outcome"] == "not_for_sale"
+    out = market.buy(s, "Daedric Shield")
+    assert out["outcome"] == "not_for_sale" and "they_have" not in out
+
+
+def test_a_name_that_is_a_little_off_is_told_the_right_one(monkeypatch):
+    s = _session((IRON, True))
+    _shop(monkeypatch, s, [["Battlehorn Bedroom", "Battlehorn Barracks"], ["Iron Shield"]])
+    out = market.buy(s, "Battlehorn Castle Barracks")
+    assert out["outcome"] == "not_for_sale" and out["they_have"] == ["Battlehorn Barracks"]
+    assert "Battlehorn Barracks" in out["hint"]
+    assert not market._like("shield", {"Iron Shield"}) and not market._like("steel shield", {"Iron Shield"})
 
 
 def test_nothing_better_is_said_plainly(monkeypatch):
