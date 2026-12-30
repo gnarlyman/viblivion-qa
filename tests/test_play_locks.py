@@ -187,8 +187,8 @@ def test_who_opened_a_lock_to_pick_it_is_not_asked_again():
         return [m.action for m in moves.listed({"menu": menu, "last": {"action": last}})]
 
     assert offered(_menu("Very Easy", 32, 52)) == [PICK]
-    assert len(offered(_menu("Very Easy", 32, 52), "menu_select")) == 3  # it did not open: she may leave it
-    assert len(offered(_menu("Hard", 7, 5))) == 3  # her picks will not do
+    assert len(offered(_menu("Very Easy", 32, 52), "menu_select")) == 2  # it did not open: she may leave it
+    assert len(offered(_menu("Hard", 7, 5))) == 2  # her picks will not do
     assert locks.chosen({"kind": "lockpick"}) is None
 
 

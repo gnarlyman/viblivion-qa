@@ -136,6 +136,19 @@ def test_what_is_heavy_and_useless_can_be_dropped_before_she_is_pinned():
     assert row.action == {"type": "drop"} and "Ring of Burden" in row.text and len(rows) > 1
 
 
+def test_a_menu_is_left_by_its_own_button_and_by_tab_when_it_has_none():
+    """Tab does nothing at the list of a smith. Veyra pressed it five times, and that ended the session."""
+    def leave(kind, *labels):
+        rows = M.listed({"menu": {"kind": kind, "options": [
+            {"i": i, "label": label} for i, label in enumerate(labels)]}})
+        assert not {f"Choose \"{label}\"" for label in ("Exit", "Close")} & {row.text for row in rows}
+        return [row.action for row in rows if row.key == "close"]
+
+    assert leave("item_selection", "Repair all", "Exit") == [{"type": "menu_select", "option": 1}]
+    assert leave("lockpick", "Close", "Auto Attempt") == [{"type": "menu_select", "option": 0}]
+    assert leave("inventory", "All tab") == [{"type": "press", "key": "tab"}]
+
+
 def test_a_shop_is_left_to_sell_and_buy_but_for_what_the_plan_names():
     goods = [
         {"i": 0, "label": "Witsplinter", "stats": {"value": 331}},
