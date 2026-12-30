@@ -1730,16 +1730,17 @@ class PlaySession:
                             self.magic = self.magic.with_saved_potions(Path(self.node["save"]))
                         self.training = advancement.training(esm)
                         self.commerce = commerce.catalog(esm)
-                        self.quest_items = commerce.quest_items(esm)
-                        self.quest_names = commerce.quest_names(esm)
+                        quests = quest_things.index(esm, plugins, sessions_root(self.cfg) / "_cache")
+                        self.quest_items = set(quests.items)
+                        self.quest_names = set(quests.names)
                         self.goods_names = commerce.goods_names(esm)
                         self.weights = commerce.weights(esm)
                         self.shelves = shelves.load(esm)
-                        self.quest_spots = quest_spots.load(esm)
+                        self.quest_spots = quests.locations.spots
                         self.guides = guides.load(esm)
-                        self.quest_aims = quest_spots.aims(esm)
+                        self.quest_aims = quests.locations.aims
                         self.quest_targets = quest_targets.load(esm)
-                        self.quest_things = quest_things.load(esm)
+                        self.quest_things = quests.needs
                         self.quest_uses = quest_uses.load(esm)
                         self.hearsay = hearsay.load(esm)
                         self.quest_sides = alignment.load(esm)
@@ -1753,7 +1754,7 @@ class PlaySession:
                         self.ground = ground.load(esm, sessions_root(self.cfg) / "_cache", plugins)
                         self.master, self.cache = esm, sessions_root(self.cfg) / "_cache"
                         self.dialogue_gates = dialogue_gates.catalog(esm)
-                        self.gate_ends = quest_spots.gate_ends(esm)
+                        self.gate_ends = quests.locations.gates
                         if self.node and self.quest_catalog:
                             self.saved_journal = quest_log.snapshot(
                                 Path(self.node["save"]), expected_sha256=self.node.get("save_sha256"),

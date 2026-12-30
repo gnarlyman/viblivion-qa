@@ -372,3 +372,96 @@ def test_what_the_quest_has_taken_from_her_is_not_missing_again(tmp_path):
     session.saved_journal = quest_log.SavedJournal(((QUEST, 81, 0),), QUEST)
     session.quest_memory.had_for[(TITLE.casefold(), 81)] = set()
     assert (TITLE.casefold(), 80) in session.quest_memory.had_for
+
+
+def _expansion(path):
+    """A quest with two item flags, a dialogue check and a stage-dependent target."""
+    local = 1 << 24
+
+    def item(n, key, name):
+        body = bytearray(_rec(b"MISC", local + n, _text(b"EDID", key), _text(b"FULL", name),
+                              _sub(b"SCRI", _id(local + n + 10))))
+        body[8:12] = _id(quest_things.QUEST_ITEM)
+        return bytes(body)
+
+    def flag(n, key):
+        script = (f"begin gamemode\nif player.getitemcount {key} >= 1\nif parts.{key} == 0\n"
+                  f"set parts.{key} to 1\nendif\nendif\nend")
+        return _rec(b"SCPT", local + n + 10, _text(b"SCTX", script))
+
+    set_stage = ("begin gamemode\nif getstage parts == 20\nif cog == 1 && rod == 1\n"
+                 "setstage parts 30\nendif\nendif\nend")
+    quest = _rec(b"QUST", local + 5, _text(b"EDID", "parts"), _text(b"FULL", "Parts"),
+                 _sub(b"SCRI", _id(local + 6)), _sub(b"QSTA", _id(local + 9) + bytes(4)),
+                 _sub(b"CTDA", struct.pack("<B3xfIII", 0, 20, 58, local + 5, 0)))
+    path.write_bytes(
+        _rec(b"TES4", 0, _text(b"MAST", "Oblivion.esm"))
+        + _group(b"QUST", 0, quest)
+        + _group(b"SCPT", 0, flag(1, "cog"), flag(2, "rod"),
+                 _rec(b"SCPT", local + 6, _text(b"SCTX", set_stage)))
+        + _group(b"MISC", 0, item(1, "cog", "Dwarven Cog"), item(2, "rod", "Dwarven Coherer"))
+        + _group(b"NPC_", 0, _rec(b"NPC_", local + 3, _text(b"FULL", "Carrier"),
+                                  _sub(b"CNTO", _id(local + 1) + _id(1))))
+        + _group(b"STAT", 0, _rec(b"STAT", local + 7))
+        + _group(b"DIAL", 0, _rec(b"DIAL", local + 30), _group(_id(local + 30), 7,
+                 _line(local + 31, "setstage parts 50", (58, 0, 40, local + 5, 0), (47, 0, 1, local + 2, 2))))
+        + _group(_id(local + 4), 6, _placed(b"ACHR", local + 8, local + 3, (1, 2, 3)),
+                 _placed(b"REFR", local + 9, local + 7, (4, 5, 6))))
+    return path
+
+
+def test_active_plugin_forms_conditions_carriers_and_loot_cache(tmp_path):
+    from vibqa.play import loot, quest_spots
+
+    esm, filler = tmp_path / "Oblivion.esm", tmp_path / "Other.esp"
+    esm.write_bytes(_rec(b"TES4", 0))
+    filler.write_bytes(_rec(b"TES4", 0, _text(b"MAST", esm.name)))
+    plugin = _expansion(tmp_path / "Parts.esp")
+    order = [filler, plugin]
+    data = quest_things.index(esm, order, tmp_path)
+    q = 0x02000005
+    assert data.items == {"02000001", "02000002"}
+    assert data.names == {"dwarven cog", "dwarven coherer"}
+    assert data.locations.aims[q] == ((0x02000009, (("==", 20),)),)
+    spot, = quest_spots.load(esm, order)[q]
+    assert (spot.ref, spot.cell, spot.pos) == ("02000009", 0x02000004, (4, 5, 6))
+    needs = data.needs[q]
+    assert {(t.form, t.stage) for t in needs.things} == {
+        ("02000001", 30), ("02000002", 30), ("02000002", 50)}
+    place, = next(t.places for t in needs.things if t.form == "02000001")
+    assert (place.ref, place.holder, place.cell) == ("02000008", "Carrier", 0x02000004)
+    session = SimpleNamespace(cur={"active_quest": "02000005", "active_quest_stage": 20},
+                              quest_catalog={q: quest_log.Quest("Parts", ())}, quest_things=data.needs,
+                              quest_names=data.names)
+    for label, room in (("Dwarven Cog", 58.9), ("Dwarven Coherer", 31.1)):
+        row = {"label": label, "category": "Misc", "stats": {"weight": 0, "value": 0}}
+        assert loot.wanted(session, row, SimpleNamespace(room=room), body=True) == "quest"
+    session.cur["possessions"] = {"items": [{"id": "02000001", "count": 1}]}
+    assert [t.form for t in quest_things.waiting(session, "Parts")] == ["02000002"]
+    quest_things._index.cache_clear()
+    assert quest_things.index(esm, order, tmp_path) == data
+    cache, = tmp_path.glob("quest_data_*.json")
+    cache.write_text("{")
+    quest_things._index.cache_clear()
+    assert quest_things.index(esm, order, tmp_path) == data
+    assert not quest_things.index(esm, [], tmp_path).names
+    assert 0x01000005 in quest_things.load(esm, [plugin, filler], tmp_path)
+    assert len(list(tmp_path.glob("quest_data_*.json"))) == 3
+
+
+def test_later_plugin_can_delete_a_quest_item_or_make_its_name_ambiguous(tmp_path):
+    esm, filler, patch = tmp_path / "Oblivion.esm", tmp_path / "Other.esp", tmp_path / "Patch.esp"
+    esm.write_bytes(_rec(b"TES4", 0))
+    filler.write_bytes(_rec(b"TES4", 0, _text(b"MAST", esm.name)))
+    plugin = _expansion(tmp_path / "Parts.esp")
+    order = [filler, plugin, patch]
+    # The patch's second master is runtime slot 2. Its own forms are in slot 3.
+    deleted = bytearray(_rec(b"MISC", 0x01000002))
+    deleted[8:12] = _id(0x20)
+    patch.write_bytes(
+        _rec(b"TES4", 0, _text(b"MAST", esm.name), _text(b"MAST", plugin.name))
+        + _group(b"MISC", 0, bytes(deleted),
+                 _rec(b"MISC", 0x02000004, _text(b"FULL", "Dwarven Cog"), _text(b"EDID", "ordinary"))))
+    data = quest_things.index(esm, order, tmp_path)
+    assert data.items == {"02000001"} and not data.names
+    assert not data.needs
