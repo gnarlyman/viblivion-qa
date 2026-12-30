@@ -89,7 +89,7 @@ from vibqa.play.soak import QuarantineLedger
 from vibqa.play.state import WorldSnapshot
 from vibqa.play.ui import screen
 from vibqa.play.viewer import on_disk
-from vibqa.rt_play import ledger
+from vibqa.rt_play import focus, ledger
 from vibqa.rt_play import moves as M
 from vibqa.rt_play.minds import MOST_STEPS, PLAN_S, STEPS, Choice
 
@@ -152,6 +152,7 @@ RENEWS = {"attack": "repair", "spar": "repair", "gather": "brew", "loot": "brew"
 FAR_OFF = 4000.0  # outdoors: no longer there
 SMITH_ONLY = "only a smith can mend what is worn down, for gold: go to one"
 FOR_A_LEVEL = re.compile(rf"\blevel|\b(?:{'|'.join(leveling.VALUE)})\b", re.IGNORECASE)
+OUTSIDE = re.compile(r"\b(?:outside|exterior|in front of)\b", re.IGNORECASE)
 LAST_STEP = "the last steps are under way: plan only what comes after them"
 NOT_FIT = "the decision model says the plan no longer fits"
 NO_MOVE = "no move at hand stood out"
@@ -456,6 +457,7 @@ class RtPilot(SituationController):
         self._offered: set[str] = set()  # what she could have done instead since this plan came
         self._overtaken = self._rounds = self._plans = self._pages = 0
         self._plan_after, self._plan_failed = 0.0, False
+        self.focus: focus.Focus | None = None
         self._wish: str | None = None  # why Decision 2 or the harness wants a new plan
         self._doubts = 0  # how often in a row Decision 2 said that the plan no longer fits
         self._sent: tuple[Any, str] = (None, "")  # the journal, and what has come into it since the plan
@@ -480,7 +482,7 @@ class RtPilot(SituationController):
         if reason == MOVED_ON:
             self._wish = MOVED_ON
         else:
-            self.plan = self._doing = self._key = self._origin = None
+            self.plan = self.focus = self._doing = self._key = self._origin = None
             self._ends.clear()
             self._strikes.clear()
             self._last.clear()
@@ -1685,6 +1687,8 @@ class RtPilot(SituationController):
         elif success:
             step.state = "done"
             self.plan.went_on = turn
+            if self._wish in (NOT_FIT, NO_MOVE):
+                self._wish = None  # that was about the way to this step, and here she is
             follows = next(iter(self.plan.open), None) if self.plan else None
             if self._spoke and kind in {*GOES, "sit"} and follows and follows.action["type"] == "ask" and (
                     follows.action.get("ref") in (None, self._spoke)):
@@ -1748,6 +1752,7 @@ class RtPilot(SituationController):
                 self._listened, (*(seen.get("heard") or ()), *(seen.get("recent_speech_and_notices") or ())),
                 MOST_SPOKEN)) else {}),
             **({"looked_up": read} if (read := self._still_true()) else {}),
+            **({"quest_under_way": self.focus.quest} if self._on_quest() else {}),
         }
         if storage := stash.brief(s):
             about["your_stash"] = storage
@@ -1774,6 +1779,8 @@ class RtPilot(SituationController):
             return "there is no plan yet"
         if self._wish == MOVED_ON or plan.journal != self._journal():
             return MOVED_ON
+        if self._wish and self._wish.startswith(focus.STAY):
+            return self._wish
         if not plan.open:
             return "every step is done or failed"
         if self._wish and (turn - plan.turn >= AFRESH or self._wish == OFFER):
@@ -1783,6 +1790,24 @@ class RtPilot(SituationController):
         if seen.get("stalled"):
             return f"she is stalled: {str(seen['stalled'])[:200]}"
         return "the plan is old" if turn - max(plan.turn, plan.went_on) >= PLAN_OLD else None
+
+    def _on_quest(self) -> bool:
+        """Whether the quest she is on still binds her."""
+        if self.focus is None or not self.focus.holds(quest_log.current(self.session)) or self._foes():
+            return False
+        return not any(x.state == "failed" for x in (self.plan.steps if self.plan else ()))
+
+    def _strays(self, reply: Any, why: str) -> bool:
+        """The new plan leaves the quest, and nothing shows why. The old one stands until the next."""
+        journal = quest_log.current(self.session)
+        quest = focus.serves(reply, journal)
+        if why != MOVED_ON and not why.startswith(FAILED) and self._on_quest() and self.focus.strays(
+                quest, journal):
+            self._wish, self._plan_after = f"{focus.STAY}{self.focus.quest}", 0.0
+            return True
+        if quest and (self.focus is None or self.focus.quest != quest or not self.focus.holds(journal)):
+            self.focus = focus.Focus(quest, journal[quest])
+        return False
 
     def _news(self) -> Any:
         """Which quests she has, and how often one moved on. The text of what a talk itself brought is read a
@@ -1840,6 +1865,8 @@ class RtPilot(SituationController):
             self._record_planner_issue(issue, turn=turn, seen=seen)
         plan, wants, errand = new
         self._took = [*self._took[-4:], d.latency_s]
+        if plan.steps and self._strays(d.reply, why):
+            return
         plan.turn, plan.journal, self._patience = turn, journal, min(
             max(PATIENCE[0], SLOWER * median(self._took)), PATIENCE[1])
         self._who = " ".join(str(d.reply.get("who") or "").split()[:60]) or self._who if isinstance(
@@ -1915,7 +1942,9 @@ class RtPilot(SituationController):
         step of the old plan while the new one was being written. Two steps into the new one, the planner was
         told to plan only what comes after the last steps, and "travel Vantus Prelius" was lost (AI-747)."""
         wish = self._wish or ""
-        if wish in (LAST_STEP, NOT_FIT, NO_MOVE) or wish.startswith(FAILED) and not any(
+        if wish in (LAST_STEP, NOT_FIT, NO_MOVE) or wish.startswith(focus.STAY):
+            return None
+        if wish.startswith(FAILED) and not any(
                 wish.startswith(f"{FAILED}{said(x.action)} (") for x in plan.open):
             return None
         return self._wish
@@ -2174,6 +2203,10 @@ def read_plan(reply: Any) -> tuple[Plan, list[dict[str, Any]], str] | None:
             clean = {k: v for k, v in action.items() if v not in (None, "")}
             steps.append(Step(clean, " ".join(str(row.get("why") or "").split()[:24]),
                               needs=" ".join(str(row.get("needs") or "").split()[:8])))
+    for i, step in enumerate(steps):
+        # batch1_neutral_124 went into the chapel and out again, to ask somebody who stands before it.
+        if step.action["type"] == "travel" and any(OUTSIDE.search(x.why) for x in steps[i:i + 2]):
+            step.action.setdefault("outside", True)
     wants = [{k: v for k, v in w.items() if k in ("topic", "query") and v} for w in reply.get("look_up") or ()
              if isinstance(w, dict) and w.get("topic") in V3.TOPICS]
     goal = reply.get("goal") if isinstance(reply.get("goal"), str) else None

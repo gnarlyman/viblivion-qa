@@ -247,9 +247,16 @@ def _altogether(held: dict[str, int], pairs: list[list[str]]) -> int:
 
 
 def mind_short(session: Any) -> bool:
-    level = leveling.plan(leveling.current(session))
+    """Whether Intelligence gains are worth brewing, gathering and shopping for."""
+    saved = leveling.current(session)
+    level = leveling.plan(saved)
     return active(getattr(session, "goal", None)) and "Intelligence" in (
-        (level.get("open") or level).get("need") or {})
+        (level.get("open") or level).get("need") or {}) and "Intelligence" not in _by_the_way(session, saved)
+
+
+def _by_the_way(session: Any, saved: dict[str, Any]) -> frozenset[str]:
+    return leveling.by_the_way(saved, readiness.own_life(session) and readiness.report(
+        session, getattr(session, "cur", None) or {})["ready"])
 
 
 MORTAR = "Novice Mortar & Pestle"
@@ -867,7 +874,8 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
         gives = "; ".join(f"{u.name}: {', '.join(u.does)}" for u in use[:4])
         offer("enchant", f"Put your sigil stones on your gear in one action, for good. {gives}",
               {"type": "enchant"}, ["armor"], 15)
-    if n := _plants(obs, session):
+    if ("potions" in unmet or mind_short(session) or not readiness.own_life(session)) and (
+            n := _plants(obs, session)):
         offer("forage", f"Gather the {n} unpicked plants around you", {"type": "gather"}, ["potions"], n * 6)
     weight, cap = source.get("carry_weight"), source.get("carry_capacity")
     # nat_01_v went back to its sack from Skingrad to store Wrist Irons that weigh nothing.
@@ -943,7 +951,8 @@ def _capped(saved: dict[str, Any]) -> str | None:
 BEST_ARM = "your best one: no weapon skill has anything left to gain, so a fight with it costs no gain"
 
 
-def _level_card(level: dict[str, Any], quests: bool = False, arm: str | None = None) -> dict[str, Any] | None:
+def _level_card(level: dict[str, Any], quests: bool = False, arm: str | None = None,
+                by_the_way: frozenset[str] = frozenset()) -> dict[str, Any] | None:
     """`quests`: the siege is over, and her quests come before a perfect level.
     `arm`: `leveling.arm_to_train`. batch1_knight_117 read "Blunt" here with Strength and Blade at 100, and
     its planner had it carry an axe to spare the gains of a skill that can gain nothing."""
@@ -951,8 +960,8 @@ def _level_card(level: dict[str, Any], quests: bool = False, arm: str | None = N
         return {"earned": "Sleep in a safe bed or bedroll without a crime warning. Choose these bonuses "
                           "first. Nothing is lost until then: further gains count toward the next level.",
                 "choose": level["raise"], "bonuses": level["bonuses"], "queued": level["queued"],
-                "open": _level_card(level["open"], quests, arm)}
-    if level["state"] != "building" or not level["need"]:
+                "open": _level_card(level["open"], quests, arm, by_the_way)}
+    if level["state"] != "building" or by_the_way.issuperset(level["need"]):
         return None if level["state"] != "building" else {"on_track": level["raise"],
                                                           "major_gains_left": level["majors_left"]}
     card = {"major_gains_left": level["majors_left"], "gains_so_far": level["counts"],
@@ -1056,7 +1065,8 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
                            for k in order[:SHOWN]]
         if len(order) > SHOWN:
             card["also_missing"] = order[SHOWN:]
-    if this_level := _level_card(level, quests=later, arm=leveling.arm_to_train(session)):
+    if this_level := _level_card(level, quests=later, arm=leveling.arm_to_train(session),
+                                     by_the_way=_by_the_way(session, saved)):
         card["this_level"] = this_level
         # While a level waits, practice and equipment advice apply to the row still being filled.
         building = this_level.get("open") or this_level

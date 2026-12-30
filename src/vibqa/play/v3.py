@@ -120,7 +120,8 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "yield": {"type": True, "ref": True},
     "inspect": {"type": True, "yaw_deg": False, "pitch_deg": False},
     "survey": {"type": True, "query": True},
-    "travel": {"type": True, "option": False, "query": False, "on_foot": False, "past_enemies": False},
+    "travel": {"type": True, "option": False, "query": False, "on_foot": False, "past_enemies": False,
+               "outside": False},
     "fast_travel": {"type": True, "query": True},
     "set_hours": {"type": True, "hours": True},
     "set_quantity": {"type": True, "count": True},
@@ -231,7 +232,8 @@ def resolve_survey_door(reply: Any, view: dict, manifest: dict) -> Any:
     return reply
 
 
-WALKS = ("on_foot", "past_enemies")  # how she goes: not by the map, and with no stop for a fight
+# How she goes: not by the map, with no stop for a fight, and only as far as the door.
+WALKS = ("on_foot", "past_enemies", "outside")
 
 
 def _walks(action: dict[str, Any]) -> dict[str, bool]:
