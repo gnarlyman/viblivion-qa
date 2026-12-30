@@ -13,7 +13,6 @@ A cell in a condition stands for all whose editor names begin like its own: "Anv
 
 from __future__ import annotations
 
-import mmap
 import re
 import struct
 from functools import lru_cache
@@ -29,7 +28,7 @@ _LIKES, _GOLD, _DEAD, _SEX = 76, 48, 84, 70
 _OPS = ("==", "!=", ">", ">=", "<", "<=")
 _SETS = re.compile(r"\bsetstage\s+\"?(\w+)\"?[\s,]+(\d+)", re.I)
 _NO_TOPIC = ("", "greeting", "hello", "goodbye", "attack")
-_TOPIC_CHILDREN = 7
+_DISABLED = 0x800  # not there until a script says so
 MOST = 4  # people that are named
 ENOUGH = 3  # who were asked in vain at the same stage: then it is something else
 
@@ -56,60 +55,48 @@ def place(editor: str, name: str) -> str:
     return " ".join(["the Imperial City", *words[1:]] if words[:1] == ["IC"] else words)
 
 
-def load(master: Path) -> dict[int, tuple[Word, ...]]:
+def load(master: Path, plugins: E.Plugins = None) -> dict[int, tuple[Word, ...]]:
     """Quest to the answers that move it and that no one person has to give."""
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+    return _load(*E.active(master, plugins))
+
+
+def _first(fields: list[tuple[bytes, bytes]], tag: bytes) -> str:
+    return next((E._zstr(raw) for kind, raw in fields if kind == tag), "")
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Word, ...]]:
+def _load(paths: E.Files, signature: str) -> dict[int, tuple[Word, ...]]:
     topics: dict[int, str] = {}
     quests: dict[str, int] = {}
     answers: list[tuple[int, list[tuple[int, float, int, int]], str]] = []
     folk: dict[int, tuple[str, frozenset[int], int]] = {}
     cells: dict[int, tuple[str, str]] = {}
     homes: list[tuple[int, int, int]] = []
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-
-            def walk(off: int, end: int, topic: int, cell: int) -> None:
-                while off + E._REC.size <= end:
-                    if buf[off:off + 4] == b"GRUP":
-                        _, size, label, group = E._GRP.unpack_from(buf, off)
-                        if group or label in (b"DIAL", b"NPC_", b"QUST", b"CELL", b"WRLD"):
-                            form = struct.unpack("<I", label)[0]
-                            walk(off + E._GRP.size, off + size, form if group == _TOPIC_CHILDREN else topic,
-                                 form if group in E._CELL_CHILD_GROUPS else cell)
-                        off += size
-                        continue
-                    kind, size, flags, form = E._REC.unpack_from(buf, off)
-                    body, off = off + E._REC.size, off + E._REC.size + size
-                    if flags & 0x20 or kind not in (b"DIAL", b"INFO", b"NPC_", b"QUST", b"CELL", b"ACHR"):
-                        continue
-                    fields = list(E._subrecords(E._record_data(buf, body, size, flags)))
-                    first = {tag: bytes(raw) for tag, raw in reversed(fields)}
-                    name, editor = (E._zstr(first.get(tag, b"")) for tag in (b"FULL", b"EDID"))
-                    if kind == b"DIAL":
-                        topics[form] = name
-                    elif kind == b"QUST":
-                        quests[editor.casefold()] = form
-                    elif kind == b"CELL":
-                        cells[form] = editor, name
-                    elif kind == b"ACHR" and len(first.get(b"NAME", b"")) == 4 and not flags & 0x800:
-                        homes.append((form, struct.unpack("<I", first[b"NAME"])[0], cell))
-                    elif kind == b"NPC_":
-                        race = int.from_bytes(first.get(b"RNAM", b""), "little")
-                        folk[form] = name, frozenset(
-                            struct.unpack_from("<I", raw)[0] for tag, raw in fields
-                            if tag == b"SNAM" and len(raw) >= 4), race
-                    elif kind == b"INFO":
-                        script = " ".join(E._zstr(raw) for tag, raw in fields if tag == b"SCTX")
-                        if _SETS.search(script):
-                            answers.append((topic, [struct.unpack_from("<B3xfII", raw) for tag, raw in fields
-                                                    if tag in (b"CTDA", b"CTDT") and len(raw) >= 16], script))
-
-            walk(0, len(buf), 0, 0)
+    for kind, _, topic, record in E.talk(paths):
+        fields = list(E._subrecords(record))
+        if kind == b"DIAL":
+            topics[topic] = _first(fields, b"FULL")
+            continue
+        script = " ".join(E._zstr(raw) for tag, raw in fields if tag == b"SCTX")
+        if _SETS.search(script):
+            answers.append((topic, [struct.unpack_from("<B3xfII", raw) for tag, raw in fields
+                                    if tag in (b"CTDA", b"CTDT") and len(raw) >= 16], script))
+    for kind, form, record in E.records(paths, {b"QUST", b"NPC_"}):
+        fields = list(E._subrecords(record))
+        if kind == b"QUST":
+            quests[_first(fields, b"EDID").casefold()] = form
+            continue
+        folk[form] = _first(fields, b"FULL"), frozenset(
+            struct.unpack_from("<I", raw)[0] for tag, raw in fields if tag == b"SNAM" and len(raw) >= 4
+        ), next((int.from_bytes(raw, "little") for tag, raw in fields if tag == b"RNAM"), 0)
+    for kind, flags, form, _, cell, read in E.placed(paths, {b"CELL", b"ACHR"}):
+        if flags & E.DELETED:
+            continue
+        fields = list(E._subrecords(read()))
+        if kind == b"CELL":
+            cells[form] = _first(fields, b"EDID"), _first(fields, b"FULL")
+        elif not flags & _DISABLED and (base := next((raw for tag, raw in fields if tag == b"NAME"), b"")):
+            homes.append((form, struct.unpack("<I", base)[0], cell or 0))
     out: dict[int, list[Word]] = {}
     for topic, asks, script in answers:
         if topics.get(topic, "").strip().casefold() in _NO_TOPIC or not (terms := _terms(asks)):

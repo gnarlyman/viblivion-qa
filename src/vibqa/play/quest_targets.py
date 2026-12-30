@@ -38,15 +38,14 @@ class Ask(NamedTuple):
 Targets = tuple[tuple[int, tuple[Ask, ...]], ...]
 
 
-def load(master: Path) -> dict[int, Targets]:
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+def load(master: Path, plugins: E.Plugins = None) -> dict[int, Targets]:
+    return _load(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, _size: int, _mtime: int) -> dict[int, Targets]:
-    data, out = memoryview(master.read_bytes()), {}
-    for _, form, quest in E.group_records({b"QUST"}, data, 0, len(data)):
+def _load(paths: E.Files, signature: str) -> dict[int, Targets]:
+    out = {}
+    for _, form, quest in E.records(paths, {b"QUST"}):
         found: list[tuple[int, list[Ask]]] = []
         group, open_group = 0, False
         for tag, raw in E._subrecords(quest):

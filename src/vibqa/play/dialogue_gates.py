@@ -46,8 +46,6 @@ _GET_STAGE = 58
 _GET_IS_ID = 72
 _GET_DISPOSITION = 76
 _COMPARE = (operator.eq, operator.ne, operator.gt, operator.ge, operator.lt, operator.le)
-_DELETED = 0x20
-_TOPIC_CHILDREN = 7
 _GOODBYE = 1  # among the flags of an answer
 _MOD_DISPOSITION = re.compile(r"(?<![\w.])moddisposition\s+player\s+(-?\d+)", re.I)
 _SET_STAGE = re.compile(r"\bsetstage\b", re.I)
@@ -231,16 +229,16 @@ class Gates:
         return (max(r.loss for r in found), any(r.moves for r in found)) if found else None
 
 
-@lru_cache(maxsize=2)
-def catalog(esm_path: Path) -> Gates:
+def catalog(esm_path: Path, plugins: E.Plugins = None) -> Gates:
     """Only direct conditions count: a GetIsID speaker, GetDisposition > or >= a literal, no OR.
 
     A name shared by several NPC records is ambiguous and is left out of speaker keys.
     """
-    buf = memoryview(Path(esm_path).read_bytes())
-    kind, header_size, _, _ = E._REC.unpack_from(buf)
-    if kind != b"TES4":
-        return Gates()
+    return _catalog(*E.active(Path(esm_path), plugins))
+
+
+@lru_cache(maxsize=2)
+def _catalog(paths: E.Files, signature: str) -> Gates:
     names: dict[int, str] = {}
     topics: dict[int, str] = {}
     gates: dict[tuple[int, int], int] = {}
@@ -248,84 +246,63 @@ def catalog(esm_path: Path) -> Gates:
     said_back: dict[int, list[tuple[int, ...]]] = {}  # the choices of each reply, in the same order
     quests: dict[str, int] = {}
     steps: list[tuple[int, int, dict[int, list[tuple[int, float]]], list[tuple[str, str]]]] = []
+    for kind, form, record in E.records(paths, {b"NPC_", b"QUST"}):
+        tag = b"FULL" if kind == b"NPC_" else b"EDID"
+        if name := next((E._zstr(v) for t, v in E._subrecords(record) if t == tag), ""):
+            if kind == b"NPC_":
+                names[form] = name
+            else:
+                quests[name.casefold()] = form
+    for kind, _, topic, record in E.talk(paths):
+        fields = list(E._subrecords(record))
+        if kind == b"DIAL":
+            if full := next((E._zstr(v) for t, v in fields if t == b"FULL"), ""):
+                topics[topic] = full
+            continue
+        speaker = needs = None
+        plain = known = True
+        at: dict[int, list[tuple[int, float]]] = {}
+        items: list[tuple[int, int, float]] = []
+        for tag, value in fields:
+            if tag not in (b"CTDA", b"CTDT") or len(value) < 20:
+                continue
+            flag, limit, function, param = struct.unpack_from("<B3xfII", value)
+            if flag & 1:  # OR'd with the next condition: not a plain requirement
+                plain = False
+                break
+            op = flag >> 5
+            if function == _GET_IS_ID and op == 0 and limit == 1:
+                speaker = param
+            elif function == _GET_DISPOSITION and op in (2, 3) and 0 <= limit <= 100:
+                needs = int(limit) + (1 if op == 2 else 0)
+            elif function == _GET_STAGE and op < len(_COMPARE) and not flag & 4:  # 4: against a global
+                at.setdefault(param, []).append((op, limit))
+            elif function == _GET_ITEM_COUNT and op < len(_COMPARE) and flag & 7 == 2:  # 2: the player's
+                items.append((param, op, limit))
+            else:
+                known = False
+        if plain and speaker is not None and needs is not None:
+            gates[(speaker, topic)] = min(gates.get((speaker, topic), 101), needs)
+        script = " ".join(E._zstr(v) for t, v in fields if t == b"SCTX")
+        pays = {int(n) for n in _PAYS.findall(script)}
+        loss = max((-int(m.group(1)) for m in _MOD_DISPOSITION.finditer(script)), default=0)
+        owner = next((v for t, v in fields if t == b"QSTI" and len(v) >= 4), None)
+        said_back.setdefault(topic, []).append(tuple(
+            struct.unpack_from("<I", v)[0] for t, v in fields if t == b"TCLT" and len(v) >= 4))
+        replies.setdefault(topic, []).append((speaker if plain else None, Reply(
+            at=tuple((quest, *c) for quest, rows in at.items() for c in rows) if plain else (),
+            needs=needs if plain else None, items=tuple(items) if plain else (),
+            known=plain and known, loss=max(loss, 0),
+            moves=bool(_SET_STAGE.search(script)),
+            quest=struct.unpack_from("<I", owner)[0] if owner else 0,
+            gold=min(pays) if len(pays) == 1 else 0,
+            ends=any(t == b"DATA" and len(v) >= 3 and v[2] & _GOODBYE for t, v in fields)),
+            sets := _SETS.findall(script)))
+        if loss > 0:
+            pass  # no step on the way of a quest
+        elif plain and speaker is not None and sets:
+            steps.append((speaker, topic, at, sets))
 
-    def walk(off: int, end: int, topic: int | None = None) -> None:
-        while off + E._REC.size <= end:
-            if buf[off : off + 4] == b"GRUP":
-                _, size, label, group = E._GRP.unpack_from(buf, off)
-                start, stop = off + E._GRP.size, off + size
-                if not start <= stop <= end:
-                    raise ValueError("Invalid ESM group size")
-                if group == 0 and label in (b"DIAL", b"NPC_", b"QUST"):
-                    walk(start, stop)
-                elif group == _TOPIC_CHILDREN:
-                    walk(start, stop, struct.unpack("<I", label)[0])
-                off = stop
-                continue
-            kind, size, flags, form = E._REC.unpack_from(buf, off)
-            body = off + E._REC.size
-            off = body + size
-            if off > end:
-                raise ValueError("Invalid ESM record size")
-            if flags & _DELETED or kind not in (b"NPC_", b"DIAL", b"INFO", b"QUST"):
-                continue
-            fields = list(E._subrecords(E._record_data(buf, body, size, flags)))
-            if kind == b"QUST":
-                if name := next((E._zstr(v) for t, v in fields if t == b"EDID"), ""):
-                    quests[name.casefold()] = form
-                continue
-            if kind in (b"NPC_", b"DIAL"):
-                full = next((E._zstr(v) for t, v in fields if t == b"FULL"), "")
-                if full:
-                    (names if kind == b"NPC_" else topics)[form] = full
-                continue
-            if topic is None:
-                continue
-            speaker = needs = None
-            plain = known = True
-            at: dict[int, list[tuple[int, float]]] = {}
-            items: list[tuple[int, int, float]] = []
-            for tag, value in fields:
-                if tag not in (b"CTDA", b"CTDT") or len(value) < 20:
-                    continue
-                flag, limit, function, param = struct.unpack_from("<B3xfII", value)
-                if flag & 1:  # OR'd with the next condition: not a plain requirement
-                    plain = False
-                    break
-                op = flag >> 5
-                if function == _GET_IS_ID and op == 0 and limit == 1:
-                    speaker = param
-                elif function == _GET_DISPOSITION and op in (2, 3) and 0 <= limit <= 100:
-                    needs = int(limit) + (1 if op == 2 else 0)
-                elif function == _GET_STAGE and op < len(_COMPARE) and not flag & 4:  # 4: against a global
-                    at.setdefault(param, []).append((op, limit))
-                elif function == _GET_ITEM_COUNT and op < len(_COMPARE) and flag & 7 == 2:  # 2: the player's
-                    items.append((param, op, limit))
-                else:
-                    known = False
-            if plain and speaker is not None and needs is not None:
-                gates[(speaker, topic)] = min(gates.get((speaker, topic), 101), needs)
-            script = " ".join(E._zstr(v) for t, v in fields if t == b"SCTX")
-            pays = {int(n) for n in _PAYS.findall(script)}
-            loss = max((-int(m.group(1)) for m in _MOD_DISPOSITION.finditer(script)), default=0)
-            owner = next((v for t, v in fields if t == b"QSTI" and len(v) >= 4), None)
-            said_back.setdefault(topic, []).append(tuple(
-                struct.unpack_from("<I", v)[0] for t, v in fields if t == b"TCLT" and len(v) >= 4))
-            replies.setdefault(topic, []).append((speaker if plain else None, Reply(
-                at=tuple((quest, *c) for quest, rows in at.items() for c in rows) if plain else (),
-                needs=needs if plain else None, items=tuple(items) if plain else (),
-                known=plain and known, loss=max(loss, 0),
-                moves=bool(_SET_STAGE.search(script)),
-                quest=struct.unpack_from("<I", owner)[0] if owner else 0,
-                gold=min(pays) if len(pays) == 1 else 0,
-                ends=any(t == b"DATA" and len(v) >= 3 and v[2] & _GOODBYE for t, v in fields)),
-                sets := _SETS.findall(script)))
-            if loss > 0:
-                pass  # no step on the way of a quest
-            elif plain and speaker is not None and sets:
-                steps.append((speaker, topic, at, sets))
-
-    walk(E._REC.size + header_size, len(buf))
     owners: dict[str, set[int]] = {}
     for form, name in names.items():
         owners.setdefault(name.casefold(), set()).add(form)

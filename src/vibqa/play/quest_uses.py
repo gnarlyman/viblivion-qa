@@ -60,9 +60,8 @@ class Uses(NamedTuple):
     gifts: dict[int, tuple[Gift, ...]] = {}  # noqa: RUF012 - nobody writes to it
 
 
-def load(master: Path) -> Uses:
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+def load(master: Path, plugins: E.Plugins = None) -> Uses:
+    return _load(*E.active(master, plugins))
 
 
 def _on_use(script: str) -> Iterator[tuple[list[str], str]]:
@@ -115,12 +114,11 @@ def read(script: str) -> list[tuple[str, float, tuple[tuple[str, int], ...], str
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> Uses:
-    buf = memoryview(master.read_bytes())
+def _load(paths: E.Files, signature: str) -> Uses:
     scripts: dict[int, str] = {}
     quests: dict[str, tuple[int, int]] = {}
     things: dict[int, tuple[str, str, int]] = {}
-    for tag, form, record in E.group_records({b"SCPT", b"QUST"} | USED, buf, 0, len(buf)):
+    for tag, form, record in E.records(paths, {b"SCPT", b"QUST"} | USED):
         row = dict(E._subrecords(record))
         script = struct.unpack("<I", row[b"SCRI"])[0] if len(row.get(b"SCRI", b"")) == 4 else 0
         if tag == b"SCPT":
@@ -139,7 +137,11 @@ def _load(master: Path, size: int, mtime_ns: int) -> Uses:
     react = {form for form, (kind, _, script) in things.items() if kind == "ACTI" and any(
         line not in ("activate", "return") for _, line in _on_use(scripts.get(script, "")))}
     reacting = set()
-    for base, ref, name, cell, pos in _placed(buf, react | set(wanted)):
+    for base, ref, cell, record in E.standing(paths, react | set(wanted)):
+        row = dict(E._subrecords(record))
+        if len(row.get(b"DATA", b"")) < 12:
+            continue
+        name, pos = E._zstr(row.get(b"EDID", b"")).lower(), struct.unpack_from("<3f", row[b"DATA"])
         kind, label, _ = things[base]
         if base in react:
             reacting.add(P.fmt_id(ref))
@@ -148,13 +150,13 @@ def _load(master: Path, size: int, mtime_ns: int) -> Uses:
             if mark and not (name and re.search(rf"\b{name}\.{mark}\b", looks[quest])):
                 continue
             form = quests[quest][0]
-            out[form] = (*out.get(form, ()), Use(P.fmt_id(ref), kind, label, cell, pos, stage, asks))
-    return Uses(out, frozenset(map(P.fmt_id, react)), frozenset(reacting), _gifts(buf, quests))
+            out[form] = (*out.get(form, ()), Use(P.fmt_id(ref), kind, label, cell or 0, pos, stage, asks))
+    return Uses(out, frozenset(map(P.fmt_id, react)), frozenset(reacting), _gifts(paths, quests))
 
 
-def _gifts(buf: memoryview, quests: dict[str, tuple[int, int]]) -> dict[int, tuple[Gift, ...]]:
+def _gifts(paths: E.Files, quests: dict[str, tuple[int, int]]) -> dict[int, tuple[Gift, ...]]:
     spells = {}
-    for _, form, record in E.group_records({b"SPEL"}, buf, 0, len(buf)):
+    for _, form, record in E.records(paths, {b"SPEL"}):
         rows = list(E._subrecords(record))
         effects = [struct.unpack_from("<4s4I", data) for tag, data in rows
                    if tag == b"EFIT" and len(data) >= 20]
@@ -162,11 +164,8 @@ def _gifts(buf: memoryview, quests: dict[str, tuple[int, int]]) -> dict[int, tup
         if row.get(b"FULL") and effects and all(e[0] == b"SEFF" and e[4] == ON_HER for e in effects):
             spells[E._zstr(row.get(b"EDID", b"")).lower()] = P.fmt_id(form), E._zstr(row[b"FULL"]).strip()
     out: dict[int, tuple[Gift, ...]] = {}
-    start = E._REC.size + E._REC.unpack_from(buf, 0)[1]
-    for tag, flags, _, _, _, body, size in E.record_offsets(buf, start, len(buf), {b"DIAL", b"INFO"}):
-        if tag != b"INFO" or flags & E.DELETED:
-            continue
-        for name, data in E._subrecords(E._record_data(buf, body, size, flags)):
+    for tag, _, _, record in E.talk(paths):
+        for name, data in E._subrecords(record) if tag == b"INFO" else ():
             script = "\n".join(quest_spots._lines(E._zstr(data))) if name == b"SCTX" else ""
             given = [spells[s] for s in map(str.lower, _GIVES.findall(script)) if s in spells]
             for quest, stage in _ON.findall(script) if given else ():
@@ -174,30 +173,6 @@ def _gifts(buf: memoryview, quests: dict[str, tuple[int, int]]) -> dict[int, tup
                     form = quests[quest.lower()][0]
                     out[form] = (*out.get(form, ()), *(Gift(*spell, int(stage)) for spell in given))
     return out
-
-
-def _placed(buf: memoryview, bases: set[int]) -> Iterator[
-        tuple[int, int, str, int, tuple[float, float, float]]]:
-    """(base, reference, its name in scripts, cell, position) of each of these things in the world."""
-    def walk(off: int, end: int, cell: int) -> Iterator[Any]:
-        while off + 20 <= end:
-            if buf[off:off + 4] == b"GRUP":
-                _, length, label, kind = E._GRP.unpack_from(buf, off)
-                yield from walk(off + 20, off + length,
-                                struct.unpack("<I", label)[0] if kind in (6, 8, 9, 10) else cell)
-                off += length
-                continue
-            tag, length, flags, fid = E._REC.unpack_from(buf, off)
-            body, off = off + 20, off + 20 + length
-            if tag != b"REFR":
-                continue
-            row = dict(E._subrecords(E._record_data(buf, body, length, flags)))
-            if len(row.get(b"NAME", b"")) == 4 and len(row.get(b"DATA", b"")) >= 12 and (
-                    base := struct.unpack("<I", row[b"NAME"])[0]) in bases:
-                yield (base, fid, E._zstr(row.get(b"EDID", b"")).lower(), cell,
-                       struct.unpack_from("<3f", row[b"DATA"]))
-
-    yield from walk(20 + E._REC.unpack_from(buf, 0)[1], len(buf), 0)
 
 
 # --- What she still has to use ---

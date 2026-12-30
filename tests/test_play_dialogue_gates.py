@@ -26,7 +26,6 @@ def _master(tmp_path, clues=(), accuse=(), npcs=((51, "Orgnolf Hairy-Legs"),)):
             _rec(b"DIAL", 71, _full("Yes, I accuse you of the crime.")), _group(7, 71, *accuse),
         )
     )
-    dialogue_gates.catalog.cache_clear()
     return dialogue_gates.catalog(path)
 
 
@@ -128,7 +127,6 @@ def _quest_talk(tmp_path, *infos):
         + _group(0, b"DIAL", _rec(b"DIAL", LIONS, _full("Mountain Lions")), _group(7, LIONS, *infos),
                  _rec(b"DIAL", RUMORS, _full("Anvil")), _group(7, RUMORS, _rec(b"INFO", 99)))
         + _group(0, b"QUST", _rec(b"QUST", CONFESSION, _sub(b"EDID", b"FGC01Rats\0"))))
-    dialogue_gates.catalog.cache_clear()
     return dialogue_gates.catalog(path)
 
 

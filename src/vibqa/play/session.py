@@ -1713,17 +1713,14 @@ class PlaySession:
                 if self.opt.senses >= 3 or self.opt.decision_mode == "rt-play":
                     self.quest_index = QuestIndex.load_data_dir(esm.parent, plugins)
                     self.quest_updates.index = self.quest_index
-                    self.quest_catalog = quest_log.SessionCatalog(quest_log.catalog(esm), self.quest_updates)
-                    for key, record in self.quest_index.records.items():
-                        if int(key, 16) >= 0x01000000 and record.name:
-                            # DLC stage text comes from the live index. Never infer a save item ordinal.
-                            self.quest_catalog[int(key, 16)] = quest_log.Quest(record.name, ())
+                    self.quest_catalog = quest_log.SessionCatalog(
+                        quest_log.catalog(esm, plugins), self.quest_updates)
                 if self.opt.senses >= 3:  # pathgrid routes for go_to {marker}
                     self.nav = navgrid.load(esm, sessions_root(self.cfg) / "_cache", plugins)
                     if self.new_game:
                         self.world = world.load(esm, sessions_root(self.cfg) / "_cache", plugins)
                         self.world.evil = affiliations.evil(esm, plugins)
-                        self.lands = lands.load(esm)
+                        self.lands = lands.load(esm, plugins)
                         self.world.ranks = lambda: (self.saved_stats or {}).get("faction_ranks") or {}
                         if risk := falls.apply_retry(self, sessions_root(self.cfg)):
                             self.manifest["prior_fall"] = risk
@@ -1741,23 +1738,25 @@ class PlaySession:
                         self.weights = commerce.weights(esm, plugins)
                         self.shelves = shelves.load(esm, plugins)
                         self.quest_spots = quests.locations.spots
-                        self.guides = guides.load(esm)
+                        self.guides = guides.load(esm, plugins)
                         self.quest_aims = quests.locations.aims
-                        self.quest_targets = quest_targets.load(esm)
+                        self.quest_targets = quest_targets.load(esm, plugins)
                         self.quest_things = quests.needs
-                        self.quest_uses = quest_uses.load(esm)
-                        self.hearsay = hearsay.load(esm)
-                        self.quest_sides = alignment.load(esm)
-                        self.small_talk = smalltalk.load(esm)
-                        self.overheard = smalltalk.Overheard(smalltalk.load_told(esm), self.small_talk)
-                        self.door_asks, self.door_seals = told.load(esm), told.load_seals(esm)
+                        self.quest_uses = quest_uses.load(esm, plugins)
+                        self.hearsay = hearsay.load(esm, plugins)
+                        self.quest_sides = alignment.load(esm, plugins)
+                        self.small_talk = smalltalk.load(esm, plugins)
+                        self.overheard = smalltalk.Overheard(
+                            smalltalk.load_told(esm, plugins), self.small_talk)
+                        self.door_asks = told.load(esm, plugins)
+                        self.door_seals = told.load_seals(esm, plugins)
                         self.staffs = staffs.load(esm, plugins)
                         self.partners = partner.load(esm, plugins)
                         self.books = books.load(esm, plugins)
                         self.outlaws = keeper.outlaws(esm, plugins)
                         self.ground = ground.load(esm, sessions_root(self.cfg) / "_cache", plugins)
                         self.master, self.cache = esm, sessions_root(self.cfg) / "_cache"
-                        self.dialogue_gates = dialogue_gates.catalog(esm)
+                        self.dialogue_gates = dialogue_gates.catalog(esm, plugins)
                         self.gate_ends = quests.locations.gates
                         if self.node and self.quest_catalog:
                             self.saved_journal = quest_log.snapshot(
