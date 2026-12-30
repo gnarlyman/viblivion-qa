@@ -494,7 +494,7 @@
 
 ---
 
-## Open AI Play Issues (178)
+## Open AI Play Issues (179)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1168,6 +1168,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-941](issues/AI-941/README.md)**~~ | AI Play / Quests | **Fixed** by #239, seen live (batch1_neutral_136 t95: Haskill comes and speaks) | No action to cast a spell that a quest gave: Veyra cannot summon Haskill before Sheogorath | #239 |
 | **[AI-942](issues/AI-942/README.md)** | AI Play / Navigation | **OPEN** | Vanua: the way out leads through a gate that only opens once the Helm is taken | - |
 | **[AI-943](issues/AI-943/README.md)** | AI Play / navigation | **OPEN** | Jump onto a sill ends before the sill: forward is let go too early | - |
+| **[AI-944](issues/AI-944/README.md)** | AI Play / navigation | **OPEN** | The gate on the way to a door is not found when the door hangs between two floors | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
