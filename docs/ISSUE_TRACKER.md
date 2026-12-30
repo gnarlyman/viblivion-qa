@@ -1229,7 +1229,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-997](issues/AI-997/README.md)** | AI Play / Navigation | IN SOAK (#297, unverified live) | The two halves of New Sheoth send her to and fro through the gate between them | #297 |
 | **[AI-998](issues/AI-998/README.md)** | AI Play / Safety | IN SOAK (#297, unverified live) | Hanging in a rock counts as a long fall: she only waits | #297 |
 | **[AI-999](issues/AI-999/README.md)** | AI Play / Dialogue | IN SOAK (#298, unverified live) | No action takes the bed that an innkeeper offers | #298 |
-| **[AI-1000](issues/AI-1000/README.md)** | AI Play / rt-play | IN SOAK (#299): pauses 21-28 % -> 14 % in the first session, one over 4 s left | Characters stand still while the harness works things out | #299 · #300 |
+| **[AI-1000](issues/AI-1000/README.md)** | AI Play / rt-play | IN SOAK (#299): pauses 21-28 % -> 14 % in the first session, one over 4 s left | Characters stand still while the harness works things out | #299 · #300 · #302 |
 | **[AI-1001](issues/AI-1001/README.md)** | AI Play / Planner | IN SOAK (#301): lab kill in 65 s, live fight not seen yet | Characters run from a foe whose cure is in the pack, and plan with dead people | #301 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)

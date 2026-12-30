@@ -38,3 +38,8 @@
   - `nif._mesh_pair` + `solid._extents` vectorized AABB pre-cull + vectorized `Surfaces.floors` slice grouping (`IC_Market_1000_live` cold `223.8 ms -> 124.8 ms`, warm `around()` `3.56 ms`, `0` parity diffs across 6 exterior/interior cases).
   - `ranged.py`: wall-ray jam shadows + `pinned` frame counter breaking cornered `staff_run` paralysis into aim/fire or `"no_shot"` (`TO_BLADE`).
   - Verification: `267 passed` targeted pytest + `123 passed` post-mock-fix, `Replay 32/32 cases, 4/4 controls, 0.720s`, `ruff check src tests` clean. No files in `checkpoints._CHECKED_BY`.
+
+- **Merged #302 (2026-12-30):** Fixed residual 2.4–2.9s per-step stall found live on `batch1_neutral_180` (`Milchar, Tieras` `0x00019334`, `t=125..139`):
+  - `wayside.plants(..., reach=math.inf)` + `wayside.spot` passing `reach=ASIDE` so distant dungeon plants are skipped before `hazards.trapped` runs (`wayside.spot` `2,609 ms -> 0.49 ms`).
+  - `hazards.trapped` off-path cache keyed by `("got", min(got))` + `tuple(sorted(z.pos for z in zones))` instead of nearest single node / unsorted zones, plus shared padded `Surfaces` (`DEAD_END + CLUSTER_PAD=250`) across clustered off-path items (`trapped()` `t=125`: `811.71 ms`, `surfs=1` vs `5`; `t=126..132`: `1.09–1.33 ms`, `surfs=0`).
+  - Verification: `162 passed` pytest, `Replay 32/32 cases, 4/4 controls, 0.265s`, `ruff check src tests` clean. No files in `checkpoints._CHECKED_BY`.
