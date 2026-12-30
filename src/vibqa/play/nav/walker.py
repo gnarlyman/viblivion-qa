@@ -83,6 +83,7 @@ class Walker:
         self.long: int | None = None  # how long the first path was
         self.exact = False  # the path leads round something: pass every point of it
         self.strict = False  # ...and the last one too
+        self.light = False  # not worth a climb
         self.gate_at = 0  # when she last used a gate, in frames of this walk
         self.round: set[str] = set()  # the shut gates it goes round
         self.avoid = avoid if avoid is not None else []
@@ -315,8 +316,7 @@ class Walker:
         # point it left from. A link has its price already.
         if link != "through":
             self._leave_out(goal)
-        light = bool(getattr(self.session, "_light_walk", False))  # not worth more than that
-        if self.rung >= len(UNSTUCK) and not light and (hop := climb.up(self.session)) is not None:
+        if self.rung >= len(UNSTUCK) and not self.light and (hop := climb.up(self.session)) is not None:
             self.spent(hop)
             self.gains.clear()
             if hop["outcome"] == "climbed":

@@ -7,6 +7,7 @@ import pytest
 from vibqa.play import loot, passage, skills, vision, zones
 from vibqa.play import protocol as P
 from vibqa.play.nav import NoWay, near
+from vibqa.play.ui.memory import ui_memory
 
 EXIT, GATE = "000000A1", "000000B2"
 
@@ -380,12 +381,12 @@ def test_a_gate_this_walk_opened_is_not_shut_by_the_next():
     walk = skills._GateWalk(s, EXIT)
     assert walk.attempt(s.cur, [0, 150, 0], 3) is not None
     assert s.open and s.gate_known[GATE] == "open" and walk.realign
-    assert s.gate_lines[GATE] == walk.realign[-1]
+    assert ui_memory(s).doors.lines[GATE] == walk.realign[-1]
     # The next walk meets its open leaf: back to the line it was opened on, and no key.
     s.cur.update(pos=[92, -20, 0], target=dict(ref=GATE, form_type=24))
     again = skills._GateWalk(s, EXIT)
     assert again.attempt(s.cur, [0, 150, 0], 3) is s.cur
-    assert again.realign == [s.gate_lines[GATE]] and again.events[-1]["outcome"] == "realigned"
+    assert again.realign == [ui_memory(s).doors.lines[GATE]] and again.events[-1]["outcome"] == "realigned"
     assert s.inputs.count("open_gate") == 1 and s.open
 
 
@@ -561,14 +562,14 @@ def test_a_gate_that_answers_with_a_message_has_refused(monkeypatch):
     walk = skills._GateWalk(s, EXIT)
     after = walk.attempt(s.cur, [0, 150, 0], 3)
     assert walk.events[-1]["outcome"] == "refused" and after["mode"] == 1
-    assert GATE in s.refused_gates and s.inputs.count("open_gate") == 1
+    assert GATE in ui_memory(s).doors.refused and s.inputs.count("open_gate") == 1
     # The next walk does not try it.
     again = skills._GateWalk(s, EXIT)
     assert again.attempt(s.cur, [0, 150, 0], 3) is s.cur
     assert again.events[-1]["outcome"] == "refused" and s.inputs.count("open_gate") == 1
     # Once it stands open, that is over.
     s.cur["nearby"] = [dict(s.cur["nearby"][0], open_state=1), *s.cur["nearby"][1:]]
-    assert not skills._turned_away(s, GATE) and not s.refused_gates
+    assert not skills._turned_away(s, GATE) and not ui_memory(s).doors.refused
 
 
 def test_routes_go_round_a_gate_that_refused(monkeypatch):
@@ -584,7 +585,8 @@ def test_routes_go_round_a_gate_that_refused(monkeypatch):
 
     assert goes_round([0, 900, 0]) == {GATE} and [g[:2] for g in asked[0]] == [[0, 60]]
     assert not goes_round([0, -900, 0])  # on this side of it
-    monkeypatch.setattr(loot, "_hours", lambda session: s.refused_gates[GATE][2] + skills.REFUSED_FOR)
+    later = ui_memory(s).doors.refused[GATE][2] + skills.REFUSED_FOR
+    monkeypatch.setattr(loot, "_hours", lambda session: later)
     assert not goes_round([0, 900, 0])  # she may be let in by now
 
 
@@ -593,4 +595,4 @@ def test_a_question_or_a_gate_that_moves_is_no_refusal(monkeypatch, how):
     s = _refusing(monkeypatch, **how)
     walk = skills._GateWalk(s, EXIT)
     walk.attempt(s.cur, [0, 150, 0], 3)
-    assert walk.events[-1]["outcome"] != "refused" and not getattr(s, "refused_gates", None)
+    assert walk.events[-1]["outcome"] != "refused" and not ui_memory(s).doors.refused

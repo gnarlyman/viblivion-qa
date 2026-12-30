@@ -22,6 +22,7 @@ from vibqa.play import (
 )
 from vibqa.play import protocol as P
 from vibqa.play.ui import holdings, menus
+from vibqa.play.ui.memory import ledger, ui_memory
 
 CLICKS = 160
 TRIES = 2  # a row at the edge of the list may not take the first click
@@ -137,8 +138,7 @@ def rich(session: Any) -> bool:
 
 def refusals(session: Any) -> dict[str, list[str]]:
     """Merchant to the goods they would not buy. Saved with the storage state."""
-    state = getattr(session, "_stash", None)
-    return (state if isinstance(state, dict) else session.__dict__).setdefault("declined", {})
+    return ledger(session).setdefault("declined", {})
 
 
 def takers(session: Any, reach: float = 2500.0) -> list[dict[str, Any]]:
@@ -354,8 +354,7 @@ def _leave(run: Any) -> bool:
 
 def _fed(session: Any) -> dict[str, float]:
     """Merchant to the hour their food was last bought or looked for."""
-    state = getattr(session, "_stash", None)
-    return (state if isinstance(state, dict) else session.__dict__).setdefault("fed", {})
+    return ledger(session).setdefault("fed", {})
 
 
 def _refilled(session: Any, seen: dict[str, float], merchant: str) -> bool:
@@ -364,14 +363,12 @@ def _refilled(session: Any, seen: dict[str, float], merchant: str) -> bool:
 
 def _looked(session: Any) -> dict[str, float]:
     """Merchant to the hour their armor was looked through. Saved with the storage state."""
-    state = getattr(session, "_stash", None)
-    return (state if isinstance(state, dict) else session.__dict__).setdefault("looked", {})
+    return ledger(session).setdefault("looked", {})
 
 
 def _prices(session: Any) -> dict[str, float]:
     """Slot to the least a shop has asked for something better there. Saved with the storage state."""
-    state = getattr(session, "_stash", None)
-    return (state if isinstance(state, dict) else session.__dict__).setdefault("prices", {})
+    return ledger(session).setdefault("prices", {})
 
 
 FIELD_HAMMERS, FIELD_GOLD = 3, 150  # to mend a shield in a cave, and the purse that allows them
@@ -462,8 +459,7 @@ def food_shop_text(session: Any, heals: bool = False) -> str:
 
 def _off_duty(session: Any) -> dict[str, float]:
     """Merchants who offered nothing when she spoke to them, with the hour."""
-    state = getattr(session, "_stash", None)
-    return (state if isinstance(state, dict) else session.__dict__).setdefault("off_duty", {})
+    return ledger(session).setdefault("off_duty", {})
 
 
 def note_off_duty(session: Any, ref: str) -> None:
@@ -557,7 +553,7 @@ def errand_goods(session: Any, merchant: str) -> dict[str, int]:
 
 def sold_out(session: Any, merchant: str, name: str) -> bool:
     """Whether she has looked for it on their shelves, and nothing has come in since."""
-    seen = session.__dict__.get("_sold_out", {}).get((merchant, name))
+    seen = ui_memory(session).sold_out.get((merchant, name))
     return seen is not None and loot._hours(session) - seen < loot.REFILL_HOURS
 
 
@@ -779,7 +775,7 @@ def visit(session: Any, option: int) -> dict[str, Any]:
         parts.append(got := buy(session, name, n, stay=True, share=(
             DECIDED if name in errands.planned(session) else FAIR)))
         if got["outcome"] == "not_for_sale" or got["outcome"] == "bought" and got["count"] < n:
-            session.__dict__.setdefault("_sold_out", {})[merchant, name] = loot._hours(session)
+            ui_memory(session).sold_out[merchant, name] = loot._hours(session)
         out.setdefault("errand", {})[name] = (
             f"bought {got['count']}" if got["outcome"] == "bought" else
             f"they have it for {got['price']} gold, more than half of yours. To buy it: Barter, then "
@@ -810,14 +806,14 @@ def visit(session: Any, option: int) -> dict[str, Any]:
     if hammers and out["outcome"] == "done":
         parts.append(got := buy(session, "Repair Hammer", hammers))
         if got["outcome"] == "not_for_sale" or got["outcome"] == "bought" and got["count"] < hammers:
-            session.__dict__.setdefault("_sold_out", {})[merchant, "Repair Hammer"] = loot._hours(session)
+            ui_memory(session).sold_out[merchant, "Repair Hammer"] = loot._hours(session)
         if got["outcome"] == "bought":
             out.setdefault("bought", {})["Repair Hammer"] = got["count"]
             out["your_gold"] = got["your_gold"]
     if souls and out["outcome"] == "done":
         from vibqa.play import recharge
 
-        session.__dict__.setdefault("_sold_out", {})[merchant, recharge.FILLED] = loot._hours(session)
+        ui_memory(session).sold_out[merchant, recharge.FILLED] = loot._hours(session)
         parts.append(got := recharge.buy(session))
         if got["bought"]:
             out.setdefault("bought", {}).update(got["bought"])

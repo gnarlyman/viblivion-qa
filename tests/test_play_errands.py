@@ -9,6 +9,7 @@ from vibqa.play import errands, preparation, tracker
 from vibqa.play.drivers import Decision
 from vibqa.play.session import PlaySession
 from vibqa.play.situation_v1.context import PREPARATION_PROMPT
+from vibqa.play.ui.memory import ui_memory
 
 DUST = "Azura wants Glow Dust, 5-7 or 17-19 h: buy it in the Market District, then back to the shrine."
 
@@ -100,7 +101,7 @@ def test_what_the_plan_buys_and_what_is_still_missing():
     s = _asked_for("Nothing.")
     s.plan_buys = {"yarn": 2}
     assert market.errand_goods(s, "Ogier") == {"Yarn": 2}
-    s._sold_out = {("Ogier", "Yarn"): 0.0}
+    ui_memory(s).sold_out["Ogier", "Yarn"] = 0.0
     assert market.errand_goods(s, "Ogier") == {} and market.errand_goods(s, "Rasheda") == {"Yarn": 2}
     s._stash["hours"] = 80.0  # the shelves have been filled again
     assert market.errand_goods(s, "Ogier") == {"Yarn": 2}

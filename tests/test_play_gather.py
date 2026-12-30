@@ -6,6 +6,7 @@ import pytest
 
 from vibqa.play import gather, loot, preparation, skills, wayside
 from vibqa.play import protocol as P
+from vibqa.play.ui.memory import ui_memory
 
 FLOR = next(k for k, v in P.FORM_TYPES.items() if v == "FLOR")
 
@@ -130,7 +131,7 @@ def test_an_empty_gather_walks_to_the_next_ground_and_sweeps_there(monkeypatch):
     assert s.gather_ground is ground  # the goal is kept, not re-chosen from the new spot
     second = gather.gather(s)
     assert second["walked_to_ground"]["outcome"] == "arrived" and second["plants_visited"] == 1
-    assert s.gather_ground is None and s.swept_grounds == [[8000, 0, 0]]
+    assert s.gather_ground is None and ui_memory(s).swept_grounds == [[8000, 0, 0]]
 
 
 @pytest.mark.parametrize("at, walked_to", [(2800.0, 9000), (4900.0, 4900)])
@@ -154,7 +155,7 @@ def test_a_ground_picked_from_its_edge_is_done_with(monkeypatch, at, walked_to):
     first = gather.gather(s)
     assert first["outcome"] == "none_left" and not walks
     assert first["next_ground"]["pos"][0] == walked_to  # it says where it will go
-    assert vars(s).get("swept_grounds", []) == ([[at, 0, 0]] if at < 3000 else [])
+    assert ui_memory(s).swept_grounds == ([[at, 0, 0]] if at < 3000 else [])
     gather.gather(s)
     assert walks == [walked_to]
 
@@ -169,7 +170,7 @@ def test_a_ground_is_kept_when_somebody_speaks_to_her_on_the_way(monkeypatch):
     monkeypatch.setattr(skills, "travel", lambda session, pos, door=None: {"outcome": "menu_opened"})
     out = gather.gather(s)
     assert out["outcome"] == "walking_to_ground" and "menu_opened" in out["hint"]
-    assert s.gather_ground is ground and "swept_grounds" not in vars(s)
+    assert s.gather_ground is ground and not ui_memory(s).swept_grounds
 
 
 def test_plants_that_are_all_out_of_reach_do_not_hold_her(monkeypatch):
@@ -213,7 +214,7 @@ def test_a_far_or_stuck_gather_walk_is_given_up(monkeypatch):
     monkeypatch.setattr(skills, "travel", lambda session, pos, door=None: {"outcome": "stuck", "steps": 5})
     out = gather.gather(s)
     assert out["outcome"] == "ground_unreachable" and s.gather_ground is None
-    assert s.swept_grounds == [[9000, 0, 0]]
+    assert ui_memory(s).swept_grounds == [[9000, 0, 0]]
 
 
 def test_no_plant_is_picked_with_a_hostile_near(monkeypatch):
@@ -407,7 +408,7 @@ def test_what_stands_behind_the_same_wall_is_left_alone(monkeypatch, grid, tried
     walks = []
 
     def go_to(session, ref):
-        assert session._light_walk
+        assert ui_memory(session).light_walk
         walks.append(ref.lstrip("0"))
         return {"outcome": "stuck", "steps": 1, "frames": 9}
 
@@ -415,6 +416,6 @@ def test_what_stands_behind_the_same_wall_is_left_alone(monkeypatch, grid, tried
     monkeypatch.setattr(gather.hazards, "trapped", lambda *a: set())
     monkeypatch.setattr(gather, "_next_ground", lambda *a: None)
     gather._sweep(s)
-    assert walks == tried and "_light_walk" not in s.__dict__
+    assert walks == tried and not ui_memory(s).light_walk
     gather._sweep(s)  # asked again: nothing new to try
     assert walks == tried

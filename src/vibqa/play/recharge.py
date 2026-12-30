@@ -33,6 +33,7 @@ from vibqa.play import (
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play.ui import holdings
+from vibqa.play.ui.memory import ui_memory
 
 KIND = "menu_1049"
 SOULS = holdings.SOULS
@@ -292,11 +293,11 @@ def shop_text(session: Any) -> str:
     obs = getattr(session, "cur", None) or {}
     if not _budget(session) or not lacks(session):
         return ""
-    key = obs.get("cell_id"), int(obs.get("game_hour") or 0), len(session.__dict__.get("_sold_out") or ())
-    kept = session.__dict__.get("_gem_shop")
+    key = obs.get("cell_id"), int(obs.get("game_hour") or 0), len(ui_memory(session).sold_out)
+    kept = ui_memory(session).gem_shop
     if kept is None or kept[0] != key:
         shop = market._open_shop(session, set(_sellers(session, LIKELY)))
-        kept = session.__dict__["_gem_shop"] = key, market._shop_text(*shop) if shop else ""
+        kept = ui_memory(session).gem_shop = key, market._shop_text(*shop) if shop else ""
     return kept[1]
 
 
@@ -374,7 +375,7 @@ def _fits(session: Any, arm: str, name: str, full: int, gems: dict[str, int]) ->
 def ready(session: Any) -> bool:
     obs = getattr(session, "cur", None) or {}
     return (bool(_gems(session)) and obs.get("mode") == 1
-            and session.__dict__.get("_recharge_failed", 0) < TRIES
+            and ui_memory(session).recharges_failed < TRIES
             and not skills._hostiles(obs, skills.HOSTILE_NEAR) and need(session) is not None
             and not foes.hint(session))
 
@@ -386,7 +387,7 @@ def tend(session: Any) -> dict[str, Any] | None:
     run = _Work(session)
     done, why = work(run)
     if why:
-        session.__dict__["_recharge_failed"] = session.__dict__.get("_recharge_failed", 0) + 1
+        ui_memory(session).recharges_failed += 1
     return {"steps": run.steps, "frames": run.frames, "recharged": done, **({"failed": why} if why else {})}
 
 

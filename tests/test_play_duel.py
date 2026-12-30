@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import care, duel
+from vibqa.play.combat import combat_memory
 from vibqa.rt_play import pilot
 
 ME = [0.0, 0.0, 0.0]
@@ -524,7 +525,7 @@ def test_foes_that_follow_through_a_door_are_fought_not_fled_again(monkeypatch):
     monkeypatch.setattr(duel.P, "is_interior", lambda obs: bool(obs.get("interior")))
     out = care.attack(s, "FF0020D9", style="duel")
     assert out["outcome"] == "killed" and calls == ["FF0020D9", "FF0020D9"]
-    assert s._door_followers == {"FF0020D9"} and s._escapes == {"0x00000001": 2}
+    assert combat_memory(s).door_followers == {"FF0020D9"} and s._escapes == {"0x00000001": 2}
     assert duel._followed(s, s.cur, "FF0020D9") and not duel._followed(s, s.cur, "FF0020DB")
     outside = {"cell_id": "0x00021072", "mode": 1}
     assert duel._followed(s, outside, "FF0020DB") and duel._followed(s, s.cur, "FF0020DB")
@@ -589,7 +590,7 @@ def test_a_failed_escape_fights_on_against_the_nearest_foe(monkeypatch):
     assert out["outcome"] == "other_killed" and calls == ["FF002089", "FF002087"]
     assert out["also_killed"] == ["FF002087"] and out["steps"] == 4
     assert out["before"]["outcome"] == "outnumbered"
-    assert s._door_followers == {"FF002087", "FF002089"}
+    assert combat_memory(s).door_followers == {"FF002087", "FF002089"}
 
 
 def test_an_escape_through_a_cell_change_or_menu_does_not_fight_on(monkeypatch):
@@ -597,7 +598,7 @@ def test_an_escape_through_a_cell_change_or_menu_does_not_fight_on(monkeypatch):
                            ("escape_menu_opened", {"mode": 3}), ("escape_timeout", {"nearby": []})):
         s, out, calls = _failed_escape(monkeypatch, outcome, after)
         assert out["outcome"] == "outnumbered" and calls == ["FF002089"], outcome
-        assert not hasattr(s, "_door_followers")
+        assert not combat_memory(s).door_followers
 
 
 def test_hp_low_with_a_planned_exit_leaves_by_it_instead_of_handing_back(monkeypatch):

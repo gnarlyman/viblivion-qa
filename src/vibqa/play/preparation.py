@@ -28,6 +28,8 @@ from vibqa.play import (
     world_map,
 )
 from vibqa.play import protocol as P
+from vibqa.play.combat import combat_memory
+from vibqa.play.ui.memory import ui_memory
 
 SHOWN = 3  # gaps named each turn
 LOOT_REACH = 1500.0
@@ -81,15 +83,16 @@ def threats(obs: dict[str, Any], reach: float | None = None) -> list[dict[str, A
 
 def note_foes(session: Any, obs: dict[str, Any]) -> None:
     """When each living enemy was last seen, in game frames."""
-    seen, now = session.__dict__.setdefault("_foes_seen", {}), obs.get("world_frame")
+    memory, now = ui_memory(session), obs.get("world_frame")
     if type(now) is not int:
         return
-    session.__dict__.setdefault("_foes_since", now)
+    if memory.foes_since is None:
+        memory.foes_since = now
     for r in P.nearby_raw(obs):
         if r["dead"]:
-            seen.pop(r["ref"], None)
+            memory.foes_seen.pop(r["ref"], None)
         elif r["hostile"]:
-            seen[r["ref"]] = now
+            memory.foes_seen[r["ref"]] = now
 
 
 def note_doors(session: Any, before: dict[str, Any], after: dict[str, Any]) -> None:
@@ -97,7 +100,7 @@ def note_doors(session: Any, before: dict[str, Any], after: dict[str, Any]) -> N
     now = after.get("world_frame")
     if type(now) is not int:
         return
-    book = session.__dict__.setdefault("_doors", {})
+    book = ui_memory(session).doors.followed
     if book and not 0 <= now - book["frame"] <= FOLLOW_FRAMES:
         book.clear()
     if before.get("cell_id") != after.get("cell_id"):
@@ -121,7 +124,7 @@ def note_doors(session: Any, before: dict[str, Any], after: dict[str, Any]) -> N
 
 def stand(session: Any, obs: dict[str, Any]) -> str | None:
     """nat_01_x crossed the same doorway 15 times in 65 decisions without separating two bandits."""
-    book = getattr(session, "_doors", {})
+    book = ui_memory(session).doors.followed
     now = obs.get("world_frame")
     if not book or type(now) is not int or not 0 <= now - book["frame"] <= FOLLOW_FRAMES:
         return None
@@ -143,11 +146,11 @@ def followed(session: Any, ref: str) -> bool:
     """Whether another enemy was about in the last minute. nat_01_x fled three bandits through a door, saw
     one of them on the other side, and took its armor off to practice on it. The others came through a second
     later."""
-    now, since = (session.cur or {}).get("world_frame"), getattr(session, "_foes_since", None)
+    now, since = (session.cur or {}).get("world_frame"), ui_memory(session).foes_since
     if type(now) is int and type(since) is int and now - since < FOLLOW_FRAMES:
         return True  # just loaded: a save made at a door does not say who was behind it (nat_01_x_t01672)
     return type(now) is int and any(
-        r != ref and 0 <= now - at < FOLLOW_FRAMES for r, at in getattr(session, "_foes_seen", {}).items())
+        r != ref and 0 <= now - at < FOLLOW_FRAMES for r, at in ui_memory(session).foes_seen.items())
 
 
 def develops(goal: dict[str, Any] | None) -> bool:
@@ -190,7 +193,7 @@ def _plants(obs: dict[str, Any], session: Any) -> int:
     from vibqa.play.gather import GATHER_RADIUS
 
     tried = set(getattr(getattr(session, "progress", None), "plants", ()) or ())
-    tried.update(getattr(session, "gathered_plants", ()) or ())
+    tried.update(ui_memory(session).plants_tried)
     harvests = getattr(getattr(session, "magic", None), "harvests", {}) or {}
     enough = glut(session)
     rows = [r for r in P.nearby_raw(obs) if r["type"] == "FLOR" and r["base"] in harvests
@@ -210,7 +213,7 @@ UNKNOWN_WALK = 60000.0
 
 def _bodies(obs: dict[str, Any], session: Any) -> list[dict[str, Any]]:
     """Dead foes near enough to search that the player has not opened, nearest first."""
-    opened = getattr(session, "_opened_bodies", None) or set()
+    opened = combat_memory(session).opened_bodies
     return sorted((r for r in P.nearby_raw(obs) if r["type"] in ("NPC_", "CREA") and r["dead"]
                    and r["dist"] <= LOOT_REACH and r["ref"] not in opened), key=lambda r: r["dist"])
 
@@ -282,7 +285,7 @@ def mates(session: Any) -> dict[str, str]:
     if not ingredients or type(rank) is not int or not mind_short(session):
         return {}
     slots = min(4, 1 + rank // 25)
-    cache = session.__dict__.setdefault("_every_pair", {})
+    cache = ui_memory(session).pairs
     if slots not in cache:
         cache[slots] = [p["ingredients"] for p in belongings.carried_pairs(
             ingredients, dict.fromkeys(ingredients, 1), slots, limit=10**6)]
@@ -373,7 +376,7 @@ def _batches(session: Any, source: dict[str, Any]) -> list[tuple[int, dict[str, 
     # Ones and twos count too when they add up to a batch: food_live_02 held forty foods and brewed eight.
     small = stock
     if mind_short(session):
-        begun = getattr(session, "_brew_on", False)
+        begun = ui_memory(session).brew_on
         enough_all = _altogether(held, [p["ingredients"] for _, p in made]) >= FULL_BATCH
         small = 1 if begun or enough_all else min(stock, MIND_BATCH)
 
@@ -411,7 +414,7 @@ def useful_ingredients(session: Any) -> set[str]:
     ingredients = getattr(getattr(session, "magic", None), "ingredients", None) or {}
     rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Alchemy")
     slots = min(4, 1 + rank // 25) if type(rank) is int else 1
-    cache = session.__dict__.setdefault("_useful_ingredients", {})
+    cache = ui_memory(session).useful_ingredients
     any_brew = (rank or 0) < 25 or brews_for_mind(session)
     key = slots, len(ingredients), any_brew
     if key not in cache:
@@ -1189,7 +1192,7 @@ def note_opened(session: Any, before: dict[str, Any], after: dict[str, Any]) -> 
     container = after.get("mode") == 2 and after.get("top_menu") in (None, 1008)
     if ref and before.get("mode") == 1 and container and any(
             r["ref"] == ref and r["dead"] for r in P.nearby_raw(before)):
-        session.__dict__.setdefault("_opened_bodies", set()).add(ref)
+        combat_memory(session).opened_bodies.add(ref)
     elif ref and before.get("mode") == after.get("mode") == 1:
         # A thing picked up by hand is gone, like one that `loot` took. Else its place is advised again.
         from vibqa.play import loot

@@ -3,7 +3,7 @@
 `rows` and `pages` scroll. `transact` clicks: it asks `MenuTransactions` whether the right menu is open, and
 counts nothing as done but what the pack shows afterwards.
 
-A `run` is whatever clicks for her: it has `s` (the session), `menu()`, `pick(i)` and `bring_up(test)`.
+A `run` is whatever clicks for her: `Clicks`, or what is built on it.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from vibqa.play.results import ActionCause, ActionResult, ActionStatus
+from vibqa.play.results import ActionCause, ActionResult, ActionStatus, Retry
 from vibqa.play.state import ItemRecord, StackView, WorldSnapshot
 from vibqa.play.ui.transactions import MenuTransactions
 
@@ -23,11 +23,72 @@ GOLD = "0000000F"
 LOOKS = 40  # at one list: 84 rows are 21 pages
 TRIES = 3  # clicks on one row: at the edge of the list the first may only scroll
 ANSWERS = 4  # questions after one click: how many, for how much, and a notice
-ALL = "All items tab"  # it has no button while it is open
+ALL = ("All items tab", "All magic tab")  # it has no button while it is open
+AGAIN = ("scrolled", "recheck_list")  # what a click on a row can do instead
 TRADES = ("sell", "buy", "store", "take")
 _LOAD = re.compile(r"\bload(ing)?\b", re.IGNORECASE)
 Row = dict[str, Any]
 Test = Callable[[str], bool]
+
+
+class Clicks:
+    """Her hand in the menus, with what each move of it cost. `name`: what the steps are called."""
+
+    def __init__(self, session: Any, name: str = "menu"):
+        self.s, self.name = session, name
+        self.steps = self.frames = 0
+        self.notices: list[str] = []
+
+    def _spent(self, out: Row) -> str:
+        self.steps += out["steps"]
+        self.frames += out["frames"]
+        return out["outcome"]
+
+    def press(self, key: str) -> None:
+        from vibqa.play import protocol
+
+        turn = protocol.compile_action({"type": "press", "key": key}, self.s.seq)
+        self._spent({"steps": 1, "outcome": "", "frames": int(
+            self.s.step(turn, f"{self.name}_{key}").get("frames_run", 0))})
+
+    def menu(self) -> Row:
+        from vibqa.play import care, v3
+
+        shown = v3.menu_of(self.s.cur, width=self.s.opt.width, height=self.s.opt.height, clean=True) or {}
+        if shown:
+            care.annotate(shown, self.s.magic)
+        return shown
+
+    def pick(self, i: int) -> str:
+        from vibqa.play import skills
+
+        return self._spent(skills.menu_select(self.s, i))
+
+    def bring_up(self, wanted: Any, below: bool = False) -> str:
+        """`skills.bring_up`: "shown", "absent" from this list, or "unknown"."""
+        from vibqa.play import skills
+
+        return self._spent(skills.bring_up(self.s, wanted, below=below))
+
+    def past(self, menu: Row) -> bool:
+        """Click away a notice: one with one answer, or of a quest that has moved on. The game puts it over
+        the mortar and the counter when a skill reaches its next rank: rt_life_51 stopped brewing for it, and
+        clicked ten times by hand."""
+        from vibqa.play import belongings, onward
+
+        choices = menu.get("options") or ()
+        if notice := onward._notice({"menu": menu}):
+            self.notices.append(notice)
+            return self.pick(0) == "clicked"
+        if len(choices) != 1 or menu.get("kind") not in belongings.NOTICES:
+            return False
+        self.notices.append(" ".join(map(str, menu.get("text") or ())))
+        return self.pick(choices[0]["i"]) == "clicked"
+
+    def close(self) -> bool:
+        if self.menu().get("kind") in ("inventory", "magic"):
+            self.press("tab")
+        return self.s.cur.get("mode") == 1
 
 
 def option(menu: Row, *labels: str) -> int | None:
@@ -66,7 +127,7 @@ def rows(run: Any, kind: str, wanted: str | set[str] | Test, *, tab: str = "") -
             whole = True
             continue
         menu = run.menu()
-        if there == "absent" and option(menu, ALL) is None:
+        if there == "absent" and option(menu, *ALL) is None:
             return found
         if not looked:
             looked = True
@@ -140,7 +201,7 @@ def transact(run: Any, verb: str, stack: StackView, name: str, count: int = 1, *
     step = deal.open_tab(session.cur)
     if step.kind == "ready":
         for _ in range(TRIES):
-            if row is None or click(run, row["i"], drop=verb == "drop") not in ("scrolled", "recheck_list"):
+            if row is None or click(run, row["i"], drop=verb == "drop") not in AGAIN:
                 break
             row = which(rows(run, kind, name), verb, stack, record)
         answer(run, verb, name, count)
@@ -150,23 +211,23 @@ def transact(run: Any, verb: str, stack: StackView, name: str, count: int = 1, *
     return step.result or ActionResult(ActionStatus.FAILED, ActionCause.MENU, goal_met=False)
 
 
-def obtain(run: Any, verb: str, row: Row, count: int = 1) -> ActionResult:
-    """Buy or take one row. The menu shows no form, so what comes into the pack tells what it was."""
-    session = run.s
+def obtain(run: Any, verb: str, row: Row, count: int = 1, *, say: str | None = None) -> ActionResult:
+    """Buy, take or use one row. The menu shows no form, so what comes into the pack or leaves it tells what
+    it was. `say`: her answer to a question of the game's own."""
+    session, sign = run.s, -1 if verb == "use" else 1
     before = WorldSnapshot.from_obs(session.cur)
     if MenuTransactions(verb, "1").open_tab(session.cur).kind != "ready":
         run.close()
         return ActionResult(ActionStatus.INTERRUPTED, ActionCause.MENU, goal_met=False)
-    click(run, row["i"])
-    answer(run, verb, str(row.get("label")), count)
+    if click(run, row["i"]) in AGAIN:
+        return ActionResult(ActionStatus.FAILED, ActionCause.MENU, goal_met=False, retry=Retry.NOW)
+    answer(run, verb, str(row.get("label")), count, say)
     after = WorldSnapshot.from_obs(session.cur)
-    had = Counter()
-    for s in before.stacks or ():
-        had[s.form] += s.count
-    now = Counter()
-    for s in after.stacks or ():
-        now[s.form] += s.count
-    form, got = next(((f, n - had[f]) for f, n in now.items() if n > had[f] and f != GOLD), ("1", 1))
+    moved = Counter()
+    for snapshot, way in ((after, sign), (before, -sign)):
+        for s in snapshot.stacks or ():
+            moved[s.form] += way * s.count
+    form, got = next(((f, n) for f, n in moved.items() if n > 0 and f != GOLD), ("1", 1))
     step = MenuTransactions(verb, form, count=got).settle(session.cur, before, after)
     if step.kind == "cancel":
         run.close()
@@ -183,9 +244,33 @@ def click(run: Any, i: int, *, drop: bool = False) -> str:
     return out["outcome"]
 
 
-def answer(run: Any, verb: str, name: str, count: int) -> bool:
+def choose(run: Any, name: str, fits: Callable[[Row], bool]) -> ActionResult:
+    """Make this spell or power in the open magic menu the one that the cast key casts. The game tells which
+    one that is, and only its word counts."""
+    session = run.s
+
+    def chosen(row: Row | None) -> bool:
+        told = (session.cur.get("possessions") or {}).get("selected_spell")
+        describe = getattr(getattr(session, "magic", None), "describe", None)
+        if told and describe and (known := (describe(told) or {}).get("name")):
+            return known == name
+        return bool(row and row.get("equipped"))
+
+    row = None
+    for _ in range(2 * TRIES):
+        row = next((r for r in rows(run, "magic", name, tab=ALL[1]) if fits(r)), None)
+        if row is None or row.get("equipped") or run.pick(row["i"]) not in (*MOVED, *AGAIN):
+            break
+    if row is None:
+        return ActionResult(ActionStatus.FAILED, ActionCause.MISSING, goal_met=False)
+    met = chosen(row)
+    return ActionResult(ActionStatus.DONE if met else ActionStatus.FAILED,
+                        ActionCause.NONE if met else ActionCause.UNCONFIRMED, goal_met=met)
+
+
+def answer(run: Any, verb: str, name: str, count: int, say: str | None = None) -> bool:
     """What the game asks after a click: how many, and whether for this price. Yes only to its own question,
-    and never to one about loading a game."""
+    and never to one about loading a game. `say`: her answer to another one, as to a poison for her blade."""
     from vibqa.play import skills
 
     for _ in range(ANSWERS):
@@ -201,6 +286,9 @@ def answer(run: Any, verb: str, name: str, count: int) -> bool:
             at = option(run.menu(), said)
         elif menu.get("kind") == "message" and text.casefold().startswith(f"{verb} ") and name in text:
             at = option(menu, "yes")
+        elif say and not _LOAD.search(text) and menu.get("kind") == "message" and (
+                option(menu, say) is not None):
+            at = option(menu, say)
         elif not _LOAD.search(text) and run.past(menu):
             continue
         elif menu.get("kind") == "message":

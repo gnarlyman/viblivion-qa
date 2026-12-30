@@ -9,6 +9,7 @@ import pytest
 
 from vibqa.play import apparel, chores, field_repair, loot, recharge, staffs
 from vibqa.play.ui import holdings
+from vibqa.play.ui.memory import ui_memory
 
 DAGGER, PLAIN, GRAND, COMMON, HOLLOW = (f"0000000{n}" for n in range(1, 6))
 ARMS = {DAGGER: apparel.Weapon("Dagger of Frost", "Blade", False, 15, 1.4, 400, 8, True, 0.6, True, 3150),
@@ -283,7 +284,8 @@ def test_when_a_shop_is_searched_for_souls(monkeypatch):
     assert not recharge.sold_by(_at_the_shop(left=None), "Calindil")  # full
     assert not recharge.sold_by(_at_the_shop(gems=(COMMON,)), "Calindil")  # a soul is in the pack
     assert not recharge.sold_by(_at_the_shop(gold=300), "Calindil")  # they are dear
-    s = _at_the_shop(_sold_out={("Calindil", recharge.FILLED): 90.0})
+    s = _at_the_shop()
+    ui_memory(s).sold_out["Calindil", recharge.FILLED] = 90.0
     assert not recharge.sold_by(s, "Calindil")
 
 

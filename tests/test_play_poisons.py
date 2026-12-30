@@ -102,6 +102,7 @@ def test_the_enemy_is_shown_with_what_the_bottles_do_to_it():
 @pytest.mark.parametrize("asks, said", [(["Yes", "No"], "Yes"), (["Ok"], "Ok")])
 def test_the_question_is_answered_and_one_is_enough_until_the_next_hit(monkeypatch, asks, said):
     s, clicked = game(TURPENTINE), []
+    s.cur.update(mode=2, top_menu=1, menu_class=1002)
     bottle = s.cur["possessions"]["items"][0]
     menus = [dict(kind="inventory", options=[dict(label="Turpentine", category="Potions", i=0)])]
     s.step = lambda tf, kind: {"frames_run": 2}

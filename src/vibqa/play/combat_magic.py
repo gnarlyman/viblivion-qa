@@ -7,6 +7,9 @@ from typing import Any
 
 from vibqa.play import danger, skills, v3
 from vibqa.play import protocol as P
+from vibqa.play.results import Retry
+from vibqa.play.ui import menus
+from vibqa.play.ui.memory import ui_memory
 
 SHIELD_CODES = frozenset(("SHLD", "FISH", "FRSH", "LISH"))
 
@@ -241,78 +244,20 @@ def heal_cost(session: Any, rows: list[dict]) -> float | None:
     return getattr(session, "heal_cost", None)
 
 
-SELECT_TRIES = 6
-LIST_PAGES = 12  # a quarter of the track each, or one row of a long list
-DRINK_PAGES = 16  # to the end of a full pack, and from there back to its top
-
-
 def select(session: Any, name: str, *, power: bool = False) -> tuple[bool, int, int]:
     """Make the learned spell `name` (or, with `power`, the power `name`) the one cast by the cast key,
     through the Magic menu (the game is paused while it is open). Returns (selected, steps, frames)."""
-    steps = frames = 0
     if silenced(session.cur):
         return False, 0, 0
 
-    def tap(key: str) -> None:
-        nonlocal steps, frames
-        sample = session.step(P.compile_action({"type": "press", "key": key}, session.seq), "select_" + key)
-        steps += 1
-        frames += sample.get("frames_run", 0)
+    def fits(row: dict) -> bool:  # under the All tab spells have no header. Scrolls and powers carry theirs
+        kind = row.get("category")
+        return kind != "Scrolls" if power else kind in ("Spells", None)
 
-    def menu() -> list[dict]:
-        opts = session.opt
-        view = v3.menu_of(session.cur, width=opts.width, height=opts.height, clean=True)
-        return view["options"] if view and view["kind"] == "magic" else []
-
-    def click(row: dict) -> None:
-        nonlocal steps, frames
-        out = skills.menu_select(session, row["i"])
-        steps += out["steps"]
-        frames += out["frames"]
-
-    tap("magic")
-    rows = menu()
-    tabs_tried: set[str] = set()
-    turned = 0
-    while rows and not any(r["label"] == name for r in rows):
-        there = skills.bring_up(session, name)
-        steps, frames = steps + there["steps"], frames + there["frames"]
-        if there["outcome"] == "shown":
-            rows = menu()
-            break
-        if there["outcome"] == "absent":
-            turned = LIST_PAGES
-        # The game tells of the nine rows in view and no others. rt_life_29 knew 19 spells, looked for Summon
-        # Skeleton on every tab, and could not train (AI-669).
-        if turned < LIST_PAGES and (down := next((r for r in rows if r["label"] == "Scroll down"), None)):
-            turned += 1
-            click(down)
-            rows = menu()
-            continue
-        turned = 0
-        fresh = [r for r in rows if str(r["label"]).endswith(" tab") and r["label"] not in tabs_tried]
-        tab = fresh[0] if fresh else None
-        if tab is None:
-            break
-        tabs_tried.add(tab["label"])
-        click(tab)
-        rows = menu()
-    # The All tab lists spells without a category header; scrolls and powers carry theirs.
-    def kind_ok(r: dict) -> bool:
-        cat = r.get("category")
-        return cat not in ("Scrolls",) if power else cat in ("Spells", None)
-
-    # A click on a row out of view only scrolls to it, and may go past it. cast_live_02: with eleven spells
-    # Minor Life Detection was clicked twice and never selected.
-    for _ in range(SELECT_TRIES):
-        row = next((r for r in menu() if r["label"] == name and kind_ok(r)), None)
-        if row is None or row.get("equipped"):
-            break
-        click(row)
-    ok = any(r["label"] == name and r.get("equipped") for r in menu())
-    if menu():
-        tap("tab")
-    return ok and session.cur.get("mode") == 1, steps, frames
+    run = menus.Clicks(session, "select")
+    run.press("magic")
+    chosen = menus.choose(run, name, fits)
+    return run.close() and chosen.goal_met, run.steps, run.frames
 
 
 def healing_potions(session: Any, obs: dict[str, Any]) -> list[dict[str, Any]]:
@@ -354,7 +299,7 @@ def healing_to_come(obs: dict[str, Any]) -> tuple[float, int]:
 def full(session: Any) -> bool:
     """Whether the game refused the last potion because four are at work (iMagicMaxPotions*). That passes by
     itself: batch1_good_057 took it for a potion it could not get at, and died with 24 of them (AI-840)."""
-    return bool(session.__dict__.get("_potions_full"))
+    return ui_memory(session).potions_full
 
 
 def drink_health(session: Any, *, quick: bool = False) -> tuple[dict[str, Any] | None, int, int]:
@@ -399,24 +344,8 @@ def drink(session: Any, effect: str, *, fits: Any = None, stock: Any = None,
     potion's name (None when none was drunk), steps and frames. `fits` and `stock` choose another kind of
     row and its count (see drink_health), and `names` what it is called. `answer`: what to say to the
     question that comes up (poisons)."""
-    from vibqa.play.care import annotate, self_restoration
+    from vibqa.play.care import self_restoration
     from vibqa.play.magic import _key
-
-    steps = frames = 0
-
-    def tap(key: str) -> None:
-        nonlocal steps, frames
-        sample = session.step(P.compile_action({"type": "press", "key": key}, session.seq), "drink_" + key)
-        steps += 1
-        frames += sample.get("frames_run", 0)
-
-    def menu() -> list[dict]:
-        opts = session.opt
-        view = v3.menu_of(session.cur, width=opts.width, height=opts.height, clean=True)
-        if not view or view["kind"] != "inventory":
-            return []
-        annotate(view, session.magic)
-        return view["options"]
 
     def restores(row: dict) -> bool:
         return row.get("category") == "Potions" and self_restoration(row.get("effects"), effect)
@@ -434,58 +363,25 @@ def drink(session: Any, effect: str, *, fits: Any = None, stock: Any = None,
         rows = restoring()
         return None if rows is None else sum(count for count, _ in rows)
 
-    session._potions_full = False
+    ui_memory(session).potions_full = False
     if fits is None:
         names = {_key(name) for _, name in restoring() or () if name}
+    names = names or {_key(effect)}  # a brew is called after what it does
     fits, stock = fits or restores, stock or carried
     before = stock()
     if not before:
         return None, 0, 0
-    tap("inventory")
-    rows = menu()
-    if rows and not any(fits(r) for r in rows):
-        tab = next((r for r in rows if r["label"] == "Alchemy tab"), None)
-        if tab is not None:
-            out = skills.menu_select(session, tab["i"])
-            steps += out["steps"]
-            frames += out["frames"]
-            rows = menu()
-    # c28 t4791. Restore Magicka was just below the visible Restore Fatigue
-    # stacks. The inventory remembers its scroll position across visits.
-    # Veyra's 30 Restore Health stood just above the pane. Six pages down and six up again brought the list
-    # back to where it was, and the pack was closed at 88 of 488 health, three times in a row (AI-882).
-    there = "unknown"
-    if names and rows and not any(fits(r) for r in rows):
-        out = skills.bring_up(session, lambda name: _key(name) in names)
-        there, steps, frames = out["outcome"], steps + out["steps"], frames + out["frames"]
-        rows = menu()
-    for direction in ("Scroll down", "Scroll up") if there != "absent" else ():
-        for _ in range(DRINK_PAGES):
-            if any(fits(r) or r["label"] == "Alchemy tab" for r in rows):
-                break
-            scroll = next((r for r in rows if r["label"] == direction and r.get("_scroll_only")), None)
-            if not scroll:
-                break
-            out = skills.menu_select(session, scroll["i"])
-            steps += out["steps"]
-            frames += out["frames"]
-            rows = menu()
-            if out["outcome"] != "scrolled":
-                break
-    row = next((r for r in rows if fits(r)), None)
-    if row is not None:
-        out = skills.menu_select(session, row["i"])
-        steps += out["steps"]
-        frames += out["frames"]
-        asks = v3.menu_of(session.cur, width=session.opt.width, height=session.opt.height, clean=True) or {}
-        if asks.get("kind") == "message" and asks["options"]:
-            session._potions_full = "any more potions" in str(asks).casefold()
-            # With something on the blade already, or nothing in hand, there is only an "Ok". The same for
-            # a fifth potion while four work. It stayed open, and ended a fight at 109 health (AI-519).
-            said = next((r for r in asks["options"] if r["label"] == answer), asks["options"][0])
-            out = skills.menu_select(session, said["i"])
-            steps += out["steps"]
-            frames += out["frames"]
-    if menu():
-        tap("tab")
-    return (row["label"] if row is not None and stock() == before - 1 else None), steps, frames
+    run, row = menus.Clicks(session, "drink"), None
+    run.press("inventory")
+    for _ in range(menus.TRIES):
+        # The pack opens where it was left: Veyra's 30 Restore Health once stood just above the pane, and it
+        # was closed without them at 88 of 488 health, three times in a row.
+        row = next((r for r in menus.rows(run, "inventory", lambda label: _key(label) in names,
+                                          tab="Alchemy tab") if fits(r)), None)
+        if row is None or menus.obtain(run, "use", row, say=answer).retry is not Retry.NOW:
+            break
+    # With something on the blade already, or nothing in hand, there is only an "Ok". The same for a fifth
+    # potion while four work. It stayed open, and ended a fight at 109 health.
+    ui_memory(session).potions_full = any("any more potions" in said.casefold() for said in run.notices)
+    run.close()
+    return (row["label"] if row is not None and stock() == before - 1 else None), run.steps, run.frames

@@ -8,7 +8,9 @@ from typing import Any
 
 from vibqa.play import combat_magic, danger, engagement, foes, potions, reach, skills, v3
 from vibqa.play import protocol as P
+from vibqa.play.combat import combat_memory
 from vibqa.play.ui import menus
+from vibqa.play.ui.memory import ui_memory
 
 SURVIVAL_LAB = os.environ.get("VIBQA_DUEL_SURVIVAL") == "1"
 MAX_CASTS = 20  # at 8, life_01_029 needed two decisions for 84 health. Each cast looks for enemies first
@@ -495,13 +497,12 @@ def burning(obs: dict[str, Any]) -> float:
                if e.get("code") in BURNS and _number(e.get("remaining_s")) and e["remaining_s"] > 0)
 
 
-class _Recovery:
+class _Recovery(menus.Clicks):
     def __init__(self, session: Any, purpose: str = "heal"):
-        self.s = session
+        super().__init__(session, purpose)
         self.purpose = purpose
         self.goal = target_hp(session.cur, session.peak_hp)
         self.hp = session.cur.get("hp")
-        self.frames = self.steps = 0
         self.regen_steps = 0
         self.fought = False  # right after a kill, within the same action
         self.uses: list[dict[str, Any]] = []
@@ -639,28 +640,9 @@ class _Recovery:
     def click(self, row: dict[str, Any]) -> None:
         self.pick(row["i"])
 
-    def menu(self) -> dict[str, Any]:
-        menu = v3.menu_of(self.s.cur, width=self.s.opt.width, height=self.s.opt.height, clean=True)
-        if menu:
-            annotate(menu, self.s.magic)
-        return menu or {}
-
     def options(self, kind: str) -> list[dict[str, Any]]:
         menu = self.menu()
         return menu["options"] if menu.get("kind") == kind else []
-
-    def pick(self, i: int) -> str:
-        """For `menus`, as `loot._Search` does it."""
-        result = skills.menu_select(self.s, i)
-        self.steps += result["steps"]
-        self.frames += result["frames"]
-        return result["outcome"]
-
-    def bring_up(self, test: Any) -> str:
-        there = skills.bring_up(self.s, test)
-        self.steps += there["steps"]
-        self.frames += there["frames"]
-        return there["outcome"]
 
     def choose(self, potion: bool, *, learned: set[str] | None = None) -> dict[str, Any] | None:
         kind = "inventory" if potion else "magic"
@@ -691,15 +673,8 @@ class _Recovery:
             choice = next(r for r in candidates if r["label"] == best)
         if choice and potion:
             self.click(choice)
-        elif choice:
-            for _ in range(combat_magic.SELECT_TRIES):  # a click on a row out of view only scrolls to it
-                row = next((r for r in menus.rows(self, kind, choice["label"]) if _remedy(r, False)), {})
-                if not row or row.get("equipped"):
-                    break
-                self.click(row)
-            if not row.get("equipped") and not any(r.get("equipped") for r in self.options(kind)
-                                                   if r["label"] == choice["label"] and _remedy(r, False)):
-                choice = None
+        elif choice and not menus.choose(self, choice["label"], lambda r: _remedy(r, False)).goal_met:
+            choice = None
         # Never dismiss an intervening question, conversation or other unexpected menu.
         if self.s.cur.get("mode") == 2 and self.options(kind):
             self.step("tab")
@@ -1621,7 +1596,7 @@ def _standoff(session: Any) -> bool:
     Haiku v17av (`20261218_230515_f8ca` t4-t8) asked to heal five times at 42 of 144 HP while a
     Boar stood still 274 units away and lower down; every heal was refused and the run stalled.
     """
-    before = getattr(session, "__dict__", {}).get("_heal_refused")
+    before = ui_memory(session).heal_refused
     if not before:
         return False
     hp0, dist0 = before
@@ -1681,7 +1656,7 @@ def heal(session: Any, *, fought: bool = False, enough: float = 1.0) -> dict[str
     recovery, urgent, desperate, standoff = _recovery(session, enough)
     recovery.fought, before = fought, recovery.hp
     outcome = recovery.run()
-    session.__dict__["_heal_refused"] = (
+    ui_memory(session).heal_refused = (
         (session.cur.get("hp"), _nearest_hostile(session.cur)) if new_game and outcome == "unsafe" else None
     )
     after = session.cur.get("hp")
@@ -1851,9 +1826,9 @@ def _check_equipment(session: Any, result: dict, cell: str | None) -> None:
     if (os.environ.get("VIBQA_DUEL_REPAIR") != "1" or result.get("outcome") != "killed"
             or (getattr(session, "goal", None) or {}).get("id") != "kvatch_sigil"):
         return
-    due = session.__dict__.get("_kills_since_inspection", 0) + 1
-    session._kills_since_inspection = due
-    if due < 5:
+    memory = ui_memory(session)
+    memory.kills_since_inspection += 1
+    if memory.kills_since_inspection < 5:
         return
     from vibqa.play import belongings
 
@@ -1875,7 +1850,7 @@ def _check_equipment(session: Any, result: dict, cell: str | None) -> None:
     # limits of its own (75 for the sword, 60 for armor) and stopped after one piece (shara_kv_full2).
     result["maintenance"] = done = chores.mend_worn(session)
     if done["outcome"] not in ("hammer_unavailable", "interrupted"):
-        session._kills_since_inspection = 0  # refused with an enemy about: ask again after the next kill
+        memory.kills_since_inspection = 0  # refused with an enemy about: ask again after the next kill
     for key in ("steps", "frames"):
         result[key] += result["maintenance"][key]
 
@@ -1985,12 +1960,12 @@ def _strike(session: Any, ref: str, style: str) -> dict[str, Any]:
                 # sig_p44 t5282-t5559: both Blood Feast beasts followed through the door three times in a
                 # row; each follow-up duel left "outnumbered" again and the ping-pong took 166 HP to 0 with
                 # nothing dealt. A foe that follows through doors is not shaken off by another: fight it.
-                session.__dict__.setdefault("_door_followers", set()).add(esc["first"])
+                combat_memory(session).door_followers.add(esc["first"])
                 _duel.leave_behind(session, result.get("engaged") or [], here)  # the others may come yet
                 second = _duel.duel(session, esc["first"])
                 second["fought"] = esc["first"]
                 if second["outcome"] == "killed":  # one less: this is no running to and fro
-                    session.__dict__.get("_escapes", {}).pop(str(cell0), None)
+                    combat_memory(session).escapes.pop(str(cell0), None)
                 second["escape"] = result["escape"]
                 second["before"] = {k: result.get(k) for k in ("outcome", "engaged", "projected_left")}
                 for key in ("steps", "frames"):
@@ -2002,7 +1977,7 @@ def _strike(session: Any, ref: str, style: str) -> dict[str, Any]:
                 # sig_p47 t3114-t3144: the walk to the door failed (escape_timeout) with both foes on us;
                 # control went back to the model, which walked through a door with them anyway. Still in
                 # the same cell with them close: fight on, and do not run from these two again.
-                followers = session.__dict__.setdefault("_door_followers", set())
+                followers = combat_memory(session).door_followers
                 followers.update(result.get("engaged") or [])
                 ppos = session.cur.get("pos") or [0, 0, 0]
                 nearest = min(near, key=lambda e: _duel._d3(ppos, e["pos"]))

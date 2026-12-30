@@ -7,6 +7,7 @@ import pytest
 
 from vibqa import probe_saves
 from vibqa.play import apparel, belongings, chores, field_repair, foes, market, preparation
+from vibqa.play.ui.memory import ui_memory
 
 HELM, PLAIN, GOLD, HAMMER = "0000AAAA", "0000BBBB", "0000000F", "0000000C"
 PIECES = {HELM: apparel.Piece("Helm of Ferocity", 1 << 1, 7.5, 12.0, True, True, 100),
@@ -79,7 +80,7 @@ def test_without_a_hammer_she_still_changes_what_fell_apart(monkeypatch):
 def test_the_stock_of_hammers_goes_by_the_purse(gold, have, room, buys):
     s = wearer(gold=gold, hammers=have, room=room)
     assert market.hammers_short(s, "Rasheda") == buys
-    s._sold_out = {("Rasheda", "Repair Hammer"): market.loot._hours(s)}
+    ui_memory(s).sold_out["Rasheda", "Repair Hammer"] = market.loot._hours(s)
     assert market.hammers_short(s, "Rasheda") == 0  # and their shelf is empty
 
 

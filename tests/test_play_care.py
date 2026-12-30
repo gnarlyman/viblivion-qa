@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import care, judge, protocol, skills, v3
+from vibqa.play.ui.memory import ui_memory
 from vibqa.rt_play import pilot
 
 
@@ -41,7 +42,7 @@ def test_field_repair_is_opt_in_and_delayed_until_quiet_after_five_kills(monkeyp
     result = dict(outcome="killed", steps=3, frames=9)
     monkeypatch.delenv("VIBQA_DUEL_REPAIR", raising=False)
     care._check_equipment(s, result, "A")
-    assert not hasattr(s, "_kills_since_inspection")
+    assert not ui_memory(s).kills_since_inspection
     monkeypatch.setenv("VIBQA_DUEL_REPAIR", "1")
     for _ in range(4):
         care._check_equipment(s, result, "A")
@@ -56,9 +57,9 @@ def test_field_repair_is_opt_in_and_delayed_until_quiet_after_five_kills(monkeyp
     assert not calls
     care._check_equipment(s, result, "A")
     # The game refused, with an enemy about: due again after the next kill, not after five more.
-    assert calls == [176] and s._kills_since_inspection >= 5
+    assert calls == [176] and ui_memory(s).kills_since_inspection >= 5
     care._check_equipment(s, result, "A")
-    assert calls == [176, 176] and s._kills_since_inspection == 0
+    assert calls == [176, 176] and ui_memory(s).kills_since_inspection == 0
     assert result["steps"] == 19 and result["frames"] == 93
 
 
@@ -1667,7 +1668,7 @@ def test_a_standoff_heal_refused_in_striking_reach_says_refused(monkeypatch):
     """AI-283: Haiku v17be was told "Healed" seven times while each heal was refused."""
     s = _session(monkeypatch, hp=82, mp=200)
     s.cur["nearby"] = [_wolf(123.0)]
-    s.__dict__["_heal_refused"] = (82.0, 123.0)
+    ui_memory(s).heal_refused = (82.0, 123.0)
     result = care.heal(s)
     assert result["outcome"] == "unsafe" and "heal_cast" not in s.log
     assert "standoff" not in result and "Heal refused" in result["refused"]
@@ -1681,7 +1682,7 @@ def test_a_heal_refused_while_the_foe_stands_off_is_allowed_next_time():
     boar = {"ref": "FF0012A7", "pos": [274.0, 0.0, 0.0], "hostile": 1, "dead": 0}
     s = SimpleNamespace(cur={"hp": 42.4, "pos": [0.0, 0.0, 0.0], "nearby": [boar], "mode": 1})
     assert not care._standoff(s)
-    s._heal_refused = (42.4, 274.0)
+    ui_memory(s).heal_refused = (42.4, 274.0)
     assert care._standoff(s)
     boar["pos"] = [200.0, 0.0, 0.0]  # it is closing in
     assert not care._standoff(s)

@@ -37,7 +37,9 @@ from vibqa.play import (
     v3,
 )
 from vibqa.play import protocol as P
+from vibqa.play.combat import combat_memory
 from vibqa.play.ui import LIGHT_ARM, holdings, menus
+from vibqa.play.ui.memory import ledger, ui_memory
 
 TOWNS = (*(c.casefold() for c in free_gear.CITIES), "kvatch", "bliss", "crucible")
 REACH = 1500.0  # bodies and containers within this distance are visited
@@ -180,14 +182,12 @@ def _menu(session: Any) -> dict[str, Any]:
     return menu
 
 
-class _Search:
+class _Search(menus.Clicks):
     def __init__(self, session: Any):
-        self.s = session
-        self.steps = self.frames = 0
+        super().__init__(session, "loot")
         self.locked = False
         self.tries = 0
         self.needed = False  # what a quest waits for lies in here: worth every pick she has
-        self.notices: list[str] = []
         self.heavy: dict[str, dict[str, int]] = {}  # quest things left for their weight
         self.enchanted: list[dict[str, Any]] = []
 
@@ -201,34 +201,6 @@ class _Search:
 
     def menu(self) -> dict[str, Any]:
         return _menu(self.s)
-
-    def pick(self, i: int) -> str:
-        out = skills.menu_select(self.s, i)
-        self.steps += out["steps"]
-        self.frames += out["frames"]
-        return out["outcome"]
-
-    def bring_up(self, wanted: Any, below: bool = False) -> str:
-        """`skills.bring_up`: "shown", "absent" from this list, or "unknown"."""
-        out = skills.bring_up(self.s, wanted, below=below)
-        self.steps += out["steps"]
-        self.frames += out["frames"]
-        return out["outcome"]
-
-    def past(self, menu: dict[str, Any]) -> bool:
-        """Click away a notice: one with one answer, or of a quest that has moved on. The game puts it over
-        the mortar and the counter when a skill reaches its next rank: rt_life_51 stopped brewing for it, and
-        clicked ten times by hand (AI-748)."""
-        from vibqa.play import onward  # it imports the walk, and the walk this module
-
-        rows = menu.get("options") or ()
-        if notice := onward._notice({"menu": menu}):
-            self.notices.append(notice)
-            return self.pick(0) == "clicked"
-        if len(rows) != 1 or menu.get("kind") not in belongings.NOTICES:
-            return False
-        self.notices.append(" ".join(map(str, menu.get("text") or ())))
-        return self.pick(rows[0]["i"]) == "clicked"
 
     def open(self) -> bool:
         self.tries = 0
@@ -402,7 +374,7 @@ class _Search:
                     done = menus.obtain(self, "take", row, (row.get("stats") or {}).get("count") or 1)
                     if done.effect.items and why in ("better weapon", "better armor"):
                         gear.append(row["label"])
-            every = menus.option(self.menu(), menus.ALL)
+            every = menus.option(self.menu(), *menus.ALL)
             if every is None or self.pick(every) != "clicked":
                 break
         after = belongings_counts(self.s)
@@ -430,7 +402,7 @@ class _Search:
         for name in names:
             row = self.show(name, "Weapons tab" if _arm(self.s, name) else "Armor and clothing tab")
             if row is None:
-                self.s.__dict__.setdefault("_not_listed", {})[name] = _hours(self.s)
+                ui_memory(self.s).not_listed[name] = _hours(self.s)
             else:
                 if changed := not row.get("equipped"):
                     self.pick(row["i"])
@@ -518,7 +490,7 @@ class _Search:
 def _not_listed(session: Any, name: str) -> bool:
     """The open inventory did not show this piece a short while ago. The game keeps some things to itself
     until a quest is over, and each look for one is a stop (AI-637)."""
-    then = (session.__dict__.get("_not_listed") or {}).get(name)
+    then = ui_memory(session).not_listed.get(name)
     return then is not None and 0 <= _hours(session) - then < LOOK_AGAIN
 
 
@@ -645,36 +617,24 @@ def emptied(session: Any) -> set[str]:
 
 def searched(session: Any) -> dict[str, float]:
     """Places already looked at, with the hour. Saved with the storage state, so it outlives a session."""
-    state = getattr(session, "_stash", None)
-    if isinstance(state, dict):
-        return state.setdefault("searched", {})
-    return session.__dict__.setdefault("_searched", {})
+    return ledger(session).setdefault("searched", {})
 
 
 def laid_down(session: Any) -> dict[str, str]:
     """What she put down on purpose, with the cell. Kept like `searched`. brew_lab_2 left the Staff of the
     Everscamp at the altar, and the next search of the room went for it (AI-796)."""
-    state = getattr(session, "_stash", None)
-    if isinstance(state, dict):
-        return state.setdefault("laid_down", {})
-    return session.__dict__.setdefault("_laid_down", {})
+    return ledger(session).setdefault("laid_down", {})
 
 
 def unreached(session: Any) -> dict[str, float]:
     """Places that could not be reached or opened, with the hour. Kept like `searched`: nat_01_zc began in the
     basement where nat_01_zb had tried for one hammer seven times, and tried again."""
-    state = getattr(session, "_stash", None)
-    if isinstance(state, dict):
-        return state.setdefault("missed", {})
-    return session.__dict__.setdefault("_missed", {})
+    return ledger(session).setdefault("missed", {})
 
 
 def _behind(session: Any) -> dict[str, list[str]]:
     """Locked doors, with the places that could not be reached because of them. Kept like `unreached`."""
-    state = getattr(session, "_stash", None)
-    if isinstance(state, dict):
-        return state.setdefault("behind", {})
-    return session.__dict__.setdefault("_behind", {})
+    return ledger(session).setdefault("behind", {})
 
 
 def _doors_opened(session: Any) -> None:
@@ -691,7 +651,7 @@ def _picks_found(session: Any) -> None:
     """A lock she can try by now is no reason to leave the chest alone any longer."""
     for ref in locks.worth_another_look(session):
         unreached(session).pop(ref, None)
-        session.__dict__.get("_wayside_tried", set()).discard(ref)
+        ui_memory(session).wayside_tried.discard(ref)
         searched(session).pop(_indoors_in_town(session) or "", None)
 
 
@@ -762,7 +722,7 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
     _picks_found(session)
     now, seen = _hours(session), searched(session)
     failed = unreached(session)
-    skip = session.__dict__.setdefault("_opened_bodies", set()) | _stores(session) | {
+    skip = combat_memory(session).opened_bodies | _stores(session) | {
         r for r, hour in seen.items() if now - hour < REFILL_HOURS} | {
         r for r, hour in failed.items() if now - hour < TRY_AGAIN_HOURS}
     rows = P.nearby_raw(session.cur if obs is None else obs)
@@ -816,7 +776,7 @@ ARM_IN_FIGHT = 400.0
 
 
 def fetches(session: Any, ref: str) -> float:
-    return session.__dict__.setdefault("_arm_tries", {}).get(ref, 0)
+    return ui_memory(session).arm_tries.get(ref, 0)
 
 
 def _worth_the_risk(session: Any, ref: str) -> bool:
@@ -876,7 +836,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     """Search `ref`, or everything in reach. Stops for danger with what it has."""
     run = _Search(session)
     risky = bool(ref) and _worth_the_risk(session, ref)
-    done = session.__dict__.setdefault("_opened_bodies", set())
+    done = combat_memory(session).opened_bodies
     found: list[dict[str, Any]] = []
     skipped: dict[str, int] = {}
     gear: list[str] = []
@@ -1040,7 +1000,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     if risky:
         # Shara was stopped by a fire bowl, a talk and an enemy. Then the dagger lay 34 units away, and her
         # three tries were used up. What comes up on the way says little about the way.
-        tries = session.__dict__.setdefault("_arm_tries", {})
+        tries = ui_memory(session).arm_tries
         tries[ref] = tries.get(ref, 0) + (1 if outcome == "done" else 0.25)
     took: dict[str, int] = {}
     for s in found:
