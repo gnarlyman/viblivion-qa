@@ -30,7 +30,9 @@ from vibqa.play import (
     kit,
     locks,
     poisons,
+    potions,
     preparation,
+    quest_guide,
     quest_things,
     shed,
     skills,
@@ -817,6 +819,31 @@ def _walk_to(session: Any, ref: str, risky: bool) -> dict[str, Any]:
         session._walk_under_fire, session._fetching = before, False
 
 
+INVISIBLE = "INVI"
+
+
+def _vanish(run: _Search, row: dict[str, Any]) -> dict[str, Any] | None:
+    """Invisible and crouched before the first step to it, or what keeps her from that. To open a door ends
+    it, so no shut one may be left on the way."""
+    s = run.s
+    if door := skills.shut_door_on_the_way(s, s.cur, list(row["pos"])):
+        return {"outcome": "door_shut", "blocked_by": door, "hint": (
+            f"It takes invisibility to get this, and to open a door ends that. Open {door} first: go_to it "
+            "and activate it. Do not go in. Then loot this again from there.")}
+    if not any(e.get("active") and e.get("code") == INVISIBLE
+               for e in (s.cur.get("possessions") or {}).get("effects") or ()):
+        out = potions.drink(s, potions.UNSEEN)
+        run.steps, run.frames = run.steps + out["steps"], run.frames + out["frames"]
+        if out["outcome"] != "drunk":
+            return {"outcome": out["outcome"], "hint": (
+                "You get this only while invisible: whoever is seen near it is thrown out. You have no "
+                "potion of invisibility ready. Buy or brew one, or ask the guide of the quest for another "
+                "way.")}
+    if not _sneaking(s.cur):
+        run.step({"type": "press", "key": "sneak"}, "hide")
+    return None
+
+
 def _hide_at(run: _Search, ref: str, risky: bool) -> str | None:
     """Crouch unseen with the thing under the crosshair, or say why not. Crouching lowers the view:
     batch1_neutral_054 aimed at a letter, crouched, and opened the container beside it (AI-830)."""
@@ -845,7 +872,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     unseen: list[dict[str, Any]] = []
     stopped: dict[str, Any] = {}  # what ended the walk: a trap, an enemy
     owned = lost = 0
-    everything = False
+    everything = vanish = False
     level = None
     run.needed = bool(ref and quest_things.kept_in(session, ref))
     hp0 = session.cur.get("hp")
@@ -882,6 +909,8 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             everything = True
             break
         row, before = here[0], run.frames
+        if ref and (vanish := quest_guide.unseen(ref)) and (no := _vanish(run, row)):
+            return {"steps": run.steps, "frames": run.frames, "took": {}, "searched": [], **no}
         done.add(row["ref"])
         seen = searched(session)
         seen[row["ref"]] = _hours(session)
@@ -976,7 +1005,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             if not run.close():
                 outcome = "menu_opened"
                 break
-        if stolen is not None:
+        if stolen is not None or vanish:
             run.stand_up()
         if ref:
             break
