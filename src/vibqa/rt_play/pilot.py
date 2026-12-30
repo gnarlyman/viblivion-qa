@@ -261,6 +261,7 @@ class Plan:
     turn: int = 0
     journal: Any = None
     went_on: int = 0  # the decision at which a step of it was last done
+    clock: tuple[float, float] | None = None  # `_clock` when it was asked for
 
     @property
     def open(self) -> list[Step]:
@@ -473,6 +474,7 @@ class RtPilot(SituationController):
         self._were_open: list[Step] = []  # steps, when the plan that is being written was asked for
         self._last: list[Step] = []  # the steps under way then, when it is for what comes after them
         self._asked_in: Any = None  # the cell she was in then
+        self._asked_at: tuple[float, float] | None = None  # and what the clock said
         self._in_a_talk = False  # and whether somebody was speaking to her then
         self._before: Any = None  # what `_news` said when her move began
         self._kept_from = ""  # the one she could not talk to for an enemy
@@ -1353,10 +1355,14 @@ class RtPilot(SituationController):
 
     def _just_past(self, until: Any) -> bool:
         """rt_shara_06 was to watch somebody from six in the morning. The plan was written at three, she came
-        to it at nine, and she waited 21 hours (AI-543)."""
-        hour = self.session.cur.get("game_hour")
-        return isinstance(until, (int, float)) and isinstance(hour, (int, float)) and (
-            0 <= (hour - until) % 24 < JUST_PAST)
+        to it at nine, and she waited 21 hours (AI-543). An hour that was over before the plan was written
+        means the next one: at ten to two batch1_neutral_143 was to wait for eleven at night (AI-952)."""
+        now, then = self._clock(), self.plan.clock if self.plan else None
+        if now is None or not isinstance(until, (int, float)):
+            return False
+        ago = (now[0] - until) % 24
+        since = JUST_PAST if then is None else max(now[1] - then[1], (now[0] - then[0]) % 24)
+        return ago < 1 or ago < JUST_PAST and ago <= since
 
     def _foes(self) -> bool:
         return bool(skills._hostiles(self.session.cur, NEW_FOE))
@@ -1926,7 +1932,7 @@ class RtPilot(SituationController):
         goal = str(s.goal["goal_text"])
         strategy, self._asked = self.plan.strategy if self.plan else "", (turn, why, self._journal())
         self._were_open = self.plan.open if self.plan else []
-        self._asked_in = s.cur.get("cell_id")
+        self._asked_in, self._asked_at = s.cur.get("cell_id"), self._clock()
         self._in_a_talk = (seen.get("menu") or {}).get("kind") == "dialogue"
         recent = [_without_counts(row) for row in past]
         job = PlanJob(self.minds.planner, recent, strategy, about, turn)
@@ -2030,6 +2036,7 @@ class RtPilot(SituationController):
         self._took = [*self._took[-4:], d.latency_s]
         if plan.steps and self._strays(d.reply, why):
             return
+        plan.clock = self._asked_at
         plan.turn, plan.journal, self._patience = turn, journal, min(
             max(PATIENCE[0], SLOWER * median(self._took)), PATIENCE[1])
         self._who = " ".join(str(d.reply.get("who") or "").split()[:60]) or self._who if isinstance(
