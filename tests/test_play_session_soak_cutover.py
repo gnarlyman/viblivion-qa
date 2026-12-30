@@ -82,6 +82,14 @@ def test_session_rolls_while_live_and_finalizes_all_records(tmp_path, monkeypatc
     assert json.loads(packing.end_of(path).read_bytes().splitlines()[-1])["turn"] == 259
     seals = [metadata(p) for p in sorted((play.dir / "chapters").iterdir())]
     assert [s["counters"]["records"] for s in seals] == [0, 129, 260]
+    assert play._chapters._packer is None
+    for seal in seals:
+        for name in ("turns", "status"):
+            receipt = seal["streams"][name]
+            if receipt["rows"]:
+                packed = play.dir / "chapters" / seal["chapter"] / f"{name}.jsonl.xz"
+                assert packed.stat().st_size == receipt["packed_bytes"]
+                assert not packed.with_suffix("").exists()
 
 
 def test_meter_preserves_transitions_evicted_before_first_sample(tmp_path):
