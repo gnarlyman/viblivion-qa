@@ -492,7 +492,7 @@
 
 ---
 
-## Open AI Play Issues (158)
+## Open AI Play Issues (159)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1146,6 +1146,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-921](issues/AI-921/README.md)** | Arbiter / menus | **OPEN** | Every message box ends the session: the arbiter presses Tab, which closes none | - |
 | **[AI-922](issues/AI-922/README.md)** | AI Play / Harness | **OPEN** | The Load menu of a failed quest has no Return: the running game is given up | - |
 | **[AI-923](issues/AI-923/README.md)** | AI Play / Harness | **OPEN** | A search with more than one hit counts as a failed step: an interrupted trip is dropped | - |
+| **[AI-924](issues/AI-924/README.md)** | AI Play / Harness | **OPEN** | The search for an item does not know which containers hold it | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
