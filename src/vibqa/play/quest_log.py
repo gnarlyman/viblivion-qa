@@ -52,6 +52,7 @@ class SavedJournal:
     done: frozenset[int] = frozenset()
     closed: frozenset[int] = frozenset()  # Oblivion Gates that are closed for good
     destroyed: frozenset[int] = frozenset()  # what the game has marked so: closed gates, and picked plants
+    there: frozenset[int] | None = None  # what the game has switched on or left on. None: not known
     # Quest to the stages that are done, also those without an entry, and the variables of its script.
     progress: dict[int, tuple[frozenset[int], dict[int, float]]] = field(
         default_factory=dict, compare=False, repr=False)
@@ -436,22 +437,27 @@ def _closed(save: Any, ends: dict[int, int]) -> frozenset[int]:
     return frozenset(out)
 
 
-_MOVED, _FORM_FLAGS, _DESTROYED = 0xC, 0x1, 0x2000
+_MOVED, _FORM_FLAGS, _DESTROYED, _OFF = 0xC, 0x1, 0x2000, 0x800
 
 
-def _destroyed(save: Any) -> frozenset[int]:
-    """References with the game's own mark (TESForm::GetDestroyed). A gate has it whatever its script says:
-    the ones of Kvatch and of the first siege of Bruma count nothing, and were offered as open (AI-886)."""
-    out = set()
+def _marked(save: Any) -> dict[int, int]:
+    """The placed things whose own flags the game has changed, with these flags."""
+    out = {}
     for rec in save.change_records:
         if rec.form_type != _REFR or not rec.flags & _FORM_FLAGS or rec.flags & 0x2:
             continue
         if rec.flags & 0x80000000:
             continue  # brought here from another cell: no gate is
         at = 28 if rec.flags & _MOVED else 4 if rec.flags & 0x00800000 else 0
-        if len(rec.data) >= at + 4 and int.from_bytes(rec.data[at:at + 4], "little") & _DESTROYED:
-            out.add(rec.form_id)
-    return frozenset(out)
+        if len(rec.data) >= at + 4:
+            out[rec.form_id] = int.from_bytes(rec.data[at:at + 4], "little")
+    return out
+
+
+def _destroyed(marked: dict[int, int]) -> frozenset[int]:
+    """References with the game's own mark (TESForm::GetDestroyed). A gate has it whatever its script says:
+    the ones of Kvatch and of the first siege of Bruma count nothing, and were offered as open (AI-886)."""
+    return frozenset(ref for ref, flags in marked.items() if flags & _DESTROYED)
 
 
 def snapshot(save_path: Path, *, expected_sha256: str | None = None,
@@ -479,7 +485,7 @@ def snapshot(save_path: Path, *, expected_sha256: str | None = None,
         if tail is None or any(form == 0 for form, _, _ in tail["quest_log"]):
             return None
         closed, progress = _closed(save, ends or {}), _progress(save)
-        destroyed = _destroyed(save)
+        marked = _marked(save)
     except (OSError, ValueError, IndexError, OverflowError, StructError):
         return None
     script_only = frozenset(
@@ -489,7 +495,8 @@ def snapshot(save_path: Path, *, expected_sha256: str | None = None,
     done = frozenset(
         rec.form_id for rec in save.change_records
         if rec.form_type == 59 and rec.flags & CHANGE_QUEST_FLAGS and rec.data and rec.data[0] & COMPLETED)
-    return SavedJournal(tail["quest_log"], tail["active_quest"], script_only, done, closed, destroyed,
+    return SavedJournal(tail["quest_log"], tail["active_quest"], script_only, done, closed,
+                        _destroyed(marked), frozenset(r for r, flags in marked.items() if not flags & _OFF),
                         progress)
 
 

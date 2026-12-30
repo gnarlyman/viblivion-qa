@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from vibqa.play import ground as G
+from vibqa.play import navgrid
 from vibqa.play.nav import near
 
 N = G.SIDE
@@ -84,15 +85,15 @@ def _session(land, *, inside=False):
 
 def test_points_are_added_only_where_the_line_leads_over_a_cliff():
     session, obs = _session(_land(_cliff))
-    added = near._over_land(session, obs, [], FOOT, [])[0]
+    added = near._over_land(session, None, obs, [], FOOT, [])[0]
     assert added and max(p[1] for p in added) > 4000 and added[-1] != FOOT
     # The network ends on the terrace, and the goal lies below it.
     node = [1600.0, 2500.0, 1000.0]
-    way = near._over_land(session, obs, [node], FOOT, [])[0]
+    way = near._over_land(session, None, obs, [node], FOOT, [])[0]
     assert way[0] == node and len(way) > 1
     level = [500.0, 3000.0, 1000.0]
-    assert near._over_land(session, obs, [], level, [])[0] == []
-    assert near._over_land(session, obs, [node], level, [])[0] == [node]
+    assert near._over_land(session, None, obs, [], level, [])[0] == []
+    assert near._over_land(session, None, obs, [node], level, [])[0] == [node]
 
 
 def test_she_leaves_the_network_before_its_dead_end():
@@ -101,28 +102,63 @@ def test_she_leaves_the_network_before_its_dead_end():
     session, obs = _session(_land(_cliff))
     obs["pos"] = [1500.0, 3000.0, 1000.0]
     ledge = [[1500.0, 2200.0, 1000.0], [1600.0, 1400.0, 1000.0], [1700.0, 1000.0, 1000.0]]
-    way = near._over_land(session, obs, ledge, FOOT, [])[0]
+    way = near._over_land(session, None, obs, ledge, FOOT, [])[0]
     assert way and ledge[-1] not in way and all(p[1] >= 2900 for p in way[:2])  # north, to the ramp
     # From the ledge the way is the same one, so being stuck on it leads her nowhere else.
     obs["pos"] = list(ledge[-1])
-    assert max(p[1] for p in near._over_land(session, obs, [], FOOT, [])[0]) > 4000
+    assert max(p[1] for p in near._over_land(session, None, obs, [], FOOT, [])[0]) > 4000
     # A network that leads to the ramp is walked to the end.
     obs["pos"] = [1500.0, 1000.0, 1000.0]
     north = [[1500.0, 2200.0, 1000.0], [1500.0, 3600.0, 1000.0], [1600.0, 5200.0, 960.0]]
-    way = near._over_land(session, obs, north, FOOT, [])[0]
+    way = near._over_land(session, None, obs, north, FOOT, [])[0]
     assert way[:2] == north[:2]
 
 
 def test_the_network_keeps_its_word_about_bridges_rooms_and_cities():
     session, obs = _session(_land(_cliff))
     obs["pos"] = [1500.0, 1000.0, 1400.0]  # on a wall
-    assert near._over_land(session, obs, [], FOOT, [])[0] == []
+    assert near._over_land(session, None, obs, [], FOOT, [])[0] == []
     session, obs = _session(_land(_cliff), inside=True)
     assert near.path(session, None, {**obs, "pos": [1500.0, 1000.0, 10.0]}, FOOT).points == []
     session, obs = _session(_land(_cliff))
     session.world.worldspace = lambda cell: "0001C31A"
-    assert near._over_land(session, obs, [], FOOT, [])[0] == []
-    assert near._over_land(SimpleNamespace(), obs, [], FOOT, [])[0] == []
+    assert near._over_land(session, None, obs, [], FOOT, [])[0] == []
+    assert near._over_land(SimpleNamespace(), None, obs, [], FOOT, [])[0] == []
+
+
+def _lake(x, y):
+    """A shore in the west, and deep water with a bridge over it to the east."""
+    return max(-1000.0, 200.0 - 0.5 * max(0.0, x - 1000.0))
+
+
+def _bridge():
+    path = [[500.0, 1000.0, 200.0], [500.0, 3000.0, 200.0], [900.0, 3500.0, 700.0], [1500.0, 3500.0, 1600.0],
+            [3000.0, 3500.0, 1600.0], [5000.0, 3500.0, 1600.0], [7000.0, 3500.0, 1600.0]]
+    links = [[j for j in (i - 1, i + 1) if 0 <= j < len(path)] for i in range(len(path))]
+    return navgrid.NavGrid(path, links)
+
+
+@pytest.mark.parametrize("start", [[500.0, 1000.0, 200.0], [5000.0, 3500.0, 1600.0]])
+def test_to_a_door_in_a_lake_she_goes_by_the_shore_and_not_off_the_bridge_over_it(start):
+    """The bridge comes nearest to the sunken door of Vanua. Veyra stood on it, 1600 above the water, and read
+    "no connected path down" five times."""
+    session, obs = _session(_land(_lake))
+    obs["pos"], door = start, [5000.0, 2000.0, -900.0]
+    points = near.path(session, _bridge(), obs, door).points
+    walk = [start, *points, [*door[:2], G.AFLOAT]]
+    land = session.ground
+    for a, b in zip(walk, walk[1:], strict=False):  # where the ground is left behind, the height stays
+        off = [p[2] - max(land.height(G.WORLD, *p[:2]), G.AFLOAT) > near.BLIND_DROP_MAX for p in (a, b)]
+        assert not off[0] or b in _bridge().pts, (a, b)
+    assert any(p[2] > 0 and abs(p[2] - land.height(G.WORLD, *p[:2])) < 10 for p in walk)  # from the shore
+
+
+def test_where_she_got_stuck_on_the_way_to_the_shore_no_second_walk_leads():
+    session, obs = _session(_land(_lake))
+    obs["pos"] = [5000.0, 3500.0, 1600.0]
+    stuck = [[3000.0, 3500.0, 1600.0]]
+    assert near._from_below(session, _bridge(), obs, G.WORLD, [5000.0, 2000.0, G.AFLOAT], [], False)
+    assert not near._from_below(session, _bridge(), obs, G.WORLD, [5000.0, 2000.0, G.AFLOAT], stuck, False)
 
 
 def test_the_cache_is_read_back(tmp_path):

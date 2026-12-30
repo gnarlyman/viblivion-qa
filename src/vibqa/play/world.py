@@ -459,6 +459,8 @@ class World:
             self._later_ways[here].append((there, door._replace(link=other.ref)))
             if other.link == door.ref:  # and out again
                 self._later_ways[there].append((here, other))
+        self.quest_doors = frozenset(door.ref for ways in self._later_ways.values() for _, door in ways
+                                     if door.later)
 
     def drawn_by_lot(self, ref: str) -> bool:
         """Whether the game draws where this door leads."""

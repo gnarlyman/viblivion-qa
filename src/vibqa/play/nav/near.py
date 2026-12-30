@@ -14,7 +14,7 @@ from typing import Any, NamedTuple
 
 from vibqa.play import footing, ground, solid
 from vibqa.play import protocol as P
-from vibqa.play.nav import Way, ask
+from vibqa.play.nav import Way, ask, walks
 from vibqa.play.nav.motor import WAYPOINT_ARRIVE, body_of, can_walk_path, dist_xy, swimming
 
 LAND_GOAL_NODE = 300.0  # a goal this close to a path is on land among paths: price legs off them high
@@ -52,7 +52,7 @@ def path(session: Any, grid: Any, obs: dict[str, Any], goal: Sequence[float],
         if hasattr(grid, "over_pit") and grid.over_pit(way.points[-1] if way.points else obs["pos"], to):
             return None
         return None if not way.points and _falls(obs["pos"], goal, 0.0) and not swimming(obs) else way
-    points, sure = _over_land(session, obs, way.points, goal, avoid)
+    points, sure = _over_land(session, grid, obs, way.points, goal, avoid)
     if not (sure or swimming(obs)):
         # No path vouches for the first leg and the last one.
         steep = ground.STEEP if points else BLIND_DROP_SLOPE
@@ -140,7 +140,7 @@ def from_level(grid: Any, obs: dict[str, Any]) -> list[float]:
 # Over open land
 
 
-def _over_land(session: Any, obs: dict[str, Any], way: list[list[float]], goal: list[float],
+def _over_land(session: Any, grid: Any, obs: dict[str, Any], way: list[list[float]], goal: list[float],
                avoid: list[list[float]]) -> tuple[list[list[float]], bool]:
     """The points she goes by, with more of them where the straight line to the paths, from their end to the
     goal, or all the way without them, leads over a cliff. Unchanged where the land knows no way either. And
@@ -152,7 +152,11 @@ def _over_land(session: Any, obs: dict[str, Any], way: list[list[float]], goal: 
     dry = hasattr(world, "lava") and world.lava(obs["cell_id"]) is not None
     if space != ground.WORLD and not dry:
         return way, False
+    if goal[2] < ground.AFLOAT and (land.height(space, *goal[:2]) or 0.0) < ground.DEEP and not dry:
+        goal = [*goal[:2], ground.AFLOAT]  # one swims there, and dives. The land's way ends on the water
     points = [list(pos[:3]), *way, goal]
+    if _high(land, space, points[-2]) and (down := _from_below(session, grid, obs, space, goal, avoid, dry)):
+        return down, True
     legs = [(points[0], points[1])] if len(points) == 2 else [points[:2], points[-2:]]
     rows, sure = [], True
     for a, b in legs:
@@ -176,6 +180,33 @@ def _over_land(session: Any, obs: dict[str, Any], way: list[list[float]], goal: 
             sure = False
             rows.append([])
     return [*rows[0], *way, *(rows[1] if len(rows) > 1 else [])], sure
+
+
+def _high(land: ground.Ground, space: int, p: Sequence[float]) -> bool:
+    """Whether a step off the path is a fall there: on a bridge or a wall."""
+    under = land.height(space, *p[:2])
+    return under is not None and p[2] - max(under, ground.AFLOAT) > BLIND_DROP_MAX
+
+
+def _from_below(session: Any, grid: Any, obs: dict[str, Any], space: int, goal: list[float],
+                avoid: list[list[float]], dry: bool) -> list[list[float]] | None:
+    """The way to a goal on the land or the water that the paths come nearest to on a bridge: along them to
+    the best place where they lie on the ground, and over the land from there. Veyra stood on the bridge
+    1600 above the lake with the door of Vanua in it, and read "no connected path down"."""
+    land = session.ground
+    if not getattr(grid, "adj", None) or not _on_land(session, obs, goal, land.height(space, *goal[:2])) or (
+            at := walks.anchor(grid, obs["pos"])) is None:
+        return None
+    stuck = {i for p in avoid for _, i in grid.near(p[0], p[1], ground.AVOID)}
+    around = walks.follow(grid.pts, grid.adj, at[0], walks.AROUND, shut=stuck)
+    leave = [i for i in around if (h := land.height(space, *grid.pts[i][:2])) is not None
+             and abs(grid.pts[i][2] - h) <= solid.STEP]
+    starts = [(list(grid.pts[i][:3]), ground.PATHS * around[i]) for i in leave]
+    more = land.way(space, starts, goal, avoid, dry)
+    if not more:
+        return None
+    path = walks.back(grid.pts, grid.adj, around, leave[more[0]])
+    return [*(list(grid.pts[i][:3]) for i in path), *more[1][:-1]]
 
 
 def _on_land(session: Any, obs: dict[str, Any], p: Sequence[float], land: float | None) -> bool:

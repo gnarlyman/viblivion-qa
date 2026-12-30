@@ -40,10 +40,10 @@ def anchor(grid: Any, p: Any) -> tuple[int, float] | None:
     return None if near is None else (near[1], math.dist(grid.pts[near[1]], p[:3]))
 
 
-def follow(pts: Any, adj: Any, start: int, most: float = math.inf, ends: Any = frozenset()
-           ) -> dict[int, float]:
+def follow(pts: Any, adj: Any, start: int, most: float = math.inf, ends: Any = frozenset(),
+           shut: Any = frozenset()) -> dict[int, float]:
     """The walks from a point of the paths to all others that are at most so far, and on from there until
-    enough of the `ends` are found."""
+    enough of the `ends` are found. `shut`: points that are left out."""
     far, todo, done, left = {start: 0.0}, [(0.0, start)], {}, ENDS if ends else 0
     while todo:
         d, i = heapq.heappop(todo)
@@ -56,10 +56,20 @@ def follow(pts: Any, adj: Any, start: int, most: float = math.inf, ends: Any = f
         p = pts[i]
         for j in adj[i]:
             to = d + math.dist(p, pts[j])
-            if to < far.get(j, math.inf):
+            if to < far.get(j, math.inf) and j not in shut:
                 far[j] = to
                 heapq.heappush(todo, (to, j))
     return done
+
+
+def back(pts: Any, adj: Any, far: dict[int, float], end: int) -> list[int]:
+    """The points of the walk to `end` that `follow` has measured, the start first."""
+    path = [end]
+    while far[path[-1]] > 0:
+        i = path[-1]
+        path.append(min((j for j in far if far[j] < far[i] and i in adj[j]),
+                        key=lambda j: far[j] + math.dist(pts[j], pts[i])))
+    return path[::-1]
 
 
 class Walks:
