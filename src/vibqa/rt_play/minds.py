@@ -216,6 +216,8 @@ Actions for `steps`:
   the game for them to speak. They are often late: listen again before you give the night up. First a step to
   a place near where they meet, within 13 m and out of their sight. No `ask` and no `travel` to those people
   before: they would see her.
+  `listen {"endure": true}` stands still and takes the blows, for a trial in which she must not strike back.
+  Be healthy and at the place first. It ends when the journal moves on, or at a third of her health.
 - `loot`, `gather`, `brew`, `repair`, `practice`, `spar`, `heal` and `recover_magicka` take no
   arguments.
 - With Armorer 75 or more, `repair` away from a smith brings gear to 125 percent: a blade hits an eighth
@@ -271,7 +273,7 @@ PLAN_SCHEMA: dict[str, Any] = {
                         **{k: {"type": "string"} for k in ("query", "ref", "style", "item")},
                         "until": {"type": "integer"},
                         "count": {"type": "integer"},
-                        **{k: {"type": "boolean"} for k in (*V3.WALKS, "unseen")},
+                        **{k: {"type": "boolean"} for k in (*V3.WALKS, "unseen", "endure")},
                     },
                     "required": ["type"],
                     "additionalProperties": False,
@@ -321,6 +323,7 @@ SHAPES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("item",), ("drop", "wear", "cast")),
     (("until",), ("wait_hour",)),
     (("unseen",), ("listen",)),
+    (("endure",), ("listen",)),
 )
 
 

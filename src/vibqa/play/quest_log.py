@@ -352,6 +352,20 @@ def current(session: Any, *, moved_on: bool = False) -> dict[str, str]:
     return out
 
 
+def telling_of(session: Any, words: str) -> str | None:
+    """The one open quest whose journal has these words so far. The Grove of Trials has no other name than
+    the one it goes by there."""
+    words = " ".join(words.casefold().split())
+    if " " not in words:  # a single word stands in many of them
+        return None
+    done, closed = progress_now(session), over(session)
+    told = [quest.title for form, quest in (getattr(session, "quest_catalog", None) or {}).items()
+            if form in done and form not in closed and any(
+                stage in done[form][0] and re.search(rf"\b{re.escape(words)}\b", (text or "").casefold())
+                for stage, text in quest.entries)]
+    return told[0] if len(told) == 1 else None
+
+
 def over(session: Any) -> set[int]:
     """The quests that are finished."""
     updates = getattr(session, "quest_updates", None)

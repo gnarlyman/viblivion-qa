@@ -428,12 +428,39 @@ def test_a_talk_that_was_heard_was_not_spoiled():
     assert out["outcome"] == "menu_opened" and "eyed" not in out  # the journal came up: it was heard
 
 
-def test_only_the_new_drivers_may_listen_unseen():
-    reply = {"action": {"type": "listen", "unseen": True}, "why": "w", "note": "n"}
-    assert v3.validate_reply_v3(reply, clean=True)["action"] == {"type": "listen", "unseen": True}
-    reply["action"]["unseen"] = False
+def _bear(*, near=True, hp=400.0, blow=10.0, ends=None):
+    s = SimpleNamespace(seq=1, sent=[], cur={
+        "mode": 1, "hp": hp, "possessions": {"max_hp": 400.0}, "nearby": [{"ref": "01002695"}] * near})
+
+    def step(turn, kind):
+        s.sent.append(turn)
+        s.cur = {**s.cur, "hp": s.cur["hp"] - blow, "frames_run": turn.frames,
+                 "mode": 2 if len(s.sent) == ends else 1}
+        return s.cur
+
+    s.step = step
+    return s
+
+
+@pytest.mark.parametrize("more, outcome, looks", [
+    ({"ends": 15}, "menu_opened", 15), ({"blow": 30.0}, "hp_low", 9),
+    ({"near": False, "blow": 0.0}, "quiet", skills.PAUSES_S), ({"blow": 0.0}, "time_limit", skills.ENDURE_S)])
+def test_a_trial_is_borne_without_a_blow(monkeypatch, more, outcome, looks):
+    # batch1_knight_142: `listen` ended before Kynareth's bear at once, and what came next was a fight.
+    monkeypatch.setattr(skills, "_hostiles", lambda obs, near: {n["ref"] for n in obs["nearby"]})
+    s = _bear(**more)
+    out = skills.endure(s)
+    assert (out["outcome"], out["steps"]) == (outcome, looks)
+    assert not any(turn.lines for turn in s.sent)
+
+
+@pytest.mark.parametrize("how", ["unseen", "endure"])
+def test_only_the_new_drivers_may_say_how_to_listen(how):
+    reply = {"action": {"type": "listen", how: True}, "why": "w", "note": "n"}
+    assert v3.validate_reply_v3(reply, clean=True)["action"] == {"type": "listen", how: True}
+    reply["action"][how] = False
     assert v3.validate_reply_v3(reply, clean=True)["action"] == {"type": "listen"}
-    reply["action"]["unseen"] = "yes"
+    reply["action"][how] = "yes"
     with pytest.raises(P.ActionError):
         v3.validate_reply_v3(reply, clean=True)
 

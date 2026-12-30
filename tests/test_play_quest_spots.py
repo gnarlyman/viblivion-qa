@@ -219,6 +219,39 @@ def test_a_place_without_a_name_that_a_quest_points_at_is_found_by_its_title(tmp
     assert not quest_spots.aiming(_session(20, spots=spots))
 
 
+def test_a_spot_that_the_map_still_points_at_is_found_again():
+    # batch1_knight_143: Urzara had failed Kynareth's trial, and found no way back to the Grove of Trials.
+    failed = _session(30)
+    assert not vision.survey(failed, "Legacy Lost")  # the script waited for her at stage 10 to 19 only
+    failed.quest_aims = {0x2B8DB: ((0x3F27B, ((">=", 20),)),)}
+    assert [(title, s.aim) for title, s in quest_spots.aiming(failed)] == [("Legacy Lost", True)]
+    hit, = vision.survey(failed, "Legacy Lost")
+    assert tuple(hit["pos"]) == AT
+    failed.quest_aims = {0x2B8DB: ((0x3F27B, (("==", 20),)),)}
+    assert not quest_spots.aiming(failed)
+    first = _session(18)  # and while the script waits, that is the one way to say it
+    first.quest_aims = {0x2B8DB: ((0x3F27B, ((">=", 10),)),)}
+    assert quest_spots.waiting(first) and not quest_spots.aiming(first)
+
+
+def test_a_name_that_stands_only_in_the_journal_leads_to_the_quest():
+    def found(query, stage=18):
+        s = _session(stage)
+        s.quest_catalog = {
+            0x2B8DB: quest_log.Quest(
+                "Legacy Lost", ((10, "I must go to the Grove of Trials."), (30, "The Pit."))),
+            0x2: quest_log.Quest("Another", ((10, "I must go to the city."),))}
+        s.saved_journal = quest_log.SavedJournal(
+            ((0x2B8DB, stage, 0), (0x2, 10, 0)), 0x2B8DB,
+            progress={0x2B8DB: (frozenset({10}), {}), 0x2: (frozenset({10}), {})})
+        return [hit["name"] for hit in vision.survey(s, query)]
+
+    assert found("Grove of Trials") == ["Legacy Lost"]
+    assert not found("The Pit")  # that is still to come
+    assert not found("I must go")  # two quests say so
+    assert not found("Grove")
+
+
 def test_a_walk_to_a_zone_ends_inside_it(monkeypatch):
     zone = Spot("000749DE", (-754.0, 4244.0, -16.0), HOUSE, 72.0, 21, (("==", 20),), zone=True)
     trap = SimpleNamespace(title="Baiting the Trap")

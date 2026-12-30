@@ -3926,6 +3926,9 @@ QUIET_S = 12.0  # seconds without a new line after which nobody goes on speaking
 
 OVERHEAR_S = 120.0  # an hour of the game: Nelrene was due at midnight and set out at half past one
 PAUSES_S = 24.0  # between two lines of theirs: the last one came 20 seconds after the one before
+ENDURE_S = 90  # looks of a second each
+ENDURE_FLOOR = 0.35  # share of full health at which she takes no more
+ENDURE_NEAR = 3000.0  # whoever means her harm from here is on the way
 SEEN_EYE = 3  # what the sneak eye shows when somebody sees her
 IN_VIEW = ("You crouched, and still somebody saw you. People who must not notice you do not speak freely "
            "then. Go behind a corner or a wall, out of their sight and still within about 13 m of where they "
@@ -3947,6 +3950,32 @@ def overhear(session: Any) -> dict[str, Any]:
     eyed, spoke = out.pop("eyed", 0), out.pop("spoke", False)
     # The eye lags at first.
     return {**out, "seen": True, "hint": IN_VIEW if spoke else NOT_YET} if eyed > 1 else out
+
+
+def endure(session: Any) -> dict[str, Any]:
+    """Stand still and take the blows, where she must not strike back. Kynareth's bear has to be borne for
+    15 seconds. `listen` gave up at the sight of it, and Urzara fought it and failed the trial (AI-963)."""
+    steps = frames = 0
+    quiet = 0.0
+
+    def done(outcome: str, **more: Any) -> dict[str, Any]:
+        return {"outcome": outcome, "steps": steps, "frames": frames, **more}
+
+    while steps < ENDURE_S:
+        obs = session.cur
+        if obs.get("mode") != 1:
+            return done("menu_opened")
+        full = (obs.get("possessions") or {}).get("max_hp") or 0
+        if swims(obs) or (obs.get("hp") or 0) < ENDURE_FLOOR * full:
+            return done("hp_low", hint="Too hurt to bear any more of it.")
+        obs = session.step(P.TurnFile(session.seq, P.SHIM_FPS, False), "endure")
+        steps, frames = steps + 1, frames + int(obs.get("frames_run") or 0)
+        if obs.get("stop_reason") in ("invalid_sample", "cell_changed"):
+            return done(obs["stop_reason"])
+        quiet = 0.0 if _hostiles(obs, ENDURE_NEAR) else quiet + 1.0
+        if quiet >= PAUSES_S:
+            return done("quiet")
+    return done("time_limit")
 
 
 def listen(session: Any, silence: float = QUIET_S, looks: int = 15, rest: float = QUIET_S) -> dict[str, Any]:

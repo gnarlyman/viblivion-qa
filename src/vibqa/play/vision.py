@@ -959,6 +959,14 @@ def _nearest_first(world: Any, hits: list[dict[str, Any]], town: tuple[float, fl
         hits.insert(0, best)
 
 
+def _where_it_goes_on(session: Any, term: str) -> list[dict[str, Any]]:
+    """Where the quest with this title goes on, or the one that waits for a thing of this name."""
+    return (quest_spots.rows(session, term) or quest_uses.rows(session, term)
+            or quest_things.rows(session, term)
+            or quest_things.rows(session, quest_things.named(session, term)) or hearsay.rows(session, term)
+            or quest_spots.rows(session, term, quest_spots.aiming))
+
+
 def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
     """Live hits first, then master-file destinations. A path query samples nearby graph branches."""
     obs, world = session.cur, session.world
@@ -991,10 +999,7 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         "weapon merchant", "clothing merchant", "book merchant", "general merchant",
     )
     service = term[:-1] if term.endswith("s") and term[:-1] in services else term
-    if not living and term and (spots := quest_spots.rows(session, term) or quest_uses.rows(
-            session, term) or quest_things.rows(session, term) or quest_things.rows(
-                session, quest_things.named(session, term))
-            or hearsay.rows(session, term) or quest_spots.rows(session, term, quest_spots.aiming)):
+    if not living and term and (spots := _where_it_goes_on(session, term)):
         # AI-391, AI-495: she named a quest that waits for her to come somewhere, for a thing, or the thing.
         hits = spots
     elif not living and term == "trade goods":
@@ -1159,6 +1164,8 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
                 hits[:0] = world.scenery(term, cell, pos, 1)
         if not hits and hasattr(world, "spelled") and (other := world.spelled(term)):
             return _survey(session, f"path to {other}" if path_query else other)
+        if not hits and not path_query and (title := quest_log.telling_of(session, term)):
+            hits = _where_it_goes_on(session, title.casefold())
     # Real places and doors before signs, and whoever has that very name before all that is called after them.
     hits.sort(key=lambda hit: (
         hit.get("signpost") is True, "over" in hit,

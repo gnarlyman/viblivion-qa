@@ -256,7 +256,7 @@ def action_keys(kind: str, *, clean: bool) -> dict[str, bool]:
     if clean and kind == "press":
         return {**_KEYS_V3[kind], "count": False}
     if clean and kind == "listen":
-        return {**_KEYS_V3[kind], "unseen": False}
+        return {**_KEYS_V3[kind], "unseen": False, "endure": False}
     return _KEYS_V3[kind]
 
 
@@ -449,10 +449,10 @@ def validate_reply_v3(
     elif typ in ("listen", "survey", "travel", "heal", "drink", "protect", "recover_magicka", "wait_hour"):
         if menu_kind and not (typ == "listen" and menu_kind == "dialogue"):
             raise P.ActionError(f"{typ} requires game mode")
-        if typ == "listen" and "unseen" in action:
-            if type(action["unseen"]) is not bool:
-                raise P.ActionError("listen unseen must be true or false")
-            out.update({"unseen": True} if action["unseen"] and not menu_kind else {})
+        for how in ("unseen", "endure") if typ == "listen" else ():
+            if type(action.get(how, False)) is not bool:
+                raise P.ActionError(f"listen {how} must be true or false")
+            out.update({how: True} if action.get(how) and not menu_kind else {})
         if typ in ("survey", "drink"):
             query = action["query"]
             if not isinstance(query, str) or not query.strip() or len(query) > 90:
@@ -630,7 +630,7 @@ def reply_schema_v3(*, clean: bool = False) -> dict[str, Any]:
             "type": "string", "enum": ["auto", "melee", "guarded", "backpedal", "tactical", "duel"]
         }
         act["heal"] = {"type": "boolean"}
-        act["unseen"] = {"type": "boolean"}
+        act |= dict.fromkeys(("unseen", "endure"), {"type": "boolean"})
         act.update({k: {"type": "boolean"} for k in WALKS})
         act["until"] = {"type": "integer", "minimum": 0, "maximum": 23}
         act["query"] = {"type": "string", "minLength": 1, "maxLength": 90}
