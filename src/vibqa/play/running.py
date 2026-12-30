@@ -428,8 +428,9 @@ def load_save(hand: Hand) -> None:
             escapes += 1
             if escapes > 6:
                 raise CannotTakeOver(f"menu {menu} stays open")
-            if goodbye := tile_named(obs, "goodbye"):
-                hand.click(goodbye, "say goodbye")
+            # The pause menu opens over a notice, but the game loads nothing as long as that one waits.
+            if last := tile_named(obs, "goodbye", "continue"):
+                hand.click(last, "say goodbye, or that she has read it")
             else:
                 hand.press(TAB if escapes % 2 else ESCAPE, "close a menu")
     raise CannotTakeOver(f"no save loaded after {LOAD_STEPS} steps")
