@@ -1648,6 +1648,13 @@ def test_what_startles_her(now, why):
     assert pilot.startled(before, {**before, **now}) == why
 
 
+@pytest.mark.parametrize("dead, why", [(0, None), (1, "she was hit")])
+def test_a_hit_in_a_fight_does_not_call_the_answer_off(dead, why):
+    foe = {**FOE, "dead": dead}
+    before = {"mode": 1, "hp": 100.0, "possessions": {"max_hp": 100.0}, "pos": [0, 0, 0], "nearby": [foe]}
+    assert pilot.startled(before, {**before, "hp": 60.0}) == why
+
+
 # --- how a session is set up ---
 
 def _flow(**more):

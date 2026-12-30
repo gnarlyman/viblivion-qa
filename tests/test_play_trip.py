@@ -905,3 +905,12 @@ def test_steep_steps_are_no_fall(change, falls, outcome):
     game.step = step
     out = game.run()
     assert out["outcome"] == outcome and ("0x1" in game.fall_spots) is (outcome == "fell" and falls == 1)
+
+
+def test_no_trap_but_a_pit_ends_a_flight():
+    game, darts = _Game(), {"name": "NDBulwark02DartsDEADLY01"}
+    game._running_from = {"FF008832"}
+    chased = {**game.cur, "hp": 100.0, "nearby": [_foe((0.0, 300.0, 0.0))]}
+    assert trip.past(game, chased, darts) and not trip.past(game, chased, {"name": "Spike Pit"})
+    game._running_from = set()
+    assert not trip.past(game, chased, darts)

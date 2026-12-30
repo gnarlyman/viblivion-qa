@@ -428,7 +428,13 @@ def met(session: Any, obs: dict[str, Any]) -> str | None:
 def past(session: Any, obs: dict[str, Any], risk: dict[str, Any]) -> bool:
     """Whether she walks on past this trap. The warning comes once, and only real damage ends a trip. A thing
     beside the way is not worth one. A lever is: the darts along the hall to the handle of the drawbridge in
-    Fangs of the Serpent warned three times, and shara_after_046 was told that it was out of reach."""
+    Fangs of the Serpent warned three times, and shara_after_046 was told that it was out of reach.
+
+    Nor does it end a flight. The way there keeps off every trap it can, and to stop beside one with enemies
+    behind her is worse than the trap: batch1_good_147 set out twice from four of them, stood still both
+    times for the darts of the same corridor, and died there."""
+    if getattr(session, "_running_from", None):
+        return not hazards.no_way_past(risk)
     trip = getattr(session, "_trip", None)
     if not trip or trip.busy and not trip.must or hazards.no_way_past(risk) or not trip.fit(obs) or coming(
             session, obs, walking=True):
