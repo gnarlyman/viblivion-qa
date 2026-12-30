@@ -1201,7 +1201,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-972](issues/AI-972/README.md)** | AI Play / Movement | fixed (#271), live check open | Sunken doors are never reached: Water Walking stays on, and nobody dives from the surface | PR #271, incident 109, lab_dive5 |
 | ~~**[AI-973](issues/AI-973/README.md)**~~ | AI Play / Levers | fixed (#272, #273), seen live in batch1_neutral_164 | A secret wall that no path runs through is not known as a gate: five vain tries at the Dagger of Depletion | PR #272, incident 110, lab_wall3 · PR #273, lab_wall4 |
 | **[AI-974](issues/AI-974/README.md)** | AI Play / Quests | fixed (#274), live check open | What a carried quest item is used on is not known, and routes lead through doors that a quest holds shut | #274 |
-| **[AI-975](issues/AI-975/README.md)** | AI Play / Survey | **OPEN** | Session ends with KeyError can_approach: quest spot listed before the ways out is not laid out | - |
+| **[AI-975](issues/AI-975/README.md)** | AI Play / Survey | fixed (#274) | Session ends with KeyError can_approach: quest spot listed before the ways out is not laid out | #274 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
