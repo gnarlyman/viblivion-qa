@@ -1191,7 +1191,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-963](issues/AI-963/README.md)**~~ | AI Play / Quests | Fixed (#262) and seen in play: batch1_knight_145 t159 endured, trial passed, Boots of the Crusader worn (knight_146 t268) | A trial of not fighting back is failed, and not found again | lab963_a lab963_b |
 | **[AI-964](issues/AI-964/README.md)** | AI Play / Harness | Fixed (#264); check at the next hand-over of a stuck character | A stuck character does not get new code: the hand-over waits for a save that does not come | #264 |
 | **[AI-965](issues/AI-965/README.md)** | AI Play / Walking | part 1 merged (#265), part 2 open (map stop for doors far off the paths) | Someone stands in the way is said of people beside or behind, and a closed gate is not named | #265 |
-| **[AI-966](issues/AI-966/README.md)** | AI play / survey, plan | **OPEN** | Merchants found by service are listed though dead or gone, and trips to trade with them go on | - |
+| **[AI-966](issues/AI-966/README.md)** | AI play / survey, plan | fixed (#266), live check open | Merchants found by service are listed though dead or gone, and trips to trade with them go on | #266, incident 103 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
