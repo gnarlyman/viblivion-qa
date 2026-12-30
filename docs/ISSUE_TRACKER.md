@@ -495,7 +495,7 @@
 
 ---
 
-## Open AI Play Issues (206)
+## Open AI Play Issues (207)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1197,6 +1197,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-969](issues/AI-969/README.md)** | AI Play / Navigation | fixed (#269), live check open | Floor plates that must be trodden in order are never solved | #269 |
 | **[AI-970](issues/AI-970/README.md)** | AI Play / Survey | fixed (#269), live check open | A search for a room without a name leads out of the building | #269 |
 | **[AI-971](issues/AI-971/README.md)** | AI Play / Navigation | fixed (#270), live check open | Locked cell doors are not recognised as walls: prisoners are visited again and again | #270 |
+| **[AI-972](issues/AI-972/README.md)** | AI Play / Movement | **OPEN** | Sunken doors are never reached: Water Walking stays on, and nobody dives from the surface | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
