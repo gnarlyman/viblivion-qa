@@ -1205,7 +1205,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-975](issues/AI-975/README.md)** | AI Play / Survey | fixed (#274) | Session ends with KeyError can_approach: quest spot listed before the ways out is not laid out | #274 |
 | **[AI-976](issues/AI-976/README.md)** | AI Play / Quest Guide | fixed (#275), live check open | Guide forgets the open parts of a quest whose parts can be done in any order | #275 |
 | **[AI-977](issues/AI-977/README.md)** | AI Play / Combat | **OPEN** | A friendly quest ghost is attacked after a moment of hostility | - |
-| **[AI-978](issues/AI-978/README.md)** | AI Play / navigation, locks | **OPEN** | Stuck at the locked armory door of Vitharn Keep: walks away from it end at once, its key is not named, its lock is never picked | - |
+| **[AI-978](issues/AI-978/README.md)** | AI Play / navigation, locks | fixed (#276), lab lab_key4/5 passed up to the opened door; lock picking of owned doors left out on purpose | Stuck at the locked armory door of Vitharn Keep: walks away from it end at once, its key is not named, its lock is never picked | - |
 | **[AI-979](issues/AI-979/README.md)** | AI Play Issue (viblivion-qa) | **OPEN** | told.note records key-unlock popup (sOpenWithKey) as a door refusal, blocking re-opening with says_the_same after Bat gro-Orkul re-locks Vitharn Armory | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
