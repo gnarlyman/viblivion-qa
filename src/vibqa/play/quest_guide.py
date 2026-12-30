@@ -153,6 +153,27 @@ def _span(step: dict[str, Any]) -> tuple[int, int]:
     return at[0], at[-1]
 
 
+def _as_it_stands(session: Any, entry: dict[str, Any], stage: int | None) -> dict[str, Any]:
+    """The entry without the parts that are over, and with those still open as something to do now. A step
+    with `any_order` is such a part, over with its last stage. In "Ghosts of Vitharn" three defenders want
+    help.
+    At stage 130 the guide told batch1_neutral_165 to help the third, who was helped already, and not a word
+    about the other two."""
+    parts = [step for step in entry["steps"] if step.get("any_order")]
+    if not parts or stage is None or stage < min(_span(step)[0] for step in parts):
+        return entry
+    if (done := quest_log.progress_now(session).get(int(entry["form"], 16))) is None:
+        return entry
+    still = [{**step, "at": [stage]} for step in parts if _span(step)[1] not in done[0]]
+    if not still:
+        return entry
+    ahead = [step for step in entry["steps"] if step not in parts and _span(step)[0] > stage]
+    over = [step["any_order"] for step in parts if _span(step)[1] in done[0]]
+    if over:
+        still[0] = {**still[0], "do": f"Done: {', '.join(over)}. Still to do: {still[0]['do']}"}
+    return {**entry, "steps": [*still, *ahead]}
+
+
 def spots(form: int, stage: int) -> list[tuple[str, int, tuple[float, float, float]]]:
     """(reference, cell, position) of the spots that the steps of this quest name at this stage."""
     now = [step["spot"] for entry in entries() if int(entry["form"], 16) == form for step in entry["steps"]
@@ -230,6 +251,7 @@ def _listed(session: Any, query: str, found: list[dict[str, Any]]) -> dict[str, 
     rows = []
     for entry in found:
         status, stage = _standing(session, entry)
+        entry = _as_it_stands(session, entry, stage)
         steps = [s for s in entry["steps"] if stage is not None and _span(s)[0] <= stage <= _span(s)[1]]
         hint = _said(steps[0]) if steps else "" if status == "done" else entry["start"]
         rows.append((order[status], {
@@ -313,6 +335,7 @@ def toward(session: Any, form: str) -> tuple[str, str]:
     status, stage = _standing(session, entry)
     if status == "done":
         return status, ""
+    entry = _as_it_stands(session, entry, stage)
     body = told(entry, status, stage)["walkthrough_entry"]
     first = [_said(step) for step in entry["steps"][:1]] if stage is None else []
     text = " ".join([*(body.get("now") or [body["start"]]), *first])
@@ -329,6 +352,7 @@ def brief(session: Any, wanted: str = "", limit: int = BRIEF) -> dict[str, str]:
         title, stage = entry["title"], at.get(form := int(entry["form"], 16))
         if stage is None or form in closed:
             continue
+        entry = _as_it_stands(session, entry, stage)
         body = told(entry, "open", stage)["walkthrough_entry"]
         watch = [w["do"] for w in entry.get("watch", ())
                  if not isinstance(w, str) and _span(w)[0] <= stage <= _span(w)[1]]
@@ -352,7 +376,8 @@ def consult(session: Any, query: str) -> dict[str, Any] | None:
         found = begun
     if len(found) == 1:
         entry = found[0]
-        answer = told(entry, *_standing(session, entry), _journal(session, entry["title"]))
+        status, stage = _standing(session, entry)
+        answer = told(_as_it_stands(session, entry, stage), status, stage, _journal(session, entry["title"]))
         if over := quest_targets.given(session, entry["title"]):
             answer["walkthrough_entry"]["over_with"] = over  # its text names all of them, for ever
     elif found:
