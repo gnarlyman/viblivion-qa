@@ -1156,7 +1156,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-929](issues/AI-929/README.md)**~~ | AI play / nav | Fixed in #229 | A gate that only its quest opens counted as a way before it was there | #229 |
 | **[AI-930](issues/AI-930/README.md)** | AI play / nav | Fixed in #229, watching Veyra's next walk to Vanua | On a ruin above a lake, no way down to the door under water | #229 |
 | **[AI-931](issues/AI-931/README.md)** | AI play / nav | Fixed in #230, watching Veyra in Xedilian | An open gate was taken for shut, and the button shut it | #230 |
-| **[AI-932](issues/AI-932/README.md)** | AI Play / Harness | **OPEN** | Automatic looting leaves active DLC quest items on Bandit Carriers | batch1_good_128, raw incidents 58 and 59 |
+| ~~**[AI-932](issues/AI-932/README.md)**~~ | AI Play / Harness | Resolved by #232. Both recorded loot decisions verified on main. | Automatic looting leaves active DLC quest items on Bandit Carriers | batch1_good_128, raw incidents 58 and 59 · #232 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
