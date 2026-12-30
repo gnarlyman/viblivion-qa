@@ -58,3 +58,10 @@ Measured on 2026-12-27, besides `ai_sessions`: about 460 GB.
 `D:` is empty (1,979 GB free) and can hold the archive until the NAS is set up.
 
 **Code:** `packing.py`, `retention.py`, `journal.py`, `session.py`. **Tests:** `test_play_packing.py`, `test_play_retention.py`, `test_play_frames.py`.
+
+## 2026-12-29: `ai_sessions\_cache` holds 2.6 GB, most of it out of date
+
+- `rt_play\code`: 1.2 GB of code copies, one per code version. Nothing removes them.
+- About 700 MB of tables of older versions (`esm_world_*_v1`-`v39`, `ground_*_v1`/`v2`, `solid_*_v1`/`v2`, `navgrid_*_v1`/`v2`, …). Each version writes a new file and leaves the old one.
+
+All of it can be built again. Wanted: when a table is written, those of the same name with an older version go; and code copies go once no session that still runs, or is kept for replay, names them. Not removed by hand: other tools may still name the old versions.
