@@ -27,3 +27,26 @@ These steps have not been run yet. The save above is the proven start.
 
 ## Way out for a player
 Muurine is no longer essential after the button (`SetEssential SEMuurine 0`), and Syl's script waits only for Muurine's death. By the scripts, killing Muurine through the bars should end the quest. Not tested.
+
+## Retail `1.2.0416` vs `viblivion` Build `#407` A/B Verification (2026-12-30)
+
+**Verdict: Confirmed Vanilla `1.2.0416` parity (Original Oblivion / Shivering Isles bug).** Six-hour process uptime is NOT required; fresh Retail `1.2.0416` and fresh `viblivion` Build `#407` (`qa-live-rc8`, headless shim, 100% events delivered) match across all four cases from checkpoint `batch1_neutral_152_t00963` (`days=270.528625`, `ticks=234786388`):
+
+| Case | Scripted Timeline | Retail `1.2.0416` | `viblivion` Build `#407` | Result |
+| :--- | :--- | :--- | :--- | :--- |
+| **A (`stay_entrance`)** | Stay at `[176.2, 771.6, -818.1]` (~80 s) | `SESylRef` `[590.4, -3005.4]`, `Speech=3.0`, switch unpressed, Muurine essential (`0x93`), alive | `SESylRef` `[590.5, -3005.5]`, `Speech=3.0`, switch unpressed, Muurine essential (`0x93`), alive | **Match** (`0.15` u) |
+| **B (`exit_reenter`)** | Exit `00013080` -> `Palace Grounds` `~14.5 s` -> re-enter `0001302A` -> wait `~46 s` | `SESylRef` `[585.8, -3013.3]`, `Speech=3.0`, switch unpressed, Muurine essential (`0x93`), alive | `SESylRef` `[585.4, -3012.0]`, `Speech=3.0`, switch unpressed, Muurine essential (`0x93`), alive | **Match** |
+| **C (`palace_28s_reenter`)** | Exit `00013080` -> `Palace Grounds` `~28 s` -> re-enter `0001302A` -> wait `~20 s` | `SESylRef` `[671.5, -3071.6]`, `Speech=-1.0`, `open=1.0`, `timer=-0.0160`, `M1/M2/M3=0x00200000`, Muurine non-essential (`0x91`), **alive (`dead_flag=0`, 5 base effects)** | `SESylRef` `[671.6, -3071.6]`, `Speech=-1.0`, `open=1.0`, `timer=-5.4e-8`, `M1/M2/M3=0x00200000`, Muurine non-essential (`0x91`), **alive (`dead_flag=0`, 5 base effects)** | **Match — G-214 reproduced** |
+| **D (`chamber_direct`)** | `player.moveto 00081731` (positive control) | `mode=2` (DialogueMenu force-greet) at `frame 3050` (`+2,170` frames post-teleport) | `mode=2` (DialogueMenu force-greet) at `world_frame 2300` (`+2,170` frames post-teleport) | **Match** (`+2,170` frames) |
+
+### Root Cause & Evidence (from `.ess` / `.esp`)
+- In **Case C** and `batch1_neutral_152/autosave.ess`, leaving `House of Dementia` (`00012F53`) to `Palace Grounds` (`000158C5`) for `~28 s` lets `SESylRef` (`0x000131C5`) finish `SE05SylPushSwitch` (`0x00081736`) and press `SE05SwitchRef` (`0x00054C87`) outside. Re-entering `House of Dementia` at `[161.2, 717.8, -818.5]` (`3,840` units from the cage) finishes `SE05ButtonScript`'s 2 s countdown:
+  - `SE05SwitchRef`: `open=1.0`, `timer<=0`, `mySelf=0x00054C87`.
+  - `SESylRef`: `Speech=-1.0`.
+  - `SEMuurine` base (`0x00013BC5`): Essential bit `0x02` cleared (`0x93 -> 0x91`, `SetEssential SEMuurine 0` ran).
+  - `SE05SpellMarker1/2/3` (`0x0008173A`, `0x00081739`, `0x00081791`): all carry `flags=0x00200000` (`CHANGE_OBJECT_EXTRA_MAGIC`, proving `Script::CastFunction` ran on all three markers).
+  - `SEMuurineRef` (`0x00013BC6`): `dead_flag=0`, `doonce` unset, only 5 base/racial active effects (no `SE05ShockSpell`).
+- Runtime projectile flight inside `MagicBoltProjectile` was not separately traced.
+- Also note **Case A & B**: on both engines, staying at the entrance or re-entering after `~14.5 s` pauses `SESylRef` at `SEHerdirLeverMark` with `Speech=3.0` (`0x00081736`).
+- **AI-play trigger (`batch1_neutral_152` `mturn=55`):** `survey "Torture Chamber"` while already inside `House of Dementia` returned exit door `00013080` (`Door to Palace Grounds`), causing Veyra to leave for `14 s` and trigger the bad sequence. Since `SEMuurine` is already non-essential (`0x91`), killing `SEMuurineRef` completes `SE05` (per `SESylScript` `EndGreetTrigger`).
+- Artifacts: `scratch/g214_out/{retail,vib}_{stay_entrance,exit_reenter,palace_28s_reenter,chamber_direct}/` (`summary.json` + `.ess` saves + logs).
