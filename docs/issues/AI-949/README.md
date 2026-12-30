@@ -13,3 +13,7 @@ the other.
 back to a door already used (11 %), new code 0 of 117.
 
 **Fix:** every room is measured along its paths, from wherever one looks at it.
+
+## Fixed by PR #246 (`5e2075d8`)
+
+New test `test_two_rooms_send_her_the_same_way`. One thing to watch live: planner reports about going back and forth.

@@ -1173,7 +1173,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-946](issues/AI-946/README.md)**~~ | AI Play Issue | resolved — PR #241 (12781a0a); verified on batch1_good_133 mt=106/121 + 1083 pytest | Locked-gate behind_a_gate bar, closed_door false regen poisoning, and unreachable-foe FightModel cost | PR #241 (12781a0a) |
 | **[AI-947](issues/AI-947/README.md)** | AI Play / quests | FIXED — PR #244 (13fbca9b), lab947_a; live check pending | `drink` cannot eat an ingredient: the way into Dunroot Burrow stays shut | PR #244 (13fbca9b) |
 | ~~**[AI-948](issues/AI-948/README.md)**~~ | AI Play / navigation | resolved — PR #245 (89430d41); lab948_b | Locked in for the night: nothing says why there is no way out | PR #245 (89430d41) |
-| **[AI-949](issues/AI-949/README.md)** | AI Play / navigation | **OPEN** | Two rooms send her back and forth: a room is measured differently from inside and from next door | - |
+| **[AI-949](issues/AI-949/README.md)** | AI Play / navigation | FIXED — PR #246 (5e2075d8); live check pending | Two rooms send her back and forth: a room is measured differently from inside and from next door | PR #246 (5e2075d8) |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
