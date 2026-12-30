@@ -177,7 +177,7 @@
    "at": [
     12
    ],
-   "do": "Choose the trap for the first room: Giant Gnarl drives Lewin mad; Gnarl Swarm kills Lewin."
+   "do": "Activate one switch of the first room. Giant Gnarl drives Lewin mad, and nobody dies; Gnarl Swarm kills Lewin."
   },
   {
    "at": [
@@ -189,7 +189,7 @@
    "at": [
     18
    ],
-   "do": "Drop Keys drives Syndelius mad; Fire Trap kills Syndelius."
+   "do": "Activate one switch. Drop Keys drives Syndelius mad, and nobody dies; Fire Trap kills Syndelius."
   },
   {
    "at": [
@@ -201,7 +201,7 @@
    "at": [
     47
    ],
-   "do": "Ghost Illusion drives Grommok mad; Raise the Dead kills Grommok."
+   "do": "Activate one switch. Ghost Illusion drives Grommok mad, and nobody dies; Raise the Dead kills Grommok."
   },
   {
    "at": [
@@ -229,7 +229,7 @@
   }
  ],
  "watch": [
-  "The mad choices spare lives; the other three kill the adventurers, which is murder.",
+  "Xedilian is sealed until one switch of each of the three rooms has been used: no door, pad or fast travel leads out before that, and waiting changes nothing. The mad choices spare lives; the other three kill the adventurers, which is murder.",
   {
    "at": [
     70

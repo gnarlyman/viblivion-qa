@@ -29,12 +29,14 @@ GOOD, EVIL, EITHER, THIEVES = "good", "evil", "either", "thieves"  # what a ques
 _FAME = re.compile(r"\bmodpc(fame|infamy)\s+(\d+)")
 _OLD_RULE = re.compile(r"\s*\b(?:Never steal|No theft)\.|, theft(?= or )|(?<=\bnot )steal, ", re.IGNORECASE)
 
+_SHUT_IN = ("Where a quest has shut you in and every way on does harm, take the one in which nobody dies "
+            "and go on.")  # Elara would drive nobody mad, and looked for a way out of a sealed room for good
 _MORAL = {
     "good": "You are on the side of good. Help people, protect the weak, and bring evil down: necromancers, "
             "Daedra, the Mythic Dawn, bandits, murderers and whoever protects them. Never harm the innocent. "
-            "Refuse work that serves evil.",
+            f"Refuse work that serves evil. {_SHUT_IN}",
     "neutral": "You take no side between good and evil. Take the work that suits you, whoever gives it, and "
-               "see that neither side gets too strong. Never kill an innocent person.",
+               "see that neither side gets too strong. Never kill an innocent person. " + _SHUT_IN,
     "evil": "You are on the side of evil. Your own power and profit come first. Seek the work that others "
             "shrink from, that of the Dark Brotherhood too, and bring down the good who stand in your way. "
             "Do a good deed only for what it brings you.",

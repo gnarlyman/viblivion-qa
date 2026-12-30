@@ -23,6 +23,13 @@ def test_there_are_nine_and_each_has_its_words():
             alignment.parse(wrong)
 
 
+def test_shut_in_with_only_harm_ahead_the_good_and_the_neutral_spare_the_lives():
+    """Elara refused both switches in Xedilian and looked for a way out of a sealed room, for good."""
+    for key in alignment.KEYS:
+        spares = "take the one in which nobody dies" in alignment.parse(key).creed()
+        assert spares is not key.endswith("evil"), key
+
+
 def test_it_is_given_once():
     assert alignment.given("", "").key == alignment.BEFORE  # a save from before there were any
     assert alignment.given("chaotic evil", "").key == "chaotic_evil"
