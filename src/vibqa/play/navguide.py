@@ -30,45 +30,53 @@ COVER_MAX_ROUTE = 3000.0
 COVER_MIN_CLEARANCE = 110.0
 TAKEN = 250.0  # units: an enemy this near to a spot makes it no cover
 HEAL_DANGER_MARGIN = 60.0
+LINK = 4096.0  # units: longer than a link between two nodes, see `_nearest_segment`
+FARTHEST = 100000.0
 
 
 def _nearest_segment(grid: Any, pos: list[float]) -> dict[str, Any] | None:
-    """Nearest point on a pathgrid edge (or node) to the player, in world coordinates."""
+    """Nearest point on a pathgrid edge (or node) to the player, in world coordinates.
+
+    Asked before and after every move. It went through every link of Tamriel, 900,000 of them, and she stood
+    still for that long in the middle of a fight (AI-960). No link is longer than `LINK`, so the search is
+    over when every node that a nearer one could begin at has been looked at."""
     pts = getattr(grid, "pts", None)
     adj = getattr(grid, "adj", None)
     if not pts or not adj or len(pos) < 3:
         return None
-    best: tuple[float, list[float]] | None = None
-    rank = math.inf
-    for i, a in enumerate(pts):
-        for j in adj[i]:
-            if j <= i or j >= len(pts):
+    best, rank, seen, radius = None, math.inf, set(), LINK / 4
+    while True:
+        for _, i in grid.near(pos[0], pos[1], radius):
+            if i in seen:
                 continue
-            b = pts[j]
-            dx, dy = b[0] - a[0], b[1] - a[1]
-            length2 = dx * dx + dy * dy
-            t = 0.0 if length2 == 0 else max(
-                0.0, min(1.0, ((pos[0] - a[0]) * dx + (pos[1] - a[1]) * dy) / length2)
-            )
-            point = [a[0] + t * dx, a[1] + t * dy, a[2] + t * (b[2] - a[2])]
-            dxy = math.hypot(pos[0] - point[0], pos[1] - point[1])
-            # Rank in 3D: on an upper floor the edge straight below is nearer in plan view
-            # than the floor's own edge (AI-251 v11: dz 436 read as off-grid, 18 rejoins).
-            score = math.hypot(dxy, float(pos[2]) - point[2])
-            if score < rank:
-                best, rank = (dxy, point), score
-    if best is None and hasattr(grid, "near"):
-        near = grid.near(pos[0], pos[1], 100000)
-        if near:
-            best = (near[0][0], list(pts[near[0][1]]))
+            seen.add(i)
+            for j in adj[i]:
+                if j not in seen and j < len(pts):
+                    score, *found = _on_link(pts[i], pts[j], pos)
+                    if score < rank:
+                        rank, best = score, found
+        enough = math.hypot(rank, LINK / 2) if best else FARTHEST
+        if radius >= enough:
+            break
+        radius = min(4 * radius, enough)
+    if best is None and (near := grid.near(pos[0], pos[1], FARTHEST)):
+        best = [near[0][0], list(pts[near[0][1]])]
     if best is None:
         return None
-    point = best[1]
-    return {
-        "distance": best[0],
-        "dz": abs(float(pos[2]) - point[2]),
-        "point": point,
-    }
+    return {"distance": best[0], "dz": abs(float(pos[2]) - best[1][2]), "point": best[1]}
+
+
+def _on_link(a: Any, b: Any, pos: list[float]) -> tuple[float, float, list[float]]:
+    """(how far in all, how far on the map, where) for the point of this link that is nearest to `pos`."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length2 = dx * dx + dy * dy
+    t = 0.0 if length2 == 0 else max(
+        0.0, min(1.0, ((pos[0] - a[0]) * dx + (pos[1] - a[1]) * dy) / length2))
+    point = [a[0] + t * dx, a[1] + t * dy, a[2] + t * (b[2] - a[2])]
+    dxy = math.hypot(pos[0] - point[0], pos[1] - point[1])
+    # Rank in 3D: on an upper floor the edge straight below is nearer in plan view
+    # than the floor's own edge (AI-251 v11: dz 436 read as off-grid, 18 rejoins).
+    return math.hypot(dxy, float(pos[2]) - point[2]), dxy, point
 
 
 def _nearest_node(grid: Any, pos: list[float]) -> int | None:

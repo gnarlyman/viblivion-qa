@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
+import math
+import random
 from types import SimpleNamespace
 
 import pytest
@@ -166,3 +169,24 @@ def test_rejoin_path_refuses_a_nearest_node_on_another_level(monkeypatch) -> Non
     monkeypatch.setattr(navguide.skills, "travel", lambda *_: pytest.fail("walked toward another floor"))
     result = navguide.rejoin_path(session)
     assert result["outcome"] == "node_on_other_floor" and result["dz"] == 170
+
+
+def test_the_nearest_link_is_found_without_a_look_at_all_of_them(monkeypatch) -> None:
+    rng = random.Random(7)
+    pts = [(rng.uniform(-30000, 30000), rng.uniform(-30000, 30000), rng.uniform(0, 900)) for _ in range(900)]
+    adj: list[list[int]] = [[] for _ in pts]
+    for i, j in itertools.combinations(range(len(pts)), 2):
+        if math.dist(pts[i], pts[j]) < navguide.LINK and rng.random() < 0.5:
+            adj[i].append(j)
+            adj[j].append(i)
+    links = [(i, j) for i, row in enumerate(adj) for j in row if i < j]
+    asked, real = [], navguide._on_link
+    monkeypatch.setattr(navguide, "_on_link", lambda a, b, pos: asked.append(1) or real(a, b, pos))
+    grid = navgrid.NavGrid(pts=pts, adj=adj)
+    for _ in range(40):
+        pos = [rng.uniform(-40000, 40000), rng.uniform(-30000, 30000), 400.0]
+        asked.clear()
+        found = navguide._nearest_segment(grid, pos)
+        assert len(asked) < len(links)
+        assert math.hypot(found["distance"], found["dz"]) == pytest.approx(
+            min(real(pts[i], pts[j], pos)[0] for i, j in links))
