@@ -7,7 +7,11 @@ script.
 
 A quest can want a spell cast as well. Sheogorath gave Veyra the power to summon Haskill: "Go ahead. Summon
 him. He loves it." Veyra talked to both of them for two sessions, and had no way to do it. And a spell can be
-for somebody else: Elara was given Lay Hands to lift the curse from Kellen."""
+for somebody else: Elara was given Lay Hands to lift the curse from Kellen.
+
+And a quest can want something that she carries used on a thing. batch1_neutral_165 had the doll of
+Desideratus Annius. The brazier in the bailey asks "Do you want to put the doll in the fire?", and it looked
+for a furnace in another ruin, for a fire, and for ghosts to give the doll to."""
 
 from __future__ import annotations
 
@@ -21,10 +25,11 @@ from typing import Any, NamedTuple
 
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
-from vibqa.play import quest_log, quest_spots
+from vibqa.play import quest_log, quest_spots, quest_things
 from vibqa.play.quests.memory import quest_memory
 
 USED = {b"ACTI", b"CONT"}
+CARRIED = quest_things.GOODS
 ON_HER = 0  # the range of a spell that she casts on herself
 SETTLES = 2 * P.SHIM_FPS  # frames until a spell has begun to work
 TRIES = 3  # casts at somebody, who may step aside
@@ -35,8 +40,12 @@ _NOT_YET = re.compile(r"\w+\s*==\s*0|\w+\s*!=\s*1")  # a variable that starts at
 _GIVES = re.compile(r"player\.addspell\s+\"?(\w+)", re.IGNORECASE)  # in what an answer sets off
 _ON = re.compile(r"\bsetstage\s+(\w+)\s+(\d+)", re.IGNORECASE)
 _SELF = re.compile(r"set\s+(\w+)\s+to\s+getself\s*$")
+_IS_BUTTON = re.compile(r"(\w+)\s*==\s*(\d+)")
 _IS_ONE = re.compile(r"(\w+)\s*==\s*(\w+)")
 _MARK = re.compile(r"set\s+(\w+)\s+to\s+[1-9]\d*\s*$")
+_CARRIES = re.compile(r"player\s*\.\s*getitemcount\s+\"?(\w+)\"?\s*(==|>=|>)\s*(\d+)")
+_PRESSED = re.compile(r"set\s+(\w+)\s+to\s+getbuttonpressed\b")
+_DID, _DID_NOT = "done", "not done"  # conditions on the stages behind her, and not on where the quest stands
 
 
 class Use(NamedTuple):
@@ -47,6 +56,8 @@ class Use(NamedTuple):
     pos: tuple[float, float, float]
     stage: float  # the stage that using it sets. Endless when it only counts as one clue of several
     asks: tuple[tuple[str, int], ...]  # conditions on the stage, as (operator, stage)
+    needs: tuple[tuple[str, int, str], ...] = ()  # (form, how many, name) of what she must carry for it
+    answer: str = ""  # what to choose when it asks
 
 
 class Gift(NamedTuple):
@@ -84,16 +95,22 @@ def _on_use(script: str) -> Iterator[tuple[list[str], str]]:
             block.append(line)
 
 
-def _asks(stack: list[str]) -> tuple[str, tuple[tuple[str, int], ...]] | None:
-    """(quest, conditions on its stage) of a line that needs nothing else. None when it needs a thing in her
-    pack, somebody's help or a choice between several: that is for her to weigh."""
+def _asks(stack: list[str], carried: list[tuple[str, int]] | None = None
+          ) -> tuple[str, tuple[tuple[str, int], ...]] | None:
+    """(quest, conditions on its stage) of a line that needs nothing else. None when it needs somebody's help
+    or a choice between several: that is for her to weigh. What she has to carry goes to `carried`, and
+    without that it is a None too."""
     quest, asks = "", ()
     for part in " && ".join(stack).split("&&"):
         part = part.strip().strip("()").strip()
+        if carried is not None and (match := _CARRIES.fullmatch(part)) and (
+                count := int(match[3]) + (match[2] == ">")):
+            carried.append((match[1], count))
+            continue
         if match := quest_spots._STAGE.fullmatch(part):
             ask = match[2], int(match[3])
         elif match := quest_spots._DONE.fullmatch(part):
-            ask = ("<", ">=")[int(match[3])], int(match[2])
+            ask = (("<", ">=") if carried is None else (_DID_NOT, _DID))[int(match[3])], int(match[2])
         elif not part or _HER.fullmatch(part) or _NOT_YET.fullmatch(part):
             continue
         else:
@@ -118,12 +135,45 @@ def read(script: str) -> list[tuple[str, float, tuple[tuple[str, int], ...], str
     return list(dict.fromkeys(found))
 
 
+Offer = tuple[str, int, tuple[tuple[str, int], ...], tuple[tuple[str, int], ...], str]
+
+
+def offers(script: str) -> list[Offer]:
+    """(quest, stage it sets, conditions on the stage, what she must carry as (thing, how many), what to
+    answer) of a thing that takes a quest on when she uses it with something in her pack."""
+    found: list[Offer] = []
+    asked = []  # (conditions, the thing carried, answers) of each question it asks then
+    for stack, line in _on_use(script):
+        carried: list[tuple[str, int]] = []
+        held = _asks(stack, carried)
+        if held is None or not carried:
+            continue
+        if (sets := quest_spots._SET.search(line)) and held[0] in ("", sets[1]):
+            found.append((sets[1], int(sets[2]), held[1], tuple(carried), ""))
+        elif line.startswith("messagebox") and len(says := re.findall(r'"([^"]*)"', line)) > 2:
+            asked.append((held, tuple(carried), says[1:]))
+    buttons = set(_PRESSED.findall("\n".join(quest_spots._lines(script)))) if asked else set()
+    for stack, line in quest_spots._under(script) if buttons else ():
+        if not (sets := quest_spots._SET.search(line)):
+            continue
+        parts = [part.strip().strip("()").strip() for part in " && ".join(stack).split("&&")]
+        chosen = {int(m[2]) for part in parts if (m := _IS_BUTTON.fullmatch(part)) and m[1] in buttons}
+        held = _asks([part for part in parts if part.split(" ", 1)[0] not in buttons], [])
+        if len(chosen) != 1 or held is None or held[0] not in ("", sets[1]):
+            continue
+        for (quest, asks), carried, answers in asked:
+            if quest in ("", sets[1]) and (n := next(iter(chosen))) < len(answers):
+                found.append((sets[1], int(sets[2]), (*asks, *held[1]), carried, answers[n]))
+    return list(dict.fromkeys(found))
+
+
 @lru_cache(maxsize=2)
 def _load(paths: E.Files, signature: str) -> Uses:
     scripts: dict[int, str] = {}
     quests: dict[str, tuple[int, int]] = {}
     things: dict[int, tuple[str, str, int]] = {}
-    for tag, form, record in E.records(paths, {b"SCPT", b"QUST"} | USED):
+    goods: dict[str, tuple[str, str]] = {}
+    for tag, form, record in E.records(paths, {b"SCPT", b"QUST"} | USED | CARRIED):
         row = dict(E._subrecords(record))
         script = struct.unpack("<I", row[b"SCRI"])[0] if len(row.get(b"SCRI", b"")) == 4 else 0
         if tag == b"SCPT":
@@ -132,17 +182,22 @@ def _load(paths: E.Files, signature: str) -> Uses:
             continue
         elif tag == b"QUST":
             quests[E._zstr(row.get(b"EDID", b"")).lower()] = form, script
+        elif tag in CARRIED:
+            goods[E._zstr(row.get(b"EDID", b"")).lower()] = P.fmt_id(form), E._zstr(row[b"FULL"]).strip()
         elif script:
             things[form] = tag.decode(), E._zstr(row[b"FULL"]).strip(), script
     wanted = {form: rows for form, (_, _, script) in things.items()
               if (rows := [r for r in read(scripts.get(script, "")) if r[0] in quests])}
+    offered = {form: rows for form, (_, _, script) in things.items()
+               if (rows := [r for r in offers(scripts.get(script, ""))
+                            if r[0] in quests and all(name in goods for name, _ in r[3])])}
     looks = {name: "\n".join(quest_spots._lines(scripts.get(script, ""))) for name, (_, script) in
              quests.items()}
     out: dict[int, tuple[Use, ...]] = {}
     react = {form for form, (kind, _, script) in things.items() if kind == "ACTI" and any(
         line not in ("activate", "return") for _, line in _on_use(scripts.get(script, "")))}
     reacting = set()
-    for base, ref, cell, record in E.standing(paths, react | set(wanted)):
+    for base, ref, cell, record in E.standing(paths, react | set(wanted) | set(offered)):
         row = dict(E._subrecords(record))
         if len(row.get(b"DATA", b"")) < 12:
             continue
@@ -156,6 +211,11 @@ def _load(paths: E.Files, signature: str) -> Uses:
                 continue
             form = quests[quest][0]
             out[form] = (*out.get(form, ()), Use(P.fmt_id(ref), kind, label, cell or 0, pos, stage, asks))
+        for quest, stage, asks, carried, answer in offered.get(base, ()):
+            form = quests[quest][0]
+            out[form] = (*out.get(form, ()), Use(
+                P.fmt_id(ref), kind, label, cell or 0, pos, stage, asks,
+                tuple((goods[thing][0], count, goods[thing][1]) for thing, count in carried), answer))
     return Uses(out, frozenset(map(P.fmt_id, react)), frozenset(reacting), _gifts(paths, quests, scripts))
 
 
@@ -252,10 +312,32 @@ def waiting(session: Any) -> list[tuple[str, Use]]:
     """(title, thing) of the quests in her log that go on when she uses it, as they stand now."""
     if not (known := _known(session)):
         return []
-    been = _been(session)
-    return [(title, use) for form, title, stage in quest_spots.open_stages(session)
-            for use in known.by_quest.get(form, ())
-            if quest_spots.holds(use.asks, use.stage, stage) and been.get(use.ref) != _mark(use)]
+    been, done = _been(session), None
+    out = []
+    for form, title, stage in quest_spots.open_stages(session):
+        for use in known.by_quest.get(form, ()):
+            if use.needs:
+                done = quest_log.progress_now(session) if done is None else done
+                if _calls_for(session, use, stage, done.get(form, (frozenset(),))[0]):
+                    out.append((title, use))
+            elif quest_spots.holds(use.asks, use.stage, stage) and been.get(use.ref) != _mark(use):
+                out.append((title, use))
+    return out
+
+
+def _calls_for(session: Any, use: Use, stage: int, done: frozenset[int]) -> bool:
+    """Whether she carries what it is for, and it still takes the quest on. The parts of a quest can be done
+    in any order, so a later stage behind her says nothing. While she has the thing, it is not done."""
+    if use.stage in done or not all(_count(session, form) >= count for form, count, _ in use.needs):
+        return False
+    return all((n in done) == (op == _DID) if op in (_DID, _DID_NOT)
+               else quest_spots.holds(((op, n),), math.inf, stage) for op, n in use.asks)
+
+
+def _count(session: Any, form: str) -> int:
+    book = (getattr(session, "cur", None) or {}).get("possessions") or {}
+    return sum(row.get("count") or 0 for row in book.get("items") or ()
+               if P.fmt_id(P.parse_hex_id(row.get("id"))) == form)
 
 
 def due(session: Any, ref: str | None) -> Use | None:
@@ -362,7 +444,7 @@ def reacts(session: Any, base: str | None, ref: str | None = None) -> bool:
 
 
 def used(session: Any, ref: str) -> None:
-    if use := due(session, ref):
+    if (use := due(session, ref)) and not use.needs:
         _been(session)[ref] = _mark(use)
 
 
@@ -378,9 +460,15 @@ def rows(session: Any, term: str = "") -> list[dict[str, Any]]:
              if not term or " ".join(title.casefold().split()) == term}
     if not found:
         return []
-    return [{**row, "name": found[row["ref"]][0], "examine": found[row["ref"]][1].name}
+    return [{**row, "name": found[row["ref"]][0], "examine": found[row["ref"]][1].name,
+             **({"with": _with(use)} if (use := found[row["ref"]][1]).needs else {})}
             for row in world.spots([(use.kind, title, use.ref, use.cell, use.pos)
                                     for title, use in found.values()], cell, pos)]
+
+
+def _with(use: Use) -> str:
+    what = " and ".join(f"{count} {name}" if count > 1 else name for _, count, name in use.needs)
+    return what + (f' (answer "{use.answer.capitalize()}")' if use.answer else "")
 
 
 def how(session: Any, title: str) -> str | None:
@@ -400,5 +488,8 @@ def how(session: Any, title: str) -> str | None:
         return None
     what = "; ".join(f"{hit['examine']} ({session.world.location_label(hit['cell'], hit['pos'])})"
                      for hit in hits[:SAID])
+    if first := next((hit["with"] for hit in hits if "with" in hit), None):
+        return (f"She carries what it takes: it goes on once she has used {first} on one of these: {what}. "
+                f"travel with query \"{title}\" goes to the nearest one and uses it.")
     return (f"It goes on once you have used or examined: {what}. travel with query \"{title}\" goes to the "
             f"nearest one and uses it{', then travel again for the next' if len(hits) > 1 else ''}.")

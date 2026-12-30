@@ -316,3 +316,84 @@ def test_whatever_reacts_is_used_once_when_she_came_for_it(reacts, offering, doe
     s._onward = None
     s.cur = _here()
     assert _arrives(s, CANVAS) is None  # the second time she has something else in mind
+
+
+FIRE = """scn SE32FlameScript
+short Button
+Begin OnActivate
+    If IsActionRef Player == 1
+        If Player.GetItemCount SE32Doll >= 1
+            MessageBox "Do you want to put the doll in the fire?"  "Yes" "No"
+        ElseIf GetStage SE32 < 190
+            MessageBox "The fire seems to pull at you."
+        EndIf
+    EndIf
+End
+Begin gameMode
+    Set Button to GetButtonPressed
+    If Button > -1
+        If GetStageDone SE32 50 == 0 && GetStageDone SE32 55 == 0
+            If Button == 0
+                SetStage SE32 50
+            EndIf
+        EndIf
+    EndIf
+End"""
+DOLL = ("00012D0C", 1, "Desideratus' Doll")
+NOT_YET = (("not done", 50), ("not done", 55))
+
+
+@pytest.mark.parametrize("script, found", [
+    (FIRE, [("se32", 50, NOT_YET, (("se32doll", 1),), "yes")]),
+    (_use("isactionref player == 1 && ( player.getitemcount Crystal > 0 ) && ( activated == 0 )"),
+     [("mq", 20, (), (("crystal", 1),), "")]),
+    (_use("getstage mq >= 10 && player.getitemcount Crystal >= 3"),
+     [("mq", 20, ((">=", 10),), (("crystal", 3),), "")]),
+    (_use("player.getitemcount Crystal == 0"), []),  # what it says to those who come without
+    (_use("player.getitemcount Crystal > 0 && player.getlevel >= 20"), []),  # more is needed
+    (_use("getstage mq >= 10"), []),  # nothing to carry: `read` has those
+])
+def test_what_a_thing_that_she_carries_is_used_on(script, found):
+    assert quest_uses.offers(script) == found
+
+
+def test_while_she_carries_the_doll_the_fire_is_the_way_on():
+    # batch1_neutral_165: Hloval was helped first, and that is a later stage. The doll was still to burn.
+    s = _gifted(done=(45, 130))
+    s.quest_uses = Uses({0x3151E: (Use("000952F4", "ACTI", "Brazier", ROOM, (300.0, 0.0, 0.0), 50, NOT_YET,
+                                       (DOLL,), "yes"),)}, frozenset())
+    s.saved_journal = quest_log.SavedJournal(
+        ((0x3151E, 3, 0), (0x3151E, 5, 1)), 0x3151E, progress={0x3151E: (frozenset((45, 130)), {})})
+    assert not quest_uses.waiting(s)
+    s.cur["possessions"]["items"] = [{"id": "0x00012D0C", "count": 1}]
+    assert [use.ref for _, use in quest_uses.waiting(s)] == ["000952F4"]
+    quest_uses.used(s, "000952F4")  # she may have answered No
+    says = quest_uses.how(s, "Canvas the Castle")
+    assert "used Desideratus' Doll (answer \"Yes\") on one of these: Brazier" in says
+    s.saved_journal = s.saved_journal.__class__(
+        s.saved_journal.entries, 0x3151E, progress={0x3151E: (frozenset((45, 55)), {})})
+    assert not quest_uses.waiting(s)  # she gave it to one of the invaders
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_she_faces_the_thing_that_her_quest_wants_used(monkeypatch, listed):
+    """lab_doll1 climbed up to the brazier, and stood beside it with nothing under the crosshair."""
+    from vibqa.play import skills, vision
+
+    s, went = _player(), []
+    row = {"ref": "0x000952F4", "form_type": 18, "base": "0x0001353F", "pos": [300.0, 0.0, 0.0]}
+    s.cur["nearby"] = [row] if listed else []
+
+    def travel(session, point, *, door):
+        went.append("travel")
+        session.cur["nearby"] = [row]
+        return {"outcome": "arrived", "steps": 2, "frames": 20}
+
+    monkeypatch.setattr(skills, "travel", travel)
+    monkeypatch.setattr(skills, "go_to", lambda session, ref, **_: went.append(ref) or {
+        "outcome": "arrived", "steps": 1, "frames": 5})
+    hit = {"ref": "000952F4", "type": "ACTI", "name": "Ghosts of Vitharn", "examine": "Brazier",
+           "static": True, "cell": "00000900", "pos": [300.0, 0.0, 0.0], "can_approach": True}
+    out = vision.approach(s, hit)
+    assert went == (["000952F4"] if listed else ["travel", "000952F4"])
+    assert out["outcome"] == "arrived" and out["steps"] == (1 if listed else 3)

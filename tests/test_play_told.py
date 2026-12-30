@@ -181,3 +181,92 @@ def test_no_other_way_in_is_known_either():
     assert onward.shut_in([above, sealed], "Forbidden Grotto") == "by a door"
     assert onward.shut_in([{**above, "no_way": None}, sealed], "Forbidden Grotto") is None
     assert onward.shut_in([above], "Forbidden Grotto") is None and onward.shut_in([], "x") is None
+
+
+HELD = """Begin OnActivate
+    If IsActionRef Player == 1
+        If GetStage SE32 < 200
+            MessageBox "The door is held shut by a supernatural force."
+        Else
+            Activate
+        Endif
+    Else
+        Activate
+    EndIf
+End"""
+
+
+@pytest.mark.parametrize("script, shut", [
+    (HELD, {0, 20, 45, 199}),
+    ("""Begin OnActivate
+        if ( IsActionRef player == 1 )
+            if ( GetStage SE32 == 20 )
+                MessageBox "Your task is not yet complete."
+                return
+            endif
+        endif
+        Activate
+    End""", {20}),
+    ("""Begin OnActivate
+        If GetStage SE32 >= 10 && GetStage SE32 < 195
+            If IsActionRef Player == 1
+                MessageBox "I need to help defend the palace."
+            EndIf
+        Else
+            Activate
+        EndIf
+    End""", {20, 45}),
+    ("""Begin OnActivate
+        if ( ( GetStage SE32 <= 10 ) || ( GetStage SE32 >= 45 ) )
+            Activate
+        endif
+    End""", {20}),
+    ("""Begin OnActivate
+        if GetStageDone SE32 45 == 0
+            return
+        elseif IsActionRef Martin == 1
+            return
+        endif
+        Activate
+    End""", {0, 20}),
+    # The rest depends on more than the stage, or it asks and goes by the answer.
+    ("""Begin OnActivate
+        if ( GetStage SE32 >= 45 ) && ( SE32.Talked == 1 )
+            Activate
+        endif
+    End""", {0, 20}),
+    ("""Begin OnActivate
+        if GetStageDone SE32 45 == 0
+            MessageBox "You may revise your character.", "Edit race", "Finished"
+        else
+            Activate
+        endif
+    End""", set()),
+    ("""Begin OnActivate
+        if ( SE32.Dead == 0 )
+            return
+        endif
+        Activate
+    End""", set()),
+])
+def test_a_door_that_a_quest_holds_shut(script, shut):
+    use = told.on_use(script)
+    for stage in (0, 20, 45, 199, 200):
+        done = {"se32": frozenset(n for n in (20, 45, 199, 200) if n <= stage)}
+        assert told.lets_her(use, {"se32": stage}, done) is (stage not in shut), stage
+    assert told.lets_her(use, {}, {})  # nothing is known of the quest
+
+
+def test_no_way_leads_through_a_door_that_a_quest_holds(monkeypatch):
+    """batch1_neutral_165 was sent through the door from Vitharn to Ebrocca twice."""
+    s, at = session(), {0x120DA: 130}
+    monkeypatch.setattr(told.quest_log, "stages_now", lambda _: at)
+    monkeypatch.setattr(told.quest_log, "progress_now", lambda _: {0x120DA: (frozenset(at.values()), {})})
+    s.door_holds = {"000150D0": told.Hold(told.on_use(HELD), (("se32", 0x120DA, "Ghosts of Vitharn"),))}
+    furnace = {"type": "ACTI", "_by_doors": ["000150D0", "00015000"]}
+    says = 'by a door that does not open as the quest "Ghosts of Vitharn" stands now'
+    assert told.on_the_way(s, furnace) == says and levers.doors_off(s) == {"000150D0"}
+    # From the other side it is a door like any other.
+    assert told.on_the_way(s, {"type": "CELL", "_by_doors": ["00015000", "000150D0"]}) is None
+    at[0x120DA] = 200
+    assert told.on_the_way(s, furnace) is None and not levers.doors_off(s)

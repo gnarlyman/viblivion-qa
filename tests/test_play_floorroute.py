@@ -238,14 +238,16 @@ def test_a_room_without_a_name_is_looked_for_where_the_quest_goes_on_in_here(mon
     s = SimpleNamespace(nav=nav, world=world, new_game=True, stuck_targets={}, name_of=lambda *a: "",
                         saved_stats=None, cur={"cell_id": "0x00000001", "pos": HERE, "yaw": 0.0, "cflags": 1,
                                                "mode": 1, "nearby": []})
-    here, there = ({"name": "The Lady of Paranoia", "ref": "00000099", "cell": f"0000000{n}", "pos": HERE}
-                   for n in (1, 4))
+    here, there = ({"name": "The Lady of Paranoia", "type": "SPOT", "static": True, "ref": "00000099",
+                    "cell": f"0000000{n}", "pos": HERE} for n in (1, 4))
     monkeypatch.setattr(quest_spots, "rows", lambda session, term="", among=quest_spots.waiting: (
         [here, there] if among is quest_spots.aiming and not term else []))
     monkeypatch.setattr(quest_spots, "silent", lambda session, title: None)
     out = session.PlaySession._skill_for(s, {"type": "survey", "query": "Torture Chamber"})()
     assert out["count"] == 0 and "The Lady of Paranoia goes on in this same building" in out["hint"]
     assert s.survey[0]["ref"] == "00000099" and len(s.survey) > 1
+    # batch1_knight_156 ended with an error: in a fight the options are shown again as they are.
+    assert all("can_approach" in h for h in s.survey) and len(vision.compact(s.survey)) == len(s.survey)
     assert [h["i"] for h in s.survey] == list(range(len(s.survey)))
     monkeypatch.setattr(quest_spots, "silent", lambda session, title: "leave it")
     out = session.PlaySession._skill_for(s, {"type": "survey", "query": "Torture Chamber"})()
