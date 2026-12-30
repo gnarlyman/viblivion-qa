@@ -314,6 +314,17 @@ _ENCHANTED = {b"ARMO", b"CLOT", b"WEAP", b"BOOK", b"AMMO"}  # ENAM is something 
 _WITH_EFFECTS = {b"SPEL", b"ENCH", b"ALCH", b"INGR", b"SGST"}  # SCIT begins with the script of an effect
 
 
+def _level_form_offset(entry: bytes) -> int:
+    """LVLO normally has a padded level then the form. Short entries can instead pack level, form,
+    count without padding. The master also has eight-byte entries with padding and no count."""
+    return 2 if len(entry) == 8 and entry[2:4] != b"\0\0" else 4
+
+
+def level_form(entry: bytes) -> int:
+    """The form selected by this leveled-list entry."""
+    return struct.unpack_from("<I", entry, _level_form_offset(entry))[0]
+
+
 def _remap_body(kind: bytes, raw: bytes, slots: tuple[int, ...]) -> bytes:
     """Translate the form-valued fields that are read anywhere, never coordinates or flags."""
     body = bytearray(raw)
@@ -321,6 +332,10 @@ def _remap_body(kind: bytes, raw: bytes, slots: tuple[int, ...]) -> bytes:
         size = end - start
         if tag == b"XCLR" and kind == b"CELL":
             offsets = range(start, end - 3, 4)
+        elif (kind == b"MGEF" and tag == b"DATA" and size >= 12
+              and any(t == b"EDID" and v.startswith(b"Z") for t, v in _subrecords(raw))):
+            # Only summon effects use the associated value as the creature to summon.
+            offsets = (start + 8,)
         elif tag == b"XLOC" and size >= 8:
             offsets = (start + 4,)
         elif (tag == b"PLDT" and size == 12 and struct.unpack_from("<i", raw, start)[0] in (0, 1)):
@@ -328,14 +343,16 @@ def _remap_body(kind: bytes, raw: bytes, slots: tuple[int, ...]) -> bytes:
         elif (tag in (b"CTDA", b"CTDT") and kind == b"PACK" and size == 24
               and struct.unpack_from("<I", raw, start + 8)[0] == 58):
             offsets = (start + 12,)
-        elif tag == b"LVLO" and size in (8, 12):  # the short form has no gap behind the level
-            offsets = (start + (4 if size == 12 else 2),)
+        elif tag == b"LVLO" and size in (8, 12):
+            offsets = (start + _level_form_offset(raw[start:end]),)
         elif size >= 4 and (
             tag in (b"XOWN", b"XESP", b"XTEL", b"XCWT", b"PKID", b"SPLO", b"SCRI", b"CNTO",
                     b"XMRC", b"XGLB")
             or (tag == b"NAME" and kind in _PLACED)
             or (tag, kind) in ((b"NAM2", b"WRLD"), (b"WNAM", b"WRLD"), (b"TNAM", b"DOOR"), (b"QSTA", b"QUST"),
                             (b"PGRL", b"PGRD"), (b"PFIG", b"FLOR"))
+            or (kind in (b"NPC_", b"CREA") and tag in (b"SNAM", b"INAM"))
+            or (kind, tag) in ((b"FACT", b"XNAM"), (b"NPC_", b"RNAM"), (b"CREA", b"ZNAM"))
             or (tag == b"ENAM" and kind in _ENCHANTED)
             or (tag == b"SCIT" and kind in _WITH_EFFECTS)
         ):
@@ -378,9 +395,9 @@ def _plugins(paths: tuple[Path, ...], groups: Container[bytes]) -> tuple[list[me
 
 # Every kind that a table reads. The form IDs in their fields are translated in `_remap_body`.
 _READ = frozenset({
-    b"ALCH", b"AMMO", b"APPA", b"ARMO", b"BOOK", b"CELL", b"CLOT", b"CONT", b"CREA", b"ENCH", b"FLOR",
-    b"GMST", b"INGR", b"KEYM", b"LVLI", b"MGEF", b"MISC", b"NPC_", b"SCPT", b"SGST", b"SLGM", b"SPEL",
-    b"WEAP", b"WRLD"})
+    b"ACTI", b"ALCH", b"AMMO", b"APPA", b"ARMO", b"BOOK", b"CELL", b"CLOT", b"CONT", b"CREA", b"ENCH",
+    b"FACT", b"FLOR", b"GMST", b"INGR", b"KEYM", b"LVLC", b"LVLI", b"LVSP", b"MGEF", b"MISC", b"NPC_",
+    b"RACE", b"SCPT", b"SGST", b"SLGM", b"SPEL", b"WEAP", b"WRLD"})
 Files = tuple[Path, ...]
 Plugins = Iterable[str | Path] | None
 

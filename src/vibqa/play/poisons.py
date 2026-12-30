@@ -10,7 +10,6 @@ weapon in hand. The next hit gives it to whoever is struck. Any weapon takes it 
 
 from __future__ import annotations
 
-import mmap
 import re
 import struct
 from functools import lru_cache
@@ -36,37 +35,34 @@ class Poisons(NamedTuple):
     proof: frozenset[str]  # kinds that no poison harms
 
 
-def load(master: Path) -> Poisons:
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+def load(master: Path, plugins: E.Plugins = None) -> Poisons:
+    return _load(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> Poisons:
+def _load(paths: E.Files, _: str) -> Poisons:
     scripts: dict[int, str] = {}
     vials: dict[int, int] = {}
     helps: dict[int, int] = {}
     known: dict[int, list[int]] = {}
     ids: dict[str, int] = {}
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            kinds = {b"SCPT", b"ALCH", b"SPEL", b"NPC_", b"CREA"}
-            for kind, fid, data in E.group_records(kinds, buf, 0, len(buf)):
-                pairs = [(tag, bytes(raw)) for tag, raw in E._subrecords(data)]
-                subs = dict(pairs)
-                if kind == b"SCPT":
-                    scripts[fid] = subs.get(b"SCTX", b"").decode("latin-1")
-                elif kind == b"ALCH":
-                    if len(link := subs.get(b"SCIT", b"")) >= 4:
-                        vials[fid] = struct.unpack_from("<I", link)[0]
-                elif kind == b"SPEL":
-                    if struct.unpack_from("<I", subs.get(b"SPIT", b"\0" * 4))[0] == _ABILITY:
-                        helps[fid] = sum(struct.unpack_from("<I", raw, 4)[0] for tag, raw in pairs
-                                         if tag == b"EFIT" and raw[:4] == b"RSPO")
-                else:
-                    ids[E._zstr(subs.get(b"EDID", b"")).casefold()] = fid
-                    known[fid] = [struct.unpack("<I", raw)[0] for tag, raw in pairs
-                                  if tag == b"SPLO" and len(raw) == 4]
+    kinds = {b"SCPT", b"ALCH", b"SPEL", b"NPC_", b"CREA"}
+    for kind, fid, data in E.records(paths, kinds):
+        pairs = [(tag, bytes(raw)) for tag, raw in E._subrecords(data)]
+        subs = dict(pairs)
+        if kind == b"SCPT":
+            scripts[fid] = subs.get(b"SCTX", b"").decode("latin-1")
+        elif kind == b"ALCH":
+            if len(link := subs.get(b"SCIT", b"")) >= 4:
+                vials[fid] = struct.unpack_from("<I", link)[0]
+        elif kind == b"SPEL":
+            if struct.unpack_from("<I", subs.get(b"SPIT", b"\0" * 4))[0] == _ABILITY:
+                helps[fid] = sum(struct.unpack_from("<I", raw, 4)[0] for tag, raw in pairs
+                                 if tag == b"EFIT" and raw[:4] == b"RSPO")
+        else:
+            ids[E._zstr(subs.get(b"EDID", b"")).casefold()] = fid
+            known[fid] = [struct.unpack("<I", raw)[0] for tag, raw in pairs
+                          if tag == b"SPLO" and len(raw) == 4]
     special = {}
     for fid, script in vials.items():
         text = scripts.get(script, "")

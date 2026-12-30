@@ -8,7 +8,6 @@ uses: its middle for sight lines, its length for how near a blow must be
 
 from __future__ import annotations
 
-import mmap
 import struct
 import zlib
 from functools import lru_cache
@@ -52,26 +51,23 @@ CAMERA = 114.6  # units above the feet of a person of height 1. Fitted to 1,512 
 
 
 @lru_cache(maxsize=2)
-def _heights(master: Path, size: int, mtime_ns: int) -> dict[str, tuple[float, float]]:
+def _heights(paths: E.Files, _: str) -> dict[str, tuple[float, float]]:
     out = {}
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for _, fid, data in E.group_records({b"RACE"}, buf, 0, len(buf)):
-                raw = next((raw for tag, raw in E._subrecords(data) if tag == b"DATA"), b"")
-                if len(raw) >= 24:
-                    out[f"{fid:08X}"] = struct.unpack_from("<2f", raw, 16)
+    for _, fid, data in E.records(paths, {b"RACE"}):
+        raw = next((raw for tag, raw in E._subrecords(data) if tag == b"DATA"), b"")
+        if len(raw) >= 24:
+            out[f"{fid:08X}"] = struct.unpack_from("<2f", raw, 16)
     return out
 
 
-def eyes(master: Path, race: str | None, sex: str | None) -> float | None:
+def eyes(master: Path, race: str | None, sex: str | None, plugins: E.Plugins = None) -> float | None:
     """How high above her feet the camera of this character is, or None when that is not known.
 
     The game looks for what is under the crosshair along a line from there. All aim was taken from 110.
     Shara's eyes are at 121.5. At a strawberry an arm's length away that is 6 degrees: 44 of 1,512 hits
     lay on the line she thought she looked along, and 372 on the real one (AI-550)."""
     try:
-        stat = master.stat()
-        heights = _heights(master, stat.st_size, stat.st_mtime_ns).get(race or "")
+        heights = _heights(*E.active(master, plugins)).get(race or "")
     except (OSError, ValueError, IndexError, struct.error, zlib.error):
         return None
     height = heights[sex == "female"] if heights and sex else 0.0
@@ -107,30 +103,27 @@ def boxes(archive: Path) -> dict[str, tuple[float, float]]:
     return out
 
 
-def load(master: Path) -> dict[str, tuple[float, float]]:
+def load(master: Path, plugins: E.Plugins = None) -> dict[str, tuple[float, float]]:
     """Creature base ID to (height of its middle above its feet, half its length), both scaled. Empty without
     a readable mesh archive beside the master: the duel then aims at fixed heights."""
-    stat = master.stat()
     try:
-        return _load(master, stat.st_size, stat.st_mtime_ns)
+        return _load(*E.active(master, plugins))
     except (OSError, ValueError, IndexError, struct.error, zlib.error):
         return {}
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> dict[str, tuple[float, float]]:
-    known = boxes(master.with_name(ARCHIVE))
+def _load(paths: E.Files, _: str) -> dict[str, tuple[float, float]]:
+    known = boxes(paths[0].with_name(ARCHIVE))
     out = {}
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for _, fid, data in E.group_records({b"CREA"}, buf, 0, len(buf)):
-                folder, scale = None, 1.0
-                for tag, raw in E._subrecords(data):
-                    if tag == b"MODL":
-                        folder = "meshes\\" + E._zstr(raw).casefold().rpartition("\\")[0]
-                    elif tag == b"BNAM" and len(raw) == 4:
-                        scale = struct.unpack("<f", raw)[0]
-                if folder in known and 0.05 < scale < 20.0:
-                    middle, length = known[folder]
-                    out[f"{fid:08X}"] = round(middle * scale, 1), round(length * scale, 1)
+    for _, fid, data in E.records(paths, {b"CREA"}):
+        folder, scale = None, 1.0
+        for tag, raw in E._subrecords(data):
+            if tag == b"MODL":
+                folder = "meshes\\" + E._zstr(raw).casefold().rpartition("\\")[0]
+            elif tag == b"BNAM" and len(raw) == 4:
+                scale = struct.unpack("<f", raw)[0]
+        if folder in known and 0.05 < scale < 20.0:
+            middle, length = known[folder]
+            out[f"{fid:08X}"] = round(middle * scale, 1), round(length * scale, 1)
     return out

@@ -1,4 +1,4 @@
-"""Where armed people wait: bandits and marauders by room, from the master file (AI-364).
+"""Where armed people wait: bandits and marauders by room, from the active files (AI-364).
 
 They are placed as leveled lists, which the world index leaves out. So "the nearest place with enemies" was a
 troll cave and a locked ruin while Shara needed a shield, which bandits carry.
@@ -13,7 +13,6 @@ recorded refusals. In none of the 238 cases where the game allowed it did the ru
 from __future__ import annotations
 
 import math
-import mmap
 import struct
 from collections import Counter
 from functools import cache, lru_cache
@@ -36,41 +35,39 @@ _PLAYER, _PLAYER_FACTION = 0x14, 0x0001DBCD
 _PIT = "SpikePit"  # nat_01_r spent 40 decisions falling into the one in Hrotanda Vale
 
 
-def load(master: Path) -> dict[int, Counter]:
+def load(master: Path, plugins: E.Plugins = None) -> dict[int, Counter]:
     """Cell to how many placed spawns can be each of KINDS. A place with a spike pit is left out."""
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+    return _load(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> dict[int, Counter]:
+def _load(paths: E.Files, _: str) -> dict[int, Counter]:
     names: dict[int, str] = {}
     lists: dict[int, list[int]] = {}
     placed: list[tuple[int, int]] = []
     pits: set[int] = set()
     deadly: set[int] = set()
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records(_ACTORS | {b"ACTI"}, buf, 0, len(buf)):
-                pairs = list(E._subrecords(data))
-                subs = dict(pairs)
-                if kind == b"ACTI":
-                    if _PIT in E._zstr(subs.get(b"EDID", b"")):
-                        pits.add(fid)
-                    continue
-                names[fid] = f"{E._zstr(subs.get(b'EDID', b''))} {E._zstr(subs.get(b'FULL', b''))}"
-                if kind == b"LVLC":
-                    lists[fid] = [struct.unpack_from("<I", raw, 4)[0]
-                                  for tag, raw in pairs if tag == b"LVLO" and len(raw) == 12]
-            for kind, flags, _, _, cell, body, length in atlas._records(buf, 0, len(buf)):
-                # A leveled spawn is an ordinary reference (REFR) to its list, a named one an ACHR.
-                if kind in atlas._PLACED_TYPES and not flags & (atlas._DISABLED | 0x20):
-                    base = dict(E._subrecords(E._record_data(buf, body, length, flags))).get(b"NAME", b"")
-                    fid = struct.unpack("<I", base)[0] if len(base) == 4 else 0
-                    if fid in names:
-                        placed.append((cell, fid))
-                    elif fid in pits:
-                        deadly.add(cell)
+    for kind, fid, data in E.records(paths, _ACTORS | {b"ACTI"}):
+        pairs = list(E._subrecords(data))
+        subs = dict(pairs)
+        if kind == b"ACTI":
+            if _PIT in E._zstr(subs.get(b"EDID", b"")):
+                pits.add(fid)
+            continue
+        names[fid] = f"{E._zstr(subs.get(b'EDID', b''))} {E._zstr(subs.get(b'FULL', b''))}"
+        if kind == b"LVLC":
+            lists[fid] = [E.level_form(raw)
+                          for tag, raw in pairs if tag == b"LVLO" and len(raw) in (8, 12)]
+    # A leveled spawn is an ordinary reference (REFR) to its list, a named one an ACHR.
+    for _, flags, _, _, cell, read in E.placed(paths, atlas._PLACED_TYPES):
+        if cell is None or flags & (atlas._DISABLED | E.DELETED):
+            continue
+        base = dict(E._subrecords(read())).get(b"NAME", b"")
+        fid = struct.unpack("<I", base)[0] if len(base) == 4 else 0
+        if fid in names:
+            placed.append((cell, fid))
+        elif fid in pits:
+            deadly.add(cell)
 
     @cache
     def kinds(ref: int) -> frozenset[str]:
@@ -91,52 +88,46 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, Counter]:
     return out
 
 
-def enemies(master: Path) -> frozenset[str]:
+def enemies(master: Path, plugins: E.Plugins = None) -> frozenset[str]:
     """People who attack on sight: those the game spawns from its lists of bandits, necromancers and such."""
-    stat = master.stat()
-    return _enemies(master, stat.st_size, stat.st_mtime_ns)
+    return _enemies(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _enemies(master: Path, size: int, mtime_ns: int) -> frozenset[str]:
+def _enemies(paths: E.Files, _: str) -> frozenset[str]:
     listed: set[int] = set()
     fierce: set[int] = set()
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records({b"NPC_", b"LVLC"}, buf, 0, len(buf)):
-                for tag, raw in E._subrecords(data):
-                    if kind == b"LVLC" and tag == b"LVLO" and len(raw) == 12:
-                        listed.add(struct.unpack_from("<I", raw, 4)[0])
-                    elif kind == b"NPC_" and tag == b"AIDT" and raw and raw[0] >= RUTHLESS:
-                        fierce.add(fid)
+    for kind, fid, data in E.records(paths, {b"NPC_", b"LVLC"}):
+        for tag, raw in E._subrecords(data):
+            if kind == b"LVLC" and tag == b"LVLO" and len(raw) in (8, 12):
+                listed.add(E.level_form(raw))
+            elif kind == b"NPC_" and tag == b"AIDT" and raw and raw[0] >= RUTHLESS:
+                fierce.add(fid)
     return frozenset(P.fmt_id(fid) for fid in listed & fierce)
 
 
-def tempers(master: Path) -> dict[str, tuple[int, float, int]]:
+def tempers(master: Path, plugins: E.Plugins = None) -> dict[str, tuple[int, float, int]]:
     """Everyone's aggression, how they feel about a stranger before the stranger's own personality, and their
     confidence. A deer is as aggressive as a troll and runs from everything."""
-    stat = master.stat()
-    return _tempers(master, stat.st_size, stat.st_mtime_ns)
+    return _tempers(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _tempers(master: Path, size: int, mtime_ns: int) -> dict[str, tuple[int, float, int]]:
+def _tempers(paths: E.Files, _: str) -> dict[str, tuple[int, float, int]]:
     likes: dict[int, int] = {}
     actors: list[tuple[int, int, int, int, list[int]]] = []
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records({b"NPC_", b"CREA", b"FACT"}, buf, 0, len(buf)):
-                pairs = list(E._subrecords(data))
-                if kind == b"FACT":
-                    for tag, raw in pairs:
-                        if tag == b"XNAM" and struct.unpack_from("<I", raw)[0] == _PLAYER_FACTION:
-                            likes[fid] = struct.unpack_from("<i", raw, 4)[0]
-                    continue
-                subs, at = dict(pairs), 18 if kind == b"CREA" else 31
-                mind, traits = subs.get(b"AIDT", b""), subs.get(b"DATA", b"")
-                if len(mind) > 1 and len(traits) > at:
-                    joined = [struct.unpack_from("<I", raw)[0] for tag, raw in pairs if tag == b"SNAM"]
-                    actors.append((fid, mind[0], mind[1], traits[at], joined))
+    for kind, fid, data in E.records(paths, {b"NPC_", b"CREA", b"FACT"}):
+        pairs = list(E._subrecords(data))
+        if kind == b"FACT":
+            for tag, raw in pairs:
+                if tag == b"XNAM" and struct.unpack_from("<I", raw)[0] == _PLAYER_FACTION:
+                    likes[fid] = struct.unpack_from("<i", raw, 4)[0]
+            continue
+        subs, at = dict(pairs), 18 if kind == b"CREA" else 31
+        mind, traits = subs.get(b"AIDT", b""), subs.get(b"DATA", b"")
+        if len(mind) > 1 and len(traits) > at:
+            joined = [struct.unpack_from("<I", raw)[0] for tag, raw in pairs if tag == b"SNAM"]
+            actors.append((fid, mind[0], mind[1], traits[at], joined))
     # AiFormulas::GetActorDispositiontoTarget with the numbers of the master file: 1.5 and 0.5, halved.
     return {P.fmt_id(fid): (aggression, 0.75 * charm + sum(likes.get(f, 0) for f in factions), confidence)
             for fid, aggression, confidence, charm, factions in actors}

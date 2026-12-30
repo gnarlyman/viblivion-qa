@@ -9,7 +9,6 @@ away. So the harness watches for it: what goes in one conversation went to whom 
 from __future__ import annotations
 
 import math
-import mmap
 import struct
 from functools import lru_cache
 from pathlib import Path
@@ -32,27 +31,24 @@ JOIN = 3000.0
 FIT = 0.8  # of her health, to begin it
 
 
-def outlaws(master: Path) -> dict[str, frozenset[int]]:
+def outlaws(master: Path, plugins: E.Plugins = None) -> dict[str, frozenset[int]]:
     """Everyone whose factions are all outside the law, by base ID, and these factions. To attack them is no
     crime: the game asks the same (`TESActorBaseData::IsInEvilFactionsOnly`)."""
-    stat = master.stat()
-    return _outlaws(master, stat.st_size, stat.st_mtime_ns)
+    return _outlaws(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _outlaws(master: Path, size: int, mtime_ns: int) -> dict[str, frozenset[int]]:
+def _outlaws(paths: E.Files, _: str) -> dict[str, frozenset[int]]:
     evil: set[int] = set()
     joined: dict[int, list[int]] = {}
-    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
-        with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records({b"FACT", b"NPC_"}, buf, 0, len(buf)):
-                pairs = list(E._subrecords(data))
-                if kind == b"FACT":
-                    if any(tag == b"DATA" and raw and raw[0] & EVIL for tag, raw in pairs):
-                        evil.add(fid)
-                else:
-                    joined[fid] = [struct.unpack_from("<I", raw)[0] for tag, raw in pairs
-                                   if tag == b"SNAM" and len(raw) >= 4]
+    for kind, fid, data in E.records(paths, {b"FACT", b"NPC_"}):
+        pairs = list(E._subrecords(data))
+        if kind == b"FACT":
+            if any(tag == b"DATA" and raw and raw[0] & EVIL for tag, raw in pairs):
+                evil.add(fid)
+        else:
+            joined[fid] = [struct.unpack_from("<I", raw)[0] for tag, raw in pairs
+                           if tag == b"SNAM" and len(raw) >= 4]
     return {P.fmt_id(fid): frozenset(sides) for fid, sides in joined.items()
             if sides and evil.issuperset(sides)}
 

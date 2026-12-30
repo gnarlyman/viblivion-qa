@@ -107,9 +107,11 @@ def test_an_outlaw_belongs_to_no_lawful_faction(tmp_path):
         return rec(b"NPC_", fid, *((b"SNAM", struct.pack("<IB3x", s, 0)) for s in sides))
 
     esm = tmp_path / "Oblivion.esm"
-    esm.write_bytes(group(b"FACT", rec(b"FACT", 1, (b"DATA", b"\x02")), rec(b"FACT", 2, (b"DATA", b"\x01")),
-                          rec(b"FACT", 3, (b"DATA", b"\x03")))
-                    + group(b"NPC_", npc(0x21, 1, 3), npc(0x22, 1, 2), npc(0x23)))
+    esm.write_bytes(
+        rec(b"TES4", 0)
+        + group(b"FACT", rec(b"FACT", 1, (b"DATA", b"\x02")), rec(b"FACT", 2, (b"DATA", b"\x01")),
+                rec(b"FACT", 3, (b"DATA", b"\x03")))
+        + group(b"NPC_", npc(0x21, 1, 3), npc(0x22, 1, 2), npc(0x23)))
     assert keeper.outlaws(esm) == {"00000021": frozenset({1, 3})}
 
 

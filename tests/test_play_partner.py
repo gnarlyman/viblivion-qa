@@ -39,7 +39,8 @@ def _summon(fid, name, code, level=0):
 def test_only_creatures_that_fight_with_bare_hands_are_partners(tmp_path):
     esm = tmp_path / "Oblivion.esm"
     esm.write_bytes(
-        _group(b"MGEF", *(
+        _rec(b"TES4", 0)
+        + _group(b"MGEF", *(
             _rec(b"MGEF", n, (b"EDID", code + b"\0"), (b"DATA", struct.pack("<IfI", 0, 0.0, foe)))
             for n, code, foe in ((1, b"ZSKE", 0x21), (2, b"ZSCA", 0x22), (3, b"ZGHO", 0x23))))
         + _group(b"CREA", _creature(0x21, b"Skeleton"), _creature(0x22, b"Scamp", 0x32),
