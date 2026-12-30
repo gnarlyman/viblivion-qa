@@ -160,12 +160,21 @@ def _filed(placed_id: int) -> dict[tuple[int, int, int], tuple[int, int]]:
 _KNOWN: dict[int, Placed] = {}
 
 
+@lru_cache(maxsize=4)
+def _extents(placed_id: int) -> np.ndarray:
+    placed = _KNOWN[placed_id]
+    return np.full((len(placed.models), 2), -1.0, dtype=np.float32)
+
+
 def around(placed: Placed, space: int | None, cell: int, x: float, y: float, reach: float, low: float,
            high: float, rest: bool = False) -> np.ndarray:
     """(n, 3, 3) the corners of every solid face near a spot. `space` is None indoors. `rest`: with what can
     move, where it stands as long as nobody has used it."""
-    _KNOWN[id(placed)] = placed
-    filed = _filed(id(placed))
+    pid = id(placed)
+    _KNOWN[pid] = placed
+    filed = _filed(pid)
+    extents = _extents(pid)
+    r_idx = 1 if rest else 0
     if space is None:
         keys = [(cell, NO, NO)]
     else:
@@ -174,21 +183,52 @@ def around(placed: Placed, space: int | None, cell: int, x: float, y: float, rea
                 for j in range(math.floor((y - wide) / CELL), math.floor((y + wide) / CELL) + 1)]
     out = [np.zeros((0, 3, 3), np.float32)]
     lower, upper = np.array([x - reach, y - reach, low]), np.array([x + reach, y + reach, high])
+    lower32, upper32 = lower.astype(np.float32), upper.astype(np.float32)
+    slices = []
     for key in keys:
         a, b = filed.get(key, (0, 0))
-        for n in range(a, b):
-            mesh = nif.of(placed.folder, placed.models[placed.model[n]], rest)
-            if mesh is None or not mesh.whole or not len(mesh.faces):
-                continue
-            pose = placed.pose[n]
-            wide = float(np.abs(mesh.corners).max()) * 1.74 * pose[6]
-            if np.any(pose[:3] + wide < lower) or np.any(pose[:3] - wide > upper):
-                continue
-            spots = mesh.corners @ (_turn(*pose[3:6]).T * pose[6]).astype(np.float32) + pose[:3]
-            faces = spots[mesh.faces]
-            keep = np.all(faces.max(1) >= lower, 1) & np.all(faces.min(1) <= upper, 1)
-            if keep.any():
-                out.append(faces[keep])
+        if b > a:
+            slices.append(np.arange(a, b, dtype=np.int64))
+    if not slices:
+        return out[0]
+    idx = np.concatenate(slices) if len(slices) > 1 else slices[0]
+    m_idx = placed.model[idx]
+    ext = extents[m_idx, r_idx]
+    # Fast vectorized AABB cull for all models whose extent has already been cached.
+    known_mask = ext > 0.0
+    if np.any(known_mask):
+        k_idx = idx[known_mask]
+        k_pose = placed.pose[k_idx]
+        k_wide = (ext[known_mask] * k_pose[:, 6])[:, None]
+        k_hit = np.all(k_pose[:, :3] + k_wide >= lower32, axis=1) & np.all(
+            k_pose[:, :3] - k_wide <= upper32, axis=1
+        )
+        known_surv = k_idx[k_hit]
+    else:
+        known_surv = np.zeros(0, dtype=np.int64)
+    unknown_surv = idx[ext < 0.0]
+    surv = np.concatenate((unknown_surv, known_surv)) if len(unknown_surv) and len(known_surv) else (
+        unknown_surv if len(unknown_surv) else known_surv
+    )
+    for n in surv.tolist():
+        mi = int(placed.model[n])
+        mesh = nif.of(placed.folder, placed.models[mi], rest)
+        if mesh is None or not mesh.whole or not len(mesh.faces):
+            extents[mi, r_idx] = 0.0
+            continue
+        base_ext = float(extents[mi, r_idx])
+        if base_ext < 0.0:
+            base_ext = float(np.abs(mesh.corners).max()) * 1.74
+            extents[mi, r_idx] = base_ext
+        pose = placed.pose[n]
+        wide = base_ext * float(pose[6])
+        if np.any(pose[:3] + wide < lower) or np.any(pose[:3] - wide > upper):
+            continue
+        spots = mesh.corners @ (_turn(*pose[3:6]).T * pose[6]).astype(np.float32) + pose[:3]
+        faces = spots[mesh.faces]
+        keep = np.all(faces.max(1) >= lower, 1) & np.all(faces.min(1) <= upper, 1)
+        if keep.any():
+            out.append(faces[keep])
     return np.concatenate(out)
 
 
@@ -373,8 +413,16 @@ class Surfaces:
             np.isfinite(raw_afloat) & (np.abs(raw_afloat) < _APART / 2), raw_afloat, -math.inf
         )
         lowest = np.maximum(dry_above, afloat - SAME)
-        for k in np.flatnonzero(stand & (height > lowest[column]) & (height >= under[column]) & room & alone):
-            floors.setdefault(int(column[k]), []).append(float(height[k]))
+        mask = stand & (height > lowest[column]) & (height >= under[column]) & room & alone
+        sel_c = column[mask]
+        sel_h = height[mask]
+        if len(sel_c):
+            cuts = np.flatnonzero(np.diff(sel_c)) + 1
+            starts = np.concatenate(([0], cuts)).tolist()
+            ends = np.concatenate((cuts, [len(sel_c)])).tolist()
+            h_list = sel_h.tolist()
+            c_list = sel_c[starts].tolist()
+            floors = {c: h_list[s:e] for c, s, e in zip(c_list, starts, ends, strict=True)}
         self.floors = floors
         wet = np.flatnonzero(np.isfinite(afloat) & (afloat >= under))
         low = wet * _APART + afloat[wet]

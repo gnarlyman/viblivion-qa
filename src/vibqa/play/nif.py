@@ -401,12 +401,9 @@ def _turned(q: tuple[float, ...]) -> np.ndarray:
                      [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
 
 
-def solid(data: bytes, rest: bool = False) -> Mesh:
-    """What of this mesh stops or carries a character, about its own origin. Without what moves in it: the
-    leaves of a gate and a wall that slides stand elsewhere when somebody has used the switch. `rest`: with
-    that, where it stands until then."""
-    all_of, unknown = blocks(data)
-    loose = set() if rest else nifmoves.moving(all_of)
+def _solid_from_blocks(all_of: list[tuple[bytes, dict[str, Any]]], unknown: bytes,
+                       loose: set[int]) -> Mesh:
+    """Build a Mesh from pre-parsed NIF blocks, excluding node indices in `loose`."""
     corners: list[np.ndarray] = []
     faces: list[np.ndarray] = []
 
@@ -448,6 +445,15 @@ def solid(data: bytes, rest: bool = False) -> Mesh:
     if not corners:
         return NOTHING._replace(whole=not unknown)
     return Mesh(np.concatenate(corners), np.concatenate(faces), not unknown)
+
+
+def solid(data: bytes, rest: bool = False) -> Mesh:
+    """What of this mesh stops or carries a character, about its own origin. Without what moves in it: the
+    leaves of a gate and a wall that slides stand elsewhere when somebody has used the switch. `rest`: with
+    that, where it stands until then."""
+    all_of, unknown = blocks(data)
+    loose = set() if rest else nifmoves.moving(all_of)
+    return _solid_from_blocks(all_of, unknown, loose)
 
 
 class Archive:
@@ -586,14 +592,27 @@ def rest_vertical_bound(data_folder: Path, model: str) -> tuple[float, float] | 
     return (float(merged[0][2]), float(z_span))
 
 
-@lru_cache(maxsize=4000)
-def of(data_folder: Path, model: str, rest: bool = False) -> Mesh | None:
-    """The solid shape of a model as records name it (Rocks/RockMoss01.NIF). None when it cannot be read."""
+@lru_cache(maxsize=8192)
+def _mesh_pair(data_folder: Path, model: str) -> tuple[Mesh | None, Mesh | None]:
+    """Parse one NIF once and share the resulting Mesh across rest=False/True for static meshes."""
     data = _raw_bytes(data_folder, model)
     if data is None:
-        return None
+        return None, None
     try:
-        mesh = solid(data, rest)
+        all_of, unknown = blocks(data)
+        moving = nifmoves.moving(all_of)
+        rest_mesh = _solid_from_blocks(all_of, unknown, set())
+        rest_ok = rest_mesh if np.isfinite(rest_mesh.corners).all() else None
+        if not moving:
+            return rest_ok, rest_ok
+        live_mesh = _solid_from_blocks(all_of, unknown, moving)
+        live_ok = live_mesh if np.isfinite(live_mesh.corners).all() else None
+        return live_ok, rest_ok
     except (ValueError, IndexError, struct.error, KeyError, zlib.error):
-        return None
-    return mesh if np.isfinite(mesh.corners).all() else None
+        return None, None
+
+
+def of(data_folder: Path, model: str, rest: bool = False) -> Mesh | None:
+    """The solid shape of a model as records name it (Rocks/RockMoss01.NIF). None when it cannot be read."""
+    live_mesh, rest_mesh = _mesh_pair(data_folder, model)
+    return rest_mesh if rest else live_mesh

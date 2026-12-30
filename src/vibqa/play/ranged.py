@@ -112,8 +112,10 @@ class _Ground:
             self.known[key] = duel._off_path(self.grid, key[0] * 40.0, key[1] * 40.0, z)
         return self.known[key]
 
-    def jam(self, x: float, y: float, now: int) -> None:
-        self.stuck = [s for s in self.stuck if now - s[2] < FORGET] + [(x, y, now)]
+    def jam(self, x: float, y: float, now: int, origin: tuple[float, float] | list[float] | None = None
+            ) -> None:
+        ox, oy = (x, y) if origin is None else (float(origin[0]), float(origin[1]))
+        self.stuck = [s for s in self.stuck if now - s[2] < FORGET] + [(x, y, now, ox, oy)]
 
     def cost(self, x: float, y: float, z: float, here: float) -> float:
         off = self.off(x, y, z)
@@ -121,7 +123,22 @@ class _Ground:
             away = 0.0
         else:
             away = 0.0 if off <= max(OFF, here) else 400.0 + min(400.0, off - OFF)
-        return away + sum(300.0 for sx, sy, _ in self.stuck if math.hypot(x - sx, y - sy) < BLOCKED)
+        penalty = 0.0
+        for row in self.stuck:
+            sx, sy, _ = row[:3]
+            if math.hypot(x - sx, y - sy) < BLOCKED:
+                penalty += 300.0
+                continue
+            if len(row) >= 5:
+                ox, oy = row[3], row[4]
+                d_jam = math.hypot(sx - ox, sy - oy)
+                if d_jam > 1e-3:
+                    ux, uy = (sx - ox) / d_jam, (sy - oy) / d_jam
+                    along = (x - ox) * ux + (y - oy) * uy
+                    side = abs((x - ox) * uy - (y - oy) * ux)
+                    if along >= d_jam - 20.0 and side < BLOCKED:
+                        penalty += 300.0
+        return away + penalty
 
 
 def _left(me: tuple[float, float], heading: float, speed: float, foes: list[dict[str, float]],
@@ -213,7 +230,7 @@ def _shoot(session: Any, ref: str, staff: staffs.Staff, left: int) -> dict[str, 
         ground = _Ground(None)
     memory, known, seen, health, speeds = duel._reach_memory(session), {}, {}, {}, {}
     pace, dealt, lost, last_hp = 250.0, 0.0, 0.0, obs.get("hp")
-    click_t, shot_t, casting, misfires = -10**9, -10**9, False, 0
+    click_t, shot_t, casting, misfires, pinned = -10**9, -10**9, False, 0, 0
     sight_t, way, keys_held, kills = 0, None, False, []
     max_hp = (obs.get("possessions") or {}).get("max_hp") or obs.get("hp") or 100.0
     quiet, quiet_t, quiet_lost = 0, 0, 0.0  # shots, frame and health lost when she last fired
@@ -321,12 +338,23 @@ def _shoot(session: Any, ref: str, staff: staffs.Staff, left: int) -> dict[str, 
                 drink_full = frames + duel.DRINK_FULL
         # --- where to go ---
         if last_at is not None and keys_held and now > last_at[1]:
-            v = math.dist(me[:2], last_at[0][:2]) * P.SHIM_FPS / (now - last_at[1])
+            dt_f = now - last_at[1]
+            v = math.dist(me[:2], last_at[0][:2]) * P.SHIM_FPS / dt_f
             if v > pace:
                 pace = min(v, 600.0)
+                pinned = 0
             elif v < 0.3 * pace and act not in (duel.ACT_RECOIL, duel.ACT_STAGGER) and way is not None:
-                ground.jam(me[0] + math.sin(way) * 60.0, me[1] + math.cos(way) * 60.0, now)
+                ground.jam(me[0] + math.sin(way) * 60.0, me[1] + math.cos(way) * 60.0, now,
+                           origin=last_at[0][:2])
+                if near["d"] - near["reach"] < 40.0:
+                    pinned += dt_f
+            elif v >= 0.5 * pace:
+                pinned = 0
+        elif near["d"] - near["reach"] >= 60.0:
+            pinned = 0
         last_at = (list(me), now)
+        if pinned >= 35 or (pinned >= 15 and not casting and now - quiet_t >= 90):
+            return done("no_shot")
         way, worth = steer(me, pace, foes, ground, way)
         spare = near["d"] - near["reach"]  # units until somebody can strike
         # --- the shot ---
@@ -356,7 +384,8 @@ def _shoot(session: Any, ref: str, staff: staffs.Staff, left: int) -> dict[str, 
         tilt = math.degrees(math.atan2(me[2] + duel.EYE_HEIGHT - at[2], flat)) - (P.pitch_deg_of(obs) or 0.0)
         width = max(2.0, math.degrees(math.atan2(0.5 * float(opp["e"].get("rad") or 60.0), flat)))
         # With somebody at her heels and room to run to, she turns her back and runs until there is time.
-        flee = not casting and spare < 40.0 and worth > 0.0 and act not in (duel.ACT_RECOIL, duel.ACT_STAGGER)
+        flee = (not casting and pinned < 15 and spare < 40.0 and worth > 0.0
+                and act not in (duel.ACT_RECOIL, duel.ACT_STAGGER))
         ready = (not casting and act in (duel.ACT_NONE, None) and left > 0 and opp in sees
                  and abs(turn) < 90.0 and not _bystander(obs, at, staff.area)
                  and _clear(obs, me, at, set()))

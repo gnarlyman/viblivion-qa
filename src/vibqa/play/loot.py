@@ -736,7 +736,8 @@ def someone_elses(session: Any, ref: str) -> bool:
     return bool(lookup and cell) and lookup(ref, cell, ranks) is False
 
 
-def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = None, *,
+           reach: float = REACH) -> list[dict[str, Any]]:
     """Bodies, containers and loose supplies in reach that can hold something needed, nearest first."""
     _picks_found(session)
     now, seen = _hours(session), searched(session)
@@ -747,18 +748,33 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
     rows = P.nearby_raw(session.cur if obs is None else obs)
     if ref:  # however far: she named it. shara_after_061 was told that the body with the key was not there
         return [r for r in rows if r["ref"] == ref and ref not in _stores(session)]
-    rows = [r for r in rows if r["dist"] <= REACH and not deadly.holds(session, r.get("pos"))]
-    pack = _Pack(session)
+    all_rows = [r for r in rows if r["dist"] <= max(reach, REACH)]
+    rows = [r for r in all_rows if r["dist"] <= reach and not deadly.holds(session, r.get("pos"))]
     # Nobody robs a dead person who was no enemy before the eyes of others. shara_after_048 went through the
     # pockets of the victim beside his widow and a guard, and was told that the next time is a crime (AI-441).
     foes = getattr(getattr(session, "gains", None), "foes", ())
-    if any(r["type"] == "NPC_" and not r["dead"] and not r["hostile"] for r in rows):
+    if any(r["type"] == "NPC_" and not r["dead"] and not r["hostile"] for r in all_rows):
         rows = [r for r in rows if r["type"] != "NPC_" or not r["dead"] or r["hostile"] or r["ref"] in foes]
-    found = [r for r in rows if r["ref"] not in skip and (
+    steal_ok: bool | None = None
+
+    def allowed(r: dict[str, Any]) -> bool:
+        nonlocal steal_ok
+        if r["type"] in ("NPC_", "CREA", "BOOK") or not someone_elses(session, r["ref"]):
+            return True
+        if steal_ok is None:
+            steal_ok = bool(alignment.of(session).for_gain and _alone(session))
+        return steal_ok
+
+    candidates = [r for r in rows if r["ref"] not in skip and (
+        r["type"] in ("NPC_", "CREA") and r["dead"] or r["type"] == "CONT" or r["type"] in LOOSE
+        or r["type"] == "BOOK"
+    ) and allowed(r)]
+    if not candidates:
+        return []
+    pack = _Pack(session)
+    found = [r for r in candidates if (
         (r["type"] in ("NPC_", "CREA") and r["dead"] or r["type"] == "CONT") and can_hold(session, r, pack)
-        or _loose(session, r, pack))
-        and (r["type"] in ("NPC_", "CREA", "BOOK") or not someone_elses(session, r["ref"])
-             or alignment.of(session).for_gain and _alone(session))]
+        or _loose(session, r, pack))]
     if found and (behind := hazards.trapped(session, session.cur if obs is None else obs, found)):
         found = [r for r in found if r["ref"] not in behind]
     found = skills.next_at_hand(session.cur if obs is None else obs, found)
