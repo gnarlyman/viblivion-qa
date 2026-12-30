@@ -87,9 +87,6 @@ def test_the_master_file_gives_the_chest_and_what_the_merchant_carries(tmp_path)
     assert s.sellers("glow dust", 1) == {OGIER: 1.0}  # his own
     assert s.sellers("tan linens", 1) == {}  # he wears them
     assert s.holders("glow dust") == ["Ogier Georick"] and s.holders("apple") == []
-    s = shelves.load(path, {0xA0, 0xA2})
-    assert s.kept_in("glow dust") == ["000000A2"]
-    assert s.kept_in("apple") == s.kept_in("tan linens") == []  # a merchant's stock, and none at all
 
 
 def looker(level, monkeypatch, live=()):
@@ -158,12 +155,12 @@ def test_who_has_the_thing_on_them_comes_first_when_it_lies_nowhere(monkeypatch)
     s.shelves = store(people={"Bosmer Thief": frozenset({f"{BOWL:08X}"})})
     shut_in = {"type": "MISC", "name": "Silver Bowl", "static": True, "can_approach": False}
     s.shelves.chests = {}
-    assert shelves.on_somebody(s, "silver bowl", [shut_in]) == [{**thief, "has": "Silver Bowl"}, shut_in]
+    assert shelves.put_away(s, "silver bowl", [shut_in]) == [{**thief, "has": "Silver Bowl"}, shut_in]
     assert "Has it on them, by the game data: Bosmer Thief." in shelves.note(s, "Silver Bowl")
     free = {**shut_in, "can_approach": True}
-    assert shelves.on_somebody(s, "silver bowl", [free]) == [free]  # it can simply be picked up
+    assert shelves.put_away(s, "silver bowl", [free]) == [free]  # it can simply be picked up
     s.shelves.people = {f"Guard {i}": frozenset({f"{BOWL:08X}"}) for i in range(3)}
-    assert shelves.on_somebody(s, "silver bowl", [shut_in]) == [shut_in]  # a common thing
+    assert shelves.put_away(s, "silver bowl", [shut_in]) == [shut_in]  # a common thing
 
 
 def test_one_word_finds_what_is_near_but_not_loaded(monkeypatch):
@@ -193,21 +190,58 @@ def test_what_was_handed_over_is_not_bought_again():
     assert errands.short(s) == {"Glow Dust": 1}
 
 
-def test_a_rare_thing_is_looked_for_in_the_chest_it_was_put_in(monkeypatch):
+def chests(s, monkeypatch, *rows):
+    """`rows`: (reference, walk, whose, fills up again) of containers with two silver bowls, nearest first."""
+    def holding(name, cell, pos, limit, skip):
+        return [{"ref": ref, "has": "Silver Bowl", "how_many": 2, "cell_name": f"Fort {ref[-1]}"}
+                for ref, _, _, refills in rows if not skip(ref, "00000001", refills)][:limit]
+
+    theirs = {ref for ref, _, whose, _ in rows if whose}
+    s.world.holding = holding
+    s.world.owner_match = lambda ref, cell, ranks: False if ref in theirs else None
+    found = {ref.casefold(): [{"ref": ref, "type": "CONT", "name": "Wooden Chest", "static": True,
+                               "getting_there": {"ref": "D"}, "estimated_walk": walk}]
+             for ref, walk, _, _ in rows}
+    before = vision._survey
+    monkeypatch.setattr(vision, "_survey", lambda session, term: found.get(term) or before(session, term))
+
+
+def test_a_thing_is_looked_for_in_the_chests_it_was_put_in(monkeypatch):
+    """batch1_knight_117 asked 18 times for Shadowbanish Wine: two bottles each in the chests of seven forts.
+    The one loose bottle, far away, was all the search named."""
+    s = looker(9, monkeypatch)
+    monkeypatch.setattr(vision, "_survey", lambda session, term: [])
+    chests(s, monkeypatch, *((f"000000C{i}", 100 * i, False, i == 1) for i in range(1, 8)))
+    loose = {"type": "ALCH", "name": "Silver Bowl", "static": True, "getting_there": {"ref": "D"},
+             "estimated_walk": 250}
+    out = shelves.put_away(s, "silver bowl", [loose])
+    assert [hit["estimated_walk"] for hit in out] == [100, 200, 250, 300]
+    assert out[0]["has"] == "Silver Bowl" and out[0]["how_many"] == 2 and "note" not in out[0]
+    here = {**loose, "static": False, "can_approach": True}
+    assert shelves.put_away(s, "silver bowl", [here])[0] is here
+    assert shelves.note(s, "silver bowl").startswith(
+        "Surely in a container, the nearest first: Fort 1, Fort 2, Fort 3, Fort 4, Fort 5, Fort 6, Fort 7.")
+    # She has been at the first three. The game fills up only one of them, after three days.
+    shelves.loot.searched(s).update({"000000C1": 0.0, "000000C2": 0.0, "000000C3": 0.0})
+    assert [hit["ref"][-1] for hit in shelves.put_away(s, "silver bowl", [])] == ["4", "5", "6"]
+    s._stash["hours"] = 80.0
+    assert [hit["ref"][-1] for hit in shelves.put_away(s, "silver bowl", [])] == ["1", "4", "5"]
+
+
+def test_what_is_in_the_chest_of_others_is_named_only_when_there_is_no_other_way(monkeypatch):
     """rt_shara_15 asked for the Black Soul Gem one floor above it, and was told of Necromancers 174,000 units
     away (AI-594)."""
-    drawers = {"type": "CONT", "name": "Drawers", "static": True, "getting_there": {"ref": "D"},
-               "can_approach": True, "estimated_walk": 1876, "cell": "00006917"}
-    far = {"type": "SPAWN", "name": "Necromancer", "static": True, "estimated_walk": 174015}
-    monkeypatch.setattr(vision, "_survey", lambda session, term: {
-        "000000b1": [drawers], "000000b2": [{**drawers, "getting_there": None, "can_approach": False}],
-        "Necromancer": [far]}.get(term, []))
+    necromancer = {"type": "SPAWN", "name": "Necromancer", "static": True, "can_approach": True,
+                   "estimated_walk": 174015}
     s = looker(9, monkeypatch)
-    s.goods_names = {"Silver Bowl"}
-    s.shelves = store(people={"Necromancer": frozenset({f"{BOWL:08X}"})},
-                      kept={BOWL: ["000000B1", "000000B2"]})
+    s.shelves = store(people={"Necromancer": frozenset({f"{BOWL:08X}"})})
     s.shelves.chests = {}
-    assert shelves.on_somebody(s, "silver bowl", []) == [
-        {**drawers, "has": "Silver Bowl", "note": shelves.THEFT}, {**far, "has": "Silver Bowl"}]
-    s.shelves.kept[BOWL] = [f"000000{i:02X}" for i in range(9)]
-    assert s.shelves.kept_in("silver bowl") == []  # a common thing
+    monkeypatch.setattr(vision, "_survey", lambda _, term: [necromancer] if term == "Necromancer" else [])
+    chests(s, monkeypatch, ("000000C1", 1876, True, False))
+    out = shelves.put_away(s, "silver bowl", [])
+    assert [(hit["name"], hit.get("note")) for hit in out] == [
+        ("Wooden Chest", shelves.THEFT), ("Necromancer", None)]
+    free = {"type": "MISC", "name": "Silver Bowl", "can_approach": True, "estimated_walk": 9000}
+    assert shelves.put_away(s, "silver bowl", [free]) == [free]
+    chests(s, monkeypatch, ("000000C1", 1876, True, False), ("000000C2", 5000, False, False))
+    assert [hit["ref"] for hit in shelves.put_away(s, "silver bowl", [])] == ["000000C2"]

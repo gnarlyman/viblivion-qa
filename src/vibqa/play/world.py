@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from vibqa.play.nav.outside import Island
     from vibqa.play.nav.plan import Atlas, Reach
 
-_VERSION = 39
+_VERSION = 40
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -45,6 +45,7 @@ _PLACED_TYPES = {b"REFR", b"ACHR", b"ACRE"}
 _ACTOR_TYPES = {"NPC_", "CREA", "LVLC"}
 _ABSENT = "ABSENT"  # a person or a creature that is switched off when the game begins
 _STRUCTURES = {b"CELL", b"WRLD"}
+_REFILLS = 0x02  # a container of which the game puts everything back after three days
 _TOP_GROUPS = _FORM_TYPES | _STRUCTURES | {b"SCPT", b"QUST", b"PACK", b"STAT", b"WATR"}
 _TYPE_QUERIES = {
     "actor": _ACTOR_TYPES,
@@ -229,7 +230,10 @@ class World:
         owners: dict[str, list[int] | None] | None = None,
         schedules: dict[str, list] | None = None,
         scenery: dict[str, str] | None = None,
+        kept: dict[str, tuple[str, list[tuple[int, int, bool]]]] | None = None,
     ) -> None:
+        self._kept = kept or {}
+        self.files = ""  # the signature of the game files it was made from
         self._scenery = scenery or {}
         self._owners = owners or {}
         self._schedules = schedules or {}
@@ -1058,7 +1062,7 @@ class World:
     def owner_match(self, ref: str, cell_id: str, ranks: dict[str, int]) -> bool | None:
         """Static reference overrides its cell. A match never establishes live permission."""
         ref_id = parse_hex_id(ref)
-        if not ref_id or ref_id >= 0x01000000:
+        if not ref_id or ref_id >= 0xFF000000:  # made while she plays: no file knows it
             return None
         entry = self._owners.get(fmt_id(ref_id), self._owners.get(fmt_id(parse_hex_id(cell_id))))
         if not entry:
@@ -1416,6 +1420,21 @@ class World:
     def chests(self) -> dict[int, _Record]:
         """Every container placed in the world, by its reference."""
         return {r.ref: r for rows in self._by_type.get("CONT", {}).values() for r in rows}
+
+    def holding(self, name: str, cell_id: str, position: list[float], limit: int,
+                skip: Callable[[str, str, bool], bool] = lambda ref, cell, refills: False
+                ) -> list[dict[str, Any]]:
+        """The nearest containers that surely have this thing in them, by its full name. `skip` is asked with
+        the reference, its cell, and whether it fills up again."""
+        term = _words(name)
+        title, rows = self._kept.get(term) or self._kept.get(term.removesuffix("s")) or ("", ())
+        details = {ref: {"has": title, "how_many": count} for ref, count, refills in rows
+                   if (chest := self.chests.get(ref)) and not skip(fmt_id(ref), fmt_id(chest.cell), refills)}
+        source = parse_hex_id(cell_id)
+        if not details or source not in self._cells:
+            return []
+        return self._rank_matches([self.chests[ref] for ref in details], source, self._at(source, position),
+                                  position, limit, details=details, reachable_only=True)
 
     def search(self, query: str, cell_id: str, position: list[float], limit: int = 6,
                where: Callable[[int], Any] | None = None, quests: Container[int] = (),
@@ -1840,7 +1859,7 @@ def _required_stages(fields) -> list[tuple[int, int, int]]:
 
 def _index(
     paths: tuple[Path, ...],
-) -> tuple[dict[int, _Cell], dict[int, str], list[_Record], dict, dict, dict, dict, dict, dict]:
+) -> tuple[dict[int, _Cell], dict[int, str], list[_Record], dict, dict, dict, dict, dict, dict, dict]:
     esm_path = paths[0]
     source = E.IndexRecords(paths, _TOP_GROUPS | {b"FACT"})
     forms: dict[int, tuple[str, str]] = {}
@@ -1859,6 +1878,7 @@ def _index(
     lock_states, scripted_doors = {}, set()
     door_owners = {}
     guilds, aims = set(), set()
+    goods, contents, refilled, by_lot, stock = {}, {}, set(), set(), set()
     for kind, flags, ref, _, _, raw in source.select({b"FACT", b"QUST"}):
         if flags & _DELETED:
             continue
@@ -1873,14 +1893,24 @@ def _index(
     catalog = magic.catalog(esm_path)
     restorative_spells, deadly_spells = catalog.restorative_spells, catalog.deadly_spells
     skills = advancement.training(esm_path)
-    for kind, flags, ref, world, cell, raw in source.select(_TOP_GROUPS):
+    for kind, flags, ref, world, cell, raw in source.select(_TOP_GROUPS | {b"LVLI"}):
         if flags & _DELETED or ref == 0x14:  # deleted or player reference
             continue
         # The Gatekeeper too stands there eight times, once for each range of levels, and the quest switches
         # one on. life_01_050 was led to a skeleton of that name three times (AI-516).
         if flags & _DISABLED and kind not in _PLACED_TYPES:
             continue
+        if kind == b"LVLI":
+            by_lot.add(ref)
+            continue
         subs = dict(E._subrecords(raw))
+        if len(chest := subs.get(b"XMRC", b"")) == 4:
+            stock.add(struct.unpack("<I", chest)[0])
+        if kind == b"CONT":
+            contents[ref] = [struct.unpack("<Ii", data) for tag, data in E._subrecords(raw)
+                             if tag == b"CNTO" and len(data) == 8]
+            if subs.get(b"DATA", b"\0")[0] & _REFILLS:
+                refilled.add(ref)
         if kind in (b"SCPT", b"QUST"):
             for tag, text in E._subrecords(raw):  # a quest has a script for each of its stages
                 if tag == b"SCTX":
@@ -1953,6 +1983,8 @@ def _index(
                     parents[ref] = struct.unpack_from("<I", parent)[0]
             continue
         name = E._zstr(subs.get(b"FULL", b""))
+        if kind in commerce.GOODS and (" " in name or name and kind not in (b"BOOK", b"KEYM")):
+            goods[ref] = name  # as in commerce.goods_names
         if kind == b"NPC_" and (offers := _services(subs.get(b"AIDT", b""))):
             services[ref] = {"base": fmt_id(ref), "offers": offers}
             if "Spell merchant" in offers:
@@ -2080,45 +2112,50 @@ def _index(
     # Keep hundreds of thousands of scenery pieces out of global name searches
     # and expand only the cells the driver actually asks about.
     packed = {key: json.dumps(group, separators=(",", ":")) for key, group in scenery.items()}
-    return cells, worlds, records, risks, providers, books, owners, schedules, packed
+    kept: dict[str, tuple[str, list[tuple[int, int, bool]]]] = {}
+    for record in records:
+        if record.kind != "CONT" or record.ref in stock | later | parents.keys():
+            continue
+        held: dict[str, int] = defaultdict(int)
+        for thing, count in contents.get(base := placements[record.ref].base, ()):
+            if count > 0 and thing in goods and thing not in by_lot:
+                held[goods[thing]] += count
+        for name, count in held.items():
+            kept.setdefault(_words(name), (name, []))[1].append((record.ref, count, base in refilled))
+    return cells, worlds, records, risks, providers, books, owners, schedules, packed, kept
 
 
 def load(esm_path: Path, cache_dir: Path, plugins: Iterable[str | Path] | None = None) -> World:
     """Load or build the versioned placement index for the active load order."""
     paths = E.load_order(Path(esm_path).resolve(), plugins)
-    cache = Path(cache_dir) / f"esm_world_{E.signature(paths)}_v{_VERSION}.json.gz"
+    files = E.signature(paths)
+    cache = Path(cache_dir) / f"esm_world_{files}_v{_VERSION}.json.gz"
+    world = None
     if cache.is_file():
         try:
             with gzip.open(cache, "rt", encoding="utf-8") as stream:
-                data = json.load(stream)
-                cells, worlds, records, risks, providers, books, owners, schedules, scenery = data
-            return World(
-                {int(ref): _Cell(*row) for ref, row in cells.items()},
-                {int(ref): name for ref, name in worlds.items()},
-                [_Record(*row) for row in records],
-                risks,
-                providers,
-                books,
-                owners,
-                schedules,
-                scenery,
-            )
+                cells, worlds, records, *rest = json.load(stream)
+            world = World({int(ref): _Cell(*row) for ref, row in cells.items()},
+                          {int(ref): name for ref, name in worlds.items()},
+                          [_Record(*row) for row in records], *rest)
         except (ValueError, TypeError, KeyError, AttributeError, OSError, EOFError, zlib.error):
             pass  # Regenerate an unreadable cache from the master file.
-    cells, worlds, records, risks, providers, books, owners, schedules, scenery = _index(paths)
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    # Competing sessions can build the same index. Publish a complete cache atomically.
-    with NamedTemporaryFile(dir=cache.parent, delete=False) as stream:
-        tmp = Path(stream.name)
-    try:
-        with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=3) as stream:
-            data = [cells, worlds, records, risks, providers, books, owners, schedules, scenery]
-            json.dump(data, stream, separators=(",", ":"))
+    if world is None:
+        data = _index(paths)
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        # Competing sessions can build the same index. Publish a complete cache atomically.
+        with NamedTemporaryFile(dir=cache.parent, delete=False) as stream:
+            tmp = Path(stream.name)
         try:
-            tmp.replace(cache)
-        except PermissionError:
-            if not cache.is_file():
-                raise  # Windows may hold an existing cache open in another reader.
-    finally:
-        tmp.unlink(missing_ok=True)
-    return World(cells, worlds, records, risks, providers, books, owners, schedules, scenery)
+            with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=3) as stream:
+                json.dump(data, stream, separators=(",", ":"))
+            try:
+                tmp.replace(cache)
+            except PermissionError:
+                if not cache.is_file():
+                    raise  # Windows may hold an existing cache open in another reader.
+        finally:
+            tmp.unlink(missing_ok=True)
+        world = World(*data)
+    world.files = files
+    return world
