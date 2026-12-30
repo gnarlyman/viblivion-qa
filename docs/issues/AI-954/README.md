@@ -8,3 +8,6 @@ Urzara was to `gather` the plants beside Camp Ales in the Gold Coast. The action
 
 ## Plan
 A ground belongs to the request that found it. Another request, also one without a name, starts anew from where the player stands.
+
+## Fixed in #251
+A kept ground is dropped when something else is asked for.

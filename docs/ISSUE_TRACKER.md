@@ -1178,7 +1178,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-951](issues/AI-951/README.md)**~~ | AI Play / Combat | RESOLVED (#248), seen live | A knight who challenges her is taken for a friend she hit by mistake, so she never fights back | #248 |
 | **[AI-952](issues/AI-952/README.md)** | AI Play / Planner | FIXED in #249, live check pending | A wait for tonight is refused as 'that time already' when the hour was a short while ago | #249 |
 | **[AI-953](issues/AI-953/README.md)** | AI Play / Skills | FIXED in #250, live check pending | Listen has no unseen form: a talk to be overheard is spoiled night after night | #250 |
-| **[AI-954](issues/AI-954/README.md)** | AI Play / Gather | **OPEN** | Gather goes back to the ground of an earlier request instead of the plants beside the player | - |
+| **[AI-954](issues/AI-954/README.md)** | AI Play / Gather | FIXED in #251, live check pending | Gather goes back to the ground of an earlier request instead of the plants beside the player | #251 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
