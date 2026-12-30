@@ -140,6 +140,8 @@ class Levers(NamedTuple):
     holes: dict[int, tuple[holes.Hole, ...]] = {}  # noqa: RUF012 - in a floor, by place (see holes.py)
     smashers: dict[int, tuple[Smasher, ...]] = {}  # noqa: RUF012 - by place
     requirements: tuple[Switch, ...] = ()  # item-operated gates, for the atlas
+    # Of a gate: its script, the variable that keeps how it stands, and its value while the way is free.
+    states: dict[int, tuple[int, int, int]] = {}  # noqa: RUF012
 
 
 def load(master: Path, plugins: Iterable[str | Path] | None = None) -> Levers:
@@ -248,6 +250,23 @@ def _shut_at_first(script: str) -> bool:
                         re.fullmatch(r"(?:init|open)\s*==\s*0", cond) for cond in guards)):
                 return True
     return False
+
+
+def _state(script: str) -> tuple[str, int] | None:
+    """The variable that keeps how a gate stands, and its value while the way is free: the one that is set to
+    one value where the script opens the path, and to the other where it shuts it."""
+    free, barred = set(), set()
+    for event in ("onactivate", "gamemode"):
+        branches: dict[tuple[str, ...], list[str]] = {}
+        for line, guards in _guarded(_block(script, event)):
+            branches.setdefault(guards, []).append(line)
+        for lines in branches.values():
+            found = [re.fullmatch(r"set (\w+) to ([01])", line) for line in lines]
+            values = {(m[1], int(m[2])) for m in found if m}
+            free |= values if "enablelinkedpathpoints" in lines else set()
+            barred |= values if "disablelinkedpathpoints" in lines else set()
+    found = sorted((name, value) for name, value in free if (name, 1 - value) in barred)
+    return found[0] if len(found) == 1 else None
 
 
 def _self_switch(ref: int, name: str, pos: Any, script: str,
@@ -431,6 +450,7 @@ _PUT_IN = re.compile(r"\bplayer\s*\.\s*getitemcount\s+(\w+)\s*(?:>\s*0|>=\s*1|==
 @lru_cache(maxsize=2)
 def _load(files: tuple[Path, ...], signature: str) -> Levers:
     scripts: dict[int, str] = {}
+    variables: dict[int, dict[str, int]] = {}
     things: dict[int, tuple[str, int]] = {}
     placed: dict[int, tuple[int, tuple[float, float, float], int]] = {}
     rooms: dict[int, int] = {}
@@ -463,6 +483,9 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
             worked.update(re.findall(r"^[^;\n]*?\b(\w+)\s*\.\s*activate\b", E._zstr(text).lower(), re.M))
         if tag == b"SCPT":
             scripts[fid] = re.sub(r";[^\n]*", "", E._zstr(row.get(b"SCTX", b""))).lower()
+            numbers = [struct.unpack_from("<I", data)[0] for name, data in subs if name == b"SLSD"]
+            names = [E._zstr(data).lower() for name, data in subs if name == b"SCVR"]
+            variables[fid] = dict(zip(names, numbers, strict=False))
         elif tag == b"ACTI":
             models[fid] = E._zstr(row.get(b"MODL", b"")).casefold()
         if tag == b"ACTI" and len(row.get(b"SCRI", b"")) == 4:
@@ -594,6 +617,11 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
         cells.setdefault(cell, []).append(gate)
         for switch in gate.switches:
             works.setdefault(switch.ref, []).append(gate)
+    states = {}
+    for ref in gates:
+        form = things[placed[ref][0]][1]
+        if (state := _state(script(ref))) and state[0] in variables[form]:
+            states[ref] = form, variables[form][state[0]], state[1]
     walls = _walls(placed, outside, rooms, called, lambda ref: things[placed[ref][0]][0], script)
     walls += _bridges(placed, outside, called, rooms, models, lambda ref: things[placed[ref][0]][0], script)
     secret = _secret(placed, still, rooms, called, grids, lambda ref: things[placed[ref][0]][0], script,
@@ -606,7 +634,7 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
                   {ref: tuple(rows) for ref, rows in works.items()}, drops,
                   _lifts(placed, rooms, lambda ref: things[placed[ref][0]][0], script), walls,
                   {cell: tuple(rows) for cell, rows in open_floors.items()},
-                  _smashers(placed, rooms, models, boxes), tuple(requirements))
+                  _smashers(placed, rooms, models, boxes), tuple(requirements), states)
 
 
 # --- What she knows of the gates here ---
@@ -639,6 +667,32 @@ def _opened(session: Any, gate: Gate, now: bool = True) -> None:
         reach = SPAN if gate.locks else BRIDGE
         for cell in [c for c in falls if gate.cell in (n := P.parse_hex_id(c), plane and plane(n))]:
             falls[cell] = [p for p in falls[cell] if min(math.dist(p, q) for q in gate.points) > reach]
+
+
+def learn(session: Any) -> None:
+    """How the gates stand, by the save that was just made or loaded. What is seen later comes on top.
+
+    A gate of Xedilian stood open, nobody remembered it, and the button that should open it shut it: Veyra
+    ran at the bars for 250 steps."""
+    from vibqa.play import loot
+
+    levers, saved = getattr(session, "levers", None), getattr(session, "saved_journal", None)
+    if not isinstance(levers, Levers) or not (stands := getattr(saved, "gates", None)):
+        return
+    known, gates = _known(session), _by_ref(session, levers)
+    for ref, is_open in ((P.fmt_id(ref), now) for ref, now in stands.items()):
+        if ref not in gates:
+            continue
+        if (known.get(ref) or {}).get("open") is not is_open:
+            _opened(session, gates[ref], is_open)
+        known[ref].update(at=loot._hours(session), quests=_quests(session))
+
+
+def _by_ref(session: Any, levers: Levers) -> dict[str, Gate]:
+    memory = world_memory(session)
+    if memory.gates_by_ref is None or memory.gates_by_ref[0] is not levers:
+        memory.gates_by_ref = levers, {g.ref: g for gates in levers.cells.values() for g in gates}
+    return memory.gates_by_ref[1]
 
 
 def _used(session: Any, ref: str) -> bool:
@@ -1209,11 +1263,9 @@ def tell(session: Any) -> None:
     levers, told = getattr(session, "levers", None), getattr(getattr(session, "nav", None), "told", None)
     if told is None or not isinstance(levers, Levers):
         return
-    memory = world_memory(session)
-    by_ref = memory.gates_by_ref
-    if by_ref is None or by_ref[0] is not levers:
-        by_ref = memory.gates_by_ref = levers, {g.ref: g for gates in levers.cells.values() for g in gates}
-    gates = {**by_ref[1], **locked} if (locked := _locked(session)) else by_ref[1]
+    gates = _by_ref(session, levers)
+    if locked := _locked(session):
+        gates = {**gates, **locked}
     now = {ref: is_open(session, gates[ref]) for ref in _known(session) if ref in gates}
     # A known shut gate can still be opened. Keep a distinct fact for a missing item so
     # acquiring it also invalidates the atlas's cached routes.
