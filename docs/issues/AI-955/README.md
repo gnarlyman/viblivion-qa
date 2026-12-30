@@ -5,3 +5,6 @@ The quest "Miscarcand" is named after its ruin. The guide says: travel with quer
 **Cause:** `pilot._is_there` compares the query with the name of the room and does not know that the query is the title of an open quest.
 
 **Plan:** the title of an open quest means the place where that quest goes on, as long as the harness knows one. Only without one is it a place name.
+
+## Fixed in #252
+The title of an open quest with a known next spot means that spot.
