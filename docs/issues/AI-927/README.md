@@ -29,3 +29,12 @@ The gate of the fort (`010026A0`) is opened by a script of `Knights.esp` and is 
 - `play/nav/jumps.py` finds such jumps for every place whose paths lie in pieces: 65 places, 89 ways on the live load order.
 - **Not yet seen in the game.** To watch: the first jump behind the entrance, and whether the rock `01001E1E` above it is in the way.
 - Still open: Fort Bulwark (three plates in order, then a fourth; eight decoys) and the ring gate of the Priory (`levers.py`, Codex).
+
+## 2026-12-29 · Offline routes resolved in #227 and #228
+
+- ~~No route to the Helm or the inner floors of Fort Bulwark.~~ [#227](https://github.com/gnarlyman/viblivion-qa/pull/227) supplies the interior jumps. [#228](https://github.com/gnarlyman/viblivion-qa/pull/228) (`86ffc32c`) reads scripted gates and moving stairs. The ledge distances remain unchanged.
+- Active load order `917afa6b9c0c89d624ebd913` passed the offline Atlas checks. Both Shrine entrances lead through `01001E29` and `010024BF` to the Helm and on to the exit. Use `01001857` from lower Vanua.
+- Fort Bulwark now routes from `01000FDF` through `01000FDE` and `01001458` to the third floor. Gate `01000FD9` uses four plates in scripted order. Eight decoys reset progress. The return lever is on the far side.
+- The Priory stairs require Sir Amiel's Ring when the inventory is known. The opened stairs remain traversable on return without the ring.
+- 401 focused tests passed, including architecture and the installed DLC. Ruff passed. Replay passed 32/32 cases and 4/4 controls. The v3 ledge table and walking tables are warm.
+- Live traversal remains unverified. Watch the uphill jump, plate contacts and activation of the Priory symbol on the next playthrough.
