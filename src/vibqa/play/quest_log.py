@@ -56,6 +56,7 @@ class SavedJournal:
     # Quest to the stages that are done, also those without an entry, and the variables of its script.
     progress: dict[int, tuple[frozenset[int], dict[int, float]]] = field(
         default_factory=dict, compare=False, repr=False)
+    gates: dict[int, bool] = field(default_factory=dict, compare=False, repr=False)  # whether they stand open
 
 
 CUT_AT = 300  # characters from which on a line of the screen may be cut off
@@ -437,6 +438,22 @@ def _closed(save: Any, ends: dict[int, int]) -> frozenset[int]:
     return frozenset(out)
 
 
+def _gates(save: Any, states: dict[int, tuple[int, int, int]]) -> dict[int, bool]:
+    """Whether the gates with a script of their own stand open, by its variable. `states`: see
+    `levers.Levers`. Only a gate that something has worked is in a save."""
+    out = {}
+    for rec in save.change_records:
+        if rec.form_type != _REFR or rec.form_id not in states:
+            continue
+        script, var, free = states[rec.form_id]
+        if script not in save.form_ids:
+            continue
+        at = rec.data.find(mark := _SCRIPT + save.form_ids.index(script).to_bytes(4, "little"))
+        if at >= 0 and (found := _parse_script_locals_prefix(rec.data, at + len(mark), save.form_ids)):
+            out[rec.form_id] = found[0]["vars"].get(var, ("num", 0.0))[1] == free  # a zero is not written
+    return out
+
+
 _MOVED, _FORM_FLAGS, _DESTROYED, _OFF = 0xC, 0x1, 0x2000, 0x800
 
 
@@ -461,9 +478,10 @@ def _destroyed(marked: dict[int, int]) -> frozenset[int]:
 
 
 def snapshot(save_path: Path, *, expected_sha256: str | None = None,
-             ends: dict[int, int] | None = None) -> SavedJournal | None:
+             ends: dict[int, int] | None = None,
+             states: dict[int, tuple[int, int, int]] | None = None) -> SavedJournal | None:
     """Read one archived save. The caller supplies earned provenance or its recorded digest. `ends`: see
-    `quest_spots.gate_ends`."""
+    `quest_spots.gate_ends`. `states`: see `levers.Levers`."""
     try:
         if expected_sha256 is not None:
             with save_path.open("rb") as stream:
@@ -485,7 +503,7 @@ def snapshot(save_path: Path, *, expected_sha256: str | None = None,
         if tail is None or any(form == 0 for form, _, _ in tail["quest_log"]):
             return None
         closed, progress = _closed(save, ends or {}), _progress(save)
-        marked = _marked(save)
+        marked, gates = _marked(save), _gates(save, states or {})
     except (OSError, ValueError, IndexError, OverflowError, StructError):
         return None
     script_only = frozenset(
@@ -497,7 +515,7 @@ def snapshot(save_path: Path, *, expected_sha256: str | None = None,
         if rec.form_type == 59 and rec.flags & CHANGE_QUEST_FLAGS and rec.data and rec.data[0] & COMPLETED)
     return SavedJournal(tail["quest_log"], tail["active_quest"], script_only, done, closed,
                         _destroyed(marked), frozenset(r for r, flags in marked.items() if not flags & _OFF),
-                        progress)
+                        progress, gates)
 
 
 def _entry_text(quest: Quest, stage: int, item: int) -> str | None:

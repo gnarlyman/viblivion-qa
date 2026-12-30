@@ -1757,7 +1757,7 @@ class PlaySession:
                         if self.node and self.quest_catalog:
                             self.saved_journal = quest_log.snapshot(
                                 Path(self.node["save"]), expected_sha256=self.node.get("save_sha256"),
-                                ends=self.gate_ends)
+                                ends=self.gate_ends, states=levers.load(esm, plugins).states)
                         self.apparel = apparel.load(esm)
                         self.holders = contents.load(esm)
                         self.bodies = bodies.load(esm)
@@ -1774,6 +1774,7 @@ class PlaySession:
                                       crossings.load(self.nav, self.world, esm, self.cache, plugins))
                         self.levers = rooms.add(self.nav, self.levers, rooms.load(
                             self.nav, self.world, esm, self.cache, plugins))
+                        levers.learn(self)
                         ledges.add(self.nav, ledges.load(self.nav, esm, self.cache, plugins))
                         jumps.add(self.nav, jumps.load(self.nav, esm, self.cache, plugins))
                         outside.add(self.nav, self.world, outside.load(
@@ -1950,7 +1951,9 @@ class PlaySession:
                 journal = self.saved_journal
                 if self.quest_catalog:
                     self.saved_journal = quest_log.snapshot(
-                        earned, expected_sha256=node.get("save_sha256"), ends=self.gate_ends)
+                        earned, expected_sha256=node.get("save_sha256"), ends=self.gate_ends,
+                        states=getattr(getattr(self, "levers", None), "states", None))
+                    levers.learn(self)
                 self.quest_updates.saved(journal, self.saved_journal, self.quest_catalog)
             # A player-created potion gets its effect profile from the save
             # that defines it. Do not rely on a name or require a new session.

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from test_play_world import _cell, _group, _placed, _rec, _sub
 
-from vibqa.play import foes, levers, navgrid, navguide, skills, tracker, trip
+from vibqa.play import foes, levers, navgrid, navguide, quest_log, skills, tracker, trip
 from vibqa.play import protocol as P
 from vibqa.play import world as W
 from vibqa.play.nav import ask, near
@@ -1013,3 +1013,67 @@ def test_self_activation_needs_the_item_before_aiming_and_opening():
     assert levers.at_gate(hall, GATE) is None
     assert levers.pull(hall, gate)["outcome"] == levers.OVER
     assert hall.open and levers.needless(hall, GATE)
+
+
+TURNED = """begin onactivate
+    if isactionref player == 1
+        message "This gate is opened elsewhere."
+    elseif busy == 0
+        if open == 0
+            playgroup forward 0
+            set open to 1
+            enablelinkedpathpoints
+        else
+            playgroup backward 0
+            set open to 0
+            disablelinkedpathpoints
+        endif
+        set busy to 1
+    endif
+end
+begin gamemode
+    if init == 0
+        disablelinkedpathpoints
+        set init to 1
+    endif
+end
+"""
+
+
+def test_the_script_of_a_gate_names_the_variable_that_keeps_how_it_stands():
+    assert levers._state(TURNED) == ("open", 1)
+    assert levers._state(TURNED.replace("set open to 1", "set closed to 0").replace(
+        "set open to 0", "set closed to 1")) == ("closed", 0)
+    assert levers._state(TURNED.replace("set open to 0", "")) is None  # nothing shuts it again
+    assert levers._state("") is None
+
+
+def test_the_save_says_how_the_gates_stand():
+    def rec(ref, *values, script=1, kind=49):
+        rows = b"".join(struct.pack("<Id", var, value) for var, value in values)
+        return SimpleNamespace(form_id=ref, form_type=kind, data=bytes(9) + b"\x12" + struct.pack(
+            "<IH", script, len(values)) + rows + b"\0" + bytes(4))
+
+    save = SimpleNamespace(form_ids=(0x14, 0x500), change_records=[
+        rec(0x1, (6, 1.0), (2, 1.0)), rec(0x2, (2, 1.0)), rec(0x3, (2, 1.0)), rec(0x4, (6, 1.0)),
+        rec(0x5, (6, 1.0), script=0), rec(0x6, (6, 1.0), kind=50)])
+    states = {ref: (0x500, 6, 0 if ref == 0x3 else 1) for ref in (0x1, 0x2, 0x3, 0x5, 0x6, 0x7)}
+    # A variable that is zero is not written, and a gate nobody has worked is not there at all.
+    assert quest_log._gates(save, states) == {0x1: True, 0x2: False, 0x3: True}
+    assert quest_log._gates(save, {}) == {}
+
+
+def test_a_gate_that_stood_open_all_the_time_is_not_shut_again():
+    """Veyra came back to Xedilian, pressed the button of an open gate, and ran at the bars for 250 steps."""
+    hall = _Hall(NEAR)
+    gate, = hall.levers.cells[1]
+    hall._stash = {"hours": 200.0, "gates": {gate.ref: {"open": False, "at": 1.0, "frame": 1, "quests": 0}}}
+    hall.saved_journal = quest_log.SavedJournal((), 0, gates={P.parse_hex_id(gate.ref): True, 0x999: True})
+    levers.learn(hall)
+    assert levers.is_open(hall, gate) is True and set(levers._known(hall)) == {gate.ref}
+    levers._note(hall, gate.ref, False)  # she saw it shut since
+    assert levers.is_open(hall, gate) is False
+    hall._stash["hours"] = 900.0
+    hall.saved_journal = quest_log.SavedJournal((), 0, gates={P.parse_hex_id(gate.ref): False})
+    levers.learn(hall)
+    assert levers.is_open(hall, gate) is False  # the save is new, however long ago she was here
