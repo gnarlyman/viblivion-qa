@@ -280,6 +280,15 @@ def _purchase(run: Any, label: str, count: int, price: float | None = None) -> s
     return "gone"
 
 
+def _like(want: str, names: set[str]) -> list[str]:
+    """Goods that go by nearly this name: one has all the words of the other, and at least two. The deed of
+    Battlehorn Castle speaks of the castle's barracks, and its merchant sells "Battlehorn Barracks"."""
+    meant = set(re.findall(r"\w+", want.casefold()))
+    found = ((name, set(re.findall(r"\w+", name.casefold()))) for name in names)
+    return sorted(name for name, words in found
+                  if min(len(words), len(meant)) > 1 and (words <= meant or meant <= words))
+
+
 def buy(session: Any, item: str | None = None, count: int = 1, *, stay: bool = False,
         share: float | None = None) -> dict[str, Any]:
     """In a shop's trade menu. Without an item, look through the whole stock and name what would help. With
@@ -322,8 +331,14 @@ def buy(session: Any, item: str | None = None, count: int = 1, *, stay: bool = F
                    "soon.")
     want = item.strip().casefold()
     before = loot.belongings_counts(session)
+    seen: set[str] = set()
+
+    def meant(name: str) -> bool:
+        seen.add(name)
+        return name.casefold() == want
+
     for tab in TABS if _side(run, "container") else ():
-        for row in menus.rows(run, "container", lambda name: name.casefold() == want, tab=tab)[:1]:
+        for row in menus.rows(run, "container", meant, tab=tab)[:1]:
             price = row["stats"].get("value")
             purse = (loot._menu(session).get("barter") or {}).get("your_gold")
             if share is not None and None not in (price, purse) and price > share * purse:
@@ -343,7 +358,10 @@ def buy(session: Any, item: str | None = None, count: int = 1, *, stay: bool = F
                 worn = run.wear([n for n in chores.better_carried(session) if n.casefold() == want])
             return end("bought", item=row["label"], count=got, your_gold=gold,
                        **({"put_on": worn} if worn else {}))
-    return end("not_for_sale", item=item, hint="They do not have it. You saw the whole stock.")
+    like = _like(want, seen)
+    return end("not_for_sale", item=item, **({"they_have": like} if like else {}),
+               hint=f"Nothing here has that name. Did you mean {', '.join(like)}?" if like else
+               "They do not have it. You saw the whole stock.")
 
 
 def _leave(run: Any) -> bool:
@@ -780,7 +798,8 @@ def visit(session: Any, option: int) -> dict[str, Any]:
             f"bought {got['count']}" if got["outcome"] == "bought" else
             f"they have it for {got['price']} gold, more than half of yours. To buy it: Barter, then "
             f"{{\"type\": \"buy\", \"item\": \"{name}\"}}" if got["outcome"] == "dear" else
-            "not on their shelves" if got["outcome"] == "not_for_sale" else "not bought")
+            "not on their shelves" + (f". They have {', '.join(got['they_have'])}" if got.get("they_have")
+                                      else "") if got["outcome"] == "not_for_sale" else "not bought")
         if got["outcome"] == "bought":
             out.setdefault("bought", {})[name] = got["count"]
             out["your_gold"] = got["your_gold"]
