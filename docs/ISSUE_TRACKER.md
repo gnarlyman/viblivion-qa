@@ -492,7 +492,7 @@
 
 ---
 
-## Open AI Play Issues (155)
+## Open AI Play Issues (156)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1143,6 +1143,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-918](issues/AI-918/README.md)**~~ | AI Play / walking, water | Fixed by PR #198 (09be19da): the walker dives through the flooded tunnel; labs labwalk_k1 and labwalk_k2 on build 406 | Swimming on the surface, the character pushes against the arch of a flooded tunnel until stuck. Only go_to dives, and only for a path more than 60 units below. | labplan_k2, labmain_k2, AI-381, PR #190 · PR #198 |
 | ~~**[AI-919](issues/AI-919/README.md)**~~ | AI Play / walking | Fixed by PR #198 (09be19da): the floor map knows the water; Elara reaches and enters the mine from the ridge (labwalk_g5) and from three spots in the pool (labwalk_p4, p6, p7) on build 406 | On the last stretch the character ends 250 units below the mine's door and stays stuck there. Another walk to the same door arrived. | labplan_g2, labmain_g2, labplan_g1, PR #190 · PR #198 |
 | **[AI-920](issues/AI-920/README.md)** | Harness / AI Play (menus) | Fixed by #208 | Taking a quest item moves the quest on. The notice comes when the container closes; nothing clicked it away, so loot stopped and found gear was not put on. | #208 |
+| **[AI-921](issues/AI-921/README.md)** | Arbiter / menus | **OPEN** | Every message box ends the session: the arbiter presses Tab, which closes none | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
