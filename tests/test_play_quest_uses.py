@@ -8,7 +8,7 @@ import pytest
 
 from vibqa.play import onward, quest_log, quest_uses
 from vibqa.play import world as W
-from vibqa.play.quest_uses import Use, Uses
+from vibqa.play.quest_uses import Gift, Use, Uses
 
 CLUE = """scriptname MS51PaintingScript
 ;checks items as clues on activation
@@ -24,6 +24,7 @@ QUEST = "scn MS51Script\nbegin gamemode\nif PaintingRef.CluesFound == 1 && ( Clu
 ROOM, HALL = 0x900, 0x901
 PAINTING, STOOL, LECTERN = 0x348E0, 0x348E1, 0x348E2
 CANVAS = Use("000348E0", "ACTI", "Unusual Painting", ROOM, (300.0, 0.0, 0.0), math.inf, ((">=", 35),))
+HASKILL = Gift("00000030", "Summon Haskill", 3)
 CHEST = CANVAS._replace(ref="000348E2", kind="CONT", name="Lectern", cell=HALL)
 
 
@@ -61,6 +62,18 @@ def _master(path):
         + _group(b"ACTI", 0, _rec(b"ACTI", 0x20, _sub(b"FULL", b"Unusual Painting\0"),
                                   _sub(b"SCRI", b"\x10\0\0\0")),
                  _rec(b"ACTI", 0x21, _sub(b"FULL", b"Stool\0"), _sub(b"SCRI", b"\x12\0\0\0")))
+        + _group(b"SPEL", 0, *(
+            _rec(b"SPEL", form, _sub(b"EDID", edid + b"\0"), _sub(b"FULL", name + b"\0"), _sub(b"EFID", code),
+                 _sub(b"EFIT", struct.pack("<4s5I", code, 0, 0, 0, reach, 0)))
+            for form, edid, name, code, reach in (
+                (0x30, b"SELpSummonHaskill", b"Summon Haskill", b"SEFF", 0),
+                (0x31, b"MG01Fireball", b"Fireball", b"FIDG", 2), (0x32, b"Unlock", b"Unlock", b"SEFF", 1))))
+        + _group(b"DIAL", 0, _rec(b"DIAL", 0x40), _group(struct.pack("<I", 0x40), 7, *(
+            _rec(b"INFO", 0x41 + i, _sub(b"SCTX", text + b"\0")) for i, text in enumerate((
+                b"player.addspell SElpSummonHaskill\r\nSetStage MS51 3",
+                b";player.addspell SElpSummonHaskill\r\nSetStage MS51 4",
+                b"player.addspell MG01Fireball\nSetStage MS51 5",
+                b"player.addspell Unlock\nSetStage MS51 6", b"SetStage MS51 7")))))
         + _group(struct.pack("<I", ROOM), 6, placed(PAINTING, 0x20, _sub(b"EDID", b"PaintingRef\0")),
                  placed(STOOL, 0x21), placed(0x348E9, 0x20)))
     return path
@@ -70,6 +83,53 @@ def test_a_clue_counts_when_the_script_of_the_quest_looks_at_it(tmp_path):
     uses = quest_uses.load(_master(tmp_path / "m.esm"))
     assert uses.by_quest == {0x3151E: (CANVAS,)}  # and not the second one of its kind, which no script names
     assert uses.react == {"00000020"} and uses.reacting == {f"{PAINTING:08X}", "000348E9"}
+
+
+def test_a_spell_given_with_the_next_stage_is_there_to_be_cast(tmp_path):
+    assert quest_uses.load(_master(tmp_path / "m.esm")).gifts == {0x3151E: (HASKILL,)}
+
+
+def _gifted(done=(3, 5), spells=("0x00000030",), says="I was given the ability to summon Haskill."):
+    s = _player()
+    s.quest_catalog = {0x3151E: quest_log.Quest("Canvas the Castle", ((3, says), (5, "I need to report.")))}
+    s.quest_uses = Uses({}, frozenset(), gifts={0x3151E: (HASKILL,)})
+    s.saved_journal = quest_log.SavedJournal(
+        ((0x3151E, 3, 0), (0x3151E, 5, 1)), 0x3151E, progress={0x3151E: (frozenset(done), {})})
+    s.cur["possessions"]["spells"] = [{"id": form, "selected": False} for form in spells]
+    s.seq, s.sent = 1, []
+
+    def step(turn, kind):
+        s.sent.append(turn.render() if hasattr(turn, "render") else turn)
+        return s.cur
+
+    s.step = step
+    return s
+
+
+def test_what_a_quest_gave_her_to_cast_is_cast(monkeypatch):
+    # batch1_neutral_134: "Go ahead. Summon him. He loves it." Veyra talked to Sheogorath for two sessions.
+    from vibqa.play import combat_magic
+
+    s = _gifted()
+    monkeypatch.setattr(combat_magic, "select",
+                        lambda _, name, power: (name == "Summon Haskill" and power, 4, 9))
+    assert 'cast with item "Summon Haskill"' in quest_uses.how(s, "Canvas the Castle")
+    assert quest_uses.how(s, "Some Other Quest") is None
+    assert quest_uses.cast(s, "Berserk")["outcome"] == "no_confirmed_spell" and not s.sent
+    assert quest_uses.cast(s, "summon haskill")["outcome"] == "cast" and len(s.sent) == 2
+    assert quest_uses.how(s, "Canvas the Castle") is None  # it is not said again
+    assert quest_uses.to_cast(s, "Summon Haskill")  # and may be done again
+
+
+def test_a_reward_is_not_waited_for():
+    # "Manipulate Weather" at the end of the Shivering Isles: no entry speaks of it.
+    s = _gifted(says="")
+    assert quest_uses.gifts(s) and quest_uses.how(s, "Canvas the Castle") is None
+
+
+@pytest.mark.parametrize("more", [{"done": (5,)}, {"spells": ()}])
+def test_a_spell_that_she_has_not_been_given_is_not_asked_for(more):
+    assert quest_uses.gifts(_gifted(**more)) == []
 
 
 @pytest.mark.parametrize("base, ref, does", [

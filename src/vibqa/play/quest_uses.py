@@ -3,7 +3,10 @@
 Three clues in Castle Chorrol tell who stole the portrait, and each counts only once she has examined it.
 canvas_1 walked up to the Unusual Painting once and to the Paint Stained Carpet three times, "arrived", and
 went on to the next place. What a thing does when it is used, and at which stage of which quest, stands in its
-script."""
+script.
+
+A quest can want a spell cast as well. Sheogorath gave Veyra the power to summon Haskill: "Go ahead. Summon
+him. He loves it." Veyra talked to both of them for two sessions, and had no way to do it."""
 
 from __future__ import annotations
 
@@ -17,14 +20,18 @@ from typing import Any, NamedTuple
 
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
-from vibqa.play import quest_spots
+from vibqa.play import quest_log, quest_spots
 from vibqa.play.quests.memory import quest_memory
 
 USED = {b"ACTI", b"CONT"}
+ON_HER = 0  # the range of a spell that she casts on herself
+SETTLES = 2 * P.SHIM_FPS  # frames until a spell has begun to work
 SAID = 4  # of them that `how` names
 BEGUN = ("==", ">=", ">")  # one of these says from which stage on. "Before stage 40" alone is always so
 _HER = re.compile(r"isactionref\s+player(ref)?(\s*==\s*1)?|getactionref\s*==\s*player(ref)?")
 _NOT_YET = re.compile(r"\w+\s*==\s*0|\w+\s*!=\s*1")  # a variable that starts at 0: not used before
+_GIVES = re.compile(r"player\.addspell\s+\"?(\w+)", re.IGNORECASE)  # in what an answer sets off
+_ON = re.compile(r"\bsetstage\s+(\w+)\s+(\d+)", re.IGNORECASE)
 _MARK = re.compile(r"set\s+(\w+)\s+to\s+[1-9]\d*\s*$")
 
 
@@ -38,10 +45,19 @@ class Use(NamedTuple):
     asks: tuple[tuple[str, int], ...]  # conditions on the stage, as (operator, stage)
 
 
+class Gift(NamedTuple):
+    """A spell that somebody gives her with the words that move the quest on, and that works by a script:
+    there is nothing in it but what the quest wants with it."""
+    form: str
+    name: str
+    stage: int
+
+
 class Uses(NamedTuple):
     by_quest: dict[int, tuple[Use, ...]]
     react: frozenset[str]  # base IDs of the things with a name that do something when they are used
     reacting: frozenset[str] = frozenset()  # and the placed ones, for those that a plugin gives another base
+    gifts: dict[int, tuple[Gift, ...]] = {}  # noqa: RUF012 - nobody writes to it
 
 
 def load(master: Path) -> Uses:
@@ -133,7 +149,31 @@ def _load(master: Path, size: int, mtime_ns: int) -> Uses:
                 continue
             form = quests[quest][0]
             out[form] = (*out.get(form, ()), Use(P.fmt_id(ref), kind, label, cell, pos, stage, asks))
-    return Uses(out, frozenset(map(P.fmt_id, react)), frozenset(reacting))
+    return Uses(out, frozenset(map(P.fmt_id, react)), frozenset(reacting), _gifts(buf, quests))
+
+
+def _gifts(buf: memoryview, quests: dict[str, tuple[int, int]]) -> dict[int, tuple[Gift, ...]]:
+    spells = {}
+    for _, form, record in E.group_records({b"SPEL"}, buf, 0, len(buf)):
+        rows = list(E._subrecords(record))
+        effects = [struct.unpack_from("<4s4I", data) for tag, data in rows
+                   if tag == b"EFIT" and len(data) >= 20]
+        row = dict(rows)
+        if row.get(b"FULL") and effects and all(e[0] == b"SEFF" and e[4] == ON_HER for e in effects):
+            spells[E._zstr(row.get(b"EDID", b"")).lower()] = P.fmt_id(form), E._zstr(row[b"FULL"]).strip()
+    out: dict[int, tuple[Gift, ...]] = {}
+    start = E._REC.size + E._REC.unpack_from(buf, 0)[1]
+    for tag, flags, _, _, _, body, size in E.record_offsets(buf, start, len(buf), {b"DIAL", b"INFO"}):
+        if tag != b"INFO" or flags & E.DELETED:
+            continue
+        for name, data in E._subrecords(E._record_data(buf, body, size, flags)):
+            script = "\n".join(quest_spots._lines(E._zstr(data))) if name == b"SCTX" else ""
+            given = [spells[s] for s in map(str.lower, _GIVES.findall(script)) if s in spells]
+            for quest, stage in _ON.findall(script) if given else ():
+                if quest.lower() in quests:
+                    form = quests[quest.lower()][0]
+                    out[form] = (*out.get(form, ()), *(Gift(*spell, int(stage)) for spell in given))
+    return out
 
 
 def _placed(buf: memoryview, bases: set[int]) -> Iterator[
@@ -194,6 +234,57 @@ def due(session: Any, ref: str | None) -> Use | None:
     return next((use for _, use in waiting(session) if use.ref == ref), None)
 
 
+def _knows(session: Any, form: str) -> bool:
+    book = (getattr(session, "cur", None) or {}).get("possessions") or {}
+    return any(P.fmt_id(P.parse_hex_id(row.get("id"))) == form for row in book.get("spells") or ())
+
+
+def gifts(session: Any) -> list[tuple[str, Gift]]:
+    """(title, spell) of the quests in her log that gave her one to cast."""
+    known = _known(session)
+    if not known or not known.gifts:
+        return []
+    done = quest_log.progress_now(session)
+    return [(title, gift) for form, title, _ in quest_spots.open_stages(session)
+            for gift in known.gifts.get(form, ())
+            if gift.stage in done.get(form, ((), {}))[0] and _knows(session, gift.form)]
+
+
+def _asked_for(session: Any, title: str) -> Gift | None:
+    """The spell that this quest waits for. Its journal names it. A mere reward stands in no entry."""
+    title, been = " ".join(title.casefold().split()), _been(session)
+    for name, gift in gifts(session):
+        if " ".join(name.casefold().split()) == title and been.get(gift.form) != gift.stage and (
+                gift.name.casefold() in quest_log.current(session, moved_on=True).get(name, "").casefold()):
+            return gift
+    return None
+
+
+def to_cast(session: Any, what: str) -> Gift | None:
+    """The spell of this name that a quest wants cast."""
+    what = " ".join(what.casefold().split())
+    return next((gift for _, gift in gifts(session) if gift.name.casefold() == what), None)
+
+
+def cast(session: Any, what: str) -> dict[str, Any]:
+    """The `cast` action: she casts the spell that a quest gave her for that."""
+    from vibqa.play import combat_magic
+
+    if (gift := to_cast(session, what)) is None:
+        return {"outcome": "no_confirmed_spell", "steps": 0, "frames": 0,
+                "hint": f"No open quest gave her a spell called {what}. She heals and fights by herself."}
+    chosen, steps, frames = combat_magic.select(session, gift.name, power=True)
+    if not chosen or session.cur.get("mode") != 1:
+        return {"outcome": "unconfirmed_spell", "steps": steps, "frames": frames}
+    for turn in (P.compile_action({"type": "press", "key": "cast"}, session.seq), None):
+        obs = session.step(turn or P.TurnFile(session.seq, SETTLES, False), "quest_cast")
+        steps, frames = steps + 1, frames + int(obs.get("frames_run") or 0)
+        if obs.get("mode") != 1:
+            break
+    _been(session)[gift.form] = gift.stage
+    return {"outcome": "cast", "steps": steps, "frames": frames, "spell": gift.name}
+
+
 def reacts(session: Any, base: str | None, ref: str | None = None) -> bool:
     """Whether this thing does something when it is used, whatever that is. Knights of the Nine gives the
     altar in Chorrol a base of its own: batch1_neutral_041 came to it ill, and left it uncured (AI-813)."""
@@ -224,7 +315,10 @@ def rows(session: Any, term: str = "") -> list[dict[str, Any]]:
 
 
 def how(session: Any, title: str) -> str | None:
-    """What this quest wants her to use, or None."""
+    """What this quest wants her to use or cast, or None."""
+    if gift := _asked_for(session, title):
+        return (f"She was given {gift.name} for it, and it goes on once she has cast that: the action cast "
+                f"with item \"{gift.name}\", where she was told to. Then hear what is said.")
     if not (hits := rows(session, title)):
         return None
     what = "; ".join(f"{hit['examine']} ({session.world.location_label(hit['cell'], hit['pos'])})"

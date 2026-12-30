@@ -21,7 +21,7 @@ EXPLORE, FIGHT, TALK, GATHER, WORK, STAND_BY = "explore", "fight", "talk", "gath
 SHOWN = (EXPLORE, FIGHT, TALK, GATHER, WORK)
 _ACTIONS = {
     FIGHT: ("attack", "retreat", "evade", "heal", "protect", "recover_magicka", "drink", "yield"),
-    TALK: ("ask", "listen", "charm"),
+    TALK: ("ask", "listen", "charm", "cast"),
     GATHER: ("loot", "gather", "drop", "wear", "stash"),
     WORK: ("practice", "spar", "brew", "repair", "enchant", "sell", "buy", "wait_hour", "set_hours",
            "set_quantity", "name_character", "bind_hotkey"),
