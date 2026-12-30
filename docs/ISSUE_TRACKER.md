@@ -494,7 +494,7 @@
 
 ---
 
-## Open AI Play Issues (173)
+## Open AI Play Issues (174)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1163,6 +1163,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-936](issues/AI-936/README.md)** | AI Play / nav | Fixed by #190 | Runs in a circle between two floors though the door is on the one she stands on | #190 |
 | ~~**[AI-937](issues/AI-937/README.md)**~~ | AI play / nav | **Fixed** in #236 (c847605c) | Corridor and staircase 180-degree turnaround loops in dry interior cells | batch1_neutral_132 · #236 |
 | ~~**[AI-938](issues/AI-938/README.md)**~~ | AI play / combat | **Fixed** in #236 (c847605c) | Stands frozen with shield raised saying retreating during outdoor combat | batch1_good_132 · #236 |
+| **[AI-939](issues/AI-939/README.md)** | AI Play / nav | **OPEN**, fix in work | Two bridges stand extended, the harness has them drawn back: the keep with the Sigil Stone is never reached | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
