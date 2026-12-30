@@ -445,7 +445,7 @@ def _filled(session: Any, now: Need, soul: int) -> None:
         charges.pop(now.weapon, None)
     else:
         charges[now.weapon] = charges.get(now.weapon, 0.0) + soul
-    immunity._dull(session).discard(now.weapon)
+    ui_memory(session).dull_weapons.discard(now.weapon)
     staffs.filled(session, now.weapon)
 
 

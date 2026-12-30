@@ -29,6 +29,8 @@ from vibqa.play import (
 )
 from vibqa.play import protocol as P
 from vibqa.play.combat import combat_memory
+from vibqa.play.nav.memory import door_memory
+from vibqa.play.state import world_memory
 from vibqa.play.ui.memory import ui_memory
 
 SHOWN = 3  # gaps named each turn
@@ -100,7 +102,7 @@ def note_doors(session: Any, before: dict[str, Any], after: dict[str, Any]) -> N
     now = after.get("world_frame")
     if type(now) is not int:
         return
-    book = ui_memory(session).doors.followed
+    book = door_memory(session).followed
     if book and not 0 <= now - book["frame"] <= FOLLOW_FRAMES:
         book.clear()
     if before.get("cell_id") != after.get("cell_id"):
@@ -124,7 +126,7 @@ def note_doors(session: Any, before: dict[str, Any], after: dict[str, Any]) -> N
 
 def stand(session: Any, obs: dict[str, Any]) -> str | None:
     """nat_01_x crossed the same doorway 15 times in 65 decisions without separating two bandits."""
-    book = ui_memory(session).doors.followed
+    book = door_memory(session).followed
     now = obs.get("world_frame")
     if not book or type(now) is not int or not 0 <= now - book["frame"] <= FOLLOW_FRAMES:
         return None
@@ -193,7 +195,7 @@ def _plants(obs: dict[str, Any], session: Any) -> int:
     from vibqa.play.gather import GATHER_RADIUS
 
     tried = set(getattr(getattr(session, "progress", None), "plants", ()) or ())
-    tried.update(ui_memory(session).plants_tried)
+    tried.update(world_memory(session).gathered_plants)
     harvests = getattr(getattr(session, "magic", None), "harvests", {}) or {}
     enough = glut(session)
     rows = [r for r in P.nearby_raw(obs) if r["type"] == "FLOR" and r["base"] in harvests

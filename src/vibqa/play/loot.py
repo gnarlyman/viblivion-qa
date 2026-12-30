@@ -38,6 +38,7 @@ from vibqa.play import (
 )
 from vibqa.play import protocol as P
 from vibqa.play.combat import combat_memory
+from vibqa.play.state import world_memory
 from vibqa.play.ui import LIGHT_ARM, holdings, menus
 from vibqa.play.ui.memory import ledger, ui_memory
 
@@ -651,7 +652,7 @@ def _picks_found(session: Any) -> None:
     """A lock she can try by now is no reason to leave the chest alone any longer."""
     for ref in locks.worth_another_look(session):
         unreached(session).pop(ref, None)
-        ui_memory(session).wayside_tried.discard(ref)
+        world_memory(session).wayside_tried.discard(ref)
         searched(session).pop(_indoors_in_town(session) or "", None)
 
 

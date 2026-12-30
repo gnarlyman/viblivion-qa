@@ -1,20 +1,7 @@
-"""What one play session remembers of its searches, shops, brews and doors."""
+"""What one play session remembers of its searches, shops, brews and gear."""
 
 from dataclasses import dataclass, field
 from typing import Any
-
-
-@dataclass(slots=True)
-class DoorMemory:
-    """How gates and doors have answered her. References are the shim's strings."""
-
-    # Spot of the gate, the side she met it from, hour
-    refused: dict[str, tuple[list[float], list[float], float]] = field(default_factory=dict)
-    lines: dict[str, list[float]] = field(default_factory=dict)  # from where a gate was opened
-    barred: dict[str, str] = field(default_factory=dict)  # locked door to the goal behind it
-    blocked_open: dict[str, int] = field(default_factory=dict)  # stops at a gate that stood open
-    sent_round: dict[str, int] = field(default_factory=dict)
-    followed: dict[str, Any] = field(default_factory=dict)  # who came through how many doors in a row
 
 
 @dataclass(slots=True)
@@ -28,8 +15,6 @@ class UiMemory:
     swept_grounds: list[list[float]] = field(default_factory=list)
     plant_stops: list[tuple[str | None, list[float], list[float]]] = field(default_factory=list)
     light_walk: bool = False  # the thing walked to is not worth a climb
-    plants_tried: set[str] = field(default_factory=set)
-    wayside_tried: set[str] = field(default_factory=set)
 
     # Shops and errands
     sold_out: dict[tuple[str, str], float] = field(default_factory=dict)
@@ -44,7 +29,14 @@ class UiMemory:
     pairs: dict[int, list] = field(default_factory=dict)
     useful_ingredients: dict[tuple[int, int, bool], set[str]] = field(default_factory=dict)
 
+    # Her gear
+    dull_weapons: set[str] = field(default_factory=set)  # their enchantment has run out: the game said so
+    poison_on: dict[str, Any] | None = None  # the weapon it is on, its name, and the health it costs
+    put_down: list[dict[str, Any]] = field(default_factory=list)  # to come back for: form, name and cell
+    sigil_failed: str | None = None
+
     # Her care, and who was about
+    proved_unfeeling: set[str] = field(default_factory=set)  # kinds that a plain weapon did nothing to
     potions_full: bool = False
     heal_refused: tuple[float | None, float | None] | None = None  # health, and how far the enemy was
     kills_since_inspection: int = 0
@@ -54,13 +46,10 @@ class UiMemory:
 
     list_strides: dict[tuple[str, str, str], float] = field(default_factory=dict)
     no_prompt: dict[str, int] = field(default_factory=dict)
-    doors: DoorMemory = field(default_factory=DoorMemory)
 
 
 # Modules that do not use this memory yet read these on the session, or drop them there to forget them.
 _SHARED = (
-    ("plants_tried", "gathered_plants", set),
-    ("wayside_tried", "_wayside_tried", set),
     ("run_down", "_run_down", set),
     ("no_prompt", "_no_prompt", dict),
 )

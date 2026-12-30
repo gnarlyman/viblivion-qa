@@ -36,6 +36,7 @@ from vibqa.play import (
 from vibqa.play import protocol as P
 from vibqa.play.combat import combat_memory
 from vibqa.play.nav import ask, near
+from vibqa.play.nav.memory import door_memory
 from vibqa.play.nav.motor import (
     CLOSE as CLOSE,
 )
@@ -206,7 +207,7 @@ def shut_gates(session: Any) -> dict[str, Any]:
     """The gates that do not open for her, each with its spot and the side she met it from. In this area only,
     and the gate itself can still be a goal."""
     return {**(getattr(session, "blocked_gates", None) or {}), **{
-        ref: row[:2] for ref, row in dict(ui_memory(session).doors.refused).items()
+        ref: row[:2] for ref, row in dict(door_memory(session).refused).items()
         if _turned_away(session, ref)}}
 
 
@@ -313,7 +314,7 @@ def _turned_away(session: Any, gate: str) -> bool:
     """Whether this gate refused her a while ago, and stands shut still."""
     from vibqa.play import loot
 
-    known = ui_memory(session).doors.refused
+    known = door_memory(session).refused
     if gate not in known:
         return False
     if _open_state(session, gate) in (1, 2) or not 0 <= loot._hours(session) - known[gate][2] < REFUSED_FOR:
@@ -335,7 +336,7 @@ def _turns_away(session: Any, gate: str, before: dict[str, Any]) -> bool:
     if session.cur.get("mode") != 1 or not door or _open_state(session, gate) != 3:
         return False
     point = door["pos"]
-    ui_memory(session).doors.refused[gate] = (
+    door_memory(session).refused[gate] = (
         point, [before["pos"][i] - point[i] for i in range(2)], loot._hours(session))
     return True
 
@@ -1056,7 +1057,7 @@ class _GateWalk:
 
     def line_up(self, gate: str, steps: int) -> bool:
         """Go back and take the line on which this gate was opened. Its leaf swung toward us then."""
-        line = ui_memory(self.session).doors.lines.get(gate)
+        line = door_memory(self.session).lines.get(gate)
         if not line:
             return False
         self.tried.add(gate)
@@ -1198,7 +1199,7 @@ class _GateWalk:
             self.realign = passage.realign(obs, after, aim) or []
             if self.realign:
                 self.align_until = steps + self.waited[0] + 6
-                ui_memory(self.session).doors.lines[gate] = self.realign[-1]
+                door_memory(self.session).lines[gate] = self.realign[-1]
                 event["realign"] = [[round(x) for x in p] for p in self.realign]
             elif line := self._in_line(gate, after, aim):
                 self.realign, self.align_until = line, steps + self.waited[0] + 8
@@ -1259,7 +1260,7 @@ def _behind_the_wall(session: Any, obs: dict[str, Any], ref: str, ent: dict[str,
     characters looked at that wall, and gave the letter up (AI-821)."""
     if not getattr(session, "new_game", False) or not hasattr(getattr(session, "world", None), "_by_ref"):
         return None
-    sent = ui_memory(session).doors.sent_round
+    sent = door_memory(session).sent_round
     if sent.get(ref, 0) >= SENT_ROUND or not (
             chain := ask.by_doors(session, obs, ent)):
         return None
@@ -1682,7 +1683,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             # sent go_to and forward moves eleven times until the run stalled. It never activated.
             out["next"] = "You are at this door and it is under the crosshair: activate it now."
         if getattr(session, "new_game", False):
-            barred = ui_memory(session).doors.barred
+            barred = door_memory(session).barred
             if outcome == "locked_door" and extra.get("blocked_by") not in (None, ref):
                 barred[extra["blocked_by"]] = ref
             elif outcome == "arrived":
@@ -2364,7 +2365,7 @@ def doorway(session: Any, obs: dict[str, Any], ref: str | None, grid: Any = None
 
 def swing_note(session: Any, ref: str | None) -> str | None:
     """What the player knows about a swing door this session, or None when it never touched it."""
-    if ref and ui_memory(session).doors.blocked_open.get(ref):
+    if ref and door_memory(session).blocked_open.get(ref):
         return (
             "not passable from here: it stopped you even after you had opened it, so the gate is not "
             "what blocks you (a step, a ledge or its open leaf). Do not activate it again; take another "
@@ -2373,7 +2374,7 @@ def swing_note(session: Any, ref: str | None) -> str | None:
     if not is_load_door(session, ref) and (seen := gate_seen(session, ref)):
         if seen == "shut":
             return "shut: activate it once, then walk through."
-        goal = ui_memory(session).doors.barred.get(ref)
+        goal = door_memory(session).barred.get(ref)
         return "open: walk through it. Activating it would shut it." + (
             f" It barred your way to {goal} before: go there again now." if goal else "")
     if gate_state(session, ref) == "open":
@@ -2447,7 +2448,7 @@ def note_gate_toggle(session: Any, before: dict[str, Any], after: dict[str, Any]
             # Stopped by a gate believed open: something else blocks this way. DeepSeek v15at
             # (`20261218_170516_83a8`) opened a raised Iron Gate outside Skingrad, was stopped
             # again, and shut and reopened it until the stall check ended the run.
-            blocked = ui_memory(session).doors.blocked_open
+            blocked = door_memory(session).blocked_open
             blocked[bumped] = blocked.get(bumped, 0) + 1
         known[bumped] = "shut"
     gate = gate_toggled(session, before, after, compiled)

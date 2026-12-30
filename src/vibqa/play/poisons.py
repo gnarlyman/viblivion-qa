@@ -19,6 +19,7 @@ from typing import Any, NamedTuple
 
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
+from vibqa.play.ui.memory import ui_memory
 
 LEAST = 10.0  # health a poison has to cost the enemy to be worth a bottle
 WASTE = 0.5  # and the enemy has at least this share of it left
@@ -123,7 +124,7 @@ def _in_hand(session: Any, obs: dict[str, Any]) -> str | None:
 def ready(session: Any, obs: dict[str, Any], base: Any, hp: float | None) -> tuple[str, str, float] | None:
     """(ID, name, harm) of the best bottle for this enemy, while the weapon has none on it."""
     if not (weapon := _in_hand(session, obs)) or (
-            session.__dict__.get("_poison_on") or {}).get("weapon") == weapon:
+            ui_memory(session).poison_on or {}).get("weapon") == weapon:
         return None
     return _best(session, obs, base, hp)
 
@@ -184,11 +185,12 @@ def smear(session: Any, vial: tuple[str, str, float]) -> tuple[str | None, int, 
     put, steps, frames = combat_magic.drink(
         session, name, fits=lambda row: row.get("category") == "Potions" and _key(row["label"]) == _key(name),
         stock=stock, names={_key(name)}, answer="Yes")
-    session._poison_on = {"weapon": weapon, "name": name, "harm": points if put else 0.0}
+    ui_memory(session).poison_on = {"weapon": weapon, "name": name, "harm": points if put else 0.0}
     return put, steps, frames
 
 
 def spent(session: Any) -> float:
     """A blow has landed, and what was on the weapon went with it. Returns the health it costs."""
-    on, session._poison_on = session.__dict__.get("_poison_on"), None
+    memory = ui_memory(session)
+    on, memory.poison_on = memory.poison_on, None
     return float((on or {}).get("harm") or 0.0)

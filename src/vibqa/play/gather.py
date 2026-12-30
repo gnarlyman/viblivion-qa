@@ -15,6 +15,7 @@ from typing import Any
 
 from vibqa.play import belongings, hazards, preparation, skills, trip, world_map
 from vibqa.play import protocol as P
+from vibqa.play.state import world_memory
 from vibqa.play.ui.memory import ui_memory
 
 GATHER_RADIUS = 2500.0  # loaded plants within this distance are visited
@@ -218,7 +219,7 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
         return {"outcome": "menu_opened", "steps": 0, "frames": 0}
     harvests = getattr(getattr(session, "magic", None), "harvests", {}) or {}
     names = getattr(getattr(session, "magic", None), "ingredients", {}) or {}
-    picked = ui_memory(session).plants_tried
+    picked = world_memory(session).gathered_plants
     wanted = only.strip().casefold() if only else None
     weights = getattr(session, "weights", None) or {}
     enough = preparation.glut(session) | {

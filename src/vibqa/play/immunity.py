@@ -19,6 +19,7 @@ from typing import Any
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play.ui import holdings
+from vibqa.play.ui.memory import ui_memory
 
 NO_EFFECT = "your attack has no effect"  # sNormalWeaponsResisted
 FULL = 100
@@ -60,7 +61,7 @@ def _id(value: Any) -> str:
 def proof(session: Any, base: Any) -> bool:
     """Whether a plain weapon does nothing to this kind, by the game data or by what the game has said."""
     return bool(base) and (_id(base) in (getattr(session, "unfeeling", None) or ())
-                           or _id(base) in session.__dict__.get("_proved_unfeeling", ()))
+                           or _id(base) in ui_memory(session).proved_unfeeling)
 
 
 def unfelt(obs: dict[str, Any]) -> bool:
@@ -75,15 +76,10 @@ def arms(session: Any) -> list[tuple[tuple[bool, float], str, str, bool]]:
                    for a in holdings.arms(session) if a.pierces), reverse=True)
 
 
-def _dull(session: Any) -> set[str]:
-    """Weapons whose enchantment has run out: the game said so."""
-    return session.__dict__.setdefault("_dull_weapons", set())
-
-
 def learn(session: Any, base: Any) -> None:
     """A blow did nothing to this one. Whatever else she carries may."""
-    session.__dict__.setdefault("_proved_unfeeling", set()).add(_id(base))
-    _dull(session).update(
+    ui_memory(session).proved_unfeeling.add(_id(base))
+    ui_memory(session).dull_weapons.update(
         a.form for a in holdings.arms(session) if a.held and not a.record.ignores_resistance)
 
 

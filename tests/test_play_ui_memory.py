@@ -3,17 +3,19 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from vibqa.play.nav.memory import DoorMemory, door_memory
 from vibqa.play.ui.memory import UiMemory, ledger, ui_memory
 
 
 @pytest.mark.parametrize("make", [SimpleNamespace, MagicMock, lambda: type("Session", (), {})()])
 def test_each_session_has_one_memory_of_its_own(make):
     s, other = make(), make()
-    memory = ui_memory(s)
+    memory, doors = ui_memory(s), door_memory(s)
     memory.sold_out["Calindil", "Yarn"] = 3.0
-    memory.doors.barred["0001"] = "0002"
+    doors.barred["0001"] = "0002"
     assert isinstance(memory, UiMemory) and ui_memory(s) is memory
-    assert ui_memory(s).sold_out and not ui_memory(other).sold_out and not ui_memory(other).doors.barred
+    assert isinstance(doors, DoorMemory) and door_memory(s) is doors
+    assert not ui_memory(other).sold_out and not door_memory(other).barred
 
 
 def test_what_is_kept_goes_with_the_storage_state():
@@ -26,13 +28,11 @@ def test_what_is_kept_goes_with_the_storage_state():
 
 
 def test_modules_that_know_only_the_session_share_its_sets():
-    s = SimpleNamespace(gathered_plants={"0001"}, _wayside_tried={"0002"})
+    s = SimpleNamespace(_run_down={"0003"})
     memory = ui_memory(s)
-    assert memory.plants_tried is s.gathered_plants and memory.wayside_tried is s._wayside_tried
-    memory.run_down.add("0003")
-    assert s._run_down == {"0003"}
-    s.gathered_plants = set()  # a trip begins anew
-    assert ui_memory(s) is memory and memory.plants_tried is s.gathered_plants
+    assert memory.run_down is s._run_down
+    memory.run_down.add("0004")
+    assert s._run_down == {"0003", "0004"}
 
 
 def test_a_prompt_dropped_by_the_session_is_forgotten():
