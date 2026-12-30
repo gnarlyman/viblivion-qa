@@ -356,9 +356,8 @@ def _business(session: Any, menu: dict[str, Any], ref: str | None = None) -> dic
     return {"steps": out["steps"], "frames": out["frames"], **{k: out[k] for k in keep if out.get(k)}}
 
 
-def _held_back(session: Any, menu: dict[str, Any], ref: str | None,
-               asked: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """What they were just asked and tell only somebody they like better, as far as she can change that."""
+def _kept_back(session: Any, menu: dict[str, Any], asked: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What they were just asked and tell only somebody they like better."""
     gates = getattr(session, "dialogue_gates", None)
     if not gates:
         return []
@@ -366,8 +365,14 @@ def _held_back(session: Any, menu: dict[str, Any], ref: str | None,
     at = _standing(session, who)
     needs = {topic.casefold(): n for topic, n in gates.gated(who, at["stages"], at["score"]).items()}
     now = -1 if at["score"] is None else at["score"]
-    held = [{"topic": row["topic"], "needs_disposition": needs[row["topic"].casefold()]} for row in asked
+    return [{"topic": row["topic"], "needs_disposition": needs[row["topic"].casefold()]} for row in asked
             if now < needs.get(row["topic"].casefold(), -1) and not row.get("quest_news")]
+
+
+def _held_back(session: Any, menu: dict[str, Any], ref: str | None,
+               asked: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The same, as far as she can change it."""
+    held = _kept_back(session, menu, asked)
     return _winnable(session, menu, ref, [*put_off(session, menu), *held]) or win_first(session, menu, ref)
 
 
@@ -382,22 +387,15 @@ def _winnable(session: Any, menu: dict[str, Any], ref: str | None,
     memory = _memory(session)
     if not any(o.get("label") == "Persuasion" for o in menu.get("options") or ()):
         return []
-    # Free rounds only. A historical offer in a legacy journal can still explain
-    # a blocked answer to the player, but is never a menu selection.
+    # Once the free rounds have done what they can, gold and a Charm are left. batch1_good_178 had 25,000 and
+    # both of them, paid nothing, and went to Kithlan eight times by plan.
     last = ((getattr(memory, "contacts", None) or {}).get(ref) or {}).get("previous_persuasion") or {}
-    current = menu.get("persuasion") or session.cur.get("persuasion") or session.cur
-    if "free_round" in current or getattr(session, "dialogue_owner", None) is not None:
-        offer = current if "free_round" in current else last
-        if offer and not DialogueOwner.free_round(offer) and not liking.charm(session, ref):
-            return []
-        return held
     who = (dialogue_gates._speaker(menu, session.dialogue_gates) or "").casefold() if held else ""
-    if held and last.get("free_round") is False and _standing(session, who)["score"] is not None and (
-            not liking.charm(session, ref)):
+    if held and last.get("free_round") is False and _standing(session, who)["score"] is not None:
         terms = {"gold": last["bribe_gold"], "disposition_bonus": last["offered_bonus"]}
-        due = dialogue_gates.bribes(terms, last["disposition"], held[0]["needs_disposition"])
         purse = belongings.gold_count(session.cur.get("possessions") or {}) or 0
-        if not due or due[1] > liking.share(session, menu, _wanted(held[0])) * purse:
+        if not liking.way(session, menu, _wanted(held[0]), terms, last["disposition"],
+                          held[0]["needs_disposition"], liking.charm(session, ref), purse):
             return []
     return held
 
@@ -592,6 +590,7 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
     trade: dict[str, Any] = {}
     held: list[dict[str, Any]] = []
     shy: list[dict[str, Any]] = []
+    cold: list[dict[str, Any]] = []
     labels = [str(o.get("label")) for o in menu.get("options") or ()] if outcome == "done" else []
     if outcome == "done" and opened:
         _guard(run)
@@ -603,6 +602,8 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
             menu = loot._menu(session)
         held = _held_back(session, menu, ref, asked)
         shy = put_off(session, menu)
+        cold = [] if held else _kept_back(session, menu, asked)
+        liking.note(session, ref, str(name), asked, cold)
         quest_memory(session).put_off.update(
             (ref, what.casefold()) for row in (*shy, *held) if row in shy or "answer" in row
             for what in {row["topic"], _wanted(row)})
@@ -640,6 +641,11 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
                 "rounds, a Charm and the gold for it are used up. " + (
                     f"A Charm to buy: {sold}." if (sold := liking.teachers(session)) else
                     "More gold or Speechcraft would help."))
+    elif cold:
+        hint = (f"They tell of {cold[0]['topic']!r} only from a disposition of "
+                f"{cold[0]['needs_disposition']} on. The free rounds, a Charm and your gold do not get "
+                "there. Do not ask again before you have a stronger Charm, more Speechcraft or much more "
+                "gold: find another way.")
     elif hers:
         hint = (f"You did not ask about {' or '.join(repr(r['topic']) for r in hers)}: that takes the quest "
                 "one of these ways, for good. If it is your way, ask them again with the topic's name in "

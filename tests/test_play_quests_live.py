@@ -180,17 +180,22 @@ def test_after_topic_hijack_never_confirms_a_one_button_load(monkeypatch):
     assert sent == ["talk_cancel"]
 
 
-def test_live_persuasion_only_offers_free_rounds(monkeypatch):
+@pytest.mark.parametrize("gold, spell, held", [
+    (25000, 12, True), (25000, 0, False), (2000, 12, False), (2000, 45, True)])
+def test_after_the_free_rounds_and_the_charm_gold_decides(monkeypatch, gold, spell, held):
+    """Kithlan as batch1_good_178 found him. Gold alone stops at 77, and with a Charm on top it is enough."""
+    from vibqa.play import belongings, dialogue_gates
     from vibqa.play.quests import DialogueOwner
 
     s = session()
-    s.dialogue_owner = DialogueOwner()
-    s.cur = {}
-    last = dict(free_round=False, bribe_gold=1, disposition=52, offered_bonus=4)
+    s.dialogue_owner, s.cur = DialogueOwner(), {}
+    s.dispositions_seen = {"kithlan": 50}
+    s.dialogue_gates = dialogue_gates.Gates({"kithlan": {"Conspiracy": 80}})
+    last = dict(free_round=False, bribe_gold=275, disposition=50, offered_bonus=9)
     s.progress = SimpleNamespace(curiosity=SimpleNamespace(contacts={"7": {"previous_persuasion": last}}))
-    monkeypatch.setattr(talk.liking, "charm", lambda *_: None)
-    held = [{"topic": "News", "needs_disposition": 55}]
-    menu = {"options": [{"label": "Persuasion"}]}
-    assert talk._winnable(s, menu, "7", held) == []
-    s.cur["free_round"] = True
-    assert talk._winnable(s, menu, "7", held) == held
+    monkeypatch.setattr(talk.liking, "charm", lambda *_: {"magnitude": spell} if spell else None)
+    monkeypatch.setattr(talk.liking, "share", lambda *_: 0.5)
+    monkeypatch.setattr(belongings, "gold_count", lambda _: gold)
+    rows = [{"topic": "Conspiracy", "needs_disposition": 80}]
+    menu = {"text": ["Kithlan"], "options": [{"label": "Persuasion"}]}
+    assert talk._winnable(s, menu, "7", rows) == (rows if held else [])

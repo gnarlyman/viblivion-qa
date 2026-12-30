@@ -550,17 +550,17 @@ def _persuade(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
             return None
         if offer.get("free_round") and (helps or not held):
             row, how = next((r for r in rows if helps and r.get("label") == "Start"), None), FREE_ROUND
-        elif held and done and (spell := liking.charm(session, ref)):  # it costs less than gold
-            onward_state(session).charm_next = ref
-            row, how = done, f"{CHARM} {spell['name']},"
         else:
-            terms = offer.get("bribe") or {}
-            due = held and dialogue_gates.bribes(terms, offer["disposition"], to["needs_disposition"])
+            terms, spell = offer.get("bribe") or {}, liking.charm(session, ref)
             purse = (terms.get("gold_if_paid") or 0) + (terms.get("gold") or 0)
-            cheap = due and due[1] <= liking.share(session, menu, to["topic"]) * purse and (
-                sum(w.startswith(PAID) for w in won) < dialogue_gates.MOST_BRIBES)
-            row = next((r for r in rows if r.get("label") == "Bribe"), None) if cheap else None
-            how = f"{PAID} {terms.get('gold')} gold,"
+            left = held and liking.way(session, menu, to["topic"], terms, offer["disposition"],
+                                       to["needs_disposition"], spell, purse)
+            row, how = None, f"{PAID} {terms.get('gold')} gold,"
+            if left == "charm" and done:
+                onward_state(session).charm_next = ref
+                row, how = done, f"{CHARM} {spell['name']},"
+            elif left == "gold" and sum(w.startswith(PAID) for w in won) < dialogue_gates.MOST_BRIBES:
+                row = next((r for r in rows if r.get("label") == "Bribe"), None)
         why = f"{how} {offer['disposition']} now, {to['needs_disposition']} for {to['topic']}"
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": why} if row else None
 

@@ -9,12 +9,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from vibqa.play import care, dialogue_gates, loot, quest_log
+from vibqa.play import care, dialogue_gates, loot, quest_log, quest_spots
 from vibqa.play.quests.memory import quest_memory
 
 QUEST_SHARE = 0.5  # of her gold, for an answer that a quest needs
 SPELL_SHARE = 0.2  # of her gold, for a Charm to have
 AGAIN = 2.0  # hours until the same person is worth another Charm
+IN_ARMOR = 0.7  # what is left of a spell in full armor at the worst skill (fMagicArmorPenaltyMax)
 
 
 def share(session: Any, menu: dict[str, Any], topic: str) -> float:
@@ -35,6 +36,59 @@ def charm(session: Any, ref: str | None) -> dict[str, Any] | None:
     spell = care._known_charm((session.cur or {}).get("possessions") or {}, getattr(session, "magic", None),
                               getattr(session, "saved_stats", None))
     return None if not spell or spell.get("recharging_at_last_save") else spell
+
+
+def way(session: Any, menu: dict[str, Any], topic: str, terms: dict[str, Any], score: int, needs: int,
+        spell: dict[str, Any] | None, purse: int) -> str | None:
+    """What wins them over once the free rounds are used up: "charm", "gold", or None when nothing does.
+
+    Gold ends at a ceiling of theirs, and a Charm comes on top of whatever they think of her then. Kithlan
+    wants 80 and stops at 77. The Charm first and then gold got nothing out of him for 1,650. Gold up to 72
+    and the Charm after it do."""
+    lift = int(IN_ARMOR * spell["magnitude"]) if spell else 0
+    if spell and score + lift >= needs:
+        return "charm"
+    due = dialogue_gates.bribes(terms, score, needs - lift)
+    if due and due[1] <= share(session, menu, topic) * purse:
+        return "gold"
+    return "charm" if spell and score + spell["magnitude"] >= needs else None  # it may do without
+
+
+def _withheld(session: Any) -> dict[str, dict[str, Any]]:
+    state = getattr(session, "_stash", None)
+    return state.setdefault("withheld", {}) if isinstance(state, dict) else {}
+
+
+def note(session: Any, ref: str | None, who: str, asked: list[dict[str, Any]],
+         cold: list[dict[str, Any]]) -> None:
+    """Remember what this person was asked and keeps to themself, whatever she does about it."""
+    rows, gates = _withheld(session), getattr(session, "dialogue_gates", None)
+    for topic in {row["topic"].casefold() for row in asked}:
+        rows.pop(f"{ref} {topic}", None)
+    for row in cold:
+        quest = next((r.quest for r in gates._said(who, row["topic"]) if r.needs is not None), 0)
+        rows[f"{ref} {row['topic'].casefold()}"] = {
+            "who": who, "topic": row["topic"], "needs": row["needs_disposition"], "quest": quest,
+            "now": (getattr(session, "dispositions_seen", None) or {}).get(who.casefold())}
+
+
+def refused(session: Any, title: str) -> str:
+    """For the planner, next to the quest: who does not like her well enough for it, or nothing.
+    batch1_good_178 went to Kithlan eight times by plan, and heard the same each time."""
+    rows, gates = _withheld(session), getattr(session, "dialogue_gates", None)
+    form = next((form for form, name, _ in quest_spots.open_stages(session) if name == title), None) if (
+        rows and gates) else None
+    stages = quest_log.stages_now(session) if form is not None else {}
+    out = []
+    for row in rows.values():
+        if row["quest"] == form and form is not None and row["topic"].casefold() in {
+                t.casefold() for t in gates.gated(row["who"], stages)}:
+            now = "" if row["now"] is None else f", and it is {row['now']}"
+            out.append(f"{row['who']} tells of {row['topic']!r} only from a disposition of {row['needs']} "
+                       f"on{now}. Free rounds, a Charm and your gold do not get there. Do not go back for "
+                       "it before you have a stronger Charm, more Speechcraft or much more gold: find "
+                       "another way.")
+    return " ".join(out)
 
 
 def cast(session: Any, ref: str) -> dict[str, Any]:

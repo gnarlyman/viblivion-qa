@@ -142,3 +142,38 @@ def test_a_quest_that_waits_for_gold_says_so_until_it_was_paid():
         "Carius Runellius wants 5,000 gold for it, and you carry 6,200.")
     s.stage = 90  # paid
     assert sought.terms(s, title) == "" and s._stash["prices"] == {}
+
+
+MUSEUM, EYE, AMBER, INGREDIENT = 0x4340C, 0x43430, 0x78977, 0x1B6AF
+THINGS = {EYE: "Blind Watcher's Eye", AMBER: "Sheogorath-shaped Amber", INGREDIENT: "Watcher's Eye"}
+
+
+def _collector(*pack, only=(EYE, AMBER), title="The Museum of Oddities"):
+    reply = dialogue_gates.Reply
+    s = _shara(*pack, stage=80)
+    s.dialogue_gates = dialogue_gates.Gates(replies={f"[offer {THINGS[i].casefold()}]": (
+        reply("una armina", at=((MUSEUM, 3, 10.0),), items=((i, 2, 0.0),), quest=MUSEUM),) for i in only})
+    s.quest_catalog = {MUSEUM: SimpleNamespace(title=title)}
+    s.name_of = lambda ref, base: THINGS.get(P.parse_hex_id(base))
+    s.world = SimpleNamespace(named_in=lambda text: [text])
+    return s
+
+
+@pytest.mark.parametrize("pack, says", [
+    ((INGREDIENT,), "You carry none of them"), ((INGREDIENT, EYE), "You carry Blind Watcher's Eye: go and")])
+def test_a_collector_is_visited_with_a_thing_that_counts(monkeypatch, pack, says):
+    """AI-1002: seven visits with an ingredient that is only called much the same."""
+    monkeypatch.setattr(sought.quest_log, "stages_now", lambda session: {MUSEUM: 10})
+    monkeypatch.setattr(sought.quest_spots, "open_stages", lambda session: [
+        (MUSEUM, "The Museum of Oddities", 10)])
+    said = sought.takers(_collector(*pack), "The Museum of Oddities")
+    assert said.startswith("Una Armina takes any of these for it: Blind Watcher's Eye; Sheogorath")
+    assert says in said and ("Do not go to Una Armina" in said) is (EYE not in pack)
+    assert sought.takers(_collector(*pack), "Another") == ""
+    s = _collector(*pack)  # the amber was handed over
+    s.progress = SimpleNamespace(curiosity=SimpleNamespace(
+        _answers={("7", "[Offer Sheogorath-shaped Amber]"): 1}))
+    assert "for it: Blind Watcher's Eye. You carry" in sought.takers(s, "The Museum of Oddities")
+    assert sought.takers(_collector(*pack, only=(EYE,)), "The Museum of Oddities") == ""  # for `due`
+    monkeypatch.setattr(sought.quest_log, "stages_now", lambda session: {MUSEUM: 5})  # not asked for yet
+    assert sought.takers(_collector(*pack), "The Museum of Oddities") == ""

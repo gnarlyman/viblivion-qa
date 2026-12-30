@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from vibqa.play import dialogue_gates, loot, quest_log, skills
+from vibqa.play import dialogue_gates, loot, quest_log, quest_spots, skills
 from vibqa.play import protocol as P
 from vibqa.play.state.memory import world_memory
 
@@ -98,6 +98,39 @@ def terms(session: Any, title: str) -> str:
     who, gold, purse = found
     return f"{who} wants {gold:,} gold for it, and you carry {purse:,}" + (
         ". Leave it until you have that much." if purse < gold else ".")
+
+
+def takers(session: Any, title: str) -> str:
+    """Who takes any one of several things for this quest, and which of them she has, or nothing.
+
+    The Museum of Oddities takes the Blind Watcher's Eye. batch1_neutral_181 brought the ingredient called
+    Watcher's Eye to its curator on five visits, and batch1_good_179 on two. The only answer in the list was
+    "Not right now.", and no plan could tell why."""
+    gates, stages = getattr(session, "dialogue_gates", None), quest_log.stages_now(session)
+    pack = dialogue_gates.carried((getattr(session, "cur", None) or {}).get("possessions"))
+    form = next((form for form, name, _ in quest_spots.open_stages(session) if name == title), None)
+    if not gates or pack is None or form is None:
+        return ""
+    gone, found = past(session), {}
+    answers = getattr(getattr(getattr(session, "progress", None), "curiosity", None), "_answers", None) or ()
+    heard = {topic.casefold() for _, topic in answers}  # handed over, when she has it no more
+    for topic, wanted, who in gates.takes(form, stages):
+        held = all(pack.get(item, 0) >= n for item, n in wanted)
+        left = held or topic not in heard and not any(item in gone for item, _ in wanted)
+        if what := dialogue_gates.things(wanted, session.name_of):
+            found.setdefault(who, {}).setdefault(topic, {}).update({what: held} if left else {})
+    out = []
+    for who, topics in found.items():
+        ways = {what: held for rows in topics.values() for what, held in rows.items()}
+        if len(topics) < 2 or not ways:  # `due` has it when it is one thing
+            continue
+        name = next(iter(session.world.named_in(who.title())), who.title())
+        have = [what for what, held in ways.items() if held]
+        out.append(f"{name} takes any of these for it: {'; '.join(ways)}. " + (
+            f"You carry {' and '.join(have)}: go and offer it." if have else
+            f"You carry none of them, and what is only called much the same does not count. Do not go to "
+            f"{name} for this before you have one."))
+    return " ".join(out)
 
 
 def due(session: Any) -> list[dict[str, Any]]:

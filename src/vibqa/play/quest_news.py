@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from vibqa.play import poisons, prospects, quest_log, quest_targets, whereabouts
+from vibqa.play import liking, poisons, prospects, quest_log, quest_targets, sought, whereabouts
 
 _WORDS = re.compile(r"[^\W_]+")
 
@@ -53,4 +53,4 @@ def how(session: Any, title: str, text: str) -> str:
     for name in barred(session, title, text):
         parts.append(f"The {name} healed as fast as you hurt it with the weapon in your hand, and will do so "
                      "again. Leave this quest until you have a much stronger weapon or a poison made for it.")
-    return " ".join(parts)
+    return " ".join(filter(None, [*parts, sought.takers(session, title), liking.refused(session, title)]))
