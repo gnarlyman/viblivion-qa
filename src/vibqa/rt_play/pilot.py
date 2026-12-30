@@ -546,7 +546,8 @@ class RtPilot(SituationController):
         kind = menu.get("kind")
         # Existing skills own known screens. A mismatched screen or modal never inherits that ownership.
         known = kind and kind == V3.MENU_NAMES.get(top)
-        owned = (top is None and kind == "dialogue") or (
+        fresh_title = bool(known and top == 1044 and not getattr(s, "_entered_world", True))
+        owned = (top is None and kind == "dialogue") or fresh_title or (
             known and kind not in ("pause", "title", "message", "generic"))
         if top in (1001, 1011):
             owned = DialogueOwner.guard(obs, menu) is None

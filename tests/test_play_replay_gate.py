@@ -227,3 +227,14 @@ def test_menu_sweep_declines_only_exit_prompts(flying, prompt, labels):
     menu["text"] = [prompt]
     reply, _ = pilot._preempt({"menu": menu}, 0, "")
     assert reply["action"] == {"type": "menu_select", "option": labels.index("No")}
+
+
+def test_title_menu_delegates_before_world_entry_only(flying):
+    session, pilot = flying(life._Mind())
+    session.cur.update(mode=2, top_menu=1044, menu_class=1044)
+    menu = dict(kind="title", text=["Version"], options=[dict(i=0, label="New"), dict(i=1, label="Load")])
+    session._entered_world = False
+    assert pilot._preempt({"menu": menu}, 0, "") is None
+    session._entered_world = True
+    reply, _ = pilot._preempt({"menu": menu}, 0, "")
+    assert reply["action"] == {"type": "press", "key": "tab"}
