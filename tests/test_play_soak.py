@@ -67,7 +67,7 @@ def test_packed_receipts_and_detached_bounded_tail(tmp_path):
 
 
 @pytest.mark.parametrize("damage", [b'{"turn":4}\n', b""])
-def test_packing_checks_uncompressed_hash_and_size_before_publication(tmp_path, monkeypatch, damage):
+def test_packing_checks_uncompressed_hash_and_size_before_replacing_raw_seal(tmp_path, monkeypatch, damage):
     writer = ChapterWriter(tmp_path)
     writer.append("turns", {"turn": 3})
     folder = writer.current
@@ -75,7 +75,8 @@ def test_packing_checks_uncompressed_hash_and_size_before_publication(tmp_path, 
     with pytest.raises(ValueError, match="checksum"):
         writer.close()
     assert (folder / "turns.jsonl").read_bytes() == b'{"turn":3}\n'
-    assert not (folder / "seal.json").exists()
+    assert list(read_chapter(folder)) == [{"turn": 3}]
+    assert "packed_bytes" not in chapters.metadata(folder)["streams"]["turns"]
     assert not list(folder.glob("*.xz*"))
 
 
@@ -85,11 +86,11 @@ def test_history_mixes_legacy_seal_packed_and_live_shards(tmp_path, monkeypatch)
         with monkeypatch.context() as patch:
             patch.setattr(chapters, "_pack", lambda *args: None)
             writer.append("turns", rows[0])
-            legacy = writer.seal()
+            legacy = writer.seal(wait=True)
         assert "packed_bytes" not in chapters.metadata(legacy)["streams"]["turns"]
         for i in (1, 3, 2):
             writer.append("turns", rows[i])
-        packed = writer.seal()
+        packed = writer.seal(wait=True)
         assert (packed / "status.jsonl").stat().st_size == 0
         writer.append("turns", rows[4])
         writer.append("turns", rows[5])

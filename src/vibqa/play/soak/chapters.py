@@ -1,6 +1,7 @@
 """Single-writer rolling journals, bounded history and verified streaming reads.
 
-A chapter is published by its seal, after all three files have been flushed.
+A raw seal publishes a complete chapter. A single worker later replaces it
+with a packed seal after both compressed streams have passed verification.
 A crashed writer leaves an unsealed directory. A new writer never reuses it.
 """
 
@@ -102,6 +103,11 @@ class ChapterWriter:
         self.counters = self.turns.counters
         self.interval_s, self.clock = interval_s, clock
         self._lock = threading.Lock()
+        self._work = threading.Condition(self._lock)
+        self._pending: deque[Path] = deque()
+        self._packer: threading.Thread | None = None
+        self._stopping = False
+        self._pack_error: Exception | None = None
         self._closed = False
         self._files: dict[str, Any] = {}
         self.current: Path | None = None
@@ -164,8 +170,8 @@ class ChapterWriter:
             tmp.replace(tail)
 
     def _detach_tail(self):
-        # Never truncate a stale temporary hard link. Replace the live alias
-        # before removing the chapter's raw name, including explicit seals.
+        # Never truncate a stale temporary hard link. Drop the final alias
+        # only after the packer has finished with the sealed files.
         tail = self.root.parent / "turns.tail.jsonl"
         tmp = self.root.parent / "turns.tail.tmp"
         tmp.unlink(missing_ok=True)
@@ -189,16 +195,10 @@ class ChapterWriter:
             streams = {}
             for name, f in self._files.items():
                 f.flush()
-                os.fsync(f.fileno())
                 streams[name] = dict(
                     rows=self._counts[name], bytes=f.tell(), sha256=self._hashes[name].hexdigest()
                 )
             self._close_files()
-            for name in ("turns", "status"):
-                if streams[name]["bytes"]:
-                    _pack(folder / f"{name}.jsonl", streams[name])
-            if self._counts["turns"]:
-                self._detach_tail()
             meta = dict(
                 schema=SCHEMA,
                 chapter=folder.name,
@@ -213,10 +213,13 @@ class ChapterWriter:
             tmp = folder / "seal.tmp"
             journal.write_once(tmp, meta)
             tmp.rename(folder / SEAL)
-            # Until publication, readers of the active shard still need the raw paths.
-            for name, receipt in streams.items():
-                if "packed_bytes" in receipt:
-                    _retry_busy((folder / f"{name}.jsonl").unlink)
+            self._pending.append(folder)
+            if self._packer is None:
+                self._stopping = False
+                worker = threading.Thread(target=self._run_packer, name="chapter-packer", daemon=True)
+                worker.start()
+                self._packer = worker
+            self._work.notify()
         except BaseException:
             self._closed = True
             self._close_files()
@@ -224,15 +227,57 @@ class ChapterWriter:
         self.current = None
         return folder
 
-    def seal(self) -> Path | None:
+    def _run_packer(self):
+        while True:
+            with self._work:
+                self._work.wait_for(lambda: self._pending or self._stopping)
+                if not self._pending:
+                    self._packer = None
+                    return
+                folder = self._pending.popleft()
+            try:
+                _pack_chapter(folder)
+            except Exception as exc:
+                # A failed compression leaves the raw seal readable. Finish
+                # the rest of the queue and report the first failure at drain.
+                with self._lock:
+                    if self._pack_error is None:
+                        self._pack_error = exc
+
+    def _drain(self):
+        with self._work:
+            worker = self._packer
+            if worker is None:
+                return
+            self._stopping = True
+            self._work.notify()
+        worker.join()
         with self._lock:
-            return self._seal(self.clock()) if not self._closed else None
+            # An explicit wait permits a concurrent append to open a new
+            # chapter. Never replace that chapter's live hardlink.
+            if self.current is None and self._packer is None and self.turns:
+                self._detach_tail()
+            if self._pack_error is not None:
+                error, self._pack_error = self._pack_error, None
+                raise error
+
+    def seal(self, *, wait: bool = True) -> Path | None:
+        """Explicit seals wait by default. Timed rotations always enqueue and continue."""
+        try:
+            with self._lock:
+                return self._seal(self.clock()) if not self._closed else None
+        finally:
+            if wait:
+                self._drain()
 
     def close(self):
-        with self._lock:
-            if not self._closed:
-                self._seal(self.clock())
-                self._closed = True
+        try:
+            with self._lock:
+                if not self._closed:
+                    self._closed = True
+                    self._seal(self.clock())
+        finally:
+            self._drain()
 
     def __enter__(self):
         return self
@@ -270,7 +315,7 @@ def _verify(fp, path, receipt, *, copy=None):
 
 def _pack(path: Path, receipt: dict):
     packed = journal.packed(path)
-    tmp = packed.with_suffix(".xz.tmp")
+    tmp = packed.with_suffix(".xz.part")
     try:
         with path.open("rb") as source, tmp.open("xb") as raw:
             with lzma.open(raw, "wb", preset=1) as dest:
@@ -285,13 +330,67 @@ def _pack(path: Path, receipt: dict):
         tmp.unlink(missing_ok=True)
 
 
+def _pack_chapter(folder: Path):
+    info = metadata(folder)
+    # The writer already flushed and closed its handles. Forcing hundreds
+    # of MB of dirty pages to disk can itself stall the live loop on NTFS.
+    # Sync all originals before packing or retiring any of them. Windows
+    # requires a writable handle for FlushFileBuffers.
+    for name, receipt in info["streams"].items():
+        if receipt["bytes"]:
+            with (folder / f"{name}.jsonl").open("r+b") as raw:
+                os.fsync(raw.fileno())
+    packed = []
+    tmp = folder / "seal.tmp"
+    try:
+        for name in ("turns", "status"):
+            receipt = info["streams"][name]
+            if receipt["bytes"] and "packed_bytes" not in receipt:
+                path = folder / f"{name}.jsonl"
+                _pack(path, receipt)
+                if "packed_bytes" in receipt:
+                    packed.append(path)
+        if not packed:
+            return
+        info["sha256"] = _seal_digest(info)
+        journal.write_once(tmp, info)
+        _retry_busy(tmp.replace, folder / SEAL)
+    except Exception:
+        # Until the seal swap the originals are authoritative.
+        tmp.unlink(missing_ok=True)
+        for path in packed:
+            journal.packed(path).unlink(missing_ok=True)
+        raise
+    for path in packed:
+        _retry_busy(path.unlink)
+
+
+def _open_shared(path: Path):
+    """Allow a sealed file to be retired while a Windows reader holds its handle."""
+    if os.name != "nt":
+        return path.open("rb")
+    import _winapi
+    import msvcrt
+
+    # Python's default Windows open omits FILE_SHARE_DELETE.
+    share = 1 | 2 | 4  # FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+    handle = _winapi.CreateFile(str(path), _winapi.GENERIC_READ, share, 0, _winapi.OPEN_EXISTING, 0, 0)
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except BaseException:
+        _winapi.CloseHandle(handle)
+        raise
+    return os.fdopen(fd, "rb")
+
+
 def _seal_digest(info: dict) -> str:
     data = json.dumps(info, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(data).hexdigest()
 
 
 def metadata(folder: Path) -> dict:
-    info = json.loads((folder / SEAL).read_bytes())
+    with _open_shared(folder / SEAL) as fp:
+        info = json.load(fp)
     if (
         not isinstance(info, dict)
         or info.get("schema") != SCHEMA
@@ -319,15 +418,25 @@ def read_chapter(folder: Path, stream: str = "turns", *, at: int | None = None) 
 def verified_stream(folder, stream, info, *, reverse=False):
     path = folder / f"{stream}.jsonl"
     receipt = info["streams"][stream]
-    packed = "packed_bytes" in receipt
     with contextlib.ExitStack() as stack:
+        if "packed_bytes" not in receipt:
+            try:
+                source = stack.enter_context(_open_shared(path))
+            except (FileNotFoundError, PermissionError):
+                # The reader may have captured the raw seal before the swap.
+                # Follow a new seal only if it describes the very same bytes.
+                latest = metadata(folder)["streams"][stream]
+                if "packed_bytes" not in latest:
+                    raise
+                if any(receipt[k] != latest[k] for k in ("sha256", "bytes", "rows")):
+                    raise ValueError(f"Chapter checksum mismatch for {path}") from None
+                receipt = latest
+        packed = "packed_bytes" in receipt
         if packed:
             path = journal.packed(path)
             if path.stat().st_size != receipt["packed_bytes"]:
                 raise ValueError(f"Chapter checksum mismatch for {path}")
             source = stack.enter_context(lzma.open(path, "rb"))
-        else:
-            source = stack.enter_context(path.open("rb"))
         # LZMA backwards seeks decode from byte zero. Only reverse scans
         # need seekable scratch, released as soon as this shard is consumed.
         copy = stack.enter_context(tempfile.TemporaryFile()) if packed and reverse else None
@@ -377,12 +486,21 @@ class TurnHistory:
         yield from self._ordered(self._older(), 1)
         yield from self.recent
 
+    def _live_stream(self, folder):
+        if folder == self.writer.current:
+            try:
+                return _open_shared(folder / "turns.jsonl")
+            except (FileNotFoundError, PermissionError):
+                if not (folder / SEAL).is_file():
+                    raise
+        return None
+
     def _older(self):
         first = self.recent[0]["turn"]
         for n in range(1, self.writer._number + 1):
             folder = self.writer.root / f"{n:06d}"
-            if folder == self.writer.current:
-                with (folder / "turns.jsonl").open("rb") as stream:
+            if source := self._live_stream(folder):
+                with source as stream:
                     for line in stream:
                         row = json.loads(line)
                         if row["turn"] < first:
@@ -407,12 +525,11 @@ class TurnHistory:
         first = self.recent[0]["turn"]
         for n in range(self.writer._number, 0, -1):
             folder = self.writer.root / f"{n:06d}"
-            if folder == self.writer.current:
-                source = (folder / "turns.jsonl").open("rb")
-            elif (folder / SEAL).is_file():
+            source = self._live_stream(folder)
+            if source is None:
+                if not (folder / SEAL).is_file():
+                    continue
                 source = verified_stream(folder, "turns", metadata(folder), reverse=True)
-            else:
-                continue
             with source as stream:
                 pos = stream.seek(0, os.SEEK_END)
                 tail = b""
