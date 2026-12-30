@@ -2554,3 +2554,18 @@ def test_an_option_says_who_beat_her_there():
     assert f"[DANGER: {danger}]" in first.text and "DANGER" not in second.text
     door, = [m for m in M.listed({"nearby": [{**DOOR, "danger": danger}]}) if m.action["type"] == "go_to"]
     assert danger in door.text
+
+
+def test_a_step_to_trade_with_the_dead_fails_and_one_to_their_body_does_not(flying, monkeypatch):
+    s, p = flying(_Mind())
+    monkeypatch.setattr(pilot.whereabouts, "all_dead", lambda session, name: name == "Rasheda")
+
+    def step(kind, **more):
+        return pilot.Step({"type": kind, **more}, "")
+
+    p.plan = pilot.Plan("Sell.", [_travel("Rasheda"), step("sell"), step("ask", query="Rasheda"),
+                                  _travel("Rasheda"), step("loot"), _travel("Varnado"), step("sell")],
+                        journal=p._journal())
+    assert [p._dead(x) for x in p.plan.steps] == ["Rasheda", None, "Rasheda", None, None, None, None]
+    p._settle({})
+    assert p.plan.steps[0].state == "failed" and "Rasheda is dead" in p._wish

@@ -1726,6 +1726,7 @@ class PlaySession:
                         self.world.evil = affiliations.evil(esm, plugins)
                         self.lands = lands.load(esm, plugins)
                         self.world.ranks = lambda: (self.saved_stats or {}).get("faction_ranks") or {}
+                        self.world.lost = partial(whereabouts.lost, self)
                         if risk := falls.apply_retry(self, sessions_root(self.cfg)):
                             self.manifest["prior_fall"] = risk
                         self.magic = magic.catalog(esm, plugins)
