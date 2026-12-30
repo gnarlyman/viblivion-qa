@@ -1211,7 +1211,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-981](issues/AI-981/README.md)** | AI Play / stealing for a quest | fixed (#278, #279), labs passed; live check open (no potion of invisibility left) | She walks upright into the owner's sight to take a quest's thing unseen, and hides only once she stands at it | - |
 | **[AI-982](issues/AI-982/README.md)** | AI Play / planner | **OPEN** | A plan step that belongs to one place is carried out in another: the potion of invisibility drunk outside | - |
 | **[AI-983](issues/AI-983/README.md)** | AI Play / quest guide | **OPEN** | The guide wants Althel's arrows brought to her while the journal helper says nothing more is wanted of her | - |
-| **[AI-984](issues/AI-984/README.md)** | AI Play / navigation | **OPEN** | A walk is promised to a pad behind a shut gate, and runs round a pit until time is up | - |
+| **[AI-984](issues/AI-984/README.md)** | AI Play / navigation | Fixed (#280); handed to all careers, live check open | A walk is promised to a pad behind a shut gate, and runs round a pit until time is up | PR #280, 10fabbd2, incident 130 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
