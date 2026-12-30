@@ -10,7 +10,7 @@ from test_play_world import _cell, _group, _placed, _rec, _sub
 from vibqa.play import floorroute, foes, levers, navgrid, navguide, plates, quest_log, skills, tracker, trip
 from vibqa.play import protocol as P
 from vibqa.play import world as W
-from vibqa.play.nav import ask, near
+from vibqa.play.nav import ask, near, pathside
 
 # A hall of nine points along x, 200 apart. The gate closes the fifth.
 POINTS = [(200.0 * i, 0.0, 0.0) for i in range(9)]
@@ -178,9 +178,9 @@ def _path(points, links):
 def test_a_gate_across_the_path_closes_it_though_the_path_does_not_say_so():
     """The gate out of the third chamber of Xedilian stands between two points that nobody linked to it."""
     line = _path(POINTS[:4], [[1], [0, 2], [1, 3], [2]])
-    assert levers._astride((310.0, 10.0, 0.0), *line) == (POINTS[1], POINTS[2])
-    assert levers._astride((310.0, 90.0, 0.0), *line) == () == levers._astride((310.0, 0.0, 400.0), *line)
-    assert levers._astride((0.0, 0.0, 0.0), b"", b"") == ()
+    assert pathside.astride((310.0, 10.0, 0.0), *line) == (POINTS[1], POINTS[2])
+    assert pathside.astride((310.0, 90.0, 0.0), *line) == () == pathside.astride((310.0, 0.0, 400.0), *line)
+    assert pathside.astride((0.0, 0.0, 0.0), b"", b"") == ()
 
 
 @pytest.mark.parametrize(("n", "goal"), [(4, GOAL), (7, [1590.0, 0.0, 0.0])])
@@ -681,6 +681,63 @@ def test_the_way_through_such_a_wall_is_a_sure_one():
         assert 2 in grid.adj[1] and 1 in grid.adj[2] and not grid.gaps and not grid.risk
 
 
+# --- Walls that their own script opens for somebody else ---
+
+SCENE_WALL = """scn idsecretwall01script
+short open
+begin onactivate
+    if isactionref player == 0 && open == 0
+        playgroup forward 0
+        set open to 1
+    endif
+end"""
+SILL = ((0.0, 0.0, 50.0), (130.0, 0.0, 50.0), (367.0, 1.0, 0.0), (500.0, 0.0, 0.0), (300.0, 200.0, 0.0))
+SILL_LINKS = ((1,), (0,), (3, 4), (2,), (2,))
+
+
+def _scene(script=SCENE_WALL, name="", links=SILL_LINKS, extra=()):
+    placed = {99: (1, (60.0, 0.0, 90.0), 0), **{ref: (ref, (0.0, 90.0, 60.0), 99) for ref, _ in extra}}
+    scripts = {99: script, **dict(extra)}
+    grids = {7: _path(SILL, [list(row) for row in links])}
+    return levers._secret(placed, {}, dict.fromkeys(placed, 7), {}, grids,
+                          lambda ref: name if ref == 99 else "Candle", scripts.get, set())
+
+
+def test_a_wall_that_somebody_else_opens_is_shut_until_then():
+    """No new character came out of the Sanctum: nothing on the map led through the wall."""
+    gate, = _scene()
+    assert gate.points == SILL[:2] and gate.hidden and gate.called and not gate.switches
+    assert not _scene(name="Door") and not _scene(script=SCENE_WALL.replace("playgroup", "playsound"))
+    # One that shuts again, or that says itself which points it closes, is no such wall.
+    assert not _scene(SCENE_WALL + "\nplaygroup backward 1") and not _scene(
+        SCENE_WALL + "\nenablelinkedpathpoints")
+    pulled, = _scene(extra=[(5, "begin onactivate\nset p to getparentref\np.activate self 1\nend")])
+    assert [s.name for s in pulled.switches] == ["Candle"] and not pulled.called
+
+
+def test_the_path_goes_on_behind_such_a_wall():
+    def after(pts=SILL, links=SILL_LINKS):
+        grid = navgrid.NavGrid(pts=list(pts), adj=[list(row) for row in links], z_tol=navgrid.START_Z_TOL)
+        navgrid._add_secret_ways(navgrid.NavGrid(interiors={7: grid}), {7: tuple(_scene())})
+        return grid.adj
+
+    assert after()[1] == [0, 2] and 1 in after()[2] and after()[0] == [1]
+    assert after((*SILL[:2], (367.0, 1.0, -200.0), *SILL[3:]))[1] == [0]  # a floor below
+    aside = (*SILL[:2], (200.0, 200.0, 0.0), (500.0, 400.0, 0.0), SILL[4])
+    assert after(aside)[1] == [0]  # not straight on
+
+
+@pytest.mark.parametrize(("saved", "stands"), [({}, False), ({0x99: True}, True), ({0x99: False}, False)])
+def test_the_save_says_whether_somebody_opened_it(saved, stands):
+    hall = _Hall()
+    wall = levers.Gate(P.fmt_id(0x99), "Hidden door", 1, POINTS[4:6], (), marked=False, hidden=True,
+                       called=True)
+    hall.levers = levers.Levers({1: (wall,)}, {}, states={0x99: (0x500, 1, 1)})
+    hall.saved_journal = quest_log.SavedJournal((), 0, gates=saved)
+    levers.learn(hall)
+    assert levers.is_open(hall, wall) is stands
+
+
 # --- Walls that open only from behind (AI-656) ---
 
 WALL_SCRIPT = """scn ARSecretWall01SCRIPT
@@ -873,10 +930,10 @@ def test_the_wall_between_two_parts_that_nothing_joins_is_the_way(tmp_path):
     chain = [[j for j in (i - 1, i + 1) if 0 <= j < 9] for i in range(9)]
     apart = [[j for j in row if {i, j} != {4, 5}] for i, row in enumerate(chain)]
     wall = (900.0, 60.0, 0.0)
-    assert levers._only_way(wall, *paths(apart)) == (POINTS[4], POINTS[5])
-    assert levers._only_way(wall, *paths(chain)) == ()  # there is another way: nobody knows what lies there
-    assert levers._only_way((900.0, 160.0, 0.0), *paths(apart)) == ()  # beside the line, not on it
-    assert levers._only_way((-300.0, 0.0, 0.0), *paths(apart)) == ()  # no paths behind it
+    assert pathside.only_way(wall, *paths(apart)) == (POINTS[4], POINTS[5])
+    assert pathside.only_way(wall, *paths(chain)) == ()  # there is another way: nobody knows what lies there
+    assert pathside.only_way((900.0, 160.0, 0.0), *paths(apart)) == ()  # beside the line, not on it
+    assert pathside.only_way((-300.0, 0.0, 0.0), *paths(apart)) == ()  # no paths behind it
 
 
 def _door(ref, cell, x, link):
