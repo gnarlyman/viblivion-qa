@@ -191,8 +191,17 @@ def _live_door_between(session: Any, obs: dict[str, Any], spot: Any) -> bool:
     return False
 
 
+def _kept_apart(session: Any, obs: dict[str, Any], spot: Any) -> bool:
+    """Whether a gate or a door that is taken for shut stands between her and this place."""
+    return _live_door_between(session, obs, spot) or levers.parts(session, obs.get("pos"), spot) is not None
+
+
 def _barred(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) -> bool:
-    """Whether a shut gate keeps their blows from each other. One that landed counts for a while."""
+    """Whether a shut gate keeps their blows from each other. One that landed counts for a while.
+
+    Her wound may be from somebody else, but not from one who would have had to strike through the gate as
+    well. Two Deathdealers beat batch1_good_178 from 479 health to 146 at a gate of roots. Each was the excuse
+    for the other, and both fights with them ended because "no blow gets through"."""
     rows = combat_memory(session).behind_bars
     now, spot = obs.get("world_frame"), actor.get("pos")
     live_door = isinstance(now, int) and _live_door_between(session, obs, spot)
@@ -210,6 +219,7 @@ def _barred(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) 
     other_threat = any(
         a.get("hostile") == 1 and not a.get("dead") and P.fmt_id(P.parse_hex_id(a.get("ref"))) != ref
         and P.parse_hex_id(a.get("after")) in (None, 0, P.PLAYER_REF)
+        and not _kept_apart(session, obs, a.get("pos"))
         for a in obs.get("nearby") or ()
     )
     if obs.get("pos") and spot and math.dist(obs["pos"][:3], spot[:3]) <= CLOSE and (
