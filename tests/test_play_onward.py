@@ -1373,6 +1373,33 @@ def test_a_lawful_lock_on_her_way_is_picked(monkeypatch):
     assert onward.decide(s, seen(mode="menu", menu=menu, last={"result": tried}), "n") is None
 
 
+def test_a_lawful_lock_in_the_middle_of_her_way_is_picked_too(monkeypatch):
+    """Urzara stood before the very easy lock of the Gardens of Flesh and Bone with 52 picks, and left."""
+    from vibqa.play import locks
+
+    monkeypatch.setattr(locks, "security", lambda session: 32)
+    monkeypatch.setattr(locks, "picks_carried", lambda session: 52)
+    monkeypatch.setattr(onward.skills, "is_load_door", lambda session, ref: False)
+    monkeypatch.setattr(onward.skills, "key_held", lambda *a: None)
+    menu = {"kind": "lockpick", "options": [{"i": 0, "label": "Auto Attempt"}, {"i": 1, "label": "Close"}]}
+    s = player([smith()])
+
+    def stand(level="Very Easy", **more):
+        onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+        s.cur = world(HALL, GATE, hud=[level], **more)
+        shut = seen(last={"result": {"outcome": "locked_door", "blocked_by": GATE}},
+                    target={"name": "Gate", "lock_prompt": level})
+        return onward.decide(s, shut, "n")
+
+    assert stand(crime_warning=True) is None
+    assert stand()[0]["action"] == {"type": "activate"}
+    s.cur = {**s.cur, "mode": 2}
+    assert onward.decide(s, seen(None, mode="menu", menu=menu), "n")[0]["action"] == {
+        "type": "menu_select", "option": 0}
+    s.cur = world(HALL, GATE)
+    assert onward.decide(s, seen("clicked"), "n")[0]["action"] == {"type": "survey", "query": "Rasheda"}
+
+
 @pytest.mark.parametrize("name, on", [("Realm of Oblivion", False), ("Rasheda", True)])
 def test_back_in_the_land_she_named_she_does_not_look_for_it(name, on):
     """rt_life_23 came out of a tower into the Realm of Oblivion, and went on to the gate that leads out."""

@@ -1603,7 +1603,11 @@ class PlaySession:
             for row in (visible.get("menu") or {}).get("options") or ():
                 if row.get("label") == "Repair Hammer":
                     row.pop("buy_warning", None)  # she may buy them: the goal says how many
-            if (visible.get("menu") or {}).get("kind") in ("lockpick", "sleep_wait") and not onward.at_bed(
+            if (visible.get("menu") or {}).get("kind") == "lockpick":
+                faced = P.fmt_id(P.parse_hex_id((getattr(self, "_faced", None) or {}).get("ref")))
+                if shut := faced and vision.shop_shut(self, faced):
+                    visible["menu"]["shop"] = shut
+            if (visible.get("menu") or {}).get("kind") == "sleep_wait" and not onward.at_bed(
                     visible["menu"]) and not (P.is_interior(obs) and not loot._indoors_in_town(self)):
                 visible["menu"]["if_it_is_a_shop"] = (
                     "Shut for the night. Close this and use wait_hour {\"until\": 9}, one action.")
