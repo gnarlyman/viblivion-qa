@@ -23,3 +23,5 @@ Replayed the original menu tiles and recorded possessions on main with load orde
 - [Coherer frame](http://127.0.0.1:8770/api/ai/sessions/batch1_good_128/frames/t1765.webp) near turn 5657. Carrier `09129C41`, item `0911BEE5`.
 
 Frame links use the QA host. The Coherer is partly obscured by the potion count prompt in the saved frame. The decision replay used the unobstructed menu row. Master-only requirements, spots, aims, gate ends, protected forms and loot names matched the prior results. 475 focused tests passed, Ruff clean, replay 32/32 plus 4/4 controls. The active cache was rebuilt and reloaded in 17 ms. No career was restarted. Live pickup remains unobserved.
+
+Seen live in `batch1_good_132`: turn 1201 took the Dwarven Coherer (`09129C41`), turn 2614 the Dwarven Cog (`09129C3E`), both from carriers that had counted as searched.
