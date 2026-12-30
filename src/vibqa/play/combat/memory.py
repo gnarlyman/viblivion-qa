@@ -19,6 +19,7 @@ class CompanionRegistry:
     lead: tuple[int | None, int | None] | None = None
     friends_hp: dict[int, float] = field(default_factory=dict)
     strikes_at: str | None = None
+    foe_stood: bool = False
     turned: set[int] = field(default_factory=set)
     told: set[tuple[int, str]] = field(default_factory=set)
 

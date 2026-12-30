@@ -150,6 +150,15 @@ def test_a_friend_whom_her_blow_hit_is_known_from_a_foe():
     assert _hit(SimpleNamespace(outlaws={"00031BC5"})) is None  # a bandit who had not noticed her
 
 
+def test_one_who_attacks_after_the_fight_is_a_foe():
+    # batch1_good_143: Sir Gregory was beaten, and 1,600 frames later Sir Casimir came for her (AI-951)
+    s = SimpleNamespace(outlaws=())
+    s.__dict__["_strikes_at"] = DREMORA
+    for obs in (_bridge(), _bridge(dead=1), _bridge(friend_hp=150.0, turned=1, dead=1)):
+        companions.observe(s, obs)
+    assert not companions.turned(s, obs) and truce.due(s, obs) is None
+
+
 def test_she_yields_and_they_are_friends_again():
     s = SimpleNamespace(outlaws=(), seq=1)
     assert _hit(s) == FARWIL

@@ -86,7 +86,11 @@ def observe(session: Any, obs: dict[str, Any]) -> set[int]:
 
 
 def _notice_turned(session: Any, obs: dict[str, Any], with_her: set[int]) -> None:
-    """Remember who was no enemy and became one through a blow of hers meant for somebody else (AI-614)."""
+    """Remember who was no enemy and became one through a blow of hers meant for somebody else (AI-614).
+
+    That other one must have stood before her at the last look. Long after she had beaten Sir Gregory, Sir
+    Casimir challenged batch1_good_143 and hurt themself on her shield. She took them for a friend and only
+    ran away (AI-951)."""
     registry = combat_memory(session).companions
     before, now = registry.friends_hp, {}
     outlaws = getattr(session, "outlaws", None) or ()
@@ -97,10 +101,12 @@ def _notice_turned(session: Any, obs: dict[str, Any], with_her: set[int]) -> Non
             continue
         if row.get("hostile") != 1:
             now[ref] = hp
-        elif ref in before and aim is not None and ref != aim and hp < before[ref] and P.fmt_id(
+        elif ref in before and registry.foe_stood and ref != aim and hp < before[ref] and P.fmt_id(
                 P.parse_hex_id(row.get("base"))) not in outlaws:
             registry.turned.add(ref)
     registry.friends_hp = now
+    registry.foe_stood = aim is not None and any(
+        _ref(r) == aim and r.get("hostile") == 1 and not r.get("dead") for r in people(obs))
 
 
 def turned(session: Any, obs: dict[str, Any]) -> list[tuple[str, float]]:
