@@ -154,6 +154,42 @@ def test_other_doors_stay_ways(more, monkeypatch):
     assert levers.doors_off(_at_door("Door to Skingrad", monkeypatch)) == set()
 
 
+@pytest.mark.parametrize("owners, ranks, hers", [
+    ({"000000A1": [0x2228F, 0]}, {"0002228F": 0}, True),  # a member of the guild
+    ({"000000B1": [0x2228F, 0]}, {"0002228F": 3}, True),  # it stands with the other side of the door
+    ({"000000A1": [0x2228F, 2]}, {"0002228F": 1}, False), ({"000000A1": [0x2228F, 0]}, {}, False),
+    ({"000000A1": None}, {"0002228F": 9}, False), ({"00000001": [0x2228F, 0]}, {"0002228F": 9}, False)])
+def test_the_lock_on_a_door_of_her_guild_does_not_count(owners, ranks, hers):
+    world = SimpleNamespace(_owners=owners, ranks=lambda: ranks, _by_ref={
+        0xA1: SimpleNamespace(link=0xB1), 0xB1: SimpleNamespace(link=0xA1)})
+    assert levers._hers(SimpleNamespace(world=world), "000000A1") is hers
+
+
+@pytest.mark.parametrize("shut, told", [({0xA1, 0xA2}, True), ({0xA1}, False), (set(), False)])
+def test_she_is_told_that_the_building_is_locked(shut, told, monkeypatch):
+    # batch1_good_140 in the Fighters Guild of Chorrol: a hall with two doors to the street, and its tower
+    from vibqa.play import floorroute
+
+    links = {0xA1: (1, 0xB1), 0xA2: (1, 0xB2), 0xB1: (9, 0xA1), 0xB2: (9, 0xA2),
+             0xC1: (1, 0xD1), 0xD1: (2, 0xC1)}
+    doors = {ref: SimpleNamespace(ref=ref, cell=cell, link=link, name="Wooden Door", approach=None)
+             for ref, (cell, link) in links.items()}
+    world = SimpleNamespace(_by_ref=doors, by_chance=(), _cells={
+        1: SimpleNamespace(world=None), 2: SimpleNamespace(world=None), 9: SimpleNamespace(world=0x3C)})
+    monkeypatch.setattr(floorroute, "_doors_by_cell", lambda w: {
+        cell: [d for d in doors.values() if d.cell == cell] for cell in (1, 2, 9)})
+    monkeypatch.setattr(levers, "shut_passage", lambda s, ref: int(ref, 16) in shut)
+    monkeypatch.setattr(levers, "_known", lambda s: {f"{ref:08X}": {"passage": "very hard"} for ref in shut})
+    for cell in ("00000001", "00000002"):  # from the tower too
+        s = SimpleNamespace(world=world, cur={"cell_id": cell, "cflags": 1})
+        why = levers.locked_in(s)
+        assert bool(why) == told
+        if told:
+            assert "Wooden Door 000000A1 (very hard)" in why
+    s.cur["cflags"] = 0
+    assert levers.locked_in(s) is None
+
+
 def test_the_door_is_worth_another_look_later(monkeypatch):
     from vibqa.play import loot
 

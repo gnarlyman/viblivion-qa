@@ -1502,7 +1502,8 @@ def stand_in(session: Any, obs: dict[str, Any], ref: str | None) -> str | None:
 def approach(session: Any, hit: dict[str, Any], *, escape: bool = False) -> dict[str, Any]:
     """Only the first leg is actionable. Load doors require a separate activate turn."""
     if not hit["can_approach"]:
-        return {"outcome": "no_route", "frames": 0, "steps": 0}
+        why = levers.locked_in(session)
+        return {"outcome": "no_route", "frames": 0, "steps": 0, **({"hint": why} if why else {})}
     leg = hit.get("getting_there") or hit
     ref = leg.get("ref")
     if ref and leg["type"] == "DOOR" and not escape and (

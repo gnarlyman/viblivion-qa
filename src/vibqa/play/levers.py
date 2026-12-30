@@ -845,9 +845,11 @@ def is_open(session: Any, gate: Gate) -> bool | None:
 # --- Doors that are locked ---
 
 def _unlocks(session: Any, ref: str, level: Any) -> bool:
-    """Whether she has the key to this door, or enough lockpicks and skill to try it."""
+    """Whether she has the key to this door, or enough lockpicks and skill to try it, or it is her guild's."""
     from vibqa.play import locks, skills
 
+    if _hers(session, ref):
+        return True
     if (skills.lock_key(session, session.cur, ref) or {}).get("carried"):
         return True
     memory = world_memory(session)
@@ -855,6 +857,21 @@ def _unlocks(session: Any, ref: str, level: Any) -> bool:
     if kept is None or kept[0] is not session.cur:
         kept = memory.picks_and_skill = session.cur, locks.picks_carried(session), locks.security(session)
     return locks.worth_it(level, kept[2], kept[1], door=True)
+
+
+def _hers(session: Any, ref: str) -> bool:
+    """Whether this door is her guild's. The game takes no notice of the lock then (TESObjectDOOR::Activate).
+    The owner stands with either side of the door, never with the room. batch1_good_140 was a member of the
+    Fighters Guild and took its hall for locked until the morning (AI-948)."""
+    world = getattr(session, "world", None)
+    owners, doors = getattr(world, "_owners", None), getattr(world, "_by_ref", None)
+    if not owners or not doors:
+        return False
+    door = doors.get(P.parse_hex_id(ref))
+    sides = (ref, P.fmt_id(door.link) if door is not None and door.link else None)
+    owner, least = next((owners[side] for side in sides if owners.get(side)), (None, 0))
+    rank = world.ranks().get(P.fmt_id(owner)) if owner else None
+    return type(rank) is int and rank >= least
 
 
 def _lock_word(level: Any) -> str | None:
@@ -2089,6 +2106,35 @@ def doors_off(session: Any) -> set[str]:
 
     return _behind(session) | wants.shut(session).keys() | {
         ref for ref in _known(session) if shut_passage(session, ref)}
+
+
+def locked_in(session: Any) -> str | None:
+    """Why nothing leads out of this building: every way outside is behind a door that she found locked.
+
+    To batch1_good_140 the hall of the Fighters Guild was such a place. Three times the map refused her
+    indoors, four times there was "no_route", and nothing said why (AI-948)."""
+    from vibqa.play import floorroute
+
+    world, obs = getattr(session, "world", None), session.cur
+    cell = P.parse_hex_id(obs.get("cell_id"))
+    if not P.is_interior(obs) or not hasattr(world, "_by_ref") or cell not in world._cells:
+        return None
+    rooms, shut = [cell], {}
+    for room in rooms:
+        for door in floorroute._doors_by_cell(world).get(room, ()):
+            ref = P.fmt_id(door.ref)
+            beyond = world._by_ref.get(door.link)
+            if beyond is None:  # a door to one of several places
+                return None
+            if shut_passage(session, ref):
+                shut[ref] = f"{door.name or 'door'} {ref} ({_known(session)[ref]['passage']})"
+            elif beyond.cell not in world._cells or world._cells[beyond.cell].world is not None:
+                return None
+            elif beyond.cell not in rooms:
+                rooms.append(beyond.cell)
+    if not shut:
+        return None
+    return f"every way out of here is locked: {', '.join(list(shut.values())[:4])}"
 
 
 def _behind(session: Any) -> set[str]:

@@ -1260,6 +1260,8 @@ class RtPilot(SituationController):
             return f"it is shut off {seal}"  # (AI-697)
         if kind == "go_to" and levers.shut_passage(self.session, x.action.get("ref")):
             return "it is locked, and she can neither pick it nor has the key: take another way"  # (AI-799)
+        if kind == "fast_travel" and (why := levers.locked_in(self.session)):
+            return why  # the map works outdoors only
         if kind == "go_to" and x.action.get("ref") in levers.doors_off(self.session):
             return "a shut gate bars the way to it, and no switch for that gate is known"  # (AI-573)
         if kind in GOES and str(x.action.get("query")).casefold() == just_found(seen) and (
