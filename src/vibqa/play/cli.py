@@ -172,6 +172,10 @@ def add_play_parser(sub: Any) -> None:
         help="Comma list of real seconds to wait before each act file (T4 hold measurement)",
     )
     st.add_argument("--keep-sandbox", action="store_true")
+    st.add_argument("--width", type=int, default=640, help="Game window width in pixels (320..3840)")
+    st.add_argument("--height", type=int, default=480, help="Game window height in pixels (240..2160)")
+    st.add_argument("--music", action="store_true", default=False,
+                    help="Enable in-game music (bMusicEnabled=1)")
     st.add_argument("--keep-game", action="store_true",
                     help="Leave the game running at the end, for a session with --take-over")
     st.add_argument("--take-over", type=Path,
@@ -570,6 +574,10 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
                     f"{selected_model} is text-only: use --no-driver-images or choose deepseek-flash"
                 )
             driver_images = False
+    if not (320 <= args.width <= 3840):
+        raise SystemExit("--width must be between 320 and 3840")
+    if not (240 <= args.height <= 2160):
+        raise SystemExit("--height must be between 240 and 2160")
     opt = PlayOptions(
         goal=args.goal,
         archetype=args.archetype,
@@ -585,6 +593,9 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         max_active_ms=args.max_active_ms if mode in ("combined", "active") else None,
         hold_timeout_s=args.hold_timeout_s,
         keep_sandbox=args.keep_sandbox,
+        width=int(args.width),
+        height=int(args.height),
+        music_enabled=bool(args.music),
         skip_idle_check=args.skip_idle_check,
         hold_delays_s=delays,
         label=args.label,
