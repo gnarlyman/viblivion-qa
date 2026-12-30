@@ -494,7 +494,7 @@
 
 ---
 
-## Open AI Play Issues (169)
+## Open AI Play Issues (170)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1159,6 +1159,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-932](issues/AI-932/README.md)**~~ | AI Play / Harness | Resolved by #232. Both recorded loot decisions verified on main. | Automatic looting leaves active DLC quest items on Bandit Carriers | batch1_good_128, raw incidents 58 and 59 · #232 |
 | **[AI-933](issues/AI-933/README.md)** | AI Play / nav | **OPEN** | Stands before a door with somebody in the crosshair, and takes the door for unreachable | - |
 | **[AI-934](issues/AI-934/README.md)** | AI Play / nav | **OPEN** | A lever that opens for good counts as a shut gate once she gets stuck near it | - |
+| **[AI-935](issues/AI-935/README.md)** | AI Play / quests | **OPEN** | A quest's thing is looked for by name, and another copy far away is offered | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
