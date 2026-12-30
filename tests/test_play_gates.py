@@ -330,6 +330,25 @@ def test_a_blow_that_lands_shows_that_the_gate_is_open(change):
     assert _meets(hall, 110 + reach.PROVEN, **change) == reach.BEHIND
 
 
+def test_of_two_behind_the_gate_neither_is_the_excuse_for_the_other():
+    """Two Deathdealers struck Elara through roots taken for shut, and her attacks were broken off."""
+    hall, _ = _hall(_shut(by=[FAR]), x=750.0)
+
+    def meet(frame, hp, *spots):
+        foes = [dict(ref=f"0xFF0032C{n}", base="0x1", ft=36, pos=[x, 0.0, 0.0], dead=0, hostile=1,
+                     can_reach=1, after="0x00000014", hp=50.0) for n, x in enumerate(spots)]
+        hall.cur = {**hall.cur, "world_frame": frame, "hp": hp, "nearby": foes}
+        reach.observe(hall, hall.cur)
+        return [reach.away(hall.cur, f"FF0032C{n}") for n in range(len(spots))]
+
+    assert meet(100, 100.0, 850.0, 860.0) == [reach.BEHIND, reach.BEHIND]
+    assert meet(110, 90.0, 850.0, 860.0) == [None, None]
+    # With one on her own side the wound may be from that one.
+    late = 120 + reach.PROVEN
+    assert meet(late, 90.0, 850.0, 700.0) == [reach.BEHIND, None]
+    assert meet(late + 10, 80.0, 850.0, 700.0) == [reach.BEHIND, None]
+
+
 # --- Finding the ledges ---
 
 TOP, LOW = [8.0, -104.0, 356.0], [8.0, 296.0, 0.0]

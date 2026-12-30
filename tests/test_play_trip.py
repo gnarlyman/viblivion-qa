@@ -735,7 +735,7 @@ def test_a_fall_is_noticed_while_aiming():
 def test_a_thing_counts_when_she_is_beside_it_and_can_get_to_it(monkeypatch):
     monkeypatch.setattr(loot, "places", lambda s, ref=None, obs=None, reach=None: [
         r for r in P.nearby_raw(obs) if r["type"] == "CONT"])
-    monkeypatch.setattr(wayside, "plants", lambda s, obs: [])
+    monkeypatch.setattr(wayside, "plants", lambda s, obs, reach=None: [])
     s, obs, chest = _wild()
     assert wayside.spot(s, obs, set())["ref"] == "00000001"
     assert wayside.spot(s, obs, {"00000001"}) is None
@@ -758,7 +758,7 @@ def test_what_lies_at_the_goal_is_no_stop():
     s.goal = None
     with pytest.MonkeyPatch.context() as m:
         m.setattr(loot, "places", lambda s, ref=None, obs=None, reach=None: P.nearby_raw(obs))
-        m.setattr(wayside, "plants", lambda s, obs: [])
+        m.setattr(wayside, "plants", lambda s, obs, reach=None: [])
         assert wayside.spot(s, obs, set(), [900.0, 0.0, 0.0])
         assert wayside.spot(s, obs, set(), [320.0, 10.0, 0.0]) is None
 
