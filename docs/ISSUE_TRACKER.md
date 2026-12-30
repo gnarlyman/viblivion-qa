@@ -1195,7 +1195,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-967](issues/AI-967/README.md)** | AI play / traps, safety | fixed (#267), live check open | A dart trap that keeps firing is taken for an enemy, and the character heals inside its area until dead | #267 |
 | **[AI-968](issues/AI-968/README.md)** | AI play / quests, planner | fixed (#268), live check open | A quest whose scene does not begin is visited again and again | #268 |
 | **[AI-969](issues/AI-969/README.md)** | AI Play / Navigation | fixed (#269), live check open | Floor plates that must be trodden in order are never solved | #269 |
-| **[AI-970](issues/AI-970/README.md)** | AI Play / Survey | **OPEN** | A search for a room without a name leads out of the building | - |
+| **[AI-970](issues/AI-970/README.md)** | AI Play / Survey | fixed (#269), live check open | A search for a room without a name leads out of the building | #269 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
