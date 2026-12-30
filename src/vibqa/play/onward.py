@@ -109,6 +109,9 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
     to: dict[str, Any] = {}
     door, beyond, following, then, whom = None, False, "walk", None, None
     foot = {k: True for k in v3.WALKS if action.get(k)}
+    named = session.survey[action["option"]] if action["type"] == "travel" and "option" in action else action
+    if action["type"] in ("travel", "go_to") and (away := _unseen(session, obs, named.get("ref"))):
+        return away
     if action["type"] in ("travel", "survey") and talk.not_given(session, action.get("query")):
         return {"type": "survey", "query": action["query"]}  # where it begins is hers to read first
     if action["type"] == "follow":
@@ -797,11 +800,9 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     plan["to"] = {"query": plan["to"]["query"], **_kept(hit)}
     if _leads_back(session, plan) or _door(session, hit) in (*plan["floors"], *plan["passed"]):
         return None  # from inside she asked for the street side of a door: she wanted to be outside
-    if hit.get(TAKEN) and quest_guide.unseen(ref := hit.get("ref")) and (
-            row := next((r for r in P.nearby_raw(obs) if r["ref"] == ref), None)) and not (
-            skills.shut_door_on_the_way(session, obs, list(row["pos"]))):
-        plan["next"] = "take"  # not a step nearer to it before she is invisible
-        return {"action": {"type": "loot", "ref": ref}, "why": f"unseen, for the {hit[TAKEN]}"}
+    if away := _unseen(session, obs, hit.get("ref")):
+        plan["next"] = "take"
+        return {"action": away, "why": f"unseen, for the {hit.get('name') or 'thing'}"}
     plan.update(door=_door(session, hit), beyond=bool(hit.get("getting_there") or plan["then"]), next="walk")
     return {"action": {"type": "travel", "option": i, **plan["foot"]},
             "why": f"on to {hit.get('name') or 'it'}"}
@@ -972,6 +973,15 @@ def _way_out(session: Any, obs: dict[str, Any], land: bool = False) -> str | Non
         out = world.open_land(obs["cell_id"], obs["pos"], vision.no_go(session, obs))
         return out[0] if out else None
     return vision.way_out(session, obs)
+
+
+def _unseen(session: Any, obs: dict[str, Any], ref: str | None) -> dict[str, Any] | None:
+    """Not a step nearer to what only an unseen hand can take: `loot` goes there invisible. While a door is
+    shut the walk goes as far as that door, where its key is used."""
+    row = next((r for r in P.nearby_raw(obs) if r["ref"] == ref), None) if quest_guide.unseen(ref) else None
+    if not row or skills.shut_door_on_the_way(session, obs, list(row["pos"])):
+        return None
+    return {"type": "loot", "ref": ref}
 
 
 def _name_of(session: Any, obs: dict[str, Any], ref: str | None) -> str | None:
