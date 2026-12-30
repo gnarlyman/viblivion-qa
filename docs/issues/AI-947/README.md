@@ -11,3 +11,8 @@ consume Felldew ingredients".
 **Cause:** `potions.find` looks only at potions (form type 40), and no other action eats an ingredient.
 
 **Fix:** `drink` also eats an ingredient she carries, but only when its own name is asked for, never for what it does.
+
+## Fixed by PR #244 (`13fbca9b`)
+
+**Checked:** `lab947_a`, from `batch1_neutral_138_t01948`: Felldew eaten in 138 frames, membrane open, door reached in 66
+frames, inside Dunroot Burrow. Still to see live: `batch1_neutral` taking up Addiction again.

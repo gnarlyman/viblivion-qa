@@ -1171,7 +1171,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-944](issues/AI-944/README.md)** | AI Play / navigation | FIXED — PR #242 (7e60c9ae), lab944_d; live check pending | The gate on the way to a door is not found when the door hangs between two floors | PR #242 (7e60c9ae) |
 | ~~**[AI-945](issues/AI-945/README.md)**~~ | AI Play Issue | resolved — PR #241 (12781a0a); verified on batch1_neutral_133 mt=84 | Xedilian off-grid remote gates, static fake DOOR pads, and player-inert ACTIs | PR #241 (12781a0a) |
 | ~~**[AI-946](issues/AI-946/README.md)**~~ | AI Play Issue | resolved — PR #241 (12781a0a); verified on batch1_good_133 mt=106/121 + 1083 pytest | Locked-gate behind_a_gate bar, closed_door false regen poisoning, and unreachable-foe FightModel cost | PR #241 (12781a0a) |
-| **[AI-947](issues/AI-947/README.md)** | AI Play / quests | **OPEN** | `drink` cannot eat an ingredient: the way into Dunroot Burrow stays shut | - |
+| **[AI-947](issues/AI-947/README.md)** | AI Play / quests | FIXED — PR #244 (13fbca9b), lab947_a; live check pending | `drink` cannot eat an ingredient: the way into Dunroot Burrow stays shut | PR #244 (13fbca9b) |
 | ~~**[AI-948](issues/AI-948/README.md)**~~ | AI Play / navigation | resolved — PR #245 (89430d41); lab948_b | Locked in for the night: nothing says why there is no way out | PR #245 (89430d41) |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
