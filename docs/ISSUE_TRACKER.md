@@ -1188,7 +1188,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-961](issues/AI-961/README.md)** | AI Play / levers | Fixed by #259, live check | A handle behind the drawbridge that it opens is offered as a move | #259 |
 | **[AI-962](issues/AI-962/README.md)** | AI Play / Quests | Fixed by the PR of 2026-12-30, seen in lab962_a (stage 50 to 60), live check | A quest's spell for somebody else is never cast (Lay Hands on Kellen) | lab962_a |
 | **[AI-963](issues/AI-963/README.md)** | AI Play / Quests | Fixed by the PR of 2026-12-30, seen in lab963_a and lab963_b, live check | A trial of not fighting back is failed, and not found again | lab963_a lab963_b |
-| **[AI-964](issues/AI-964/README.md)** | AI Play / Harness | **OPEN** | A stuck character does not get new code: the hand-over waits for a save that does not come | - |
+| **[AI-964](issues/AI-964/README.md)** | AI Play / Harness | Fixed (#264); check at the next hand-over of a stuck character | A stuck character does not get new code: the hand-over waits for a save that does not come | #264 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
