@@ -31,3 +31,10 @@
 - The pauses "after a fast travel" and "after a quicksave" are no matter of their own. `gap_frames` counts from the last frame the harness asked for, so it holds every look round and decision in between: the 12.3 s of `vanilla_new_knight_009` t2564 are `loot ; attack ; loot`, three looks in a row, before the save was pressed.
 - Reading the save is not the cause: `parse_ess` takes 0.02 s on Veyra's 2.7 MB save, all thirteen reads 0.3 s.
 - Fine ground map (`footing.past`): 102 s in `batch1_neutral_178`, up to 6.8 s at a time. The part that reads the meshes is being made faster by agy.
+
+- **Merged #300 (2026-12-30):** Fixed remaining city-walk stalls and cornered staff combat paralysis:
+  - `ui.holdings._gear_called`: cached O(1) gear-by-name index (removed repeated dict merge + linear `.casefold()` scans).
+  - `loot.places(..., reach=)` + `wayside.spot` (`reach=ASIDE`) and skip/`someone_elses` pre-filter before `_Pack`/`can_hold`: Market District `wayside.spot` `64.5 ms -> 2.32 ms` (100% parity across `batch1_knight_167` turns `15634..15668`; `t=15660` hit `000472C5` in `13.34 ms` vs `62.7 ms`).
+  - `nif._mesh_pair` + `solid._extents` vectorized AABB pre-cull + vectorized `Surfaces.floors` slice grouping (`IC_Market_1000_live` cold `223.8 ms -> 124.8 ms`, warm `around()` `3.56 ms`, `0` parity diffs across 6 exterior/interior cases).
+  - `ranged.py`: wall-ray jam shadows + `pinned` frame counter breaking cornered `staff_run` paralysis into aim/fire or `"no_shot"` (`TO_BLADE`).
+  - Verification: `267 passed` targeted pytest + `123 passed` post-mock-fix, `Replay 32/32 cases, 4/4 controls, 0.720s`, `ruff check src tests` clean. No files in `checkpoints._CHECKED_BY`.
