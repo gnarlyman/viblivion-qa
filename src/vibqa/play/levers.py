@@ -140,7 +140,8 @@ class Levers(NamedTuple):
     holes: dict[int, tuple[holes.Hole, ...]] = {}  # noqa: RUF012 - in a floor, by place (see holes.py)
     smashers: dict[int, tuple[Smasher, ...]] = {}  # noqa: RUF012 - by place
     requirements: tuple[Switch, ...] = ()  # item-operated gates, for the atlas
-    # Of a gate: its script, the variable that keeps how it stands, and its value while the way is free.
+    # Of a gate: its script, the variable that keeps how it stands, and its value while the way is free. Of a
+    # lever that works gates or bridges from afar: the variable that keeps whether it was used, and 1.
     states: dict[int, tuple[int, int, int]] = {}  # noqa: RUF012
 
 
@@ -267,6 +268,12 @@ def _state(script: str) -> tuple[str, int] | None:
             barred |= values if "disablelinkedpathpoints" in lines else set()
     found = sorted((name, value) for name, value in free if (name, 1 - value) in barred)
     return found[0] if len(found) == 1 else None
+
+
+def _asked(names: Iterable[str], scripts: str) -> str | None:
+    """The one variable of this lever that other scripts ask for, to know whether it was used."""
+    found = {var for name in names for var in re.findall(rf"\b{re.escape(name)}\.(\w+)\s*==\s*1", scripts)}
+    return found.pop() if len(found) == 1 else None
 
 
 def _self_switch(ref: int, name: str, pos: Any, script: str,
@@ -624,6 +631,12 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
             states[ref] = form, variables[form][state[0]], state[1]
     walls = _walls(placed, outside, rooms, called, lambda ref: things[placed[ref][0]][0], script)
     walls += _bridges(placed, outside, called, rooms, models, lambda ref: things[placed[ref][0]][0], script)
+    every = "\n".join(scripts.values())
+    for ref in {P.parse_hex_id(switch.ref) for gate in walls for switch in gate.switches}:
+        form = things[placed[ref][0]][1]
+        names = [name for name, one in called.items() if one == ref]
+        if (var := _asked(names, every)) in variables.get(form, {}):
+            states[ref] = form, variables[form][var], 1
     secret = _secret(placed, still, rooms, called, grids, lambda ref: things[placed[ref][0]][0], script,
                      leaves)
     for gate in (*walls, *(gate for gate in secret if P.parse_hex_id(gate.ref) not in gates)):
@@ -686,6 +699,31 @@ def learn(session: Any) -> None:
         if (known.get(ref) or {}).get("open") is not is_open:
             _opened(session, gates[ref], is_open)
         known[ref].update(at=loot._hours(session), quests=_quests(session))
+    for gate in levers.walls:
+        _by_its_levers(session, gate, levers.states, stands)
+
+
+def _by_its_levers(session: Any, gate: Gate, states: dict[int, Any], stands: dict[int, bool]) -> None:
+    """A bridge or a great gate, by which of its levers were used. One that was never used is not in a save.
+
+    Urzara had used both levers of a plane, and a note from an older rule kept both bridges drawn back. They
+    went up and down the two side towers in eight sessions, and never to the keep with the Sigil Stone."""
+    from vibqa.play import loot
+
+    pulled = {switch.ref: stands.get(ref, False) for switch in gate.switches
+              if (ref := P.parse_hex_id(switch.ref)) in states}
+    known, many = _known(session), sum(pulled.values())
+    if len(pulled) < len(gate.switches) or not many and gate.ref not in known:
+        return
+    for ref, used in pulled.items() if gate.locks else ():
+        if used and ref not in known:
+            _note(session, ref, True)
+        elif not used:
+            known.pop(ref, None)
+    now = gate.locks <= many < gate.until if gate.locks else many > 0
+    if (known.get(gate.ref) or {}).get("open") is not now:
+        _opened(session, gate, now)
+    known[gate.ref].update(at=loot._hours(session), quests=_quests(session))
 
 
 def _by_ref(session: Any, levers: Levers) -> dict[str, Gate]:
