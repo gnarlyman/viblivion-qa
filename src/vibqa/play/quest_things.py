@@ -10,13 +10,16 @@ line, and no script has a word about it (AI-823)."""
 
 from __future__ import annotations
 
+import json
 import re
 import struct
+import uuid
+from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from vibqa.play import alignment, quest_spots
+from vibqa.play import alignment, commerce, quest_spots
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play.quests.memory import quest_memory
@@ -81,6 +84,7 @@ class Thing(NamedTuple):
     stage: int  # the stage that having it sets
     asks: tuple[tuple[str, int], ...]
     places: tuple[Place, ...]
+    collection: bool = False  # each part is required, even after another has been found
 
     def waits(self, stage: int | None) -> bool:
         return quest_spots.holds(self.asks, self.stage, stage)
@@ -162,26 +166,117 @@ def _under(stack: list[str], quest: str, own: bool) -> tuple[str, int, tuple[tup
     return (thing, max(1, count), asks) if thing or own else None
 
 
+def _collections(goods: dict[str, tuple[int, str, int]], kept: set[int],
+                 scripts: dict[int, str], quests: dict[str, tuple[int, int]]
+                 ) -> Iterable[tuple[int, int, str, int, tuple[tuple[str, int], ...]]]:
+    """An item's script sets a quest flag on pickup. The quest advances once all flags are set.
+    Require positive tests for the item itself and resolve every condition on the stage change."""
+    flags: dict[tuple[str, str], set[tuple[int, str]]] = {}
+    for name, (fid, label, script) in goods.items():
+        if fid not in kept or not script:
+            continue
+        for stack, line in quest_spots._under(scripts.get(script, "")):
+            if not (match := re.fullmatch(r"set\s+(\w+)\.(\w+)\s+to\s+1", line)):
+                continue
+            if any((test := _HAS.fullmatch(c.strip("() "))) and test[1] == name
+                   and (test[2], test[3]) in {(">=", "1"), (">", "0")} for c in stack):
+                flags.setdefault((match[1], match[2]), set()).add((fid, label))
+
+    for name in sorted({q for q, _ in flags} & quests.keys()):
+        quest, script = quests[name]
+        for stack, line in quest_spots._under(scripts.get(script, "")):
+            if not (change := _SETS.fullmatch(line)) or change[1] != name:
+                continue
+            parts, asks = [], []
+            for term in " && ".join(stack).split("&&"):
+                term = term.strip("() ")
+                if (at := quest_spots._STAGE.fullmatch(term)) and at[1] == name:
+                    asks.append((at[2], int(at[3])))
+                elif (flag := quest_spots._ONCE.fullmatch(term)) and flag[2] == "1" and (
+                        len(matches := flags.get((name, flag[1]), set())) == 1):
+                    parts.append(next(iter(matches)))
+                else:
+                    break
+            else:
+                if len(parts) > 1:
+                    for fid, label in parts:
+                        yield quest, fid, label, int(change[2]), tuple(asks)
+
+
 class Needs(NamedTuple):
     things: tuple[Thing, ...]
     ways: tuple[Way, ...] = ()
 
 
-def load(master: Path) -> dict[int, Needs]:
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+class QuestData(NamedTuple):
+    needs: dict[int, Needs]
+    items: frozenset[str]
+    names: frozenset[str]
+    locations: quest_spots.Locations
+
+
+def _restore(raw: list[Any]) -> QuestData:
+    """Restore immutable rows and integer keys from our JSON cache."""
+    def tuples(value: Any) -> Any:
+        return tuple(map(tuples, value)) if isinstance(value, list) else value
+
+    needs, items, names, (spots, aims, gates) = raw
+    out = {}
+    for key, (things, options) in needs.items():
+        rows = tuple(Thing(*row[:5], tuple(Place(*place) for place in row[5]), row[6])
+                     for row in tuples(things))
+        out[int(key)] = Needs(rows, tuple(Way(*way) for way in tuples(options)))
+    locations = quest_spots.Locations(
+        {int(k): tuple(quest_spots.Spot(*row) for row in tuples(v)) for k, v in spots.items()},
+        {int(k): tuples(v) for k, v in aims.items()}, {int(k): v for k, v in gates.items()})
+    return QuestData(out, frozenset(items), frozenset(names), locations)
+
+
+def index(master: Path, plugins: Iterable[str | Path] | None = None,
+          cache_dir: Path | None = None) -> QuestData:
+    """The session's quest loot, requirements and locations for one active load order."""
+    files = E.load_order(master, plugins)
+    return _index(files, E.signature(files), cache_dir)
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> dict[int, Needs]:
-    buf = memoryview(master.read_bytes())
+def _index(files: tuple[Path, ...], signature: str, cache_dir: Path | None) -> QuestData:
+    path = cache_dir / f"quest_data_{signature}_v1.json" if cache_dir else None
+    if path and path.is_file():
+        try:
+            return _restore(json.loads(path.read_text(encoding="utf-8")))
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError, OSError):
+            pass  # incomplete cache, read the game files again
+    source = quest_spots.Records(files, quest_spots._GROUPS | HOLDERS | {b"DIAL", b"INFO"})
+    data = _load(source)
+    if path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        try:
+            tmp.write_text(json.dumps(data, default=sorted, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return data
+
+
+def load(master: Path, plugins: Iterable[str | Path] | None = None,
+         cache_dir: Path | None = None) -> dict[int, Needs]:
+    return index(master, plugins, cache_dir).needs
+
+
+def _load(source: quest_spots.Records) -> QuestData:
+    # Loot sees only a label. Include a name only if every form sharing it is a quest pickup.
+    labels: dict[int, tuple[str, int]] = {}
+    kept: set[int] = set()
     scripts: dict[int, str] = {}
     quests: dict[str, tuple[int, int]] = {}
     goods: dict[str, tuple[int, str, int]] = {}
     puts: dict[str, set[str]] = {}  # chests a quest puts something into, by their name in the scripts
     has: dict[int, tuple[str, set[int], bool]] = {}
     calm: set[int] = set()  # scripts of people who start no fight
-    for tag, form, record in E.group_records({b"SCPT", b"QUST"} | GOODS | HOLDERS, buf, 0, len(buf)):
+    groups = {b"SCPT", b"QUST"} | GOODS | commerce.GOODS | HOLDERS
+    for tag, flags, form, record in source.forms(groups):
         rows = list(E._subrecords(record))
         row = dict(rows)
         name, script = E._zstr(row.get(b"EDID", b"")).lower(), row.get(b"SCRI", b"")
@@ -195,8 +290,14 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, Needs]:
                 for chest, thing in _PUTS.findall("\n".join(quest_spots._lines(E._zstr(data)))
                                                   ) if kind == b"SCTX" else ():
                     puts.setdefault(chest, set()).add(thing)
-        elif tag in GOODS:
-            goods[name] = form, E._zstr(row.get(b"FULL", b"")).strip(), script
+        elif tag in GOODS or tag in commerce.GOODS:
+            label = E._zstr(row.get(b"FULL", b"")).strip()
+            if flags & QUEST_ITEM:
+                kept.add(form)
+            if tag in commerce.GOODS:
+                labels[form] = label.casefold(), script
+            if tag in GOODS:
+                goods[name] = form, label, script
         else:
             if tag == b"NPC_" and script and row.get(b"AIDT", b"\xff")[0] <= CALM:
                 calm.add(script)
@@ -212,14 +313,18 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, Needs]:
         for quest, _, count, stage, asks in read(scripts.get(script, "")) if script else ():
             if quest in quests:
                 wanted.setdefault(quests[quest][0], []).append((form, name, count, stage, asks))
-    said = _said(buf)
-    kept, named = _kept(buf), {form: name for form, name, _ in goods.values()}
-    for line in said:
+    said = _said(source)
+    named = {form: name for form, name, _ in goods.values()}
+    for line in sorted(said):
         form = quests.get(line.quest, (0, 0))[0]
         asks = tuple((op, n) for quest, op, n in line.at if quest == form)
         for thing, count in line.things if form and asks else ():
             if thing in kept and thing in named:
                 wanted.setdefault(form, []).append((thing, named[thing], count, line.stage, asks))
+    collections = set()
+    for quest, fid, label, stage, asks in _collections(goods, kept, scripts, quests):
+        wanted.setdefault(quest, []).append((fid, label, 1, stage, asks))
+        collections.add((quest, fid, stage))
     forms = {row[0] for rows in wanted.values() for row in rows}
     open_ways: dict[int, set[Way]] = {}
     own = {script: P.fmt_id(form) for form, _, script in goods.values() if script}
@@ -236,33 +341,31 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, Needs]:
             form = next((P.fmt_id(thing) for thing, _ in line.things if thing in kept), "")
             open_ways.setdefault(quests[line.quest][0], set()).add(
                 Way(line.stage, line.asks, form, line.hidden, line.behind))
-    places = _places(buf, forms, {base: (name, mine, person) for base, (name, items, person) in has.items()
-                                  if (mine := items & forms)},
+    holders = {base: (name, mine, person) for base, (name, items, person) in has.items()
+               if (mine := items & forms)}
+    places = _places(source, forms, holders,
                      {chest: mine for chest, things in puts.items()
                       if (mine := {goods[thing][0] for thing in things if thing in goods} & forms)},
                      {base: name for base, (name, _, person) in has.items() if not person})
-    return {quest: Needs(tuple(Thing(P.fmt_id(form), name, count, stage, asks, tuple(places.get(form, ())))
-                               for form, name, count, stage, asks in dict.fromkeys(rows) if name),
-                         tuple(sorted(open_ways.get(quest, ()))))
-            for quest, rows in wanted.items()}
+    needs = {}
+    for quest, rows in wanted.items():
+        things = tuple(Thing(P.fmt_id(form), name, count, stage, asks, tuple(places.get(form, ())),
+                             (quest, form, stage) in collections)
+                       for form, name, count, stage, asks in dict.fromkeys(rows) if name)
+        needs[quest] = Needs(things, tuple(sorted(open_ways.get(quest, ()))))
+
+    fixed = {fid for fid, text in scripts.items() if commerce._fixed(text)}
+    moving = {fid for fid, text in scripts.items()
+              if commerce._ON_TAKING.search(text) and commerce._SETS_STAGE.search(text)}
+    protected = {fid for fid, (_, script) in labels.items() if fid in kept and script not in fixed}
+    pickups = protected | {fid for fid, (_, script) in labels.items() if script in moving}
+    ordinary = {label for fid, (label, _) in labels.items() if fid not in pickups}
+    names = {labels[fid][0] for fid in pickups if labels[fid][0]} - ordinary
+    return QuestData(needs, frozenset(map(P.fmt_id, protected)), frozenset(names),
+                     quest_spots.locations(source))
 
 
-def _kept(buf: memoryview) -> set[int]:
-    """What the game keeps for a quest: she cannot sell it or drop it."""
-    out, off = set(), 20 + E._REC.unpack_from(buf, 0)[1]
-    while off + 20 <= len(buf):
-        _, length, label, _ = E._GRP.unpack_from(buf, off)
-        at, end = off + 20, off + length
-        while label in GOODS and at + 20 <= end:
-            _, size, flags, form = E._REC.unpack_from(buf, at)
-            if flags & QUEST_ITEM:
-                out.add(form)
-            at += 20 + size
-        off = end
-    return out
-
-
-def _said(buf: memoryview) -> set[Line]:
+def _said(source: quest_spots.Records) -> set[Line]:
     """The lines of dialogue that take a quest on. The condition can be about any quest: it counts for each,
     which finds more ways on, not fewer. J'skar speaks up without the manual only to someone who has cast
     Dispel on him (AI-569). Of one topic the first line that fits is said, and none behind it: Garrus has one
@@ -278,9 +381,12 @@ def _said(buf: memoryview) -> set[Line]:
                     walk(off + 20, off + length)
                 off += length
                 continue
-            tag, length, flags, _ = E._REC.unpack_from(buf, off)
+            tag, length, flags, local = E._REC.unpack_from(buf, off)
             body, off = off + 20, off + 20 + length
             if tag != b"INFO" or flags & 0x20:
+                continue
+            fid = E._runtime_id(local, slots) if index else local
+            if source.owner.get(fid, 0) != index:
                 continue
             rows = list(E._subrecords(E._record_data(buf, body, length, flags)))
             row = dict(rows)
@@ -290,6 +396,8 @@ def _said(buf: memoryview) -> set[Line]:
                 op, value, (function,) = data[0] >> 5, struct.unpack_from("<f", data, 4)[0], (
                     struct.unpack_from("<H", data, 8))
                 about, alone = struct.unpack_from("<I", data, 12)[0], not either and not data[0] & _OR
+                if index and function in (GET_STAGE, ITEM_COUNT):
+                    about = E._runtime_id(about, slots)
                 either = bool(data[0] & _OR)
                 if function == GET_STAGE and op < len(_IS) and not data[0] & _OR:
                     at.append((about, _IS[op], int(value)))
@@ -312,11 +420,13 @@ def _said(buf: memoryview) -> set[Line]:
             if len(about) == 1 and not (row.get(b"DATA", b"")[2:3] or b"\0")[0] & _NOW_AND_THEN:
                 before.append((quest, others, about, asks))
 
-    walk(20 + E._REC.unpack_from(buf, 0)[1], len(buf))
+    for index, data in enumerate(source.files):
+        buf, slots = memoryview(data), source.slots[index]
+        walk(20 + E._REC.unpack_from(buf, 0)[1], len(buf))
     return found
 
 
-def _places(buf: memoryview, forms: set[int], holders: dict[int, tuple[str, set[int], bool]],
+def _places(source: quest_spots.Records, forms: set[int], holders: dict[int, tuple[str, set[int], bool]],
             puts: dict[str, set[int]], chests: dict[int, str]) -> dict[int, list[Place]]:
     """Where these things lie, and the placed chests and people that have one. A quest can put its thing into
     a chest itself: Jeanne's Manual of Spellcraft is a book of its own, and the data has it only in a room for
@@ -324,32 +434,23 @@ def _places(buf: memoryview, forms: set[int], holders: dict[int, tuple[str, set[
     out: dict[int, list[Place]] = {}
     shops: set[int] = set()  # what lies in a merchant's chest is for sale, and nobody gets at the chest
 
-    def walk(off: int, end: int, cell: int) -> None:
-        while off + 20 <= end:
-            if buf[off:off + 4] == b"GRUP":
-                _, length, label, kind = E._GRP.unpack_from(buf, off)
-                walk(off + 20, off + length, struct.unpack("<I", label)[0] if kind in (6, 8, 9, 10) else cell)
-                off += length
-                continue
-            tag, length, flags, fid = E._REC.unpack_from(buf, off)
-            body, off = off + 20, off + 20 + length
-            if tag not in (b"REFR", b"ACHR", b"ACRE") or flags & 0x20:
-                continue
-            row = dict(E._subrecords(E._record_data(buf, body, length, flags)))
-            if len(row.get(b"XMRC", b"")) == 4:
-                shops.add(struct.unpack("<I", row[b"XMRC"])[0])
-            if len(row.get(b"NAME", b"")) != 4 or len(row.get(b"DATA", b"")) < 12:
-                continue
-            base = struct.unpack("<I", row[b"NAME"])[0]
-            name, mine, person = holders.get(base) or (chests.get(base, ""), {base} & forms, False)
-            if base in chests and b"EDID" in row:
-                mine = mine | puts.get(E._zstr(row[b"EDID"]).lower(), set())
-            for form in mine:
-                out.setdefault(form, []).append(
-                    Place(P.fmt_id(fid), name, struct.unpack_from("<3f", row[b"DATA"]), cell, person,
-                          bool(flags & OFF)))
+    for tag, flags, fid, cell, record in source.placed():
+        if tag == b"PGRD":
+            continue
+        row = dict(E._subrecords(record))
+        if len(row.get(b"XMRC", b"")) == 4:
+            shops.add(struct.unpack("<I", row[b"XMRC"])[0])
+        if len(row.get(b"NAME", b"")) != 4 or len(row.get(b"DATA", b"")) < 12:
+            continue
+        base = struct.unpack("<I", row[b"NAME"])[0]
+        name, mine, person = holders.get(base) or (chests.get(base, ""), {base} & forms, False)
+        if base in chests and b"EDID" in row:
+            mine = mine | puts.get(E._zstr(row[b"EDID"]).lower(), set())
+        for form in mine:
+            out.setdefault(form, []).append(
+                Place(P.fmt_id(fid), name, struct.unpack_from("<3f", row[b"DATA"]), cell, person,
+                      bool(flags & OFF)))
 
-    walk(20 + E._REC.unpack_from(buf, 0)[1], len(buf), 0)
     return {form: [place for place in places if int(place.ref, 16) not in shops]
             for form, places in out.items()}
 
@@ -377,6 +478,7 @@ def waiting(session: Any, title: str) -> list[Thing]:
     at = " ".join(title.casefold().split()), stands[1]
     had = quest_memory(session).had_for.setdefault(at, set())
     had.update(t.form for t in ahead if held.get(t.form, 0) >= t.count)
+    ahead = [t for t in ahead if not t.collection or t.form not in had]
     if any(t.form in had for t in ahead) or any(_sooner(stands, t) for t in ahead):
         return []
     return ahead

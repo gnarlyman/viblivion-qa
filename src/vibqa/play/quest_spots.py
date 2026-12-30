@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 import re
 import struct
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -81,9 +81,62 @@ class Spot(NamedTuple):
         return holds(self.asks, self.stage, stage)
 
 
-def load(master: Path) -> dict[int, tuple[Spot, ...]]:
-    stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+class Records(E.IndexRecords):
+    """Effective quest records, with the source slots for conditions and dialogue topics."""
+
+    def __init__(self, files: tuple[Path, ...], groups: set[bytes]):
+        super().__init__(files, groups)
+        self.slots = [(0,)]
+        self.owner: dict[int, int] = {}
+        order = {p.name.casefold(): i for i, p in enumerate(files)}
+        for i, buf in enumerate(self.files[1:], 1):
+            start = E._REC.size + E._REC.unpack_from(buf, 0)[1]
+            masters = [order[E._zstr(v).casefold()] for tag, v in E._subrecords(bytes(buf[E._REC.size:start]))
+                       if tag == b"MAST"]
+            slots = (*masters, i)
+            self.slots.append(slots)
+            # An override can refer to another plugin. Its high byte identifies the
+            # original file, not the master list that its conditions were written against.
+            for tag, _, fid, *_ in E.record_offsets(buf, start, len(buf), {b"QUST", b"DIAL", b"INFO"}):
+                if tag in (b"QUST", b"INFO"):
+                    self.owner[E._runtime_id(fid, slots)] = i
+
+    def forms(self, groups: set[bytes]) -> Iterator[tuple[bytes, int, int, bytes]]:
+        for tag, flags, fid, _, _, data in self.select(groups):
+            if tag in groups and not flags & E.DELETED:
+                yield tag, flags, fid, data
+
+    def placed(self) -> Iterator[tuple[bytes, int, int, int, bytes]]:
+        for tag, flags, fid, _, cell, data in self.select({b"CELL", b"WRLD", b"PGRD"}):
+            if tag in (b"REFR", b"ACHR", b"ACRE", b"PGRD") and not flags & E.DELETED:
+                yield tag, flags, fid, cell or 0, data
+
+
+_GROUPS = NAMELESS | CARRIED | {b"SCPT", b"QUST", b"PACK", b"DOOR", b"CELL", b"WRLD", b"PGRD"}
+
+
+Targets = dict[int, tuple[tuple[int, tuple[tuple[str, int], ...]], ...]]
+
+
+class Locations(NamedTuple):
+    spots: dict[int, tuple[Spot, ...]]
+    aims: Targets
+    gates: dict[int, int]
+
+
+def locations(source: Records) -> Locations:
+    targets = _aims(source)
+    return Locations(_load(source, targets), targets, _gate_ends(source))
+
+
+@lru_cache(maxsize=2)
+def _locations(files: tuple[Path, ...], signature: str) -> Locations:
+    return locations(Records(files, _GROUPS))
+
+
+def load(master: Path, plugins: Iterable[str | Path] | None = None) -> dict[int, tuple[Spot, ...]]:
+    files = E.load_order(master, plugins)
+    return _locations(files, E.signature(files)).spots
 
 
 def _lines(script: str) -> list[str]:
@@ -236,15 +289,13 @@ def company(script: str, quest: str, walks: dict[str, tuple[tuple[str, int], ...
     return [row for row in dict.fromkeys(found) if not row[4] or (row[0], row[-1]) not in real]
 
 
-@lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Spot, ...]]:
-    buf = memoryview(master.read_bytes())
+def _load(source: Records, targets: Targets) -> dict[int, tuple[Spot, ...]]:
     scripts: dict[int, str] = {}
     quests: dict[int, tuple[str, int]] = {}
     boxes: dict[int, tuple[float, int]] = {}
     plain: set[int] = set()
     walks: dict[int, dict[str, tuple[tuple[str, int], ...]]] = {}
-    for tag, form, record in E.group_records({b"SCPT", b"QUST", b"PACK"} | NAMELESS, buf, 0, len(buf)):
+    for tag, _, form, record in source.forms({b"SCPT", b"QUST", b"PACK"} | NAMELESS):
         row = dict(E._subrecords(record))
         if tag == b"PACK":
             for quest, asks in _stages_of(record).items():
@@ -265,7 +316,7 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Spot, ...]]
             if (rows := leaves(scripts.get(script, ""), name))}
     named = {thing for rows in laid.values() for *_, thing in rows}
     things = {name: P.fmt_id(form)
-              for _, form, record in (E.group_records(CARRIED, buf, 0, len(buf)) if named else ())
+              for _, _, form, record in (source.forms(CARRIED) if named else ())
               if (name := E._zstr(dict(E._subrecords(record)).get(b"EDID", b"")).lower()) in named}
     for form, (name, script) in quests.items():
         text = scripts.get(script, "")
@@ -281,12 +332,12 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Spot, ...]]
     boxes = {form: box for form, box in boxes.items()
              if _TREAD.search("\n".join(_lines(scripts.get(box[1], ""))))}
     # A zone counts for a quest while the quest points at it, at one stage.
-    pointed = {ref: (form, asks) for form, rows in _aims(master, size, mtime_ns).items() for ref, asks in rows
+    pointed = {ref: (form, asks) for form, rows in targets.items() for ref, asks in rows
                if any(op == "==" for op, _ in asks)}
-    aims = [(form, ref, asks) for form, rows in _aims(master, size, mtime_ns).items()
+    aims = [(form, ref, asks) for form, rows in targets.items()
             for ref, asks in rows if asks]  # without a condition it is one of several, and which is not known
     places, zones, spots_of, people = _places(
-        buf, {row[0] for rows in wanted.values() for row in rows}, set(pointed), boxes,
+        source, {row[0] for rows in wanted.values() for row in rows}, set(pointed), boxes,
         {ref for _, ref, _ in aims}, plain,
         {row[8] for rows in wanted.values() for row in rows if len(row) > 8})
     out = {}
@@ -306,7 +357,7 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Spot, ...]]
     return out
 
 
-def _places(buf: memoryview, names: set[str], refs: set[int], boxes: dict[int, tuple[float, int]],
+def _places(source: Records, names: set[str], refs: set[int], boxes: dict[int, tuple[float, int]],
             aims: set[int], plain: set[int], company: set[str]) -> tuple[
         dict[str, tuple[int, tuple[float, float, float], int]],
         dict[int, tuple[tuple[float, float, float], int, float]],
@@ -318,43 +369,30 @@ def _places(buf: memoryview, names: set[str], refs: set[int], boxes: dict[int, t
     bare: dict[int, tuple[tuple[float, float, float], int]] = {}
     out: dict[str, tuple[int, tuple[float, float, float], int]] = {}
     zones: dict[int, tuple[tuple[float, float, float], int, float]] = {}
-    paths: dict[int, tuple[int, int, int]] = {}
+    paths: dict[int, bytes] = {}
+    for tag, _, fid, cell, record in source.placed():
+        if tag == b"PGRD":
+            paths[cell] = record
+        if tag in (b"ACHR", b"ACRE") and company:
+            row = dict(E._subrecords(record))
+            if (name := E._zstr(row.get(b"EDID", b"")).lower()) in company:
+                people[name] = P.fmt_id(fid)
+        if tag != b"REFR":
+            continue
+        row = dict(E._subrecords(record))
+        name = E._zstr(row.get(b"EDID", b"")).lower()
+        if fid in aims and len(row.get(b"NAME", b"")) == 4 and len(row.get(b"DATA", b"")) >= 12 and (
+                struct.unpack("<I", row[b"NAME"])[0] in plain):
+            bare[fid] = struct.unpack_from("<3f", row[b"DATA"]), cell
+        if name in names and len(row.get(b"DATA", b"")) >= 12:
+            out[name] = fid, struct.unpack_from("<3f", row[b"DATA"]), cell
+        if fid in refs and len(row.get(b"NAME", b"")) == 4 and len(row.get(b"DATA", b"")) >= 12 and (
+                box := boxes.get(struct.unpack("<I", row[b"NAME"])[0])):
+            size = struct.unpack("<f", row[b"XSCL"])[0] if len(row.get(b"XSCL", b"")) == 4 else 1.0
+            zones[fid] = struct.unpack_from("<3f", row[b"DATA"]), cell, box[0] * size
 
-    def walk(off: int, end: int, cell: int) -> None:
-        while off + 20 <= end:
-            if buf[off:off + 4] == b"GRUP":
-                _, length, label, kind = E._GRP.unpack_from(buf, off)
-                walk(off + 20, off + length, struct.unpack("<I", label)[0] if kind in (6, 8, 9, 10) else cell)
-                off += length
-                continue
-            tag, length, flags, fid = E._REC.unpack_from(buf, off)
-            body, off = off + 20, off + 20 + length
-            if tag == b"PGRD":
-                paths[cell] = body, length, flags
-            if tag in (b"ACHR", b"ACRE") and company:
-                row = dict(E._subrecords(E._record_data(buf, body, length, flags)))
-                if (name := E._zstr(row.get(b"EDID", b"")).lower()) in company:
-                    people[name] = P.fmt_id(fid)
-            if tag != b"REFR":
-                continue
-            row = dict(E._subrecords(E._record_data(buf, body, length, flags)))
-            name = E._zstr(row.get(b"EDID", b"")).lower()
-            if fid in aims and len(row.get(b"NAME", b"")) == 4 and len(row.get(b"DATA", b"")) >= 12 and (
-                    struct.unpack("<I", row[b"NAME"])[0] in plain):
-                bare[fid] = struct.unpack_from("<3f", row[b"DATA"]), cell
-            if name in names and len(row.get(b"DATA", b"")) >= 12:
-                out[name] = fid, struct.unpack_from("<3f", row[b"DATA"]), cell
-            if fid in refs and len(row.get(b"NAME", b"")) == 4 and len(row.get(b"DATA", b"")) >= 12 and (
-                    box := boxes.get(struct.unpack("<I", row[b"NAME"])[0])):
-                size = struct.unpack("<f", row[b"XSCL"])[0] if len(row.get(b"XSCL", b"")) == 4 else 1.0
-                zones[fid] = struct.unpack_from("<3f", row[b"DATA"]), cell, box[0] * size
-
-    walk(20 + E._REC.unpack_from(buf, 0)[1], len(buf), 0)
     for ref, (pos, cell, size) in zones.items():
-        raw = b""
-        if cell in paths:
-            body, length, flags = paths[cell]
-            raw = dict(E._subrecords(E._record_data(buf, body, length, flags))).get(b"PGRP", b"")
+        raw = dict(E._subrecords(paths.get(cell, b""))).get(b"PGRP", b"")
         near = [(math.dist(p, pos), p[2]) for at in range(0, len(raw) - 15, 16)
                 if (p := struct.unpack_from("<3f", raw, at)) and math.dist(p, pos) <= NODE
                 and pos[2] - size * LONG - BODY <= p[2] <= pos[2]]
@@ -425,17 +463,15 @@ def aiming(session: Any) -> list[tuple[str, Spot]]:
             and not quest_targets.not_now(session, form, P.parse_hex_id(s.ref))]
 
 
-def aims(master: Path) -> dict[int, tuple[tuple[int, tuple[tuple[str, int], ...]], ...]]:
+def aims(master: Path, plugins: Iterable[str | Path] | None = None) -> Targets:
     """What each quest is about, as (reference, conditions on its stage)."""
-    stat = master.stat()
-    return _aims(master, stat.st_size, stat.st_mtime_ns)
+    files = E.load_order(master, plugins)
+    return _locations(files, E.signature(files)).aims
 
 
-@lru_cache(maxsize=2)
-def _aims(master: Path, _size: int, _mtime: int) -> dict[int, tuple[Any, ...]]:
-    data = memoryview(master.read_bytes())
-    out: dict[int, tuple[Any, ...]] = {}
-    for _, form, quest in E.group_records({b"QUST"}, data, 0, len(data)):
+def _aims(source: Records) -> Targets:
+    out: Targets = {}
+    for _, _, form, quest in source.forms({b"QUST"}):
         found: list[tuple[int, list[tuple[str, int]]]] = []
         for tag, raw in E._subrecords(quest):
             if tag == b"QSTA" and len(raw) >= 4:
@@ -443,6 +479,8 @@ def _aims(master: Path, _size: int, _mtime: int) -> dict[int, tuple[Any, ...]]:
             elif tag == b"CTDA" and found and len(raw) >= 16:
                 kind, limit, asks, whose = struct.unpack_from("<B3xfII", raw)
                 # Its variables are not read, and "or" is left out: then it counts as something she is after.
+                if asks == GET_STAGE and form in source.owner:
+                    whose = E._runtime_id(whose, source.slots[source.owner[form]])
                 if asks == GET_STAGE and whose == form and not kind & 1 and kind >> 5 < len(_IS):
                     found[-1][1].append((_IS[kind >> 5], int(limit)))
         if found:
@@ -462,16 +500,15 @@ def aimed_at(session: Any) -> dict[int, str]:
     return out
 
 
-def gate_ends(master: Path) -> dict[int, int]:
+def gate_ends(master: Path, plugins: Iterable[str | Path] | None = None) -> dict[int, int]:
     """Script of an Oblivion Gate to its variable that says the gate is closed for good."""
-    stat = master.stat()
-    return _gate_ends(master, stat.st_size, stat.st_mtime_ns)
+    files = E.load_order(master, plugins)
+    return _locations(files, E.signature(files)).gates
 
 
-@lru_cache(maxsize=2)
-def _gate_ends(master: Path, _size: int, _mtime: int) -> dict[int, int]:
-    data, scripts, out = memoryview(master.read_bytes()), set(), {}
-    for tag, form, record in E.group_records({b"DOOR", b"SCPT"}, data, 0, len(data)):
+def _gate_ends(source: Records) -> dict[int, int]:
+    scripts, out = set(), {}
+    for tag, _, form, record in source.forms({b"DOOR", b"SCPT"}):
         rows = list(E._subrecords(record))
         if tag == b"DOOR":
             row = dict(rows)
