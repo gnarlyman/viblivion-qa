@@ -496,7 +496,7 @@
 
 ---
 
-## Open AI Play Issues (210)
+## Open AI Play Issues (211)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1202,6 +1202,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-973](issues/AI-973/README.md)**~~ | AI Play / Levers | fixed (#272, #273), seen live in batch1_neutral_164 | A secret wall that no path runs through is not known as a gate: five vain tries at the Dagger of Depletion | PR #272, incident 110, lab_wall3 · PR #273, lab_wall4 |
 | **[AI-974](issues/AI-974/README.md)** | AI Play / Quests | fixed (#274), live check open | What a carried quest item is used on is not known, and routes lead through doors that a quest holds shut | #274 |
 | **[AI-975](issues/AI-975/README.md)** | AI Play / Survey | fixed (#274) | Session ends with KeyError can_approach: quest spot listed before the ways out is not laid out | #274 |
+| **[AI-976](issues/AI-976/README.md)** | AI Play / Quest Guide | **OPEN** | Guide forgets the open parts of a quest whose parts can be done in any order | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
