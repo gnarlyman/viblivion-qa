@@ -389,6 +389,47 @@ def test_listen_halts_on_danger_quiet_repetition_and_damage():
         assert (result["outcome"], result["steps"], result["frames"]) == (outcome, steps, 240 * steps)
 
 
+@pytest.mark.parametrize("eye, seen", [(1, False), (3, True)])
+def test_a_talk_is_overheard_crouched(eye, seen):
+    # Veyra stood upright beside Ma'zaddha and Nelrene, night after night (AI-953)
+    s = _scene()
+    s.cur["nearby"], s.cur["body"], s.seq = [], {"sneaking": 0}, 1
+    kinds = []
+
+    def step(tf, kind):
+        kinds.append(kind)
+        if kind == "hide":
+            assert any("0x1D" in line for line in tf.lines)
+            s.cur["body"] = {"sneaking": 1 - s.cur["body"]["sneaking"], "detected": eye}
+        else:
+            assert s.cur["body"]["sneaking"] == 1
+        return {**s.cur, "frames_run": tf.frames}
+
+    s.step = step
+    out = skills.overhear(s)
+    assert out["outcome"] == "quiet" and out.get("seen", False) is seen and "eyed" not in out
+    assert kinds == ["hide", *["listen"] * 30, "hide"] and s.cur["body"]["sneaking"] == 0
+
+
+def test_a_talk_that_was_heard_was_not_spoiled():
+    s = _scene()
+    s.cur["nearby"], s.cur["body"], s.seq = [], {"sneaking": 1, "detected": 3}, 1
+    heard = [[], [], ["Will Anya assist us?"], [], [], [], [], ["Good. Keep your head down."]]
+    s.step = lambda tf, kind: {**s.cur, "frames_run": tf.frames, "hud_since": heard.pop(0) if heard else []}
+    out = skills.listen(s, skills.OVERHEAR_S, looks=60, rest=skills.PAUSES_S)
+    assert not heard and out["steps"] == 8 + 6  # five looks of silence between two lines do not end it
+
+
+def test_only_the_new_drivers_may_listen_unseen():
+    reply = {"action": {"type": "listen", "unseen": True}, "why": "w", "note": "n"}
+    assert v3.validate_reply_v3(reply, clean=True)["action"] == {"type": "listen", "unseen": True}
+    reply["action"]["unseen"] = False
+    assert v3.validate_reply_v3(reply, clean=True)["action"] == {"type": "listen"}
+    reply["action"]["unseen"] = "yes"
+    with pytest.raises(P.ActionError):
+        v3.validate_reply_v3(reply, clean=True)
+
+
 def test_small_talk_between_others_is_nothing_to_wait_for():
     # rt_shara_11 heard two mages out for a minute: news from Morrowind, a cough, "Goodbye" (AI-581).
     s = _scene()

@@ -3924,9 +3924,31 @@ def lets_a_scene_play(obs: dict[str, Any], ms: float) -> bool:
 QUIET_S = 12.0  # seconds without a new line after which nobody goes on speaking
 
 
-def listen(session: Any, silence: float = QUIET_S) -> dict[str, Any]:
+OVERHEAR_S = 120.0  # an hour of the game: Nelrene was due at midnight and set out at half past one
+PAUSES_S = 24.0  # between two lines of theirs: the last one came 20 seconds after the one before
+SEEN_EYE = 3  # what the sneak eye shows when somebody sees her
+IN_VIEW = ("You crouched, and still somebody saw you. People who must not notice you do not speak freely "
+           "then. Go behind a corner or a wall, out of their sight and still within about 13 m of where they "
+           "meet, and listen unseen again. Do not go up to them or speak to them before.")
+
+
+def overhear(session: Any) -> dict[str, Any]:
+    """Listen from hiding. The two of The Lady of Paranoia speak only while they do not see her, and night
+    after night Veyra stood upright beside them (AI-953)."""
+    def crouch(down: bool) -> None:
+        if session.cur.get("mode") == 1 and (_body(session.cur).get("sneaking") == 1) is not down:
+            session.step(P.compile_action({"type": "press", "key": "sneak"}, session.seq), "hide")
+
+    crouch(True)
+    out = listen(session, OVERHEAR_S, looks=60, rest=PAUSES_S)
+    crouch(False)
+    return {**out, "seen": True, "hint": IN_VIEW} if out.pop("eyed", 0) > 1 else out  # the eye lags at first
+
+
+def listen(session: Any, silence: float = QUIET_S, looks: int = 15, rest: float = QUIET_S) -> dict[str, Any]:
     """Wait through unprompted speech, yielding on instructions, danger, silence or repetition. `silence`:
-    how long to wait for the first line. A wait of five seconds in an empty inn took twelve (AI-558)."""
+    how long to wait for the first line, `rest`: for the next one. A wait of five seconds in an empty inn took
+    twelve (AI-558)."""
     start = session.cur
     guide = session.guide
     expected = guide.current() if guide else None
@@ -3934,12 +3956,13 @@ def listen(session: Any, silence: float = QUIET_S) -> dict[str, Any]:
     quiet = 0.0
     seen: set[str] = set()
     obs = start
+    eyed = 0
 
     def done(outcome: str) -> dict[str, Any]:
-        return {"outcome": outcome, "steps": steps, "frames": frames}
+        return {"outcome": outcome, "steps": steps, "frames": frames, **({"eyed": eyed} if eyed else {})}
 
-    while steps < 15:
-        patience = QUIET_S if seen else silence
+    while steps < looks:
+        patience = rest if seen else silence
         look = min(4.0, patience / 2)
         if obs.get("mode") != 1:
             return done("menu_opened")
@@ -3948,6 +3971,7 @@ def listen(session: Any, silence: float = QUIET_S) -> dict[str, Any]:
         obs = session.step(
             P.TurnFile(seq=session.seq, frames=int(look * P.SHIM_FPS), stop_on_target=False), "listen")
         steps += 1
+        eyed += _body(obs).get("sneaking") == 1 and _body(obs).get("detected") == SEEN_EYE
         frames += int(obs.get("frames_run", 0))
         if obs.get("mode") != 1 or obs.get("stop_reason") in ("invalid_sample", "cell_changed"):
             return done(obs.get("stop_reason") or "menu_opened")
@@ -3961,6 +3985,7 @@ def listen(session: Any, silence: float = QUIET_S) -> dict[str, Any]:
             return done("repeated_line")
         seen.update(lines)
         quiet = 0.0 if lines else quiet + look
+        eyed = 0 if lines else eyed  # they speak all the same
         if quiet >= patience:
             return done("quiet")
     return done("time_limit")

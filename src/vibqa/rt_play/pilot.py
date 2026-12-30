@@ -2354,7 +2354,7 @@ def _same_step(x: Step) -> str:
 
 
 def said(action: dict[str, Any]) -> str:
-    rest = [k.replace("_", " ") if k in V3.WALKS else str(v) for k, v in action.items()
+    rest = [k.replace("_", " ") if v is True else str(v) for k, v in action.items()
             if k not in ("type", "style") and v is not False]
     return " ".join([str(action.get("type")).replace("_", " "), *rest])
 

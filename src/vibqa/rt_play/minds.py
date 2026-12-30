@@ -212,6 +212,10 @@ Actions for `steps`:
   `charm {"ref"}`, `sit {"ref"}`, `attack {"ref", "style": "tactical"}`, `go_to {"ref"}` also take a ref
   from there.
 - `wait_hour {"until"}` waits until that hour of the day, 0 to 23. `listen` hears a scene out.
+  `listen {"unseen": true}` does it crouched, for people who must not notice her: she waits up to an hour of
+  the game for them to speak. They are often late: listen again before you give the night up. First a step to
+  a place near where they meet, within 13 m and out of their sight. No `ask` and no `travel` to those people
+  before: they would see her.
 - `loot`, `gather`, `brew`, `repair`, `practice`, `spar`, `heal` and `recover_magicka` take no
   arguments.
 - With Armorer 75 or more, `repair` away from a smith brings gear to 125 percent: a blade hits an eighth
@@ -267,7 +271,7 @@ PLAN_SCHEMA: dict[str, Any] = {
                         **{k: {"type": "string"} for k in ("query", "ref", "style", "item")},
                         "until": {"type": "integer"},
                         "count": {"type": "integer"},
-                        **{k: {"type": "boolean"} for k in V3.WALKS},
+                        **{k: {"type": "boolean"} for k in (*V3.WALKS, "unseen")},
                     },
                     "required": ["type"],
                     "additionalProperties": False,
@@ -316,6 +320,7 @@ SHAPES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("item", "count"), ("buy",)),
     (("item",), ("drop", "wear", "cast")),
     (("until",), ("wait_hour",)),
+    (("unseen",), ("listen",)),
 )
 
 
