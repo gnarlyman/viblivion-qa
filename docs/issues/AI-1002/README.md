@@ -15,3 +15,12 @@ A visit that failed for a known reason is kept with that reason until it changes
 Related: AI-917 (museum), AI-1001.
 
 **A third case (incident 186, `batch1_neutral_181`):** `carry 00018D96` was planned 9 more times after it had been given up for the session, with trips back to Milchar in between. A target given up for the session belongs to the same rule: the planner has to read it next to the quest.
+
+## Fixed in part (2026-12-30, #307): in soak, not yet seen in a live career
+**Kithlan:** nothing was ever paid, because #204 had cut off the step that pays. Paying after the Charm would have failed too: the bonus of a payment is `(100 - disposition) ^ 0.75` less a fixed amount for each person, so gold alone ends at 77 with him. The harness now pays up to the point where the Charm on top is enough, and casts it then. If nothing gets there, the planner reads that next to the quest.
+- `lab_carry43`, `lab_carry44`: gold alone, and the Charm first and then gold: 76 and 77, no answer.
+- `lab_carry45`, new code, from the save before a failed talk: five payments (1,375 gold), then the Charm. He tells of Anya Herrick, and the quest moved on.
+
+**Museum of Oddities:** the planner now reads which things a person takes for a quest, and whether one of them is in the pack. It comes from the dialogue conditions, for every such quest.
+
+**Still open:** the third case, a `carry` target planned again after it was given up for the session.
