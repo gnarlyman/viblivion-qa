@@ -50,7 +50,7 @@ class Menus:
         (place / "Saves").mkdir()
         self.pid, self.returncode, self.seq = 1, None, 0
         self.args = ["Oblivion64.exe"]
-        self.cursor = [0, 0]
+        self.cursor, self.unread = [0, 0], False
         self.save: bytes | None = None
         self.listed: bytes | None = None
         self.adopted: list[dict[str, str]] = []
@@ -69,11 +69,12 @@ class Menus:
             "list": [*row, _tile(2, "Return", 700.0)],
             "ask": [_tile(1, "Load this game?", 100.0), _tile(2, "Yes", 200.0), _tile(3, "No", 300.0)],
             "notice": [_tile(1, "You are over-encumbered.", 100.0), _tile(2, "Done", 200.0)],
+            "journal": [_tile(1, "Quest completed", 100.0), _tile(2, "Continue", 200.0)],
         }.get(self.screen, [])
 
     def _obs(self) -> dict[str, Any]:
         menu = {"old_list": 1038, "forced": 1038, "list": 1038, "pause": 1013, "ask": 1001,
-                "notice": 1001}.get(self.screen, 0)
+                "notice": 1001, "journal": 1011}.get(self.screen, 0)
         return {"seq": self.seq, "mode": 2 if menu else 1, "top_menu": menu,
                 "hp": 0.0 if self.screen == "dead" else 50.0, "cell_id": "0x1",
                 "cursor": list(self.cursor), "menu_tiles": self._tiles()}
@@ -93,13 +94,15 @@ class Menus:
                 hit = [t for t in self._tiles()
                        if t["x"] <= x < t["x"] + t["w"] and t["y"] <= y < t["y"] + t["h"]]
                 self._click(hit[0]["s"].split("\n")[0] if hit else "")
-            elif at[1:] == ["key_down", "0x01"] and self.screen in ("play", "alive"):
-                self.screen = "pause"
+            elif at[1:] == ["key_down", "0x01"] and self.screen in ("play", "alive", "journal"):
+                self.unread, self.screen = self.unread or self.screen == "journal", "pause"
 
     def _click(self, what: str) -> None:
         self.clicks.append(what)
         if self.screen == "ask" and what == "Yes" and self.dies:
             self.returncode = 0xC0000005
+        elif self.screen == "ask" and what == "Yes" and self.unread:
+            self.screen = "journal"  # and nothing is loaded
         elif self.screen == "ask" and what == "Yes":
             self.screen, self.save = "alive", self.listed
         elif what == "Load":
@@ -108,7 +111,7 @@ class Menus:
             self.screen, self.listed = "ask", (self.place / "Saves" / "weye.ess").read_bytes()
         elif what == "Return":
             self.screen = "pause"
-        elif what == "Done":
+        elif what in ("Done", "Continue"):
             self.screen = "play"
 
     def _loop(self) -> None:
@@ -157,7 +160,7 @@ def _over(tmp_path: Path, game: Menus) -> dict[str, Any]:
                              log=folder / "shim.log", watch="i0000000F", timeout_s=10.0)
 
 
-@pytest.mark.parametrize("start", ["dead", "old_list", "play", "notice"])
+@pytest.mark.parametrize("start", ["dead", "old_list", "play", "notice", "journal"])
 def test_the_save_is_loaded_in_the_running_game(tmp_path: Path, start: str) -> None:
     game = Menus(tmp_path / "game", start=start)
     told = _over(tmp_path, game)
