@@ -497,7 +497,7 @@
 
 ---
 
-## Open AI Play Issues (220)
+## Open AI Play Issues (221)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1213,6 +1213,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-983](issues/AI-983/README.md)** | AI Play / quest guide | **OPEN** | The guide wants Althel's arrows brought to her while the journal helper says nothing more is wanted of her | - |
 | **[AI-984](issues/AI-984/README.md)** | AI Play / navigation | Fixed (#280); handed to all careers, live check open | A walk is promised to a pad behind a shut gate, and runs round a pit until time is up | PR #280, 10fabbd2, incident 130 |
 | **[AI-985](issues/AI-985/README.md)** | AI Play / abilities | **OPEN** | Nothing can be held and carried: the Ritual Torch in Milchar needs the grab key | - |
+| **[AI-986](issues/AI-986/README.md)** | AI Play / looting | **OPEN** | A chest that refuses with words counts as searched, and the quest leads back to it seven times | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
