@@ -10,8 +10,11 @@ import contextlib
 import hashlib
 import heapq
 import json
+import lzma
 import math
 import os
+import shutil
+import tempfile
 import threading
 import time
 from collections import deque
@@ -160,6 +163,19 @@ class ChapterWriter:
             tmp.hardlink_to(self.current / "turns.jsonl")
             tmp.replace(tail)
 
+    def _detach_tail(self):
+        # Never truncate a stale temporary hard link. Replace the live alias
+        # before removing the chapter's raw name, including explicit seals.
+        tail = self.root.parent / "turns.tail.jsonl"
+        tmp = self.root.parent / "turns.tail.tmp"
+        tmp.unlink(missing_ok=True)
+        with tmp.open("xb") as fp:
+            for row in self.turns[-128:]:
+                fp.write(journal.dumps_line(row))
+            fp.flush()
+            os.fsync(fp.fileno())
+        _retry_busy(tmp.replace, tail)
+
     def _close_files(self):
         for f in self._files.values():
             f.close()
@@ -178,6 +194,11 @@ class ChapterWriter:
                     rows=self._counts[name], bytes=f.tell(), sha256=self._hashes[name].hexdigest()
                 )
             self._close_files()
+            for name in ("turns", "status"):
+                if streams[name]["bytes"]:
+                    _pack(folder / f"{name}.jsonl", streams[name])
+            if self._counts["turns"]:
+                self._detach_tail()
             meta = dict(
                 schema=SCHEMA,
                 chapter=folder.name,
@@ -192,6 +213,10 @@ class ChapterWriter:
             tmp = folder / "seal.tmp"
             journal.write_once(tmp, meta)
             tmp.rename(folder / SEAL)
+            # Until publication, readers of the active shard still need the raw paths.
+            for name, receipt in streams.items():
+                if "packed_bytes" in receipt:
+                    _retry_busy((folder / f"{name}.jsonl").unlink)
         except BaseException:
             self._closed = True
             self._close_files()
@@ -214,6 +239,50 @@ class ChapterWriter:
 
     def __exit__(self, *exc):
         self.close()
+
+
+def _retry_busy(operation, *args):
+    """Windows readers can briefly deny rename/delete while sampling live files."""
+    for delay in (0.01, 0.05, 0.2, 0.5):
+        try:
+            return operation(*args)
+        except PermissionError:
+            time.sleep(delay)
+    return operation(*args)
+
+
+def _verify(fp, path, receipt, *, copy=None):
+    sha = hashlib.sha256()
+    size = 0
+    try:
+        while block := fp.read(1024 * 1024):
+            size += len(block)
+            if size > receipt["bytes"]:
+                break
+            sha.update(block)
+            if copy is not None:
+                copy.write(block)
+    except (EOFError, lzma.LZMAError) as exc:
+        raise ValueError(f"Chapter checksum mismatch for {path}") from exc
+    if size != receipt["bytes"] or sha.hexdigest() != receipt["sha256"]:
+        raise ValueError(f"Chapter checksum mismatch for {path}")
+
+
+def _pack(path: Path, receipt: dict):
+    packed = journal.packed(path)
+    tmp = packed.with_suffix(".xz.tmp")
+    try:
+        with path.open("rb") as source, tmp.open("xb") as raw:
+            with lzma.open(raw, "wb", preset=1) as dest:
+                shutil.copyfileobj(source, dest, length=1024 * 1024)
+            raw.flush()
+            os.fsync(raw.fileno())
+        with lzma.open(tmp, "rb") as check:
+            _verify(check, tmp, receipt)
+        receipt["packed_bytes"] = tmp.stat().st_size
+        tmp.rename(packed)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _seal_digest(info: dict) -> str:
@@ -247,13 +316,23 @@ def read_chapter(folder: Path, stream: str = "turns", *, at: int | None = None) 
 
 
 @contextlib.contextmanager
-def verified_stream(folder, stream, info):
+def verified_stream(folder, stream, info, *, reverse=False):
     path = folder / f"{stream}.jsonl"
-    with path.open("rb") as fp:
-        receipt = info["streams"][stream]
-        sha = hashlib.file_digest(fp, "sha256").hexdigest()
-        if sha != receipt["sha256"] or fp.seek(0, os.SEEK_END) != receipt["bytes"]:
-            raise ValueError(f"Chapter checksum mismatch for {path}")
+    receipt = info["streams"][stream]
+    packed = "packed_bytes" in receipt
+    with contextlib.ExitStack() as stack:
+        if packed:
+            path = journal.packed(path)
+            if path.stat().st_size != receipt["packed_bytes"]:
+                raise ValueError(f"Chapter checksum mismatch for {path}")
+            source = stack.enter_context(lzma.open(path, "rb"))
+        else:
+            source = stack.enter_context(path.open("rb"))
+        # LZMA backwards seeks decode from byte zero. Only reverse scans
+        # need seekable scratch, released as soon as this shard is consumed.
+        copy = stack.enter_context(tempfile.TemporaryFile()) if packed and reverse else None
+        _verify(source, path, receipt, copy=copy)
+        fp = copy if copy is not None else source
         fp.seek(0)
         yield fp
 
@@ -328,9 +407,13 @@ class TurnHistory:
         first = self.recent[0]["turn"]
         for n in range(self.writer._number, 0, -1):
             folder = self.writer.root / f"{n:06d}"
-            if folder != self.writer.current and not (folder / SEAL).is_file():
+            if folder == self.writer.current:
+                source = (folder / "turns.jsonl").open("rb")
+            elif (folder / SEAL).is_file():
+                source = verified_stream(folder, "turns", metadata(folder), reverse=True)
+            else:
                 continue
-            with (folder / "turns.jsonl").open("rb") as stream:
+            with source as stream:
                 pos = stream.seek(0, os.SEEK_END)
                 tail = b""
                 while pos:

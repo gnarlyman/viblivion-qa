@@ -65,7 +65,7 @@ def test_seals_rate_ledger_and_caching(tmp_path, monkeypatch):
             writer.append(stream, {"turn": 0})
         chapter = writer.current
         clock = 1800
-    size = sum(p.stat().st_size for p in chapter.glob("*.jsonl"))
+    size = sum(p.stat().st_size for p in chapter.glob("*.jsonl*"))
     put(folder / "chapters/000002/seal.json", {})
     put(folder / "chapters/000003/turns.jsonl", {"turn": 1})
     app = FastAPI()

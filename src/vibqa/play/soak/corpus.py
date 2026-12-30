@@ -64,7 +64,7 @@ def sources(root, recent=None):
         chapters = []
         if os.path.isdir(d.path + "/chapters"):
             for c in recording._chapters(Path(d.path)):
-                chapters.append((c.name, _stamp(c / "seal.json"), _stamp(c / "turns.jsonl")))
+                chapters.append((c.name, _stamp(c / "seal.json"), _journal(str(c / "turns.jsonl"))))
         if turns or chapters:
             sessions.append((end[0], d.name, turns, chapters))
     selected = sorted(sessions, reverse=True)[:recent]

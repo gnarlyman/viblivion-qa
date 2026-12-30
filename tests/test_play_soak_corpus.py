@@ -118,5 +118,6 @@ def test_empty_corpus_and_broken_seal_fail_closed(tmp_path):
     with ChapterWriter(folder) as writer:
         writer.append("turns", {"turn": 0})
         last = writer.current
-    (last / "turns.jsonl").write_bytes(b"")
+    assert run(tmp_path, "--suite", "combat") == 0
+    (last / "turns.jsonl.xz").write_bytes(b"")
     assert run(tmp_path, "--suite", "combat") == 1

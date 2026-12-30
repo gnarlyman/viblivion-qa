@@ -31,8 +31,8 @@ def test_cut_uses_first_announcement_across_rotation_and_live_appends(tmp_path):
         assert ai_lifetime._cut(tmp_path, "base", "base_t00008")["input"] == 182
         assert ai._current_status(d)["t_ms"] == 107
     assert ai_lifetime._cut(tmp_path, "base", "base_t00008")["time_ms"] == 91
-    (first / "status.jsonl").write_text(json.dumps(status(999)) + "\n")
-    assert ai_lifetime._cut(tmp_path, "base", "base_t00003").get("time_ms") != 999
+    (first / "status.jsonl.xz").write_bytes(lzma.compress(b'{"t_ms":999}\n'))
+    assert ai_lifetime._cut(tmp_path, "base", "base_t00003")["time_ms"] == 88
 
 
 def test_snapshot_can_only_prove_the_time_at_the_save_record(tmp_path):

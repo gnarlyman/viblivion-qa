@@ -1,12 +1,14 @@
 import ctypes
+import hashlib
 import json
+import lzma
 from queue import Queue
 from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import ipc, retention
-from vibqa.play.soak import ChapterWriter, QuarantineLedger, TurnRing, read_chapter
+from vibqa.play import ipc, journal, retention
+from vibqa.play.soak import ChapterWriter, QuarantineLedger, TurnRing, chapters, read_chapter
 from vibqa.rt_play import shm_bridge as rt
 
 
@@ -41,20 +43,78 @@ def test_rotate_all_streams_together_and_restart(tmp_path):
     assert [r["turn"] for r in retention.iter_records(tmp_path)] == [10, 11, 12]
 
 
+def test_packed_receipts_and_detached_bounded_tail(tmp_path):
+    tail = tmp_path / "turns.tail.jsonl"
+    with ChapterWriter(tmp_path, capacity=180) as writer:
+        for turn in range(160):
+            writer.append("turns", {"turn": turn})
+        writer.append("status", {"state": "done"})
+        writer.append("driver_io", {"call": 1})
+        folder = writer.current
+        original = {p.stem: p.read_bytes() for p in folder.glob("*.jsonl")}
+        raw_id = (folder / "turns.jsonl").stat().st_ino
+    streams = chapters.metadata(folder)["streams"]
+    for name in ("turns", "status"):
+        assert not (folder / f"{name}.jsonl").exists()
+        file = folder / f"{name}.jsonl.xz"
+        assert lzma.decompress(file.read_bytes()) == original[name]
+        assert streams[name]["packed_bytes"] == file.stat().st_size
+        assert streams[name]["bytes"] == len(original[name])
+        assert streams[name]["sha256"] == hashlib.sha256(original[name]).hexdigest()
+    assert (folder / "driver_io.jsonl").read_bytes() == original["driver_io"]
+    assert tail.stat().st_nlink == 1 and tail.stat().st_ino != raw_id
+    assert tail.read_bytes().splitlines() == original["turns"].splitlines()[-128:]
+
+
+@pytest.mark.parametrize("damage", [b'{"turn":4}\n', b""])
+def test_packing_checks_uncompressed_hash_and_size_before_publication(tmp_path, monkeypatch, damage):
+    writer = ChapterWriter(tmp_path)
+    writer.append("turns", {"turn": 3})
+    folder = writer.current
+    monkeypatch.setattr(chapters.shutil, "copyfileobj", lambda src, dest, length: dest.write(damage))
+    with pytest.raises(ValueError, match="checksum"):
+        writer.close()
+    assert (folder / "turns.jsonl").read_bytes() == b'{"turn":3}\n'
+    assert not (folder / "seal.json").exists()
+    assert not list(folder.glob("*.xz*"))
+
+
+def test_history_mixes_legacy_seal_packed_and_live_shards(tmp_path, monkeypatch):
+    rows = [{"turn": i, "text": "x" * 70000} for i in range(6)]
+    with ChapterWriter(tmp_path, capacity=1) as writer:
+        with monkeypatch.context() as patch:
+            patch.setattr(chapters, "_pack", lambda *args: None)
+            writer.append("turns", rows[0])
+            legacy = writer.seal()
+        assert "packed_bytes" not in chapters.metadata(legacy)["streams"]["turns"]
+        for i in (1, 3, 2):
+            writer.append("turns", rows[i])
+        packed = writer.seal()
+        assert (packed / "status.jsonl").stat().st_size == 0
+        writer.append("turns", rows[4])
+        writer.append("turns", rows[5])
+        history = chapters.TurnHistory(writer, writer.turns, max_deferred=1)
+        assert list(history) == rows
+        assert list(reversed(history)) == rows[::-1]
+    assert list(reversed(history)) == rows[::-1]
+    path = tmp_path / "turns.jsonl"
+    with journal.open_lines(path) as stream:
+        assert journal.signature(path)[0] == len(stream.read())
+    assert journal.read_lines(tmp_path / "turns.tail.jsonl") == rows[-1:]
+
+
 @pytest.mark.parametrize("stream", ["turns", "status", "driver_io"])
 def test_corrupt_tail_detected_before_first_row(tmp_path, stream):
     with ChapterWriter(tmp_path) as writer:
         writer.append(stream, {"turn": 3})
         folder = writer.current
-    with (folder / f"{stream}.jsonl").open("ab") as f:
+    with next(folder.glob(f"{stream}.jsonl*")).open("ab") as f:
         f.write(b'{"turn":4}\n')
     with pytest.raises(ValueError, match="checksum"):
         next(read_chapter(folder, stream))
 
 
 def test_interrupted_writer_never_publishes_or_reuses_partial_data(tmp_path, monkeypatch):
-    from vibqa.play import journal
-
     with monkeypatch.context() as patch:
 
         def fail(*args):

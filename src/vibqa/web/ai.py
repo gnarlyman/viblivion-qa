@@ -42,7 +42,7 @@ from vibqa.play import advancement, agenda, apparel, checkpoints, journal, proto
 from vibqa.play.esm_names import NameIndex, load_index
 from vibqa.play.judge import is_new_game_lineage
 from vibqa.play.situation_v1 import watch
-from vibqa.play.soak.chapters import SEAL, read_chapter
+from vibqa.play.soak.chapters import SEAL, metadata, read_chapter
 from vibqa.probe_saves import inventory_and_wear
 from vibqa.rt_play import doings, ledger
 
@@ -353,13 +353,20 @@ def _chapter_files(d: Path, name: str) -> list[Path]:
         return []
     files = []
     for folder in folders:
-        file = _local_file(d.parent, d.name, "chapters", folder.name, name)
-        if file is None or not _sig(file)[1]:
+        if not retention._ordinary(folder, True):
             continue
         seal = folder / SEAL
-        if retention._ordinary(seal) or (
-            folder == folders[-1] and not seal.exists() and not (d / "result.json").exists()
-        ):
+        filename = name
+        if retention._ordinary(seal):
+            try:
+                if "packed_bytes" in metadata(folder)["streams"][Path(name).stem]:
+                    filename += ".xz"
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        elif folder != folders[-1] or seal.exists() or (d / "result.json").exists():
+            continue
+        file = _local_file(d.parent, d.name, "chapters", folder.name, filename)
+        if file and _sig(file)[1]:
             files.append(file)
     return files
 

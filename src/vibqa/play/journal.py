@@ -158,8 +158,17 @@ def signature(path: Path) -> tuple[int, int]:
         return stat.st_size, stat.st_mtime_ns
     except FileNotFoundError:
         if not packed(path).is_file() and (folders := list(_shards(path))):
-            stats = [(folder / path.name).stat() for folder in folders]
-            return sum(st.st_size for st in stats), max(st.st_mtime_ns for st in stats)
+            from vibqa.play.soak.chapters import metadata
+
+            size = latest = 0
+            for folder in folders:
+                receipt = metadata(folder)["streams"][path.stem]
+                file = folder / path.name
+                if "packed_bytes" in receipt:
+                    file = packed(file)
+                size += receipt["bytes"]
+                latest = max(latest, file.stat().st_mtime_ns)
+            return size, latest
         try:
             row = json.loads((path.parent / CONTENTS).read_bytes())[path.name]
             return int(row["bytes"]), int(row["mtime_ns"])
