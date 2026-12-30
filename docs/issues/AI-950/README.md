@@ -19,3 +19,6 @@
 
 ## Fixed in #247 (`fb1b4e83`)
 The altar's refusal is remembered until a quest is finished; all advice then names another cure. `drink` "Cure Disease" also eats an ingredient whose first effect is the cure. No offer to wait for stunted magicka. Checked by replaying the recorded session. The raw behaviour (a Mandrake Root cures) was seen live at t7310.
+
+## Seen live
+`batch1_knight_135/136`: the altar refused at t341, `gather` Mandrake Root was offered at t345. Urzara bought one at The Main Ingredient, `drink` "Cure Disease" ate it at t549 of the next session, and magicka came back. About 750 steps from refusal to cure, before 2,300.
