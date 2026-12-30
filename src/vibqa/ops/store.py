@@ -597,10 +597,11 @@ class OpsStore:
             conn.execute("BEGIN IMMEDIATE")
             try:
                 if dk:
+                    # What has an issue already is counted there. On another build it is news again.
                     existing = conn.execute(
-                        "SELECT * FROM raw_incidents WHERE dedupe_key = ? "
-                        "AND status = 'unreviewed' ORDER BY id DESC LIMIT 1",
-                        (dk,),
+                        "SELECT * FROM raw_incidents WHERE dedupe_key = ? AND (status = 'unreviewed' "
+                        "OR status = 'promoted' AND (? IS NULL OR build_id IS ?)) ORDER BY id DESC LIMIT 1",
+                        (dk, build_id, build_id),
                     ).fetchone()
                     if existing is not None:
                         new_hits = int(existing["hit_count"]) + 1

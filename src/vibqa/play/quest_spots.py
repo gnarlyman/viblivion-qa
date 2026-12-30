@@ -36,7 +36,8 @@ NAMELESS = {b"STAT", b"ACTI", b"CONT", b"LIGH", b"LVLC", b"SOUN"}  # kinds of th
 NODE = 600.0  # units from a zone to a path point that tells how high the floor is
 LEVEL = 125.0  # units in height that are still the same floor
 CALLS = 5  # visits to a place a quest points at, without any news, after which it is left alone
-REST = 24.0  # game hours until she looks there again
+REST = 24.0  # game hours until she looks there again, and twice as many after each further look in vain
+LONGEST = 720.0
 VISIT = 0.25  # game hours: who steps back into the place sooner is on the same visit
 INSIDE, STEP = 0.6, 40.0  # how far into a spot she walks, as a share of its radius, and as well as she can
 _IF = re.compile(r"(if|elseif)\b\s*(.*)")
@@ -502,6 +503,14 @@ def again(session: Any, title: str) -> None:
         call.update(times=call["times"] + 1, at=now)
 
 
+def broken(session: Any, title: str) -> None:
+    """She stands where this quest points, and the planner says that the game is at fault. Veyra had said so
+    of a scene, wanted to go on to another quest, and was held back three times (batch1_neutral_161)."""
+    call = (ui_memory.ledger(session).get("quest_calls") or {}).get(title)
+    if call and call["here"] and not silent(session, title):
+        call.update(times=max(CALLS, call["times"] + 1), at=_hours(session))
+
+
 def _hours(session: Any) -> float:
     state = getattr(session, "_stash", None)
     return float(state.get("hours") or 0.0) if isinstance(state, dict) else 0.0
@@ -510,10 +519,13 @@ def _hours(session: Any) -> float:
 def silent(session: Any, title: str) -> str | None:
     """Why this quest is left alone for now: she was where it points time and again, and it did not move."""
     call = (ui_memory.ledger(session).get("quest_calls") or {}).get(title)
-    if not call or call["times"] < CALLS or (since := _hours(session) - call["at"]) >= REST:
+    if not call or call["times"] < CALLS:
         return None
-    return (f"you have been where it points {call['times']} times and nothing came of it. Leave it alone, "
-            f"do another quest, and look there again in {max(1, round(REST - since))} hours")
+    rest = min(LONGEST, REST * 2 ** min(call["times"] - CALLS, 10))
+    if (since := _hours(session) - call["at"]) >= rest:
+        return None
+    return (f"you have been where it points and nothing came of it, time and again. Leave it alone, "
+            f"do another quest, and look there again in {max(1, round(rest - since))} hours")
 
 
 def _still(session: Any, form: int) -> Iterator[Spot]:

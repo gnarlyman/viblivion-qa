@@ -83,6 +83,16 @@ def test_what_sets_her_free(on_quest, monkeypatch, release):
     assert p.focus.quest == PILGRIM
 
 
+def test_a_quest_that_the_game_broke_lets_her_go_at_once(on_quest):
+    """batch1_neutral_161 t20: "Syl's scene has stalled", and three plans for another quest were refused."""
+    issue = {"kind": "engine_bug", "summary": "The scene does not begin.", "ref": "000131C5"}
+    s, p, _ = on_quest(_plan(PILGRIM, suspected_issue=issue))
+    s._stash = {"containers": {}, "hours": 5.0, "quest_calls": {FENCE: {"stage": 10, "times": 1, "at": 4.9,
+                                                                     "here": True}}}
+    ask(p, 5, pilot.LAST_STEP)
+    assert p.focus.quest == PILGRIM and p.plan.steps[0].action["query"] == "Anvil"
+
+
 def test_a_chore_keeps_the_quest(on_quest):
     _, p, _ = on_quest(_plan(None, {"type": "repair"}))
     ask(p, 5, pilot.LAST_STEP)
