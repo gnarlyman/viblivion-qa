@@ -4,7 +4,7 @@
 import { esc } from "../api.js";
 
 import { clock, size } from "./ai_video.js";
-import { PURPOSES, ago, count, duration, money, pace, sessionHref, titled, vitalsHtml } from "./ai_shared.js";
+import { PURPOSES, ago, count, duration, money, pace, recordingHref, sessionHref, titled, vitalsHtml } from "./ai_shared.js";
 import { VERDICTS, capital, didWords, placeWords, plain, resultWords, stopWords } from "./ai_words.js";
 
 export const PANELS = ["Goals", "Character", "Lifetime", "Gear", "Tactics", "Incidents", "Guide", "Run"];
@@ -521,7 +521,8 @@ function recordingsPart(d, view) {
   return section("Recordings", [
     view.recording ? row("Recording now", esc(`${clock(view.recorded)}${view.recording.bytes ? `, ${size(view.recording.bytes)}` : ""}`), { sub: esc(view.recording.path || "") }) : "",
     ...saved.filter((r) => r.state !== "recording").map((r) => row(r.state === "error" ? "Stopped with an error" : clock(r.seconds ?? 0), esc(size(r.bytes)),
-      { sub: `${r.state === "error" ? `${esc(r.error)}<br>` : ""}<span class="mono">${esc(r.path || "")}</span>` })),
+      { sub: r.state === "saved" && r.path ? `<a href="${recordingHref(r.path.split(/[\\/]/).pop())}">Watch recording</a> · <span class="mono">${esc(r.path)}</span>`
+        : esc(r.error || r.path || "") })),
   ], { note: `${saved.length || view.recording ? "" : "None yet. "}<a href="#settings">Folder and quality</a>` });
 }
 

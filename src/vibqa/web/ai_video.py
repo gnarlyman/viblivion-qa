@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import re
 import socket
 import struct
 import subprocess
@@ -19,12 +21,15 @@ from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
+from starlette.types import Receive, Scope, Send
 
 from vibqa.live import frames, settings
 from vibqa.live import state as live_state
 from vibqa.play import store
+from vibqa.web.ai import _card, _local_file
 from vibqa.web.ai_start import _require_action
 from vibqa.web.folder_check import folder_call
 
@@ -75,11 +80,16 @@ class Streamers:
         # end a recording; not every job allows that.
         quiet, low, away = (getattr(subprocess, name, 0) for name in (
             "CREATE_NO_WINDOW", "BELOW_NORMAL_PRIORITY_CLASS", "CREATE_BREAKAWAY_FROM_JOB"))
+        # A local WebUI export can run from a different tree than its working
+        # directory. Launch the matching recorder instead of the installed copy.
+        env = os.environ.copy()
+        src = str(Path(__file__).resolve().parents[2])
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, (src, env.get("PYTHONPATH"))))
         with (folder / f"{sid}.log").open("wb") as log:
             for extra in (away, 0):
                 try:
                     process = subprocess.Popen(
-                        args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log,
+                        args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log,
                         creationflags=quiet | low | extra,
                     )
                     break
@@ -110,6 +120,38 @@ class Streamers:
             raise HTTPException(503, "Live video stopped answering. Try again.") from exc
 
 
+class _RecordingResponse(FileResponse):
+    """Stop reading the old range from the recording drive when the viewer seeks away."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def watch_disconnect() -> None:
+            while (await receive())["type"] != "http.disconnect":
+                pass
+            transfer.cancel()
+
+        async with asyncio.TaskGroup() as tasks:
+            transfer = tasks.create_task(super().__call__(scope, receive, send))
+            watcher = tasks.create_task(watch_disconnect())
+            transfer.add_done_callback(lambda _: watcher.cancel())
+
+
+def _saved_clips(root: Path) -> dict[str, dict]:
+    """Only completed MP4s written by the recorder. No network I/O for the library."""
+    clips = {}
+    for row in live_state.recording_history(root):
+        sid, raw = row.get("session_id"), row.get("path")
+        if row.get("state") != "saved" or not isinstance(raw, str) or not isinstance(sid, str):
+            continue
+        if not store.SESSION_ID_RE.fullmatch(sid) or sid.startswith(("_", ".")):
+            continue
+        path = Path(raw)
+        if not path.is_absolute() or ".." in path.parts or path.parent.name != sid:
+            continue
+        if re.fullmatch(re.escape(sid) + r"_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d(?:_\d+)?\.mp4", path.name):
+            clips[path.name] = row
+    return clips
+
+
 def register_video_routes(app: FastAPI, artifacts_root: Path) -> None:
     root = artifacts_root
     sessions = (root / "ai_sessions").resolve()
@@ -124,6 +166,49 @@ def register_video_routes(app: FastAPI, artifacts_root: Path) -> None:
         if not store.is_active(sessions / sid, status):
             raise HTTPException(409, "This run has ended.")
         return status
+
+    @app.get("/api/ai/recordings")
+    def recordings() -> dict:
+        clips = _saved_clips(root)
+        items = []
+        cards = {}
+        for name, row in reversed(clips.items()):
+            sid = row["session_id"]
+            if sid not in cards:
+                cards[sid] = _card(sessions / sid) or {}
+            card = cards[sid]
+            items.append({
+                "id": name, "session_id": sid, "started_at": row.get("started_at"),
+                "seconds": row.get("seconds"), "bytes": row.get("bytes"),
+                "character": card.get("character_name"), "label": card.get("label"),
+                "build": card.get("build_id"), "frame": card.get("frame"),
+            })
+        return {"recordings": items}
+
+    @app.api_route("/api/ai/recordings/{clip}", methods=["GET", "HEAD"])
+    def playback(clip: str, request: Request) -> FileResponse:
+        row = _saved_clips(root).get(clip)
+        if not row:
+            raise HTTPException(404, "Unknown recording")
+        # Resolve the folder on this host, including a mapped share in another
+        # logon. Only the journal provides the path, even after a settings change.
+        path = Path(row["path"])
+        try:
+            folder = path.parent.parent
+            if sys.platform == "win32":
+                folder = settings.resolve_folder(str(folder))
+            source = _local_file(folder, row["session_id"], path.name)
+            info = source.stat() if source else None
+        except (OSError, ValueError):
+            raise HTTPException(404, "Recording unavailable") from None
+        if not source or not info or not info.st_size:
+            raise HTTPException(404, "Recording unavailable")
+        if "," in request.headers.get("range", ""):
+            raise HTTPException(416, "Request one range at a time")
+        return _RecordingResponse(
+            source, media_type="video/mp4", filename=clip, content_disposition_type="inline",
+            stat_result=info, headers={"Content-Encoding": "identity", "X-Content-Type-Options": "nosniff"},
+        )
 
     @app.get("/api/settings/video")
     def get_settings() -> dict:

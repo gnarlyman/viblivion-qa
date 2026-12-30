@@ -39,7 +39,13 @@ function skeleton(sid) {
     <header class="aiw-top">
       ${menuButton()}
       <nav class="aiw-tabs" aria-label="Live sessions"></nav>
-      <div class="aiw-links"><a href="#ai?all=1">All sessions</a><a class="ai-hall-link" href="#ai?hall=1">Hall of Fame</a><a class="ai-hall-link" href="#ai?soak=1">Engine stability</a><a class="btn btn-primary" href="#ai?start=1">Start run</a></div>
+      <div class="aiw-links">
+        <a href="#ai?all=1">All sessions</a>
+        <a class="ai-hall-link ai-recordings-link" href="#ai?recordings=1" aria-label="Recordings" title="Recordings"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="1" y="3" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 6.5v7l5-3.5z" fill="currentColor"/></svg><span>Recordings</span></a>
+        <a class="ai-hall-link" href="#ai?hall=1">Hall of Fame</a>
+        <a class="ai-hall-link" href="#ai?soak=1">Engine stability</a>
+        <a class="btn btn-primary" href="#ai?start=1">Start run</a>
+      </div>
     </header>
     <div class="aiw-body">
       <section class="ai-view-media aiw-pic" aria-label="Game picture">

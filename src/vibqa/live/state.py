@@ -31,8 +31,8 @@ def video_state(root: Path, sid: str, status: dict) -> dict:
     }
 
 
-def recordings(root: Path, sid: str) -> list[dict]:
-    """Finished recordings of a session, oldest first."""
+def recording_history(root: Path) -> list[dict]:
+    """All finished recordings, oldest first. Treat the cached entries as read-only."""
     path = root / "live_video" / "recordings.jsonl"
     try:
         stamp = path.stat()
@@ -41,9 +41,16 @@ def recordings(root: Path, sid: str) -> list[dict]:
             rows = []
             for line in path.read_text(encoding="utf-8").splitlines():
                 with suppress(ValueError):
-                    rows.append(json.loads(line))
+                    row = json.loads(line)
+                    if isinstance(row, dict):
+                        rows.append(row)
             _journal.update(key=(str(path), signature), rows=rows)
     except OSError:
         return []
-    return [{k: v for k, v in r.items() if k != "session_id"} for r in _journal["rows"]
-            if isinstance(r, dict) and r.get("session_id") == sid]
+    return _journal["rows"]
+
+
+def recordings(root: Path, sid: str) -> list[dict]:
+    """Finished recordings of a session, oldest first."""
+    return [{k: v for k, v in r.items() if k != "session_id"} for r in recording_history(root)
+            if r.get("session_id") == sid]

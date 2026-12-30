@@ -1,6 +1,6 @@
 /** Historical AI play. Only the selected summary travels to the browser. */
 import { esc, emptyState } from "../api.js";
-import { getIfChanged, lastBodies, poll, sessionHref } from "./ai_shared.js";
+import { getIfChanged, lastBodies, poll, sessionPages, sessionHref } from "./ai_shared.js";
 import { menuButton } from "./ai_watch.js";
 
 const num = n => n == null ? "—" : n.toLocaleString("en-US");
@@ -207,7 +207,7 @@ function overview(d) {
 
 export function renderHall(root,params) {
   root.innerHTML = `<div class="ai-all hf"><header>${menuButton()}<h1 class="page-title">Hall of Fame</h1><span class="ai-all-sub"></span>
-    <nav class="ai-pages"><a href="#ai">Live sessions</a><a href="#ai?all=1">All sessions</a><a aria-current="page" href="#ai?hall=1">Hall of Fame</a><a href="#ai?soak=1">Engine stability</a></nav></header>
+    ${sessionPages("hall")}</header>
     <div class="hf-status" role="status">Reading session history…</div><div class="hf-content"></div></div>`;
   const content = root.querySelector(".hf-content");
   const status = root.querySelector(".hf-status");

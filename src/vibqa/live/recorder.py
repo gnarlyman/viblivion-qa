@@ -2,18 +2,21 @@
 
 The file may be on a NAS. A slow or lost share only fills this queue: the game, the encoder and the
 viewers never wait for it. The file is written in fragments, so it plays even if this process is killed,
-and becomes an ordinary seekable MP4 when it is closed.
+then remuxed for fast browser playback after it is closed.
 """
 
 from __future__ import annotations
 
 import io
 import queue
+import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable
 from datetime import datetime
 from fractions import Fraction
+from pathlib import Path
 
 import av
 import numpy as np
@@ -26,6 +29,33 @@ from vibqa.live.sound import SoundTrack
 QUEUE_BYTES = 96 * 1024 * 1024
 FLUSH_S = 5.0
 AAC_BLOCK = 1024
+
+
+def faststart(path: Path) -> None:
+    """Interleave the saved tracks and put their index first, without decoding packets.
+
+    Keep the recoverable capture until the new MP4 is closed and verified. The
+    muxer needs a real file name for its second pass. A sibling also allows an
+    atomic replace on a network share.
+    """
+    with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False) as tmp:
+        target = Path(tmp.name)
+    try:
+        with av.open(str(path)) as source, av.open(
+            str(target), "w", format="mp4", options={"movflags": "+faststart"}
+        ) as output:
+            tracks = [output.add_stream_from_template(stream) for stream in source.streams]
+            expected = [(s.type, s.frames) for s in source.streams]
+            for packet in source.demux():
+                if packet.dts is not None:
+                    packet.stream = tracks[packet.stream.index]
+                    output.mux(packet)
+        with av.open(str(target)) as check:
+            if not check.streams.video or [(s.type, s.frames) for s in check.streams] != expected:
+                raise ValueError("Incomplete fast-start MP4")
+        target.replace(path)
+    finally:
+        target.unlink(missing_ok=True)
 
 
 class Recorder(threading.Thread):
@@ -41,6 +71,7 @@ class Recorder(threading.Thread):
         self.error = ""
         self.seconds = 0.0
         self.bytes = 0
+        self.capture_closed = False
         self._items: queue.Queue[tuple[bytes, int, int, bool] | tuple[np.ndarray, int] | None] = queue.Queue()
         self._queued = 0
         self._lock = threading.Lock()
@@ -140,6 +171,14 @@ class Recorder(threading.Thread):
                 if sound:
                     sound.finish(int(self.seconds * TIMESCALE))
         self.bytes = path.stat().st_size
+        if self.state != "error" and self.seconds:
+            self.capture_closed = True
+            try:
+                faststart(path)
+                self.bytes = path.stat().st_size
+            except (OSError, ValueError, av.error.FFmpegError) as exc:
+                # A full drive or a busy file must not hide a successful capture.
+                print(f"Keeping original recording {path.name}: {exc}", file=sys.stderr, flush=True)
 
 
 class SoundWriter:

@@ -1,6 +1,6 @@
 /** Read-only process history. Session lifetimes can span multiple engine processes. */
 import { esc } from "../api.js";
-import { getIfChanged, lastBodies, poll, sessionHref } from "./ai_shared.js";
+import { getIfChanged, lastBodies, poll, sessionHref, sessionPages } from "./ai_shared.js";
 import { menuButton } from "./ai_watch.js";
 
 const url = "/api/ai/soak";
@@ -68,7 +68,7 @@ function detail(r) {
 
 export async function renderSoak(root, params) {
   root.innerHTML = `<div class="ai-all sk"><header>${menuButton()}<h1 class="page-title">Engine stability</h1>
-    <nav class="ai-pages"><a href="#ai">Live sessions</a><a href="#ai?all=1">All sessions</a><a href="#ai?hall=1">Hall of Fame</a><a aria-current="page" href="#ai?soak=1">Engine stability</a></nav></header>
+    ${sessionPages("soak")}</header>
     <div class="sk-status" role="status">Reading engine history…</div><div class="sk-body"></div></div>`;
   const body = root.querySelector(".sk-body"), status = root.querySelector(".sk-status");
   let runs = [], selected = params.get("engine"), limit = 8;
