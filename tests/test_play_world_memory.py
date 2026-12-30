@@ -129,3 +129,18 @@ def test_checkpoint_restores_progress_without_sharing_transient_memory(tmp_path)
     assert checkpoints.clean_progress(tmp_path, node, visits=restored) == expected
     assert "00000001" in restored.opened_books
     assert restored.opened_books is not initial.opened_books
+
+
+def test_waypoint_and_plant_attempts_are_shared_with_the_ui_in_either_order():
+    from vibqa.play.ui.memory import ui_memory
+
+    for first in (ui_memory, world_memory):
+        s = SimpleNamespace()
+        first(s)
+        ui, memory = ui_memory(s), world_memory(s)
+        memory.wayside_tried.add("chest")
+        ui.plants_tried.add("flax")
+        assert "chest" in ui.wayside_tried
+        assert "flax" in memory.gathered_plants
+        ui.wayside_tried.clear()
+        assert not memory.wayside_tried
