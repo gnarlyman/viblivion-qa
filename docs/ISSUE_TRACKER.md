@@ -1233,7 +1233,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-1001](issues/AI-1001/README.md)**~~ | AI Play / Planner | FIXED (#301), verified live: Gatekeeper killed by batch1_knight_169 | Characters run from a foe whose cure is in the pack, and plan with dead people | #301 |
 | **[AI-1002](issues/AI-1002/README.md)** | AI Play / Planner | **OPEN** | Characters go back to a person for something that cannot work yet | - |
 | **[AI-1003](issues/AI-1003/README.md)** | AI Play / Combat and walking | IN SOAK (#304, unverified live) | Wedged in a niche off the paths: walks fail and the attackers count as unreachable | #304 |
-| **[AI-1004](issues/AI-1004/README.md)** | Harness / AI Play Issue (viblivion-qa) | **OPEN** | PlaySession._inert_activation locks out quest-gated activators after pre-stage-advance tries | - |
+| ~~**[AI-1004](issues/AI-1004/README.md)**~~ | Harness / AI Play Issue (viblivion-qa) | **FIXED ([PR #305](https://github.com/gnarlyman/viblivion-qa/pull/305), 20a8617a)** — verified on recorded batch1_neutral_182 mt=47/52 + 251 tests incl. replay-gate + ruff | PlaySession._inert_activation locks out quest-gated activators after pre-stage-advance tries | PR #305 · batch1_neutral_182 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
