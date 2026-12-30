@@ -497,7 +497,7 @@
 
 ---
 
-## Open AI Play Issues (222)
+## Open AI Play Issues (223)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1215,6 +1215,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-985](issues/AI-985/README.md)** | AI Play / abilities | **OPEN** | Nothing can be held and carried: the Ritual Torch in Milchar needs the grab key | - |
 | **[AI-986](issues/AI-986/README.md)** | AI Play / looting | Fixed (#281); seen live in batch1_neutral_173 | A chest that refuses with words counts as searched, and the quest leads back to it seven times | - |
 | **[AI-987](issues/AI-987/README.md)** | AI Play / planner | Fixed (#282); seen live: batch1_good_174 used the sparing switch at once | Shut in by a quest with only harmful ways on, a good character looks for a way out for good | - |
+| **[AI-988](issues/AI-988/README.md)** | AI Play / navigation | **OPEN** | After a quest opens a gate the search still calls it shut, and offers pads behind two shut ones | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
