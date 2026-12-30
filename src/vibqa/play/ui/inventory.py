@@ -31,6 +31,7 @@ class Wants:
     """What this character can use, as far as the pack does not say it. The default knows nothing of it."""
 
     arm: str = ""  # the weapon skill it fights with. "": whichever serves best
+    trains: frozenset[str] | None = None  # weapon skills worth a weak weapon, None: all below 100
     armor: str = ""  # the skill of the armor it wears
     clumsy: frozenset[str] = frozenset()  # weapons that leave no hand for a shield
     bonus: Mapping[str, float] | None = None  # what an enchantment is worth on her, in points of armor
@@ -308,10 +309,11 @@ class _Pack:
             ghosts = [i for i in arms if hits_ghosts(self.stacks[i], self.records[i])]
             if ghosts:
                 self.give(min(ghosts, key=order), "ghosts")
-        # One light trainer for each skill that can still advance: the weakest, for each blow counts the same.
+        # One light trainer for each skill that is still worth it: the weakest, for each blow counts the same.
         light = [i for i in arms if self.records[i].weight <= LIGHT_ARM and self.records[i].skill != "Staff"]
         for skill in dict.fromkeys(self.records[i].skill for i in light):
-            if self.skills.get(skill, MASTERED) < MASTERED:
+            worth_it = wants.trains is None or skill in wants.trains
+            if worth_it and self.skills.get(skill, MASTERED) < MASTERED:
                 self.give(min((i for i in light if self.records[i].skill == skill), key=lambda i: (
                     self.records[i].rating, self.records[i].weight, order(i))), "practice")
         # Hers can break in the middle of a fight.

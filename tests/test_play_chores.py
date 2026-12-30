@@ -538,6 +538,34 @@ def test_the_weapon_fits_the_level_and_the_foe(monkeypatch, strength, used, hp, 
     assert chores.ready_weapon(s, "00000A01") == drawn
 
 
+def test_with_nothing_left_to_gain_a_weak_foe_gets_the_best_weapon(monkeypatch):
+    # Veyra took a Steel Mace to each lone weak enemy, with Strength and Blade at 100.
+    from vibqa.play import apparel, loot
+
+    gear = {"000000B1": apparel.Weapon("Steel Longsword", "Blade", False, 12, 1.0, 100, 5, False),
+            "000000B2": apparel.Weapon("Rusty Iron Dagger", "Blade", False, 4, 1.0, 100, 5, False),
+            "000000B3": apparel.Weapon("Steel Mace", "Blunt", False, 11, 1.0, 100, 5, False)}
+    names = ("Strength", "Willpower", "Endurance", "Speed", "Agility", "Intelligence", "Personality", "Luck")
+    saved = {"attributes": dict.fromkeys(names, 50), "skill_advance_count": 5, "ready_to_level_up": False,
+             "skills": {"Blade": 60, "Blunt": 32},
+             "attribute_skill_counts": [{**dict.fromkeys(names, 10), "Strength": 3}]}
+    s = SimpleNamespace(
+        goal={"success": {"ready": True}}, apparel=apparel.Catalog({}, gear), saved_stats=saved,
+        broken_items={"000000B2"}, training=SimpleNamespace(points_left=lambda saved, skill: None),
+        cur={"mode": 1, "hp": 130.0, "pos": [0.0, 0.0, 0.0], "possessions": {"max_hp": 130.0, "items": [
+            dict(id=f, ft=33, count=1, equipped=False) for f in gear]},
+            "nearby": [dict(ref="0x00000A01", base="0x1", ft=36, pos=[300.0, 0.0, 0.0], dead=0, hostile=1,
+                            hp_base=40.0)]})
+    monkeypatch.setattr(loot._Search, "wear", lambda self, names, blunt=False: names)
+    monkeypatch.setattr(chores, "shield_ready", lambda session: True)
+    assert chores.practice_fight(s, "00000A01") and chores.ready_weapon(s, "00000A01") == "Steel Mace"
+    assert chores.blade_to_mend(s) == ("000000B2", "Rusty Iron Dagger")
+    saved["skills"]["Blade"] = saved["attributes"]["Strength"] = 100
+    assert not chores.practice_fight(s, "00000A01")
+    assert chores.ready_weapon(s, "00000A01") == "Steel Longsword"
+    assert not chores.spares_the_level(s, "00000A01") and chores.blade_to_mend(s) is None
+
+
 def _dressed(monkeypatch, *, strength=5, endurance=15, hp=130.0, foes=1, heavy_on=True, extra=()):
     from vibqa.play import apparel, loot
 

@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from vibqa.compare.ess_diff import _attribute_bonus_mult
+from vibqa.play import kit
 from vibqa.play.state.memory import world_memory
 
 FULL = 10  # gains for +5
@@ -190,10 +191,42 @@ def current(session: Any) -> dict[str, Any]:
     saved = getattr(session, "saved_stats", None) or {}
     if not readable(saved):
         return saved
-    majors = set((saved.get("custom_class") or {}).get("major_skills") or MAJOR.values())
+    majors = _majors(saved)
     for skill in getattr(session, "_unsaved_gains", None) or ():
         saved = add_gain(saved, skill, majors)
     return {**saved, "caster": True} if finisher(session, "Intelligence") else saved
+
+
+OTHER_ARM = {"Blade": "Blunt", "Blunt": "Blade"}
+
+
+def _majors(saved: dict[str, Any]) -> set[str]:
+    return set((saved.get("custom_class") or {}).get("major_skills") or MAJOR.values())
+
+
+def trainable(session: Any) -> frozenset[str]:
+    """The weapon skills in which a weak weapon can still gain her something, in this level or a later one.
+
+    Every blow trains the same, so a weak weapon trains faster, and kills slower. Veyra had Strength 100 and
+    Blade 100, still drew a mace for each weak enemy, and took twice as long over it. The skill she fights
+    with is worth it for Strength, or as a major skill for the next level. The other one is worth it for
+    Strength alone, and only where it spares the major gains."""
+    saved, mine = current(session), kit.weapon(session)
+    ranks, majors = saved.get("skills") or {}, _majors(saved)
+    grows = (saved.get("attributes") or {}).get("Strength", 0) < CAP
+    return frozenset(s for s in OTHER_ARM if ranks.get(s, 0) < CAP and (
+        grows or s in majors if s == mine else grows and s not in majors))
+
+
+def arm_to_train(session: Any) -> str | None:
+    """The weapon skill to train now on a weak enemy. None: nothing is gained, so it is her best weapon."""
+    level, mine = plan(current(session)), kit.weapon(session)
+    level, major = level.get("open") or level, mine in _majors(current(session))
+    # The plan says "Blunt" for a skill that costs no major gain.
+    skill = OTHER_ARM[mine] if major and level.get("weapon") == "Blunt" else mine
+    if skill == mine and not major and "Strength" not in level.get("need", ("Strength",)):
+        return None
+    return skill if skill in trainable(session) else None
 
 
 def readable(saved: dict[str, Any]) -> bool:

@@ -133,7 +133,7 @@ def _practice_arm(session: Any, items: Any, level: dict[str, Any]) -> str:
     from vibqa.play import loot
 
     gear, skill = getattr(session, "apparel", None), level.get("weapon") or kit.weapon(session)
-    if gear is None:
+    if gear is None or skill not in leveling.trainable(session):
         return ""
     gone = set(getattr(session, "broken_items", None) or ())
 
