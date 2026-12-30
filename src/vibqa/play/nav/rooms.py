@@ -26,6 +26,7 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from vibqa.play import esm_names, floorroute, levers, solid
+from vibqa.play.nav import pathside
 
 VERSION = 1
 TILE = 64.0
@@ -275,7 +276,7 @@ def add(nav: Any, known: levers.Levers, found: dict[int, Room]) -> levers.Levers
         for start, end, cost, way, moves in room.ways:
             spots = [tuple(start), *(tuple(p) for p, _ in way), tuple(end)]
             chain = [[j for j in (i - 1, i + 1) if 0 <= j < len(spots)] for i in range(len(spots))]
-            on = {gate: ends for gate in gates if (ends := levers._on_a_link(gate.at, spots, chain))}
+            on = {gate: ends for gate in gates if (ends := pathside.on_a_link(gate.at, spots, chain))}
             if on or not moves:
                 across |= on
                 new.append([start, end, cost, way])

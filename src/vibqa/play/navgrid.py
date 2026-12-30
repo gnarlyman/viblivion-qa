@@ -33,6 +33,7 @@ from typing import Any
 
 from vibqa.play import esm_names as E
 from vibqa.play.esm_names import _subrecords
+from vibqa.play.nav import pathside
 
 NAV_VERSION = 4  # v4: with the add-ons
 TAMRIEL = 0x0000003C
@@ -757,8 +758,9 @@ def _add_drops(grid: NavGrid) -> NavGrid:
 
 
 def _add_secret_ways(grid: NavGrid, cells: dict[int, Any]) -> NavGrid:
-    """The way through each wall that a switch opens (see levers._secret). The path data has none there. It is
-    a sure one, and the gate says when it is shut."""
+    """The way through each wall that opens (see levers._secret), where the path data has none. It is a sure
+    one, and the gate says when it is shut. A way that ends right behind such a wall goes on, straight ahead:
+    in the Sanctum the path stops on the sill, and the passage out begins 237 units on and 50 below."""
     for cell, gates in cells.items():
         g = grid.interiors.get(cell)
         for gate in gates if g is not None else ():
@@ -771,6 +773,14 @@ def _add_secret_ways(grid: NavGrid, cells: dict[int, Any]) -> NavGrid:
                     g.adj[i].append(j)
                 g.gaps.discard((i, j))
                 g.risk.pop((i, j), None)
+            for i, j in (ends, ends[::-1]):
+                if g.adj[i] != [j]:
+                    continue
+                on = next((k for _, k in g.near(g.pts[i][0], g.pts[i][1], GAP) if k not in ends and abs(
+                    g.pts[i][2] - g.pts[k][2]) <= pathside.WALL_DZ and _straight(g, i, k) >= GAP_LINE), None)
+                if on is not None:
+                    g.adj[i].append(on)
+                    g.adj[on].append(i)
     return grid
 
 

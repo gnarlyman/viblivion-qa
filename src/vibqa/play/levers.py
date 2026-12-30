@@ -25,12 +25,12 @@ from vibqa.play import dialogue_gates, holes
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play import zones as Z
+from vibqa.play.nav import pathside
 from vibqa.play.state.memory import world_memory
 
 NEAR = 250.0  # a walk that ends this close to the shut gate on its way was ended by it
 BRIDGE = 450.0  # falls this close to a drawbridge were falls off its edge
 SPOT = 260.0  # from a point of the path grid to something beside it
-FLOOR = 170.0  # and in height: a lever hangs on the wall
 ARM_UP = 270.0  # what one gets hold of from the floor: the eyes are 120 up, and an arm is 150 long
 ROPE = 450.0  # and a rope from the ceiling, where its position is. The highest in the game: 410
 HOURS = 72.0  # a place is as it was after three days
@@ -47,7 +47,6 @@ OVER = "opened"
 SHUT = "shut_gate"
 RISES = 300.0  # units a lift goes up at least
 TILTED = 0.5  # radians: a gate that leans so far is rubble
-ASTRIDE = 40.0  # units from a link of the path grid to a gate that stands across it
 BARS = 400.0  # units to a gate that she and an enemy fight through
 WING, WINDS = 150.0, 60.0  # half as wide as such a gate at most, and how much the path may turn in it
 BLOCKS = 150.0  # units to a gate off every path that a walk ran against
@@ -57,8 +56,6 @@ FIRES = 60.0  # a plate fires when she is within 64 units of it
 PACE = 2.5  # units a frame from one end of a gate to the other: slower, and she may have gone round
 DECK = re.compile(r"bridge\w*anim\.nif$")  # the mesh of a bridge that moves
 SPAN, DECK_DZ = 2600.0, 1000.0  # from the middle of one to its ends at most
-APART, OFF_LINE = 600.0, 100.0  # the same where nothing else joins its two sides; and from its middle
-WALL_XY, WALL_DZ = 330.0, 100.0  # from a secret wall to the points before and behind it, and between these
 
 
 class Switch(NamedTuple):
@@ -160,99 +157,33 @@ def _name(script: str) -> str:
     return next(iter(re.findall(r"^\s*(?:scn|scriptname)\s+(\w+)", script)), "")
 
 
-def _astride(pos: tuple[float, float, float], points: bytes, links: bytes) -> tuple[Any, ...]:
-    """Both ends of the link of the path that this gate stands across, when the path grid names none.
-
-    The gate out of the third chamber of Xedilian has none, though its two sisters do, and rt_life_04 ran
-    into it for four minutes (AI-584). The path runs through it all the same."""
-    return _on_a_link(pos, *_paths(points, links))
-
-
-def _paths(points: bytes, links: bytes) -> tuple[list[Any], list[list[int]]]:
-    pts = [struct.unpack_from("<3f", points, at) for at in range(0, len(points) - 15, 16)]
-    ways: list[list[int]] = []
-    at = 0
-    for i in range(len(pts)):
-        n = min(points[16 * i + 12], (len(links) - at) // 2)
-        ways.append([j for j in struct.unpack_from(f"<{n}H", links, at) if j < len(pts)])
-        at += 2 * n
-    return pts, ways
-
-
-def _only_way(pos: tuple[float, float, float], points: bytes, links: bytes) -> tuple[Any, ...]:
-    """The points before and behind a wall that a switch opens, when nothing else joins these two parts of the
-    paths. () when there are no paths behind it."""
-    from vibqa.play import floorroute
-
-    pts, ways = _paths(points, links)
-    part = floorroute._parts_of([sorted({*row, *(j for j, back in enumerate(ways) if i in back)})
-                                 for i, row in enumerate(ways)])
-    near = [i for i, p in enumerate(pts)
-            if math.dist(p[:2], pos[:2]) <= APART and abs(p[2] - pos[2]) <= FLOOR]
-    best = None
-    for i, j in itertools.combinations(near, 2):
-        a, b = pts[i], pts[j]
-        if part[i] == part[j] or abs(a[2] - b[2]) > WALL_DZ:
-            continue
-        share, off = _nearest((*a[:2], 0.0), (*b[:2], 0.0), (*pos[:2], 0.0))
-        far = math.dist(a[:2], pos[:2]) + math.dist(pos[:2], b[:2])
-        if 0.1 < share < 0.9 and off <= OFF_LINE and (best is None or far < best[0]):
-            best = far, a, b
-    return best[1:] if best else ()
-
-
-def _on_a_link(pos: Any, pts: list[Any], ways: list[list[int]]) -> tuple[Any, ...]:
-    best = None
-    for i, near in enumerate(ways):
-        for j in near:
-            a, b = pts[i], pts[j]
-            dx, dy = b[0] - a[0], b[1] - a[1]
-            if not (length := dx * dx + dy * dy):
-                continue
-            t = max(0.0, min(1.0, ((pos[0] - a[0]) * dx + (pos[1] - a[1]) * dy) / length))
-            off = math.hypot(pos[0] - a[0] - t * dx, pos[1] - a[1] - t * dy)
-            if off <= ASTRIDE and abs(a[2] + t * (b[2] - a[2]) - pos[2]) <= FLOOR and (
-                    best is None or off < best[0]):
-                best = off, i, j
-    return tuple(pts[k] for k in best[1:]) if best else ()
-
-
-def _parted(pos: tuple[float, float, float], points: bytes) -> tuple[Any, ...]:
-    """The nearest two points of the path with this wall between them."""
-    pts = [p for at in range(0, len(points) - 15, 16) if math.dist((p := struct.unpack_from(
-        "<3f", points, at))[:2], pos[:2]) <= WALL_XY and abs(p[2] - pos[2]) <= FLOOR]
-    best = None
-    for n, a in enumerate(pts):
-        for b in pts[n + 1:]:
-            dx, dy, far = b[0] - a[0], b[1] - a[1], math.dist(a, b)
-            if abs(a[2] - b[2]) > WALL_DZ or not (length := dx * dx + dy * dy) or best and far >= best[0]:
-                continue
-            t = ((pos[0] - a[0]) * dx + (pos[1] - a[1]) * dy) / length
-            off = math.hypot(pos[0] - a[0] - t * dx, pos[1] - a[1] - t * dy)
-            if 0.1 < t < 0.9 and off <= ASTRIDE:
-                best = far, a, b
-    return best[1:] if best else ()
-
-
 def _secret(placed: dict[int, Any], still: dict[int, Any], rooms: dict[int, int], called: dict[str, int],
             grids: dict[int, tuple[bytes, bytes]], name: Callable[[int], str], script: Callable[[int], str],
             doors: set[int]) -> list[Gate]:
-    """Walls without a name that a switch in a room moves by calling them. The cellar of Anvil Castle lies
-    behind one, with a movable pillar beside it. rt_shara_35 ran against that wall for half a minute."""
+    """Walls without a name that a switch in a room moves by calling them, or that their own script opens
+    for somebody else. The cellar of Anvil Castle lies behind one, with a movable pillar beside it. An
+    assassin comes out of the one in the Sanctum, and every new character has to leave that way."""
     by: dict[int, list[int]] = {}
     for ref in placed:
         calls = re.findall(r"\b(\w+)\s*\.\s*playgroup\s+forward", _block(script(ref), "onactivate"))
         for wall in {called[c] for c in calls if c in called} - {ref} if name(ref) else ():
             if wall in still or wall in placed and not name(wall):
                 by.setdefault(wall, []).append(ref)
+        if not name(ref) and rooms[ref] in grids and _opens_itself(script(ref)):
+            by.setdefault(ref, [])
+    for ref, (_, _, parent) in placed.items():
+        if parent in by and name(ref) and "getparentref" in script(ref) and ".activate" in script(ref):
+            by[parent].append(ref)
     out = []
     for wall, switches in sorted(by.items()):
         pos, cell = still.get(wall) or (placed[wall][1], rooms[wall])
-        points = _astride(pos, *grids[cell]) or _parted(pos, grids[cell][0]) if cell in grids else ()
+        points = () if cell not in grids else (
+            pathside.astride(pos, *grids[cell]) or pathside.parted(pos, grids[cell][0]))
         if points or wall in doors:  # behind the one in Bravil's manor there are no paths
             out.append(Gate(P.fmt_id(wall), "Hidden door", cell, points, tuple(
                 Switch(P.fmt_id(s), name(s), placed[s][1], rooms[s] if rooms[s] != cell else 0)
-                for s in sorted(switches)), marked=False, hidden=True, at=None if points else pos))
+                for s in sorted(set(switches))), marked=False, hidden=True, at=None if points else pos,
+                called=not switches))
     return out
 
 
@@ -336,6 +267,15 @@ def _state(script: str) -> tuple[str, int] | None:
             barred |= values if "disablelinkedpathpoints" in lines else set()
     found = sorted((name, value) for name, value in free if (name, 1 - value) in barred)
     return found[0] if len(found) == 1 else None
+
+
+def _opens_itself(script: str) -> bool:
+    """Whether this is a wall that opens once, for good, and keeps that in its variable `open`."""
+    if "linkedpathpoints" in script or re.search(r"playgroup\s+backward", script):
+        return False
+    lines = list(_guarded(_block(script, "onactivate")))
+    moved = {guards for line, guards in lines if line.startswith("playgroup forward")}
+    return any(line == "set open to 1" and guards in moved for line, guards in lines)
 
 
 def _asked(names: Iterable[str], scripts: str) -> str | None:
@@ -437,7 +377,7 @@ def _lifts(placed: dict[int, Any], rooms: dict[int, int], name: Callable[[int], 
     for ref, rows in sorted(kids.items()):
         pos = placed[ref][1]
         zones = sorted(placed[kid][1][2] for kid in rows if _block(script(kid), "ontrigger") and math.dist(
-            placed[kid][1][:2], pos[:2]) <= ASTRIDE)
+            placed[kid][1][:2], pos[:2]) <= pathside.ASTRIDE)
         if len(zones) == 2 and zones[1] - zones[0] >= RISES and _block(script(ref), "onactivate"):
             calls = tuple(Switch(P.fmt_id(kid), name(kid), placed[kid][1]) for kid in rows
                           if name(kid) and _block(script(kid), "onactivate"))
@@ -633,8 +573,8 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
     for ref, (base, pos, _) in placed.items():
         if base in kinds and ref not in gates and ref not in closed and not things[base][0] and (
                 rooms[ref] in grids and _shut_at_first(script(ref))) and (
-                (points := _astride(pos, *grids[rooms[ref]])) or ref in works_one):
-            points = points or _only_way(pos, *grids[rooms[ref]])
+                (points := pathside.astride(pos, *grids[rooms[ref]])) or ref in works_one):
+            points = points or pathside.only_way(pos, *grids[rooms[ref]])
             walled[ref] = closed[ref] = rooms[ref], points
     gates |= walled.keys()
     switches: dict[int, list[Switch]] = {}
@@ -672,7 +612,7 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
             switches[ref] = [own]
     for ref in doors:  # the path grid names no points for these
         base, pos, _ = placed[ref]
-        points = _astride(pos, *grids[rooms[ref]]) if rooms[ref] in grids else ()
+        points = pathside.astride(pos, *grids[rooms[ref]]) if rooms[ref] in grids else ()
         shut_gate = _shut_at_first(script(ref)) and (base in kinds or "enablelinkedpathpoints" in script(ref))
         if (points and (base in kinds or shut_gate)) or shut_gate or (
                 ref in switches or ref in triggers or ref in plates):
@@ -724,6 +664,9 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
             states[ref] = form, variables[form][var], 1
     secret = _secret(placed, still, rooms, called, grids, lambda ref: things[placed[ref][0]][0], script,
                      leaves)
+    for ref in {P.parse_hex_id(gate.ref) for gate in secret} & placed.keys() - states.keys():
+        if _opens_itself(script(ref)):
+            states[ref] = things[placed[ref][0]][1], variables[things[placed[ref][0]][1]]["open"], 1
     for gate in (*walls, *(gate for gate in secret if P.parse_hex_id(gate.ref) not in gates)):
         cells.setdefault(gate.cell, []).append(gate)
         for switch in gate.switches:
@@ -795,16 +738,19 @@ def learn(session: Any) -> None:
     from vibqa.play import loot
 
     levers, saved = getattr(session, "levers", None), getattr(session, "saved_journal", None)
-    if not isinstance(levers, Levers) or not (stands := getattr(saved, "gates", None)):
+    if not isinstance(levers, Levers) or (stands := getattr(saved, "gates", None)) is None:
         return
     known, gates = _known(session), _by_ref(session, levers)
-    for ref, is_open in ((P.fmt_id(ref), now) for ref, now in stands.items()):
+    # Nobody has opened a wall yet that opens by its own script and is not in the save.
+    never = {ref: False for ref in levers.states
+             if (gate := gates.get(P.fmt_id(ref))) and gate.hidden and gate.called and not gate.switches}
+    for ref, is_open in ((P.fmt_id(ref), now) for ref, now in {**never, **stands}.items()):
         if ref not in gates:
             continue
         if (known.get(ref) or {}).get("open") is not is_open:
             _opened(session, gates[ref], is_open)
         known[ref].update(at=loot._hours(session), quests=_quests(session))
-    for gate in levers.walls:
+    for gate in levers.walls if stands else ():
         _by_its_levers(session, gate, levers.states, stands)
 
 
@@ -1118,7 +1064,7 @@ def _locked(session: Any) -> dict[str, Gate]:
         if grid is None:
             continue
         for ref, row in rows.items():
-            if row["cell"] == cell and (ends := _on_a_link(row["pos"], grid.pts, grid.adj)):
+            if row["cell"] == cell and (ends := pathside.on_a_link(row["pos"], grid.pts, grid.adj)):
                 gates[ref] = Gate(ref, row["name"], cell, ends, (), marked=False, locked=True)
         grid.gates = (*(levers.cells.get(cell, ()) if isinstance(levers, Levers) else ()),
                       *(gate for gate in gates.values() if gate.cell == cell))
@@ -1227,22 +1173,13 @@ def _next_plate(session: Any, gate: Gate) -> int:
     return 0
 
 
-def _nearest(a: Any, b: Any, p: Any) -> tuple[float, float]:
-    """Where on the straight way from `a` to `b` it is nearest to `p`, from 0 to 1, and how near."""
-    delta = [v - u for u, v in zip(a, b, strict=True)]
-    length2 = sum(d * d for d in delta)
-    along = sum((w - u) * d for w, u, d in zip(p, a, delta, strict=True))
-    t = max(0.0, min(1.0, along / length2)) if length2 else 0.0
-    return t, math.dist(p, [u + d * t for u, d in zip(a, delta, strict=True)])
-
-
 def _sequence(session: Any, gate: Gate, was: Any, now: Any) -> None:
     """Count distance triggers along this short stride, including reset plates, in crossing order."""
     from vibqa.play import loot
 
     hits = []
     for i, plate in enumerate((*gate.plates, *gate.resets)):
-        t, off = _nearest(was, now, plate)
+        t, off = pathside.nearest(was, now, plate)
         if off < gate.radius:
             hits.append((t, i))
     if not hits or is_open(session, gate):
@@ -1580,7 +1517,8 @@ class _Floor:
         beyond = self._beyond(pos)
         rows = [(math.dist(self.grid.pts[i], pos), i) for _, i in self.grid.near(
                     *pos[:2], SPOT + NEAR if beyond else SPOT)
-                if i not in self.of and i not in beyond and abs(self.grid.pts[i][2] - pos[2]) <= FLOOR]
+                if i not in self.of and i not in beyond and abs(
+                    self.grid.pts[i][2] - pos[2]) <= pathside.FLOOR]
         return min(rows)[1] if rows else None
 
     def beside(self, switch: Switch) -> int | None:
@@ -1608,7 +1546,7 @@ class _Floor:
         out: set[int] = set()
         for c in self.of if shut is None else shut:
             at = self.pts[c]
-            if math.dist(at[:2], pos[:2]) > NEAR or abs(at[2] - pos[2]) > FLOOR:
+            if math.dist(at[:2], pos[:2]) > NEAR or abs(at[2] - pos[2]) > pathside.FLOOR:
                 continue
             sides: list[_NodeSet] = []
             cond = self._condensation(False)
@@ -2012,7 +1950,7 @@ def _step_on(session: Any, plate: tuple[float, float, float]) -> dict[str, Any]:
     pos = session.cur["pos"]
     for gate in here(session):
         if gate.ordered and plate in gate.plates[1:] and gate.radius > plates.TIGHT and all(
-                _nearest(pos, plate, reset)[1] > gate.radius + plates.TIGHT for reset in gate.resets):
+                pathside.nearest(pos, plate, reset)[1] > gate.radius + plates.TIGHT for reset in gate.resets):
             walk = plates.cross(session, [plate[:2]])
             if walk["outcome"] != "stuck":
                 return {**walk, "outcome": "arrived"} if walk["outcome"] == "crossed" else walk
@@ -2242,7 +2180,7 @@ def _behind(session: Any) -> set[str]:
             if seg_sq < 1.0:
                 continue
             for g in off_grid:
-                if math.dist(g.at[:2], door.pos[:2]) > 500.0 or abs(g.at[2] - door.pos[2]) > FLOOR:
+                if math.dist(g.at[:2], door.pos[:2]) > 500.0 or abs(g.at[2] - door.pos[2]) > pathside.FLOOR:
                     continue
                 t = ((g.at[0] - ax) * dx + (g.at[1] - ay) * dy) / seg_sq
                 if 0.05 <= t <= 0.95 and math.hypot(
