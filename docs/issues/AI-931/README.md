@@ -7,3 +7,7 @@ Veyra came back to Xedilian. The first gate (`0003B9BB`) stood open, one sees th
 **Fact:** the game keeps the state in a variable of the gate's script, and the save has it. In the saves of this session `0003B9BB` is `open = 1` before the press and no longer after it. 472 of the 552 known gates have a script with the variable `open`.
 
 **Rule wanted:** the save says which gates stand open; what was seen since then comes on top.
+
+## 2026-12-29: fixed in the PR above, not yet seen in the game
+
+`levers._state` finds the variable that keeps how a gate stands by what the script does with it. Each save tells it (`quest_log`), and `levers.learn` takes it over. In the saves of `batch1_neutral_129` the gate reads open before the press and shut after it. 460 of 552 gates have such a variable. To watch: the next time Veyra enters Xedilian.
