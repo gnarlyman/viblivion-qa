@@ -1166,7 +1166,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-939](issues/AI-939/README.md)** | AI Play / nav | Fixed in #237 (7fbf086f), watching Urzara | Two bridges stand extended, the harness has them drawn back: the keep with the Sigil Stone is never reached | #237 |
 | **[AI-940](issues/AI-940/README.md)** | AI Play / Navigation | Fixed by #238, to be seen live | One stumble on a broken edge deletes the only way out of the Shrine of the Crusader for the session | #238 |
 | ~~**[AI-941](issues/AI-941/README.md)**~~ | AI Play / Quests | **Fixed** by #239, seen live (batch1_neutral_136 t95: Haskill comes and speaks) | No action to cast a spell that a quest gave: Veyra cannot summon Haskill before Sheogorath | #239 |
-| **[AI-942](issues/AI-942/README.md)** | AI Play / Navigation | **OPEN** | Vanua: the way out leads through a gate that only opens once the Helm is taken | - |
+| ~~**[AI-942](issues/AI-942/README.md)**~~ | AI Play / Navigation | resolved — PR #241 (12781a0a); verified on batch1_good_135 seq=1639 (closed) and batch1_good_136 seq=1555 (open) | Vanua: the way out leads through a gate that only opens once the Helm is taken | PR #241 (12781a0a) |
 | **[AI-943](issues/AI-943/README.md)** | AI Play / navigation | **OPEN** | Jump onto a sill ends before the sill: forward is let go too early | - |
 | **[AI-944](issues/AI-944/README.md)** | AI Play / navigation | **OPEN** | The gate on the way to a door is not found when the door hangs between two floors | - |
 
