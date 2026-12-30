@@ -19,12 +19,14 @@ import math
 import os
 import struct
 import uuid
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from vibqa.play.esm_names import _GRP, _REC, _record_data, _subrecords, grid_of
+from vibqa.play import esm_names as E
+from vibqa.play.esm_names import _subrecords, grid_of
 
 ON = os.environ.get("VIBQA_GROUND", "1") == "1"
 VERSION = 3
@@ -48,62 +50,39 @@ def _heights(rec: bytes) -> np.ndarray | None:
     return np.cumsum(steps, axis=1) + round(base)
 
 
-def build(esm_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def build(files: tuple[Path, ...]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(world, x, y) of every exterior cell with land, its heights, and (world, the one around it)."""
-    buf = memoryview(Path(esm_path).read_bytes())
     keys: list[tuple[int, int, int]] = []
     lands: list[np.ndarray] = []
     at: dict[int, tuple[int, int]] = {}
     within: list[tuple[int, int]] = []
-
-    def walk(off: int, end: int, space: int | None, cell: int) -> None:
-        while off + 20 <= end:
-            if bytes(buf[off : off + 4]) == b"GRUP":
-                _, size, label, kind = _GRP.unpack_from(buf, off)
-                lab = struct.unpack("<I", label)[0]
-                if kind == 0 and label == b"WRLD":
-                    walk(off + 20, off + size, None, 0)
-                elif kind == 1:
-                    walk(off + 20, off + size, lab, 0)
-                elif space is not None and kind in (4, 5):
-                    walk(off + 20, off + size, space, cell)
-                elif space is not None and kind in (6, 8, 9, 10):
-                    walk(off + 20, off + size, space, lab)
-                off += size
-                continue
-            kind, size, flags, ref = _REC.unpack_from(buf, off)
-            body, off = off + 20, off + 20 + size
-            if kind == b"WRLD":
-                rec = _record_data(buf, body, size, flags)
-                if outer := next((v for k, v in _subrecords(rec) if k == b"WNAM"), None):
-                    within.append((ref, struct.unpack("<I", outer)[0]))
-                continue
-            if space is None or kind not in (b"CELL", b"LAND"):
-                continue
-            rec = _record_data(buf, body, size, flags)
-            if kind == b"CELL":
-                given = next((v for k, v in _subrecords(rec) if k == b"XCLC"), None)
-                if (grid := grid_of(given, flags)) and (given or (space, *grid) not in keys):
-                    at[ref] = grid
-            elif cell in at and (land := _heights(rec)) is not None:
-                keys.append((space, *at[cell]))
-                lands.append(np.clip(land, -32768, 32767).astype(np.int16))
-
-    walk(20 + _REC.unpack_from(buf, 0)[1], len(buf), None, 0)
+    groups = {b"WRLD", b"CELL", b"LAND"}
+    for kind, flags, ref, space, cell, rec in E.IndexRecords(files, groups).select(groups):
+        if flags & E.DELETED:
+            continue
+        if kind == b"WRLD":
+            if outer := next((v for k, v in _subrecords(rec) if k == b"WNAM"), None):
+                within.append((ref, struct.unpack("<I", outer)[0]))
+        elif space is not None and kind == b"CELL":
+            given = next((v for k, v in _subrecords(rec) if k == b"XCLC"), None)
+            if (grid := grid_of(given, flags)) and (given or (space, *grid) not in keys):
+                at[ref] = grid
+        elif kind == b"LAND" and cell in at and (land := _heights(rec)) is not None:
+            keys.append((space, *at[cell]))
+            lands.append(np.clip(land, -32768, 32767).astype(np.int16))
     return (np.array(keys, np.int64).reshape(-1, 3),
             np.stack(lands) if lands else np.zeros((0, SIDE, SIDE), np.int16),
             np.array(within, np.int64).reshape(-1, 2))
 
 
-def load(esm_path: Path, cache_dir: Path) -> Ground:
+def load(esm_path: Path, cache_dir: Path, plugins: Iterable[str | Path] | None = None) -> Ground:
     """The heights stay on disk and are read cell by cell."""
-    p = Path(esm_path)
-    st = p.stat()
-    name = f"ground_{p.name}_{st.st_size}_{int(st.st_mtime)}_v{VERSION}"
+    sources = E.load_order(Path(esm_path), plugins)
+    name = f"ground_{E.signature(sources)}_v{VERSION}"
     files = [Path(cache_dir) / f"{name}_{part}.npy" for part in ("cells", "heights", "within")]
     if not all(f.is_file() for f in files):
         Path(cache_dir).mkdir(parents=True, exist_ok=True)
-        for f, data in zip(files, build(p), strict=True):
+        for f, data in zip(files, build(sources), strict=True):
             tmp = f.with_suffix(f".{uuid.uuid4().hex}.tmp")
             try:
                 with tmp.open("wb") as out:

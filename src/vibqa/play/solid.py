@@ -20,12 +20,13 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from vibqa.play import esm_names as E
 from vibqa.play import nif
-from vibqa.play.esm_names import _GRP, _REC, _record_data, _subrecords, _zstr
+from vibqa.play.esm_names import _subrecords, _zstr
 from vibqa.play.ground import Ground
 from vibqa.play.zones import Zone
 
-VERSION = 3  # of the floors: what is worked out from them is kept under this number too
+VERSION = 4  # of the floors: what is worked out from them is kept under this number too
 KINDS = (b"STAT", b"ACTI", b"CONT", b"FURN", DOOR := b"DOOR")  # a plant gives way
 CELL = 4096.0
 FAR = 3000.0  # the middle of a big rock may lie this far outside the map
@@ -68,54 +69,37 @@ class Placed(NamedTuple):
 NO = 1 << 20
 
 
-def build(esm_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    buf = memoryview(Path(esm_path).read_bytes())
+def build(files: tuple[Path, ...]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     models: dict[int, str] = {}
     doors: set[int] = set()
-    rows: list[tuple[tuple[int, int, int], int, tuple[float, ...]]] = []
-
-    def walk(off: int, end: int, space: int | None, cell: int) -> None:
-        while off + 20 <= end:
-            if bytes(buf[off:off + 4]) == b"GRUP":
-                _, size, label, kind = _GRP.unpack_from(buf, off)
-                lab = struct.unpack("<I", label)[0]
-                if kind != 0 or label in (*KINDS, b"CELL", b"WRLD"):
-                    walk(off + 20, off + size, lab if kind == 1 else space,
-                         lab if kind in (6, 8, 9, 10) else cell)
-                off += size
-                continue
-            kind, size, flags, ref = _REC.unpack_from(buf, off)
-            body, off = off + 20, off + 20 + size
-            if flags & 0x20:
-                continue
-            if kind in KINDS:
-                if kind == DOOR:
-                    doors.add(ref)
-                for tag, raw in _subrecords(_record_data(buf, body, size, flags)):
-                    if tag == b"MODL":
-                        models[ref] = _zstr(raw).casefold()
-                        break
-            elif kind == b"REFR" and not flags & 0x800:
-                base, at, scale, leads = 0, None, 1.0, False
-                for tag, raw in _subrecords(_record_data(buf, body, size, flags)):
-                    if tag == b"NAME":
-                        base = struct.unpack("<I", raw)[0]
-                    elif tag == b"XSCL":
-                        scale = struct.unpack("<f", raw)[0]
-                    elif tag == b"DATA" and len(raw) >= 24:
-                        at = struct.unpack_from("<6f", raw)
-                    elif tag == b"XTEL":
-                        leads = True
-                # A door opens, but one that leads to another place stays as it is. The one of the World
-                # Breaker has the stairs up to it in its model.
-                if at is None or base in doors and not leads:
-                    continue
+    placed: list[tuple[tuple[int, int, int], int, tuple[float, ...], bool]] = []
+    groups = {*KINDS, b"CELL", b"WRLD"}
+    for kind, flags, ref, space, cell, data in E.IndexRecords(files, groups).select(groups):
+        if flags & E.DELETED:
+            continue
+        if kind in KINDS:
+            if kind == DOOR:
+                doors.add(ref)
+            if model := next((raw for tag, raw in _subrecords(data) if tag == b"MODL"), None):
+                models[ref] = _zstr(model).casefold()
+        elif kind == b"REFR" and not flags & 0x800:
+            base, at, scale, leads = 0, None, 1.0, False
+            for tag, raw in _subrecords(data):
+                if tag == b"NAME":
+                    base = struct.unpack("<I", raw)[0]
+                elif tag == b"XSCL":
+                    scale = struct.unpack("<f", raw)[0]
+                elif tag == b"DATA" and len(raw) >= 24:
+                    at = struct.unpack_from("<6f", raw)
+                elif tag == b"XTEL":
+                    leads = True
+            if at is not None:
                 key = (cell, NO, NO) if space is None else (
                     space, math.floor(at[0] / CELL), math.floor(at[1] / CELL))
-                rows.append((key, base, (*at, scale)))
-
-    walk(20 + _REC.unpack_from(buf, 0)[1], len(buf), None, 0)
-    rows = sorted(r for r in rows if r[1] in models)
+                placed.append((key, base, (*at, scale), leads))
+    # A door opens, but one that leads to another place stays as it is. The one of the World Breaker has the
+    # stairs up to it in its model.
+    rows = sorted(row[:3] for row in placed if row[1] in models and (row[3] or row[1] not in doors))
     names = sorted(set(models.values()))
     number = {name: i for i, name in enumerate(names)}
     return (np.array(names), np.array([r[0] for r in rows], np.int64).reshape(-1, 3),
@@ -123,16 +107,15 @@ def build(esm_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarra
             np.array([r[2] for r in rows], np.float32).reshape(-1, 7))
 
 
-def load(esm_path: Path, cache_dir: Path) -> Placed:
-    p = Path(esm_path)
-    st = p.stat()
-    file = Path(cache_dir) / f"solid_{p.name}_{st.st_size}_{int(st.st_mtime)}_v{VERSION}.npz"
+def load(esm_path: Path, cache_dir: Path, plugins: Iterable[str | Path] | None = None) -> Placed:
+    files = E.load_order(Path(esm_path), plugins)
+    file = Path(cache_dir) / f"solid_{E.signature(files)}_v{VERSION}.npz"
     if not file.is_file():
         Path(cache_dir).mkdir(parents=True, exist_ok=True)
         tmp = file.with_suffix(f".{uuid.uuid4().hex}.tmp")
         try:
             with tmp.open("wb") as out:
-                np.savez(out, **dict(zip(("names", "keys", "model", "pose"), build(p), strict=True)))
+                np.savez(out, **dict(zip(("names", "keys", "model", "pose"), build(files), strict=True)))
             try:
                 tmp.replace(file)
             except PermissionError:
@@ -141,7 +124,7 @@ def load(esm_path: Path, cache_dir: Path) -> Placed:
         finally:
             tmp.unlink(missing_ok=True)
     with np.load(file) as z:
-        return Placed(z["names"].tolist(), z["keys"], z["model"], z["pose"], p.parent)
+        return Placed(z["names"].tolist(), z["keys"], z["model"], z["pose"], files[0].parent)
 
 
 def pits(placed: Placed, room: int) -> list[Zone]:

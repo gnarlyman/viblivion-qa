@@ -690,31 +690,45 @@ begin onTrigger
 end"""
 
 
-def _ruin(path, plate_x=1200.0):
+def _ruin(path, plate_x=1200.0, *masters):
     """The hall with a wall between its fifth and sixth point that the path grid says nothing about, another
     wall of that kind which it knows, and a plate that opens the first one by way of the second."""
+    own = len(masters) << 24
+
     def text(ref, script):
-        return _rec(b"SCPT", ref, _sub(b"SCTX", script.encode()))
+        return _rec(b"SCPT", own + ref, _sub(b"SCTX", script.encode()))
 
     def thing(ref, script):
-        return _rec(b"ACTI", ref, _sub(b"MODL", b"wall.nif\0") + _sub(b"SCRI", struct.pack("<I", script)))
+        return _rec(b"ACTI", own + ref, _sub(b"MODL", b"wall.nif\0")
+                    + _sub(b"SCRI", struct.pack("<I", own + script)))
 
     def parent(ref):
-        return _sub(b"XESP", struct.pack("<II", ref, 0))
+        return _sub(b"XESP", struct.pack("<II", own + ref, 0))
 
     links = [[j for j in (i - 1, i + 1) if 0 <= j < 9] for i in range(9)]
-    grid = _rec(b"PGRD", 0x50, _sub(b"PGRP", b"".join(
+    grid = _rec(b"PGRD", own + 0x50, _sub(b"PGRP", b"".join(
         struct.pack("<3fB3x", *p, len(near)) for p, near in zip(POINTS, links, strict=True)))
         + _sub(b"PGRR", b"".join(struct.pack(f"<{len(near)}H", *near) for near in links))
-        + _sub(b"PGRL", struct.pack("<II", 0xF02, 1)))
+        + _sub(b"PGRL", struct.pack("<II", own + 0xF02, 1)))
     path.write_bytes(
-        _rec(b"TES4", 0) + _group(0, b"SCPT", text(0x10, WALL_SCRIPT), text(0x11, PLATE_SCRIPT))
+        _rec(b"TES4", 0, b"".join(_sub(b"MAST", name.encode() + b"\0") for name in masters))
+        + _group(0, b"SCPT", text(0x10, WALL_SCRIPT), text(0x11, PLATE_SCRIPT))
         + _group(0, b"ACTI", thing(0x20, 0x10), thing(0x21, 0x11))
         + _group(0, b"CELL", _cell(
-            1, "Ruin", _placed(0xF00, 0x20, (900.0, 0.0, 0.0)), _placed(0xF02, 0x20, (200.0, 0.0, 0.0)),
-            _placed(0xF01, 0x20, (1000.0, 500.0, 0.0), extra=parent(0xF00)),
-            _placed(0xF03, 0x21, (plate_x, 0.0, 0.0), extra=parent(0xF01)), grid)))
-    return levers.load(path)
+            own + 1, "Ruin", _placed(own + 0xF00, own + 0x20, (900.0, 0.0, 0.0)),
+            _placed(own + 0xF02, own + 0x20, (200.0, 0.0, 0.0)),
+            _placed(own + 0xF01, own + 0x20, (1000.0, 500.0, 0.0), extra=parent(0xF00)),
+            _placed(own + 0xF03, own + 0x21, (plate_x, 0.0, 0.0), extra=parent(0xF01)), grid)))
+    return levers.load(path) if not masters else levers.load(path.parent / masters[0], [path])
+
+
+def test_the_ruin_of_an_add_on_has_its_walls_too(tmp_path):
+    (tmp_path / "Oblivion.esm").write_bytes(_rec(b"TES4", 0))
+    found = _ruin(tmp_path / "Ruin.esp", 1200.0, "Oblivion.esm")
+    gates = {gate.ref: gate for gate in found.cells[0x01000001]}
+    assert gates["01000F00"].hidden and gates["01000F00"].plates == ((1200.0, 0.0, 0.0),)
+    assert gates["01000F02"].marked and gates["01000F02"].points == (POINTS[1],)
+    assert not levers.load(tmp_path / "Oblivion.esm", []).cells
 
 
 def test_a_wall_the_path_data_forgot_and_the_plate_that_opens_it(tmp_path):

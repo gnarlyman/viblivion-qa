@@ -105,7 +105,7 @@ def _placed(session: Any) -> solid.Placed | None:
     if memory.solid is UNREAD:
         master, cache = getattr(session, "master", None), getattr(session, "cache", None)
         try:
-            memory.solid = solid.load(master, cache) if master and cache else None
+            memory.solid = solid.load(master, cache, session.plugins) if master and cache else None
         except (OSError, ValueError, KeyError):
             memory.solid = None
     return memory.solid

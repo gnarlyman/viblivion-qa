@@ -87,7 +87,7 @@ def _esm(tmp: Path) -> Path:
 
 
 def test_build_parses_interior_pathgrids_per_cell(tmp_path: Path) -> None:
-    g = navgrid.build(_esm(tmp_path))
+    g = navgrid.build((_esm(tmp_path),))
     # The worldspace graph holds only the exterior PGRD.
     assert g.pts == [(0.0, 0.0, 0.0), (500.0, 0.0, 0.0)]
     inn = g.for_cell(INN)
@@ -134,7 +134,7 @@ def test_overlapping_worldspaces_join_only_their_own_cells(tmp_path: Path) -> No
         assert len(root.pts) == 2 and root.pts[1][1] == 0.0
         assert skills.nav_for(session, {"cell_id": "missing", "cflags": 0}) is None
         assert root.for_world(100) is None
-    other_root = navgrid.build(esm, world=99)
+    other_root = navgrid.build((esm,), world=99)
     assert other_root.for_world(99) is other_root
     assert other_root.for_world(navgrid.TAMRIEL).pts == root.pts
 
@@ -518,7 +518,7 @@ def test_real_wawnet_inn_route_goes_round_on_its_floors() -> None:
     esm = _real_esm()
     if esm is None:
         pytest.skip("Oblivion.esm not present")
-    inn = navgrid.build(esm).for_cell(INN)
+    inn = navgrid.build((esm,)).for_cell(INN)
     assert inn is not None and len(inn.pts) >= 40
     start = [-434.0, 2300.0, 978.0]  # just inside the entry door 00031383 (-434, 2242, 1052)
     nerussa = [-215.7, 2708.7, 915.0]  # ref 000BB9CC

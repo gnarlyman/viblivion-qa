@@ -124,7 +124,7 @@ def test_a_door_nobody_can_open_is_no_way(tmp_path):
     links = {1: 2, 2: 1}
     dead = _sub(b"XLOC", struct.pack("<III", 100, 0, 0))
 
-    def sealed(here, there=(), scripted=(), data=b"", guild=()):
+    def sealed(here, there=(), scripted=(), data=(), guild=()):
         state = {ref: esm_names.lock_state(dict(fields)) for ref, fields in ((1, here), (2, there))}
         return esm_names.sealed_doors(state, links, {1: 7, 2: 8}.get, set(scripted), data, tmp_path,
                                       set(guild))
@@ -137,7 +137,11 @@ def test_a_door_nobody_can_open_is_no_way(tmp_path):
     # The houses of the Arcane University open to members of the Guild, whichever side is its own (AI-687).
     assert sealed([lock], guild=[1]) == set() and sealed([lock], guild=[2]) == set()
     named = [(b"EDID", b"GhostDoor\0")]
-    assert sealed([lock], named, data=b"..GhostDoor\0..") == {1, 2}  # only its own record has the name
-    assert sealed([lock], named, data=b"GhostDoor\0 begin ghostdoor.unlock end") == set()
+    own = _sub(b"EDID", b"GhostDoor\0")
+    assert sealed([lock], named, data=[own]) == {1, 2}  # only its own record has the name
+    assert sealed([lock], named, data=[own + b" begin ghostdoor.unlock end"]) == set()
+    # An add-on may have a record for it as well. Its script may open it.
+    assert sealed([lock], named, data=[own, own]) == {1, 2}
+    assert sealed([lock], named, data=[own, b"begin ghostdoor.unlock end"]) == set()
     (tmp_path / "Orrery.esp").write_bytes(b"TES4" + bytes(16) + b"REFR" + bytes(8) + struct.pack("<I", 1))
     assert sealed([lock]) == {2}

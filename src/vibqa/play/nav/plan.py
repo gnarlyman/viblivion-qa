@@ -32,7 +32,7 @@ UNSURE_COST = 1e7  # a door that may not lead there: only for what no other way 
 BY_MAP = 6000.0  # as if the map took so much walking: for what is near she goes on foot
 MOST = 26  # doors and switches: two caves, a keep and all its floors lie between a gate and its Sigil Stone
 KEPT = 16
-LOT, LATER = 1, 2
+LOT, LATER, OPENS = 1, 2, 3  # drawn by lot; there later; on a floor that something has to open first
 
 Space = Any
 Node = tuple[Space, "int | None"]
@@ -441,7 +441,10 @@ class Reach:
             if rec.ref in self._barred or rec.ref == s.door and not rec.leads:
                 continue
             node, front = self._node(rec)
-            if front is None or None not in (part, node[1]) and part != node[1]:
+            if front is None:
+                continue
+            opens = part is not None and part >= 0 and self._apart(node)
+            if None not in (part, node[1]) and part != node[1] and not opens:
                 continue
             walk = float(legs[land.index[rec.ref]]) if legs is not None else math.dist(s.at, front)
             here = s.cost + walk
@@ -451,7 +454,7 @@ class Reach:
                 if here >= self._before.get(spot, math.inf):
                     continue  # she has stood there before, by a shorter way
                 self._before[spot] = here
-            go = self._through(s, rec, max(s.unsure, LATER if n >= len(doors) else 0))
+            go = self._through(s, rec, max(s.unsure, OPENS if opens else LATER if n >= len(doors) else 0))
             if go is None:
                 continue
             other, price, unsure, toll = go
@@ -463,6 +466,12 @@ class Reach:
             yield ("door", other.ref), _Stand(
                 here + DOOR_COST + price, s.walk + walk, to, tuple((out or front)[:3]), other.ref,
                 (s.path, rec, s.at, s.walk + walk), s.long + 1, self._opened(s.free, to[0]), unsure, toll)
+
+    @staticmethod
+    def _apart(node: Node) -> bool:
+        """Whether it is on a floor of a room that no path is on and that no way was found to: below stairs
+        that a ring opens in the Priory of the Nine, behind the pillar of Vahtacen."""
+        return not node[0][0] and node[1] is not None and node[1] < 0
 
     def _opened(self, free: frozenset[str], space: Space) -> frozenset[str]:
         """What she has opened on the way, as far as it matters in the land she comes to."""

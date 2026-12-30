@@ -2,10 +2,10 @@
 
 from types import SimpleNamespace
 
-from vibqa.play import navgrid, vision
+from vibqa.play import floorroute, navgrid, vision
 from vibqa.play import world as W
 from vibqa.play.nav import NoWay, Way, ask
-from vibqa.play.nav.plan import Can
+from vibqa.play.nav.plan import OPENS, Can
 
 
 def doors(nav, world, cell, pos, goal_cell, goal, can=None):
@@ -104,3 +104,27 @@ def test_no_way_names_the_door_that_leads_nearest():
     world.atlas.walk_on(SimpleNamespace(for_cell={1: tower, 2: cellar}.get, for_world=lambda _: None))
     way = world.atlas.plan((2, (0.0, 0.0, 0.0)), (1, (0.0, 0.0, 1000.0)))
     assert way == NoWay("cut_off", 1000, "0000000B")
+
+
+def test_a_floor_that_something_has_to_open_first_is_the_last_choice_but_a_way():
+    """The door to the cellar of the Priory is below stairs that a ring opens. No path is on that floor."""
+    hall = navgrid.NavGrid([(0.0, 0.0, 0.0), (500.0, 0.0, 0.0)], [[1], [0]])
+    cellar = navgrid.NavGrid([(0.0, 0.0, 0.0), (500.0, 0.0, 0.0)], [[1], [0]])
+    below = (300.0, 0.0, -200.0)
+    floors = SimpleNamespace(nodes={0: [0, 1]}, at=lambda p: 1 if p[2] < -100.0 else 0)
+    floorroute.on_floors(hall, floors)
+    rows = [_record(10, 1, below, 11), _record(11, 2, (0.0, 0.0, 0.0), 10)]
+    cells = {n: W._Cell(name, None, None) for n, name in enumerate(("Hall", "Cellar", "Yard"), 1)}
+    world = W.World(cells, {}, rows)
+    nav = SimpleNamespace(for_cell={1: hall, 2: cellar}.get, for_world=lambda _: None)
+    world.atlas.walk_on(nav)
+    here, there = (1, (0.0, 0.0, 0.0)), (2, (500.0, 0.0, 0.0))
+    way = world.atlas.plan(here, there)
+    assert _refs(way) == [10] and way.unsure == OPENS
+    # Where another door leads there, however far round, that one is the way.
+    round_about = [_record(12, 1, (500.0, 0.0, 0.0), 13), _record(13, 3, (0.0, 0.0, 0.0), 12),
+                   _record(14, 3, (9000.0, 0.0, 0.0), 15), _record(15, 2, (500.0, 0.0, 0.0), 14)]
+    world = W.World(cells, {}, [*rows, *round_about])
+    world.atlas.walk_on(nav)
+    way = world.atlas.plan(here, there)
+    assert _refs(way) == [12, 14] and not way.unsure

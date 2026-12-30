@@ -23,7 +23,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from vibqa.play import crossings, floorroute, solid
+from vibqa.play import crossings, esm_names, floorroute, solid
 
 VERSION = 2
 NEAR, REACH = 400.0, 1400.0  # of the floor map round a door: most are on the ground at the first look
@@ -154,11 +154,10 @@ def join(ground: Any, pts: list[Any], piece: list[int], rest: Any) -> crossings.
 _KNOWN: dict[str, Any] = {}  # of one worker
 
 
-def _begin(master: Path, cache: Path) -> None:
+def _begin(*files: Any) -> None:
     from vibqa.play import ground, navgrid
 
-    _KNOWN.update(nav=navgrid.load(master, cache), land=ground.load(master, cache),
-                  placed=solid.load(master, cache))
+    _KNOWN.update(nav=navgrid.load(*files), land=ground.load(*files), placed=solid.load(*files))
 
 
 @cache
@@ -238,9 +237,9 @@ def _merged(rows: list[tuple[int, int, Tiles, bool]]) -> list[Island]:
     return out
 
 
-def _bake(nav: Any, world: Any, master: Path, cache_dir: Path) -> Outside:
+def _bake(nav: Any, world: Any, *files: Any) -> Outside:
     doors = _doors(world)
-    with ProcessPoolExecutor(WORKERS, initializer=_begin, initargs=(master, cache_dir)) as pool:
+    with ProcessPoolExecutor(WORKERS, initializer=_begin, initargs=files) as pool:
         floors = list(pool.map(_door, doors, chunksize=4))
         islands = _merged([(door[0], door[1], *found) for door, found in zip(doors, floors, strict=True)
                            if found])
@@ -253,13 +252,13 @@ def _bake(nav: Any, world: Any, master: Path, cache_dir: Path) -> Outside:
     return Outside(tuple(islands), dict(ways))
 
 
-def load(nav: Any, world: Any, master: Path, cache_dir: Path) -> Outside:
-    stat = Path(master).stat()
-    source = f"{Path(master).name}_{stat.st_size}_{int(stat.st_mtime)}"
-    cache = Path(cache_dir) / f"outside_{source}_v{VERSION}_{solid.VERSION}.json"
+def load(nav: Any, world: Any, master: Path, cache_dir: Path,
+         plugins: Iterable[str | Path] | None = None) -> Outside:
+    cache = Path(cache_dir) / f"outside_{esm_names.source(master, plugins)}_v{VERSION}_{solid.VERSION}.json"
     if not cache.is_file():
-        solid.load(Path(master), Path(cache_dir))  # one makes the map, not each worker
-        found = _bake(nav, world, Path(master), Path(cache_dir))
+        files = Path(master), Path(cache_dir), plugins
+        solid.load(*files)  # one makes the map, not each worker
+        found = _bake(nav, world, *files)
         cache.parent.mkdir(parents=True, exist_ok=True)
         new = cache.with_suffix(f".{uuid.uuid4().hex}.tmp")  # another session may be reading
         new.write_text(json.dumps({
