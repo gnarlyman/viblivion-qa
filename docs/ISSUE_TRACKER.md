@@ -1175,7 +1175,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-948](issues/AI-948/README.md)**~~ | AI Play / navigation | resolved — PR #245 (89430d41); lab948_b | Locked in for the night: nothing says why there is no way out | PR #245 (89430d41) |
 | **[AI-949](issues/AI-949/README.md)** | AI Play / navigation | FIXED — PR #246 (5e2075d8); live check pending | Two rooms send her back and forth: a room is measured differently from inside and from next door | PR #246 (5e2075d8) |
 | **[AI-950](issues/AI-950/README.md)** | AI Play / Care | FIXED in #247, live check pending | The altar refuses a wicked player and stunted magicka never refills, but the advice says pray and wait | #247 |
-| **[AI-951](issues/AI-951/README.md)** | AI Play / Combat | **OPEN** | A knight who challenges her is taken for a friend she hit by mistake, so she never fights back | - |
+| **[AI-951](issues/AI-951/README.md)** | AI Play / Combat | FIXED in #248, live check pending | A knight who challenges her is taken for a friend she hit by mistake, so she never fights back | #248 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
