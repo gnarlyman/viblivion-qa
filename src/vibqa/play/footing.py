@@ -345,7 +345,9 @@ def _reach(session: Any, to: list[float], last: list[float], out: dict[str, Any]
         turn = P.bearing_deg(pos, P.yaw_deg_of(obs) or 0.0, aim)
         frames = max(3, min(skills.STEP_FRAMES, round(far / PACE)))
         level = -(P.pitch_deg_of(obs) or 0.0)
-        after = session.step(skills.walk_step(session.seq, turn, level, frames=frames), KIND)
+        after = session.step(
+            skills.walk_step(session.seq, turn, level, run=down or far > 90.0, frames=frames), KIND
+        )
         out["steps"] += 1
         out["frames"] += int(after.get("frames_run") or 0)
         track.append(after.get("pos") or pos)

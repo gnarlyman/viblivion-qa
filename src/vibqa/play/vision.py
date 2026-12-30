@@ -1245,6 +1245,10 @@ def refresh_survey(session: Any, visible: dict) -> None:
             session.survey = []
             return
         session.survey_cell = cell
+    if cell == session.survey_cell and session.survey and skills._hostiles(session.cur, skills.HOSTILE_NEAR):
+        visible["survey_query"] = session.survey_query
+        visible["survey"] = compact(session.survey)
+        return
     session.survey = survey(session, session.survey_query)
     visible["survey_query"] = session.survey_query
     visible["survey"] = compact(session.survey)

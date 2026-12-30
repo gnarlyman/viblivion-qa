@@ -21,8 +21,10 @@ from vibqa.play import climb, footing, leaps, levers, lifts, swings, trip
 from vibqa.play import protocol as P
 from vibqa.play.nav import near
 from vibqa.play.nav.motor import (
+    STEP_FRAMES,
     STUCK_MIN_PROGRESS,
     SWIM_EYE,
+    TRAVEL_Z_TOL,
     UNSTUCK,
     WALK_MAX_BEARING,
     WAYPOINT_ARRIVE,
@@ -141,7 +143,8 @@ class Walker:
             obs)
         while self.points and waypoint_passed(
                 [*pos[:2], self.points[0][2]] if afloat else pos, self.points, interior=self.indoors,
-                rejoined=self.strict, detouring=self.exact or footing.exact(self.session, self.points)):
+                rejoined=self.strict, detouring=self.exact or footing.exact(self.session, self.points),
+                left_from=self.left_from):
             self.left_from = self.points.pop(0)
             self.depth = None
             self._fresh(pos, LADDER_RESET)
@@ -226,7 +229,16 @@ class Walker:
             self.spent(hop)
             self.gains.clear()
             return
-        paced = walk_step(self.session.seq, turn, self.pitch(obs, aim, turn))
+        tight = bool(self.points) and (
+            self.strict or self.exact or footing.exact(self.session, self.points)
+            or (self.indoors and len(self.points) > 1 and abs(self.points[1][2] - before[2]) > TRAVEL_Z_TOL)
+        )
+        near_wp = dist_xy(before, self.points[0]) if tight else math.inf
+        slow = near_wp <= 105.0 and abs(turn) <= WALK_MAX_BEARING
+        step_frames = max(4, min(STEP_FRAMES, round(near_wp / 4.5))) if slow else 0
+        paced = walk_step(
+            self.session.seq, turn, self.pitch(obs, aim, turn), run=not slow, frames=step_frames
+        )
         after = self.step(leaps.along(self.session, obs, paced, [aim, *self.points]), WORD)
         if not after.get("pos") or abs(turn) > WALK_MAX_BEARING or (
                 submerged(obs) and abs(after["pos"][2] - before[2]) >= STUCK_MIN_PROGRESS):

@@ -8,6 +8,7 @@ they jump, and the step back took her down the slope again.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from typing import Any
 
 from vibqa.play import protocol as P
@@ -46,8 +47,12 @@ def step_ahead(session: Any, obs: dict[str, Any], to: list[float]) -> bool:
     then, was = world_memory(session).paced or (now, None)
     world_memory(session).paced = now, list(pos[:3])
     up, far = to[2] - pos[2], math.dist(pos[:2], to[:2])
+    toward = bool(was) and (
+        (to[0] - was[0]) * (pos[0] - was[0]) + (to[1] - was[1]) * (pos[1] - was[1]) >= -1e-3
+    )
     return bool(was and 0 < now - then <= FRESH and STEP_FROM < up <= HIGH and far <= STEP_NEAR
-                and up >= STEEP * far and pos[2] - was[2] < FLAT and math.dist(pos[:2], was[:2]) < STEP_NEAR)
+                and up >= STEEP * far and abs(pos[2] - was[2]) < FLAT and toward
+                and math.dist(pos[:2], was[:2]) < STEP_NEAR)
 
 
 def _rise(up: float) -> float:
@@ -72,7 +77,7 @@ def onto(session: Any, top: list[float]) -> dict[str, Any] | None:
         obs = session.step(_hop(session, session.cur, top, back, None, run=round(there + ONTO / PACE)), KIND)
         out["steps"] += 1
         out["frames"] += int(obs.get("frames_run") or 0)
-        obs = _land(session, top, out)
+        obs = _land(session, top, out, origin=pos)
         if obs.get("mode") != 1 or not obs.get("pos"):
             break
         if obs["pos"][2] >= top[2] - LOW:
@@ -80,19 +85,23 @@ def onto(session: Any, top: list[float]) -> dict[str, Any] | None:
     return out
 
 
-def _land(session: Any, top: list[float], out: dict[str, Any]) -> dict[str, Any]:
+def _land(session: Any, top: list[float], out: dict[str, Any],
+          origin: Sequence[float] | None = None) -> dict[str, Any]:
     """Go on toward that spot until she is down. In the air she makes 2 to 5 units a frame, by the hill she
     leaves and what she carries. Eight of 14 jumps ended in the air, and rt_life_47 was 50 above a bank with
     the key let go: down she came on the steep side, three times (AI-719)."""
     from vibqa.play import skills
 
+    dx, dy = (top[0] - origin[0], top[1] - origin[1]) if origin is not None else (0.0, 0.0)
+    span = math.hypot(dx, dy)
     obs, level = session.cur, 0
     for _ in range(LANDS):
         pos = obs.get("pos")
         if obs.get("mode") != 1 or not pos:
             break
         frames = LAND
-        if (far := math.dist(pos[:2], top[:2])) > THERE:
+        past_top = span > 1.0 and ((pos[0] - top[0]) * dx + (pos[1] - top[1]) * dy) >= -THERE * span
+        if (far := math.dist(pos[:2], top[:2])) > THERE and not past_top:
             frames = max(3, min(LAND, round(far / PACE)))
             turn = P.bearing_deg(pos, P.yaw_deg_of(obs) or 0.0, top)
             step = skills.walk_step(session.seq, turn, -(P.pitch_deg_of(obs) or 0.0), frames=frames)
@@ -214,7 +223,7 @@ def up(session: Any) -> dict[str, Any] | None:
         obs = session.step(_hop(session, obs, top, back, side), KIND)
         out["steps"] += 1
         out["frames"] += int(obs.get("frames_run") or 0)
-        obs = _land(session, top, out)
+        obs = _land(session, top, out, origin=pos if side is None else None)
         if obs.get("mode") != 1 or not obs.get("pos") or skills._hostiles(obs, skills.HOSTILE_NEAR):
             break
         if obs["pos"][2] >= top[2] - LOW and any(

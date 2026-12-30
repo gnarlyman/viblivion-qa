@@ -368,7 +368,10 @@ class Surfaces:
         higher = np.append(0, np.cumsum(stand))
         alone = higher[after] - higher[np.arange(len(height)) + 1] == 0
         floors: dict[int, list[float]] = {}
-        self._afloat = afloat = np.broadcast_to(np.ravel(-math.inf if swim is None else swim), n * n)
+        raw_afloat = np.broadcast_to(np.ravel(-math.inf if swim is None else swim), n * n)
+        self._afloat = afloat = np.where(
+            np.isfinite(raw_afloat) & (np.abs(raw_afloat) < _APART / 2), raw_afloat, -math.inf
+        )
         lowest = np.maximum(dry_above, afloat - SAME)
         for k in np.flatnonzero(stand & (height > lowest[column]) & (height >= under[column]) & room & alone):
             floors.setdefault(int(column[k]), []).append(float(height[k]))

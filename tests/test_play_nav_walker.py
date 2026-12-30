@@ -86,3 +86,19 @@ def test_a_lock_far_back_is_no_reason():
 
 def test_every_walk_uses_it():
     assert issubclass(skills._ToThing, Walker) and Bounce().seen(1, at(0, 0), 10.0) == 0
+
+
+def test_straight_staircase_corridor_overshoot_passes_but_corner_turn_waits():
+    from vibqa.play.nav.motor import waypoint_passed
+
+    path = [[-3697.5, 8784.6, 750.0], [-3524.3, 8767.6, 620.0]]
+    pos = [-3631.9, 8791.6, 810.3]
+    assert waypoint_passed(pos, path, interior=True, left_from=[-3871.6, 8766.5, 864.0])
+    assert not waypoint_passed(pos, path, interior=True, left_from=[-3697.5, 8600.0, 750.0])
+    detour = [[0.0, 0.0, 0.0], [200.0, 0.0, 0.0]]
+    assert waypoint_passed(
+        [65.0, 5.0, 0.0], detour, interior=True, detouring=True, left_from=[-200.0, 0.0, 0.0]
+    )
+    assert not waypoint_passed(
+        [65.0, 5.0, 0.0], detour, interior=True, rejoined=True, left_from=[-200.0, 0.0, 0.0]
+    )

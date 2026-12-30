@@ -4369,6 +4369,19 @@ class PlaySession:
 
     TRAPPED_REFUSED = ("evade", "retreat", "go_to", "move", "travel", "rejoin_path", "look")
 
+    def in_world_refusal(self, action: dict[str, Any]) -> dict[str, Any] | None:
+        """Pure in-world refusals shared between move generation and execution."""
+        typ = action.get("type")
+        if typ == "retreat" and (
+            refusal := self._finish_instead(action) or PlaySession._archer_instead(self, action)
+        ):
+            return refusal
+        return (
+            PlaySession._heal_spam(self, action)
+            or PlaySession._overloaded_move(self, action)
+            or PlaySession._trapped_flight(self, action)
+        )
+
     def _trapped_flight(self, action: dict[str, Any]) -> dict | None:
         """AI-317: once escapes keep failing while HP falls (Progress.trapped) and a hostile is still
         near, running is refused and the turn goes to the fight. Haiku v17cs ignored the trapped alert
@@ -5396,19 +5409,13 @@ class PlaySession:
             return lambda: refusal
         if typ == "set_hours" and (refusal := self._sun_wait(action)):
             return lambda: refusal
-        if typ == "retreat" and (
-            refusal := self._finish_instead(action) or PlaySession._archer_instead(self, action)
+        if typ in ("retreat", "heal", *PlaySession.OVERLOAD_REFUSED, *PlaySession.TRAPPED_REFUSED) and (
+            refusal := self.in_world_refusal(action)
         ):
-            return lambda: refusal
-        if refusal := PlaySession._heal_spam(self, action):
             return lambda: refusal
         if refusal := PlaySession._closing_before_drinking(self, action):
             return lambda: refusal
         if refusal := PlaySession._sleeping_ill(self, action):
-            return lambda: refusal
-        if refusal := PlaySession._overloaded_move(self, action):
-            return lambda: refusal
-        if refusal := PlaySession._trapped_flight(self, action):
             return lambda: refusal
         if typ in PlaySession.WEDGED_ROUTES and (
             refusal := PlaySession._wedged_in_water(self, action)

@@ -608,3 +608,14 @@ def test_once_she_is_down_and_on_her_path_she_simply_goes_on(known, monkeypatch)
     out = footing.past(world, world.nav, [[8, 100, 0]], THERE, blocked=False)
     assert out["outcome"] == "landed" and out["over"] and out["steps"] == 2 and not falls
     assert "_footings" not in world.__dict__ or not world._footings  # no look was used up here
+
+
+def test_surfaces_ignores_extreme_swim_sentinel():
+    import numpy as np
+
+    floor = np.array([[[-200.0, -200.0, 0.0], [200.0, -200.0, 0.0], [200.0, 200.0, 0.0]],
+                      [[-200.0, -200.0, 0.0], [200.0, 200.0, 0.0], [-200.0, 200.0, 0.0]]], np.float32)
+    surf = solid.Surfaces(floor, 0.0, 0.0, 64.0, swim=-2147483750.0)
+    assert surf.heights(0.0, 0.0) == [0.0]
+    assert np.all(np.isneginf(surf._afloat))
+    assert all(z > -1e5 for z in surf._net.z)
