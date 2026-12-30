@@ -1226,7 +1226,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-994](issues/AI-994/README.md)** | AI play / navigation | IN SOAK (#290, unverified live) | Root gates of the Shivering Isles always count as open | #290 |
 | **[AI-995](issues/AI-995/README.md)** | AI play / menus | IN SOAK (#291, unverified live) | A menu that ignores Tab cannot be left (smith, lock, book) | #291 |
 | **[AI-996](issues/AI-996/README.md)** | AI play / combat | **OPEN** | No character can shoot a bow: every fight is fought with the blade | - |
-| **[AI-997](issues/AI-997/README.md)** | AI Play / Navigation | **OPEN** | The two halves of New Sheoth send her to and fro through the gate between them | - |
+| **[AI-997](issues/AI-997/README.md)** | AI Play / Navigation | IN SOAK (#297, unverified live) | The two halves of New Sheoth send her to and fro through the gate between them | #297 |
 | **[AI-998](issues/AI-998/README.md)** | AI Play / Safety | **OPEN** | Hanging in a rock counts as a long fall: she only waits | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
