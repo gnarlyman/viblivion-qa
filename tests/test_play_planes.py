@@ -372,7 +372,7 @@ def test_the_save_marks_a_closed_gate_whatever_its_script_counts():
         rec(0xA0, 0x47000005, 0x2409), rec(0x702, 0x47000005, 0x0409), rec(0x703, 0x1, 0x2009, before=0),
         rec(0x704, 0x4, 0x2409), rec(0x705, 0x5, 0x2409, kind=50),
         SimpleNamespace(form_id=0x706, form_type=49, flags=0x5, data=b"")])
-    marked = quest_log._destroyed(save)
+    marked = quest_log._destroyed(quest_log._marked(save))
     assert marked == {0xA0, 0x703}
     s = SimpleNamespace(world=_atlas(), saved_journal=quest_log.SavedJournal((), 0, destroyed=marked))
     assert quest_spots.closed_gates(s) == {0xA0}  # the other one is a plant she has picked
@@ -393,6 +393,31 @@ def test_no_way_leads_through_a_closed_gate():
     assert hit["getting_there"]["ref"] == "000000A0"
     s.saved_journal = quest_log.SavedJournal((), 0, destroyed=frozenset({0xA0}))
     assert not [h for h in vision.survey(s, "sigil stone") if h.get("getting_there")]
+
+
+def test_a_gate_that_its_quest_has_not_brought_yet_is_no_way():
+    """Urzara walked 1.6 km to the Great Gate of Bruma, long before it opens, and stood in the snow."""
+    s = _shara(FIELD)
+    s.world = world.World(s.world._cells, {TAMRIEL: "Tamriel", PLANE: "Wastes of Oblivion"}, [
+        world._Record(0xA0, FIELD, "DOOR", "Great Gate", (500.0, 0.0, 0.0), later=True, opens_to=OUT),
+        world._Record(OUT, LOW, "DOOR", "Great Gate", (0.0, 0.0, 0.0), 0xA0),
+        world._Record(0xE1, LOW, "ACTI", "Great Sigil Stone", (400.0, 0.0, 0.0))])
+
+    def ways():
+        return [h["getting_there"]["ref"] for h in vision.survey(s, "great sigil stone")
+                if h.get("getting_there")]
+
+    assert s.world.quest_doors == {0xA0}
+    s.saved_journal = quest_log.SavedJournal((), 0)
+    assert ways() == ["000000A0"]  # nobody knows
+    s.saved_journal = quest_log.SavedJournal((), 0, there=frozenset({0x77}))
+    assert not ways()
+    s.saved_journal = quest_log.SavedJournal((), 0, there=frozenset({0xA0}))
+    assert ways() == ["000000A0"]
+    # It has come since the last save, and she stands before it.
+    s.saved_journal = quest_log.SavedJournal((), 0, there=frozenset())
+    s.cur["nearby"] = [{"ref": "0x000000A0", "base": "0x00000001", "ft": 24, "pos": [500.0, 0.0, 0.0]}]
+    assert not quest_spots.doors_to_come(s)
 
 
 def test_a_tower_of_a_burning_plane_is_behind_a_gate():

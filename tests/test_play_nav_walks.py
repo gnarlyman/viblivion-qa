@@ -80,3 +80,12 @@ class _Here:
 
     def map(self, work, jobs, chunksize):
         return map(work, jobs)
+
+
+def test_the_walk_that_was_measured_can_be_gone_and_leaves_out_what_is_shut():
+    pts = [(0.0, 0.0, 0.0), (100.0, 0.0, 0.0), (100.0, 100.0, 0.0), (0.0, 300.0, 0.0), (200.0, 100.0, 0.0)]
+    adj = [[1, 3], [0, 2], [1, 3, 4], [0, 2], [2]]
+    far = walks.follow(pts, adj, 0)
+    assert walks.back(pts, adj, far, 4) == [0, 1, 2, 4] and walks.back(pts, adj, far, 0) == [0]
+    round_it = walks.follow(pts, adj, 0, shut={1})
+    assert 1 not in round_it and walks.back(pts, adj, round_it, 4) == [0, 3, 2, 4]

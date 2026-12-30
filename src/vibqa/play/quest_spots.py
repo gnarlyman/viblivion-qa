@@ -495,6 +495,17 @@ def closed_gates(session: Any) -> frozenset[int]:
         marked & (getattr(getattr(session, "world", None), "gates", None) or frozenset()))
 
 
+def doors_to_come(session: Any) -> frozenset[int]:
+    """Doors that only a quest brings and that are not there now, by the last save and by what is around her.
+    Urzara walked 1.6 km to the Great Gate of Bruma, long before it opens, and stood in the snow."""
+    there = getattr(getattr(session, "saved_journal", None), "there", None)
+    doors = getattr(getattr(session, "world", None), "quest_doors", None)
+    if there is None or not doors:
+        return frozenset()
+    around = {P.parse_hex_id(row["ref"]) for row in P.nearby_raw(getattr(session, "cur", None) or {})}
+    return doors - there - around
+
+
 def rows(session: Any, term: str = "",
          among: Callable[[Any], list[tuple[str, Spot]]] = waiting) -> list[dict[str, Any]]:
     """The spots as rows of a survey, all of them or those of the quest with this title."""
