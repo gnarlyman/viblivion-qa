@@ -498,7 +498,7 @@
 
 ---
 
-## Open AI Play Issues (227)
+## Open AI Play Issues (228)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1221,6 +1221,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-990](issues/AI-990/README.md)**~~ | AI Play Issue (Character Creation) | FIXED (PR #286, 2b18bc99; unit-tested exact + >=5-char prefix rejection; existing vanilla_new_good Elara left running unless re-rolled) | creation.Asked does not exclude existing career character names, allowing duplicate Elara and near-duplicate Veyrala across concurrent careers | PR #286 (2b18bc99) |
 | **[AI-991](issues/AI-991/README.md)** | AI play / navigation | IN SOAK (#287, unverified live) | Every new character gets stuck in The Sanctum: the map has no way through the wall the assassins opened | #287 |
 | **[AI-992](issues/AI-992/README.md)** | AI play / decisions | **OPEN** | A lock is chosen to be picked, and the lock menu is closed again | - |
+| **[AI-993](issues/AI-993/README.md)** | AI play / one running game | **OPEN** | A save is not loaded in the running game while a notice is open, and the game is started anew | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
