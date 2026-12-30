@@ -43,3 +43,12 @@ Guard the lists and counters on both sides with one lock: either take `g_kTreeMo
 
 ## Reproduction
 No reliable steps yet. What led to it: one game process, 35 saves loaded in it, with long walks through wooded exterior cells in between.
+
+## Resolution & Soaking (2026-12-30)
+- **Fork PR:** [gnarlyman/viblivion#116](https://github.com/gnarlyman/viblivion/pull/116) (`fix/g215-speedtree-instance-list-lock`, `e9105e72`, labels `standalone`, `qa-soaking`, targeting `main`).
+- **Integration Build:** Build `#408` (`qa-live-rc9`, `integration/qa-live`, `0811746f6293aa4fb7e8e3196579d0d0354d078f`, `pe_audit.ok == true`, `0` forbidden imports, published to `E:\ViblivionQA\ops\certified_build.json` for automatic next-save career rollover).
+- **Change (`src/SpeedTree/SpeedTreeRT.cpp`, `#ifdef VIBLIVION`):** Added heap-allocated `std::recursive_mutex& SpeedTreeInstanceLock()` guarding `CSpeedTreeRT::CSpeedTreeRT()`, `CSpeedTreeRT::CSpeedTreeRT(const CSpeedTreeRT*)`, `CSpeedTreeRT::~CSpeedTreeRT()`, `ComputeWindEffects()`, and `NotifyAllTreesOfEvent()`, plus skipped `m_vInstances.erase(iFind)` when `iFind == m_vInstances.end()`.
+- **Verification:**
+  - Standalone `SpeedTree.lib` race harness (`repro_g215_race_harness.cpp`, `20,000` concurrent `MakeInstance`/`delete` pairs across 2 producer / 2 consumer threads): **Before 5/5 crashes** (`0xC0000374` x3, `0xC0000005` x1, `0xC0000409` x1) vs **After 5/5 PASS** (`exit_code=0`).
+  - Build `#408` (`--shim`) in-game `@repro` (`repro_g215_speedtree_instance_race.txt`, 400 interleaved `TreeKvatchBurnt` cycles / 26,111 steps): `V#15523` **PASS** (`33.6s`, `clean_quit=true`, `0` console errors, `Repro_g215_after.png` hosted at `ff662d55`).
+  - Build `#408` (`--shim`) regression `s_look_around`: `V#15524` **PASS** (`11/11` shots, `2/2` saves, `0` console errors, `clean_quit=true`).
