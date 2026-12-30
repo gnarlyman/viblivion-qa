@@ -1346,6 +1346,12 @@ GET_UP_TRIES, GET_UP_WAITS = 3, 6
 PASSIVE_TARGETS = (28, 30, 32)  # scenery and furniture: the use key passes them by, or gets her up
 
 
+def _before(session: Any, ref: str | None, pos: list[float] | None) -> list[float] | None:
+    """Where a walk to this thing ends: before a door. The door itself may hang between two floors, on the
+    paths of neither, and then no gate on the way to it is known (AI-944)."""
+    return pos and door_approach(session, ref) or pos
+
+
 def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = False,
           escape_from: set[str] | None = None) -> dict[str, Any]:
     """Walk to `ref` until it is the activate target; at a friendly person, put the weapon away (AI-348)."""
@@ -1360,8 +1366,8 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
             lambda: _go_to(session, ref, open_gates=open_gates, following=following, escape_from=escape_from))
 
     result = leg() if following or escape_from is not None else trip.run(
-        session, leg, lambda: (_find(session.cur, ref) or {}).get("pos"), lambda at: _travel(session, at),
-        goal=ref)
+        session, leg, lambda: _before(session, ref, (_find(session.cur, ref) or {}).get("pos")),
+        lambda at: _travel(session, at), goal=ref)
     if result.get("outcome") == "arrived_no_target" and (shut := _sealed(session, ref)):
         return {**result, "outcome": "out_of_reach", "hint": shut}
     if result.get("outcome") == "arrived" and not following and (
@@ -2669,7 +2675,7 @@ def travel(session: Any, pos: list[float], *, door: str | None = None,
 
     if escape_from is not None or len(pos) != 3 or not all(isinstance(v, (float, int)) for v in pos):
         return leg()
-    return trip.run(session, leg, lambda: pos, goal=door)
+    return trip.run(session, leg, lambda: _before(session, door, pos), goal=door)
 
 
 def _travel(session: Any, pos: list[float], *, door: str | None = None,

@@ -224,7 +224,7 @@ class Walker:
             self._before_the_blade(obs, hold)
             return
         if self.points and climb.step_ahead(self.session, obs, self.points[0]) and (
-                hop := climb.onto(self.session, self.points[0])):
+                hop := climb.onto(self.session, *self.points[:2])):
             trip.because(self.session, "jumped up a step in the path", self.ref)
             self.spent(hop)
             self.gains.clear()

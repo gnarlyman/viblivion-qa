@@ -874,6 +874,19 @@ def _lock_word(level: Any) -> str | None:
     return "very hard"
 
 
+HAND = 20.0  # units: as big as the plate that a hand is put to
+
+
+def _at_hand(levers: Levers, ref: str, row: dict[str, Any]) -> None:
+    """Stairs that are their own switch have their place at the foot, a floor below the one they are used
+    from. She walks to and looks at that spot instead (AI-944)."""
+    hand = next((s.pos for g in levers.works.get(ref, ()) if g.stairs
+                 for s in g.switches if s.ref == ref), None)
+    if hand:
+        row.update(own={k: row[k] for k in ("pos", "mid", "rad") if k in row},
+                   pos=list(hand), mid=list(hand), rad=HAND)
+
+
 def observe_live(session: Any, obs: dict[str, Any] | None) -> None:
     """Update gate open/shut state and interior door locks from live shim `obs['nearby']` telemetry."""
     from vibqa.play import skills
@@ -894,6 +907,8 @@ def observe_live(session: Any, obs: dict[str, Any] | None) -> None:
         if not ref_int:
             continue
         ref_str = P.fmt_id(ref_int)
+        if "own" in row:
+            continue  # seen to already
         if ft == 18 and ref_int in levers.poses and row.get("pos") and row.get("mid"):
             rest_dz, scale = levers.poses[ref_int]
             diff = abs((row["mid"][2] - row["pos"][2]) - rest_dz)
@@ -942,6 +957,9 @@ def observe_live(session: Any, obs: dict[str, Any] | None) -> None:
                     elif is_open(session, _locked(session)[ref_str]) is not False:
                         _note(session, ref_str, False)
                         changed = True
+    for row in obs["nearby"]:
+        if row.get("ft") == 18 and "own" not in row and (ref := P.parse_hex_id(row.get("ref"))):
+            _at_hand(levers, P.fmt_id(ref), row)
     if changed:
         tell(session)
 
@@ -1536,6 +1554,9 @@ class _Floor:
                    for own in ([j for j in self.adj[c] if j in side] for side in sides)]
             bars = self._bars_at(c)
             ahead = sum((mid[1][k] - mid[0][k]) * (pos[k] - bars[k]) for k in (0, 1))
+            if self.of[c].stairs:  # one floor over the other: she stands on the stairs' lid, not beside it
+                heights = [max(self.pts[j][2] for j in self.adj[c] if j in side) for side in sides]
+                ahead = (heights[1] - heights[0]) * (pos[2] - at[2])
             out.update(sides[0 if ahead > 0 else 1])
         return out
 

@@ -385,10 +385,10 @@ def _follow(session: Any, at: list[float], way: list[list[float]], out: dict[str
             off: list[list[float]] | None = None) -> list[float] | None:
     """Go that way. None when she is there, else the spot she did not get past. `off` gets the spots of the
     way she was pushed off, as `ground` shows them."""
-    for last, to in zip([at, *way], way, strict=False):
+    for last, to, then in zip([at, *way], way, [*way[1:], None], strict=False):
         pos = session.cur["pos"]
         if to[2] - pos[2] > HOP and math.dist(pos[:2], to[:2]) <= FAR and motor.can_walk_path(session.cur):
-            hop = climb.onto(session, to)
+            hop = climb.onto(session, to, then)
             out["steps"] += hop["steps"] if hop else 0
             out["frames"] += hop["frames"] if hop else 0
             if _over(session, session.cur, begin):

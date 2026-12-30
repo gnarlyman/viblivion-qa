@@ -164,7 +164,7 @@ def test_after_a_missed_jump_she_takes_the_way_on_foot(known, monkeypatch, walke
     """The door of Infested Mine is on a shelf over a pool. She jumped at its face until the walk was over."""
     tries = []
 
-    def onto(session, to):
+    def onto(session, to, *beyond):
         tries.append(to)
         return {"outcome": "missed", "steps": 1, "frames": 40}
 
@@ -412,9 +412,10 @@ def test_held_up_on_a_way_she_takes_another(known, monkeypatch):
     world = _walk(ground, _path((8, 8, 0), (8, 160, 0), (8, 500, 0), (8, 700, 0)), THERE)
     onto, asked = footing.climb.onto, []
 
-    def hop(session, top):
+    def hop(session, top, beyond=None):
         asked.append(top)
-        return {"outcome": "no_hold", "steps": 1, "frames": 50} if len(asked) == 1 else onto(session, top)
+        return {"outcome": "no_hold", "steps": 1, "frames": 50} if len(asked) == 1 else onto(
+            session, top, beyond)
 
     monkeypatch.setattr(footing.climb, "onto", hop)
     out = footing.past(world, world.nav, [THERE], THERE)

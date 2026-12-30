@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.config import load_config
-from vibqa.play import crossings, esm_names, floorroute, ledges, levers, navgrid, solid, world
+from vibqa.play import crossings, esm_names, floorroute, ledges, levers, navgrid, skills, solid, world
 from vibqa.play.nav import NoWay, Way, jumps, outside, rooms, walks
 
 
@@ -98,3 +98,32 @@ def test_priory_needs_the_ring_until_the_stairs_open(atlas):
     levers.tell(s)
     assert isinstance(plan.plan(goal, source), Way)
     nav.told.clear()
+
+
+def test_the_symbol_of_the_priory_is_used_from_the_floor_over_its_stairs(atlas):
+    """batch1_good_137: the basement door hangs between two floors, on the paths of neither, and the symbol
+    has its place at the foot of the stairs that it opens."""
+    _, nav, known, at = atlas
+    names = SimpleNamespace(door_approach={"01002281": (*at(0x01002281)[1], 0.0)}, load_doors=(), names={})
+    door = {"ref": "0x01002281", "ft": 24, "pos": [-406.3, -838.7, -595.6]}
+    symbol = {"ref": "0x0100227D", "base": "0x01000E56", "ft": 18, "pos": [-405.1, -513.3, -866.4],
+              "mid": [-406.5, -576.6, -604.7], "rad": 413.3}
+    obs = {"cell_id": "0x01002277", "cflags": 1, "mode": 1, "pos": [-24.0, -263.0, -479.0],
+           "nearby": [door, symbol]}
+    s = SimpleNamespace(cur=obs, nav=nav, levers=known, names_index=names, _stash={}, new_game=True)
+    for _ in range(2):  # it is asked twice of the first look of a session
+        levers.observe_live(s, obs)
+        assert levers._known(s)["0100227D"]["open"] is False
+    seen = skills._find(obs, "0100227D")
+    assert seen["pos"] == seen["mid"] and abs(seen["pos"][2] - obs["pos"][2]) < 10
+    told = []
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(skills.trip, "run", lambda session, leg, where, go, goal: told.append(where()) or {})
+        m.setattr(skills.lava, "sunk", lambda *a: False)
+        m.setattr(skills.lava, "first", lambda *a: None)
+        skills.go_to(s, "01002281")
+    assert levers.known_shut(s, told[0]).ref == "0100227D"
+    assert levers.known_shut(s, door["pos"]) is None
+    for y in (-413.0, -474.0, -516.0, -601.0):  # on the lid of the stairs too, all along it
+        obs["pos"] = [-410.0, y, -478.0]
+        assert levers.known_shut(s, told[0]).ref == "0100227D", y
