@@ -27,6 +27,7 @@ def assessment(verdict):
     ("signals", "action"),
     [
         ({"lava": True}, "escape_lava"),
+        ({"in_trap": True}, "leave_trap"),
         ({"body": {"in_lava": True}}, "escape_lava"),
         ({"body": {"underwater": 1, "breath": 3, "breath_max": 20}}, "surface"),
         ({"drowning": True}, "surface"),
