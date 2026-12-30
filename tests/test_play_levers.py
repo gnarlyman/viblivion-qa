@@ -698,17 +698,18 @@ begin onTrigger
 end"""
 
 
-def _ruin(path, plate_x=1200.0, *masters):
+def _ruin(path, plate_x=1200.0, *masters, button=None):
     """The hall with a wall between its fifth and sixth point that the path grid says nothing about, another
-    wall of that kind which it knows, and a plate that opens the first one by way of the second."""
+    wall of that kind which it knows, and a plate that opens the first one by way of the second. `button`:
+    where one hangs that opens a third wall, away from the paths."""
     own = len(masters) << 24
 
     def text(ref, script):
         return _rec(b"SCPT", own + ref, _sub(b"SCTX", script.encode()))
 
-    def thing(ref, script):
+    def thing(ref, script, name=b""):
         return _rec(b"ACTI", own + ref, _sub(b"MODL", b"wall.nif\0")
-                    + _sub(b"SCRI", struct.pack("<I", own + script)))
+                    + _sub(b"SCRI", struct.pack("<I", own + script)) + (_sub(b"FULL", name) if name else b""))
 
     def parent(ref):
         return _sub(b"XESP", struct.pack("<II", own + ref, 0))
@@ -718,12 +719,13 @@ def _ruin(path, plate_x=1200.0, *masters):
         struct.pack("<3fB3x", *p, len(near)) for p, near in zip(POINTS, links, strict=True)))
         + _sub(b"PGRR", b"".join(struct.pack(f"<{len(near)}H", *near) for near in links))
         + _sub(b"PGRL", struct.pack("<II", own + 0xF02, 1)))
+    hung = [_placed(own + 0xF04, own + 0x22, button, extra=parent(0xF01))] if button else []
     path.write_bytes(
         _rec(b"TES4", 0, b"".join(_sub(b"MAST", name.encode() + b"\0") for name in masters))
         + _group(0, b"SCPT", text(0x10, WALL_SCRIPT), text(0x11, PLATE_SCRIPT))
-        + _group(0, b"ACTI", thing(0x20, 0x10), thing(0x21, 0x11))
+        + _group(0, b"ACTI", thing(0x20, 0x10), thing(0x21, 0x11), thing(0x22, 0x11, b"Push Button\0"))
         + _group(0, b"CELL", _cell(
-            own + 1, "Ruin", _placed(own + 0xF00, own + 0x20, (900.0, 0.0, 0.0)),
+            own + 1, "Ruin", *hung, _placed(own + 0xF00, own + 0x20, (900.0, 0.0, 0.0)),
             _placed(own + 0xF02, own + 0x20, (200.0, 0.0, 0.0)),
             _placed(own + 0xF01, own + 0x20, (1000.0, 500.0, 0.0), extra=parent(0xF00)),
             _placed(own + 0xF03, own + 0x21, (plate_x, 0.0, 0.0), extra=parent(0xF01)), grid)))
@@ -831,6 +833,19 @@ def test_a_wall_the_path_data_forgot_and_the_plate_that_opens_it(tmp_path):
     assert (wall.points, wall.hidden, wall.switches) == ((POINTS[4], POINTS[5]), True, ())
     assert wall.plates == ((1200.0, 0.0, 0.0),)
     assert gates["00000F02"].marked and not gates["00000F02"].hidden and "00000F01" not in gates
+
+
+@pytest.mark.parametrize("height", [90.0, 185.0])
+def test_a_wall_away_from_the_paths_counts_when_a_button_opens_it(tmp_path, height):
+    """batch1_neutral_162 ran into one in Vitharn Keep five times. Its button hangs 177 above the floor."""
+    hall = _Hall(x=800.0)
+    hall.levers = _ruin(tmp_path / "ruin.esm", button=(600.0, 100.0, height))
+    wall = next(gate for gate in hall.levers.cells[1] if gate.ref == "00000F01")
+    assert wall.hidden and wall.at == (1000.0, 500.0, 0.0) and not wall.points
+    levers._opened(hall, next(g for g in hall.levers.cells[1] if g.ref == GATE))
+    assert [s.ref for s in levers.in_reach(hall, wall)] == ["00000F04"]
+    hall.cur.update(pos=[960.0, 420.0, 0.0], target={"ref": "0x00000F01"})
+    assert levers.met(hall, {"outcome": "stuck"}, [1100.0, 800.0, 0.0]) is wall
 
 
 def _door(ref, cell, x, link):

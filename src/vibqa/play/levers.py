@@ -31,6 +31,7 @@ NEAR = 250.0  # a walk that ends this close to the shut gate on its way was ende
 BRIDGE = 450.0  # falls this close to a drawbridge were falls off its edge
 SPOT = 260.0  # from a point of the path grid to something beside it
 FLOOR = 170.0  # and in height: a lever hangs on the wall
+ARM_UP = 270.0  # what one gets hold of from the floor: the eyes are 120 up, and an arm is 150 long
 ROPE = 450.0  # and a rope from the ceiling, where its position is. The highest in the game: 410
 HOURS = 72.0  # a place is as it was after three days
 ALL_USED = "bridges have been extended"  # what a lever says once the other one was used too
@@ -597,11 +598,15 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
         base in kinds or "enablelinkedpathpoints" in script(ref))}
     # Of 62 nameless Ayleid walls the path grid names the points of 30. The path runs through the others too:
     # rt_life_23 stood before the one that leads out of Morimath, and took it for the way in (AI-656).
+    # No path runs through six others that a button or a plate opens. Behind one in Vitharn Keep lies a dagger
+    # that a quest asks for, and batch1_neutral_162 got stuck at that wall five times.
     walled = {}
+    works_one = {parent for ref, (base, _, parent) in placed.items() if things[base][0] and (
+        "getparentref" in script(ref) and ".activate" in script(ref))}
     for ref, (base, pos, _) in placed.items():
         if base in kinds and ref not in gates and ref not in closed and not things[base][0] and (
                 rooms[ref] in grids and _shut_at_first(script(ref))) and (
-                points := _astride(pos, *grids[rooms[ref]])):
+                (points := _astride(pos, *grids[rooms[ref]])) or ref in works_one):
             walled[ref] = closed[ref] = rooms[ref], points
     gates |= walled.keys()
     switches: dict[int, list[Switch]] = {}
@@ -1552,15 +1557,19 @@ class _Floor:
 
     def beside(self, switch: Switch) -> int | None:
         """The point where somebody stands to use it. The rope for the rock wall in the Gutted Mine hangs from
-        190 above the floor, and rt_shara_59 heard that no lever for the wall was known (AI-746)."""
+        190 above the floor, and rt_shara_59 heard that no lever for the wall was known (AI-746). The button
+        in Vitharn Keep is 177 above it."""
         # The activation surface of a retracting stair is above its lower landing.
         # A horizontal gate-side test projects it onto the wrong floor.
         for gate in self.of.values():
             if gate.stairs and gate.ref == switch.ref and gate.points:
                 return self._node(gate.points[0])
+        rope = "Rope" in switch.name
+        if not rope and (level := self.spot(switch.pos)) is not None:
+            return level
         x, y, z = switch.pos
         under = next((self.grid.pts[i][2] for _, i in self.grid.near(x, y, SPOT)
-                      if 0 <= z - self.grid.pts[i][2] <= ROPE), z) if "Rope" in switch.name else z
+                      if 0 <= z - self.grid.pts[i][2] <= (ROPE if rope else ARM_UP)), z)
         return self.spot((x, y, under))
 
     def _beyond(self, pos: Any, shut: Iterable[int] | None = None) -> set[int]:
