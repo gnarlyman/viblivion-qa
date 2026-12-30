@@ -486,6 +486,24 @@ def test_a_locked_door_on_the_way_is_opened_with_its_key(monkeypatch, carried):
     assert onward.decide(s, view, "") is None  # the key did not fit: once is enough
 
 
+@pytest.mark.parametrize("door", [None, GATE])
+def test_nobody_walks_up_to_what_only_an_unseen_hand_can_take(monkeypatch, door):
+    # batch1_neutral_169 chose "Walk to Althel's Arrows" five times, upright, and was thrown out.
+    arrows, take = "00012D23", {"type": "loot", "ref": "00012D23"}
+    hit = {"type": "AMMO", "name": "Althel's Arrows", "ref": arrows, "cell": HALL, "dist": 500.0,
+           "can_approach": True}
+    monkeypatch.setattr(onward.skills, "shut_door_on_the_way", lambda s, obs, goal: door)
+    s = player([hit])
+    travel = {"type": "travel", "option": 0}
+    assert onward.asked(s, travel, s.cur) == travel  # too far off to be seen from here
+    s.cur = world(HALL, None, nearby=[{"ref": f"0x{arrows}", "ft": 34, "dist": 500.0, "pos": [0, 500, 0]}])
+    go = {"type": "go_to", "ref": arrows}
+    assert onward.asked(s, go, s.cur) == (go if door else take)
+    assert onward.asked(s, travel, s.cur) == (travel if door else take)
+    onward.asked(s, {"type": "travel", "query": "Althel's Arrows"}, s.cur)
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == (travel if door else take)
+
+
 @pytest.mark.parametrize("action,then", [
     ({"type": "travel", "option": 0}, {"type": "survey", "query": "Rasheda"}),
     ({"type": "go_to", "ref": "00012D23"}, {"type": "survey", "query": "Althel's Arrows"})])
@@ -495,6 +513,7 @@ def test_the_key_that_lies_about_is_fetched_and_the_way_goes_on(monkeypatch, act
     key = {"type": "KEYM", "name": "Armory Key", "ref": "00095269", "cell": HALL, "dist": 900.0,
            "can_approach": True, "take": "Armory Key"}
     monkeypatch.setattr(onward.locks, "to_fetch", lambda s, ref: "Armory Key" if ref == GATE else None)
+    monkeypatch.setattr(onward.skills, "shut_door_on_the_way", lambda s, obs, goal: GATE)
     s = player([smith()])
     s.name_of = lambda ref, base: "Althel's Arrows" if ref == "00012D23" else None
     s.cur = world(HALL, None, nearby=[
