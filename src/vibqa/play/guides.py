@@ -16,6 +16,7 @@ from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play import quest_spots, skills
 from vibqa.play.combat.movement import WalkResult
+from vibqa.play.state.memory import world_memory
 
 ESCORT = 2  # the kind of package in which somebody takes someone along to a place
 PLAYER = (0x7, 0x14)
@@ -112,7 +113,7 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
             or not (found := now(session, obs))):
         return None
     ref, name, title, stage = found
-    legs = session.__dict__.setdefault("_behind_guide", {}).setdefault((ref, title, stage), [0, 0])
+    legs = world_memory(session).behind_guide.setdefault((ref, title, stage), [0, 0])
     last = seen.get("last") or {}
     follow = WalkResult.read(last.get("result"), "follow") if last.get("action") == "follow" else None
     if follow is not None:

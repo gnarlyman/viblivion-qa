@@ -14,6 +14,7 @@ from typing import Any
 from vibqa.play import esm_names as E
 from vibqa.play import locks, quest_spots, quest_things
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 USED = {b"DOOR", b"ACTI"}
 KINDS = {24: "door", 18: "thing"}  # what can say it, by the form type under the crosshair
@@ -229,7 +230,7 @@ def note(session: Any, text: str) -> str | None:
     ref = P.fmt_id(P.parse_hex_id(target.get("ref"))) if target.get("form_type") in KINDS else None
     if not ref:
         return None
-    said = session.__dict__.setdefault("_said", {})
+    said = world_memory(session).said
     old = said.get(ref) or {}
     bag, lacks = _bag(session), missing(session, target.get("base"))
     times = old.get("times", 0) + 1 if (old.get("text"), old.get("bag")) == (text, bag) else 1
@@ -256,7 +257,7 @@ def refusal(session: Any) -> dict[str, Any] | None:
     """The same door, with the same things in her bag and nothing done since: it says the same again."""
     target = (getattr(session, "cur", None) or {}).get("target") or {}
     ref = P.fmt_id(P.parse_hex_id(target.get("ref"))) if target.get("ref") else None
-    said = session.__dict__.get("_said", {}).get(ref)
+    said = world_memory(session).said.get(ref)
     if not said or said["bag"] != _bag(session) or not said["lacks"] and said["times"] < 2:
         return None
     for row in session.turns[said["turn"]:]:

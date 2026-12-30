@@ -20,15 +20,16 @@ burned (AI-863). Of 15,400 recorded steps in such rooms her own speed changes th
 from __future__ import annotations
 
 import math
-from collections import deque
 from typing import Any
 
 from vibqa.play import edges, lava, zones
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import STRIDES as STRIDES
+from vibqa.play.state.memory import world_memory
 
 GRAIN = 10.0  # units from one look to the next on her way
 ELBOW = 30.0  # room to the side of it in a fight: a blow may push her
-STRIDE, LEAP, STRIDES = (8, 60), 12.0, 300  # frames that tell her speed, no run is faster, and so many count
+STRIDE, LEAP = (8, 60), 12.0  # frames that tell her speed, and the fastest run
 DEEP = 60.0  # what lies farther in than this is out of her reach from outside
 
 
@@ -53,8 +54,9 @@ def touches(rows: list[zones.Zone], pos: list[float], heading: float, reach: flo
 def pace(session: Any, obs: dict[str, Any]) -> float:
     """The most units a frame she has lately made. Asked before every step."""
     now, pos, cell = obs.get("world_frame"), obs.get("pos"), obs.get("cell_id")
-    seen = session.__dict__.setdefault("_strides", deque(maxlen=STRIDES))
-    was, session._strode = session.__dict__.get("_strode"), (now, pos, cell)
+    memory = world_memory(session)
+    seen = memory.strides
+    was, memory.strode = memory.strode, (now, pos, cell)
     if was and pos and was[1] and cell == was[2] and isinstance(now, int) and isinstance(was[0], int) and (
             STRIDE[0] <= now - was[0] <= STRIDE[1]):
         made = math.dist(pos[:2], was[1][:2]) / (now - was[0])

@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from vibqa.compare.ess_diff import _attribute_bonus_mult
+from vibqa.play.state.memory import world_memory
 
 FULL = 10  # gains for +5
 ENOUGH = 8  # gains for +4
@@ -84,8 +85,9 @@ def slow(session: Any) -> list[str]:
     the storage state. rt_shara_11 cast 513 times for two points of Restoration: seven minutes of its first
     fourteen (AI-579)."""
     state = getattr(session, "_stash", None)
-    home = state if isinstance(state, dict) else session.__dict__
-    return home.setdefault("slow_practice", [])
+    if not isinstance(state, dict):
+        return world_memory(session).slow_practice
+    return state.setdefault("slow_practice", [])
 
 
 def heals_enough(session: Any, rank: int | None) -> bool:

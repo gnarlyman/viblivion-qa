@@ -12,6 +12,7 @@ import re
 from vibqa.play import pits
 from vibqa.play import protocol as P
 from vibqa.play import zones as Z
+from vibqa.play.state.memory import world_memory
 
 UNDERFOOT = 80  # units: what goes off at that distance is trodden on
 
@@ -178,7 +179,7 @@ def trapped(session, obs: dict, rows: list[dict]) -> set[str]:
             if j not in got and (i, j) not in shut:
                 got.add(j)
                 free.append(j)
-    kept, out = session.__dict__.setdefault("_trapped", {}), set()
+    kept, out = world_memory(session).trapped, set()
     side = start if start is not None else tuple(round(v / BESIDE) for v in obs["pos"][:3])
     for row in rows:
         if not row.get("pos") or math.dist(row["pos"], obs["pos"]) <= BESIDE and not any(
@@ -276,7 +277,7 @@ def approaching(session, before: dict, after: dict) -> dict | None:
     """Yield on entering a new hazard's vicinity. Continuing from inside is allowed."""
     if not before.get("pos") or after.get("mode") != 1 or not after.get("pos"):
         return None
-    warned = session.__dict__.setdefault("_hazards_warned", {})
+    warned = world_memory(session).hazards_warned
     for key, where in list(warned.items()):
         if _campaign(session):
             break  # nat_01_q turned back from one flame trap again and again: a known trap is walked past

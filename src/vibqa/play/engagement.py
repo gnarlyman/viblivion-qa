@@ -8,6 +8,7 @@ from typing import Any
 
 from vibqa.play import bestiary, floorroute
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 # From the first alert in sig_c01 the verified exit was 653 walking units away.
 # At the old 450-unit proximity interrupt it was already 1510 away.
@@ -75,7 +76,7 @@ def ramp_pause(session: Any, obs: dict) -> int:
     frame = obs.get("world_frame")
     if not isinstance(frame, int):
         return 0
-    pauses = session.__dict__.setdefault("_impact_pauses", {})
+    pauses = world_memory(session).impact_pauses
     until = pauses.setdefault(hit["ref"], frame + 5 * P.SHIM_FPS)
     if any(
         a.get("hostile") and not a.get("dead") and a.get("pos")
@@ -107,7 +108,7 @@ def _ring_arrival(session: Any, obs: dict, *, max_frames: int = 0) -> bool:
             or session.opt.goal != "kvatch_sigil" or _id(obs.get("cell_id")) != "0001D0C8"
             or obs.get("mode") != 1 or not obs.get("nearby_ok") or not obs.get("pos")):
         return False
-    hops = getattr(session, "_door_hops", None)
+    hops = world_memory(session).door_hops
     if not hops or hops[-1]["door"] != "000C6C2F":
         return False
     hop = hops[-1]
@@ -155,7 +156,7 @@ def first_contact(session: Any, obs: dict, initial: set[str], previous: dict) ->
     pos = obs.get("pos")
     if not pos or not P.is_interior(obs) or previous.get("cell_id") != obs.get("cell_id"):
         return None
-    shot = getattr(session, "_flare_tried", None)
+    shot = world_memory(session).flare_tried
     if shot and any(
         _id(a.get("ref")) == shot and a.get("hostile") == 1 and a.get("dead") == 0
         for a in obs.get("nearby") or ()
@@ -266,11 +267,11 @@ def _flare_lane(session: Any, obs: dict) -> list[dict]:
     if len(guards) == 1:
         # c25: the other Scamp later attacked through the shaft from
         # 1,000 below. Lead it out separately on the return trip.
-        pair = getattr(session, "_flare_pair", ())
+        pair = world_memory(session).flare_pair
         remaining = _id(guards[0]["ref"])
         if remaining in pair and len(pair) == 2:
             partner = next(r for r in pair if r != remaining)
-            record = getattr(session, "_attackers", {}).get(partner) or {}
+            record = world_memory(session).attackers.get(partner) or {}
             if record.get("dead") and _id(record.get("death_cell")) == "00021072":
                 return guards
         return []
@@ -284,7 +285,8 @@ def flare_target(session: Any, obs: dict, previous: dict) -> str | None:
     if (os.environ.get("VIBQA_DUEL_FLARE_PULL") != "1" or not enabled(session)
             or not (guards := _flare_lane(session, obs))):
         return None
-    tried = getattr(session, "_flare_tried", None)
+    memory = world_memory(session)
+    tried = memory.flare_tried
     if tried and (len(guards) != 1 or tried == _id(guards[0]["ref"])):
         return None
     if (previous.get("cell_id") != obs["cell_id"] or not previous.get("pos")
@@ -294,7 +296,7 @@ def flare_target(session: Any, obs: dict, previous: dict) -> str | None:
     if not any(_id(spell.get("id")) == "000A97DF" for spell in spells):
         return None
     if _id(obs["cell_id"]) == "00085E4F":
-        if (getattr(session, "_corridor_shot", False) or (obs.get("hp") or 0) < 140
+        if (memory.corridor_shot or (obs.get("hp") or 0) < 140
                 or (obs.get("mp") or 0) < 35 or _entry(session, "00085E4F") not in ("0001D580", "0001D581")):
             return None
         # The ramp is over 2000 long. Require a continuous trail to the
@@ -305,7 +307,7 @@ def flare_target(session: Any, obs: dict, previous: dict) -> str | None:
     if len(guards) == 2:
         # In bait9b the wounded knight drew the first guard by proximity
         # and killed it outside without ever needing a shot.
-        session._flare_pair = {_id(a["ref"]) for a in guards}
+        memory.flare_pair = {_id(a["ref"]) for a in guards}
     if not isinstance(obs.get("mp"), (int, float)) or (obs.get("hp") or 0) < 140:
         return None
     # A stationary target is less likely to wander out of the projectile's path.
@@ -319,16 +321,17 @@ def flare_target(session: Any, obs: dict, previous: dict) -> str | None:
 
 def flare_pull(session: Any, ref: str) -> tuple[int, int]:
     """Yield on first alert. If the shot missed, retry from the same cleared ground."""
+    memory = world_memory(session)
     if _id(session.cur.get("cell_id")) == "00085E4F":
-        session._corridor_shot = True
+        memory.corridor_shot = True
         return _flare_shot(session, ref)
     guards = _flare_lane(session, session.cur)
-    if len(guards) == 1 and getattr(session, "_flare_tried", None) != ref:
-        session._flare_retry = False
+    if len(guards) == 1 and memory.flare_tried != ref:
+        memory.flare_retry = False
     steps, frames = _flare_shot(session, ref)
-    if (session._flare_tried is None and _flare_lane(session, session.cur)
+    if (memory.flare_tried is None and _flare_lane(session, session.cur)
             and (_fallback(session, session.cur) or {}).get("door") == "0001D0E3"):
-        extra, elapsed = _flare_shot(session, ref, missed=getattr(session, "_flare_miss", None))
+        extra, elapsed = _flare_shot(session, ref, missed=memory.flare_miss)
         steps += extra
         frames += elapsed
     return steps, frames
@@ -337,7 +340,8 @@ def flare_pull(session: Any, ref: str) -> tuple[int, int]:
 def _flare_shot(session: Any, ref: str, *, missed: tuple[str, list] | None = None) -> tuple[int, int]:
     from vibqa.play import combat_magic
 
-    session._flare_tried = ref
+    memory = world_memory(session)
+    memory.flare_tried = ref
     steps = frames = 0
 
     def send(tf: P.TurnFile, kind: str) -> None:
@@ -401,7 +405,7 @@ def _flare_shot(session: Any, ref: str, *, missed: tuple[str, list] | None = Non
             still = [key for key in still if key != missed[0]] or still
         ref = ref if ref in still else still[0]
         target = guards[ref]
-        session._flare_tried = ref
+        memory.flare_tried = ref
         p, q = obs["pos"], target["pos"]
         turn = P.bearing_deg(p, yaw, q)
         tilt = math.degrees(math.atan2(p[2] + 55 - q[2], math.dist(p[:2], q[:2]))) - pitch
@@ -433,15 +437,15 @@ def _flare_shot(session: Any, ref: str, *, missed: tuple[str, list] | None = Non
             # (bait7b). Recheck the lane and regenerate before another shot.
             now = session.cur
             guard = next((a for a in now.get("nearby") or () if _id(a.get("ref")) == ref), None)
-            if (not getattr(session, "_flare_retry", False) and (now.get("mp") or 0) >= 24
+            if (not memory.flare_retry and (now.get("mp") or 0) >= 24
                     and now.get("mode") == 1 and now.get("cell_id") == obs["cell_id"]
                     and (now.get("hp") or 0) >= launch_hp
                     and not any(a.get("hostile") for a in now.get("nearby") or ())
                     and guard and not guard.get("dead") and guard.get("hp") == target_hp
                     and guard.get("hp") is not None and launch_mp - now["mp"] > 3):
-                session._flare_retry = True
-                session._flare_miss = (ref, list(q))
-                session._flare_tried = None
+                memory.flare_retry = True
+                memory.flare_miss = (ref, list(q))
+                memory.flare_tried = None
         break
     return steps, frames
 
@@ -473,7 +477,7 @@ def approach_pause(session: Any, obs: dict) -> int:
     if len(guards) < 2 or guards[0]["gap"] > 1375:
         return 0
     band = next(d for d in (950, 1100, 1250, 1375) if guards[0]["gap"] <= d)
-    pauses = session.__dict__.setdefault("_approach_pauses", {})
+    pauses = world_memory(session).approach_pauses
     # At the Blood Feast entrance an upstairs patrol directly overhead joined
     # both losing pulls (c15 and c16). Give it time to pass before stepping
     # into detection range. One bounded wait per area, even if it stands still.

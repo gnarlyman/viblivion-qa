@@ -16,6 +16,7 @@ import struct
 import zlib
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Container, Iterable, Iterator, Sequence
+from contextlib import suppress
 from functools import cached_property, lru_cache
 from heapq import heapify, heappop, heappush, nsmallest
 from pathlib import Path
@@ -319,7 +320,8 @@ class World:
             for door, landing in ways:
                 self._incoming[self._place(landing)].append((door, landing))
         for made in ("_sides", "planes", "atlas"):
-            self.__dict__.pop(made, None)
+            with suppress(AttributeError):
+                delattr(self, made)
 
     @cached_property
     def atlas(self) -> Atlas:
@@ -515,11 +517,11 @@ class World:
         return (self._name(record), self._region(record.cell)) if record and record.name else None
 
     def _person_record(self, ref: int) -> _Record | None:
-        return (self.__dict__.setdefault("_persons", {}) or self._persons_by_ref()).get(ref)
+        return self._persons.get(ref)
 
-    def _persons_by_ref(self) -> dict[int, _Record]:
-        self._persons = {r.ref: r for rows in (*self._people.values(), *self._absent.values()) for r in rows}
-        return self._persons
+    @cached_property
+    def _persons(self) -> dict[int, _Record]:
+        return {r.ref: r for rows in (*self._people.values(), *self._absent.values()) for r in rows}
 
     def placed_name(self, ref: str | int | None) -> str | None:
         """The master file's name for a placed reference. AI-338: Knights of the Nine gives each chapel's
@@ -1365,14 +1367,12 @@ class World:
                 out.append((name, gate[2]))
         return out
 
+    @cached_property
+    def _grid_index(self) -> dict[tuple[int, int, int], int]:
+        return {(c.world, *map(int, c.grid)): ref for ref, c in self._cells.items() if c.grid is not None}
+
     def _grid_cell(self, world: int, grid: tuple[int, int]) -> int | None:
-        index = self.__dict__.get("_grid_index")
-        if index is None:
-            index = {
-                (c.world, *map(int, c.grid)): ref for ref, c in self._cells.items() if c.grid is not None
-            }
-            self._grid_index = index
-        return index.get((world, *grid))
+        return self._grid_index.get((world, *grid))
 
     def scenery(self, query: str, cell_id: str, position: list[float], limit: int) -> list[dict]:
         """Match a local landmark, including adjoining pieces of a multipart structure."""

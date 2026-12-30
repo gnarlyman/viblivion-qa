@@ -31,6 +31,7 @@ from typing import Any
 
 from vibqa.play import ground
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 WADE = 85.0  # units below the surface to which she walks on the bottom
 UNDER = 104.0  # units below the surface at which her head goes under: a swimmer's feet are 102 below it
@@ -97,15 +98,16 @@ def observe(session: Any, obs: dict[str, Any]) -> None:
     if obs.get("mode") != 1 or not obs.get("pos") or level(session, obs) is None:
         return
     at = [float(v) for v in obs["pos"][:3]]
-    last, session._lava_last = session.__dict__.get("_lava_last"), at
+    memory = world_memory(session)
+    last, memory.lava_last = memory.lava_last, at
     if not inside(session, obs):
         # Not where she was in the middle of a fall: straight above her, and the way back there was over
         # before it began (AI-894)
         if not last or last[2] - at[2] <= STEEP * math.dist(last[:2], at[:2]) + STEEP_MORE:
-            session._dry = at
-        session._lava_tries, session._floated = 0, None
+            memory.dry = at
+        session._lava_tries, memory.floated = 0, None
     elif not under(session, obs):
-        session._floated = at
+        memory.floated = at
 
 
 class _Map:
@@ -188,13 +190,13 @@ def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile) -> P.TurnFile:
     shut = {key for key in pressed if here.into(obs["pos"], yaw + ARROWS[key], reach)}
     if not shut:
         return turn
-    session._lava_ahead = obs.get("world_frame")
+    world_memory(session).lava_ahead = obs.get("world_frame")
     return without(turn, shut | {P.KEY_DIK["jump"]})
 
 
 def stopped(session: Any) -> bool:
     """Whether that held her back just now."""
-    then, obs = getattr(session, "_lava_ahead", None), getattr(session, "cur", None) or {}
+    then, obs = world_memory(session).lava_ahead, getattr(session, "cur", None) or {}
     now = obs.get("world_frame")
     return isinstance(then, int) and isinstance(now, int) and 0 <= now - then <= RECENT
 
@@ -251,9 +253,9 @@ def _way_out(session: Any, obs: dict[str, Any], held: list[list[float]]) -> list
     for reach in AROUND:
         dry = [([float(v) for v in grid.pts[i][:3]], 0.0) for _, i in grid.near(at[0], at[1], reach)
                if grid.pts[i][2] > top]
-        kept = session.__dict__.get("_lava_map")
+        kept = world_memory(session).lava_map
         if not kept or kept[0] != (space or obs["cell_id"], reach) or math.dist(kept[1], at[:2]) > reach / 4:
-            kept = session._lava_map = (space or obs["cell_id"], reach), at[:2], solid.surfaces(
+            kept = world_memory(session).lava_map = (space or obs["cell_id"], reach), at[:2], solid.surfaces(
                 placed, getattr(session, "ground", None), space, P.parse_hex_id(obs["cell_id"]), at, reach,
                 top - AFLOAT, top - AFLOAT)
         if dry and (found := kept[2].way(at, dry, avoid=held)):
@@ -365,8 +367,9 @@ def leave(session: Any) -> dict[str, Any]:
 
     gone: dict[str, Any] = {"steps": 0, "frames": 0}
     hp, tried = session.cur.get("hp"), []
-    if under(session, session.cur) and getattr(session, "_floated", None):
-        _back_up(session, session._floated, gone)
+    memory = world_memory(session)
+    if under(session, session.cur) and memory.floated:
+        _back_up(session, memory.floated, gone)
     _by_shapes(session, gone)
     steps, frames = gone["steps"], gone["frames"]
     for _ in range(TURNS):
@@ -379,7 +382,7 @@ def leave(session: Any) -> dict[str, Any]:
             obs = session.cur
         ways = [way for way in shores(session, obs) if all(
             math.dist(way[-1][:2], end[:2]) > PATH_NEAR for end in tried)]
-        back = [session._dry] if not tried and getattr(session, "_dry", None) else []
+        back = [memory.dry] if not tried and memory.dry else []
         if not (way := next(iter(ways), None) or back):
             break
         tried.append(way[-1])

@@ -23,6 +23,7 @@ from vibqa.play import (
 )
 from vibqa.play import protocol as P
 from vibqa.play.nav import NoWay, ask, near
+from vibqa.play.state.memory import world_memory
 from vibqa.play.world import is_road_sign, service_info
 
 _LIMIT = 8
@@ -873,13 +874,13 @@ def bed_taken(session: Any, ref: str) -> None:
     Fighters Guild batch1_knight_022 went back to such a bed ten times, with five others there (AI-798)."""
     from vibqa.play import loot
 
-    session.__dict__.setdefault("_beds_taken", {})[ref] = loot._hours(session)
+    world_memory(session).beds_taken[ref] = loot._hours(session)
 
 
 def _taken(session: Any, ref: str) -> bool:
     from vibqa.play import loot
 
-    since = (getattr(session, "_beds_taken", None) or {}).get(ref)
+    since = world_memory(session).beds_taken.get(ref)
     return since is not None and loot._hours(session) - since < TAKEN_HOURS
 
 

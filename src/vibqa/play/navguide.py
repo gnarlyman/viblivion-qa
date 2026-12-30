@@ -17,6 +17,7 @@ from vibqa.play import protocol as P
 from vibqa.play.combat.memory import combat_memory
 from vibqa.play.combat.movement import WalkResult
 from vibqa.play.nav import near
+from vibqa.play.state.memory import world_memory
 
 ON_PATH_DISTANCE = 40.0
 ON_PATH_DZ = 50.0
@@ -337,7 +338,7 @@ def note_door_hop(session: Any, before: dict[str, Any] | None, after: dict[str, 
     back = world.door_link(used) if world is not None and hasattr(world, "door_link") and used else None
     if not back:
         return
-    hops: list[dict[str, Any]] = session.__dict__.setdefault("_door_hops", [])
+    hops: list[dict[str, Any]] = world_memory(session).door_hops
     hops.append({"cell": str(cell), "door": back, "used": used,
                  "landing": [float(v) for v in p1[:3]], "from": [float(v) for v in p0[:3]]})
     if isinstance(after.get("world_frame"), int):
@@ -347,7 +348,7 @@ def note_door_hop(session: Any, before: dict[str, Any] | None, after: dict[str, 
 
 def door_hop_at(session: Any, cell: str, pos: list[float], radius: float = 200.0) -> dict[str, Any] | None:
     """The newest same-cell door hop in `cell` that set us down within `radius` of `pos`."""
-    for hop in reversed(session.__dict__.get("_door_hops") or ()):
+    for hop in reversed(world_memory(session).door_hops):
         if hop["cell"] == str(cell) and math.dist(hop["landing"], pos[:3]) <= radius:
             return hop
     return None
@@ -368,7 +369,7 @@ def note_summons(session: Any, obs: dict[str, Any]) -> None:
     wf = obs.get("world_frame")
     if not isinstance(wf, (int, float)):
         return
-    seen: dict[str, float] = session.__dict__.setdefault("_summon_seen", {})
+    seen: dict[str, float] = world_memory(session).summon_seen
     for a in obs.get("nearby") or ():
         if isinstance(a, dict) and bestiary.lasts(a.get("base")) and a.get("dead") in (0, False):
             ref = _form(a.get("ref"))
@@ -385,7 +386,7 @@ def summon_left(session: Any, obs: dict[str, Any], actor: dict[str, Any]) -> flo
     dur = bestiary.lasts(actor.get("base"))
     if dur is None:
         return None
-    first = (session.__dict__.get("_summon_seen") or {}).get(_form(actor.get("ref")) or "")
+    first = world_memory(session).summon_seen.get(_form(actor.get("ref")) or "")
     wf = obs.get("world_frame")
     if first is None or not isinstance(wf, (int, float)):
         return dur
@@ -659,7 +660,7 @@ def rejoin_path(session: Any) -> dict[str, Any]:
         obs = session.cur  # part of the way back: try the nodes from here
     # Nodes a rejoin from about here already failed to reach (sig_p27: three calls in a row picked the node
     # 100 east and 50 up behind a rock lip, and each ended stuck).
-    failed: dict[tuple[str, int], list[float]] = session.__dict__.setdefault("_rejoin_failed", {})
+    failed: dict[tuple[str, int], list[float]] = world_memory(session).rejoin_failed
     cell = str(obs.get("cell_id"))
     skip = frozenset(
         i for (c, i), at in failed.items() if c == cell and math.dist(at[:2], obs["pos"][:2]) < 300.0
@@ -790,7 +791,7 @@ def evade(session: Any, option: int) -> dict[str, Any]:
     obs = session.cur
     if int(obs.get("mode", 1) or 0) != 1:
         return {"outcome": "menu_opened", "steps": 0, "frames": 0}
-    cell, candidates = getattr(session, "_cover_shown", None) or (None, [])
+    cell, candidates = world_memory(session).cover_shown or (None, [])
     if not candidates or cell != obs.get("cell_id"):
         candidates = cover_candidates(session, obs)
     if not 0 <= option < len(candidates):
@@ -813,6 +814,6 @@ def annotate(session: Any, visible: dict[str, Any], obs: dict[str, Any]) -> None
     if status is not None:
         visible["pathgrid"] = status
     candidates = cover_candidates(session, obs)
-    session._cover_shown = (obs.get("cell_id"), candidates)
+    world_memory(session).cover_shown = (obs.get("cell_id"), candidates)
     if candidates:
         visible["cover_candidates"] = candidates

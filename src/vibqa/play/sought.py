@@ -15,6 +15,7 @@ from typing import Any
 
 from vibqa.play import dialogue_gates, loot, quest_log, skills
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 MOST = 3  # named in the goal
 
@@ -24,7 +25,7 @@ def _rows(session: Any) -> dict[str, dict[str, Any]]:
     state = getattr(session, "_stash", None)
     if isinstance(state, dict):
         return state.setdefault("sought", {})
-    return session.__dict__.setdefault("_sought", {})
+    return world_memory(session).sought
 
 
 def past(session: Any) -> set[int]:
@@ -70,7 +71,7 @@ def _prices(session: Any) -> dict[str, dict[str, Any]]:
     state = getattr(session, "_stash", None)
     if isinstance(state, dict):
         return state.setdefault("prices", {})
-    return session.__dict__.setdefault("_prices", {})
+    return world_memory(session).prices
 
 
 def price(session: Any, title: str) -> tuple[str, int, int] | None:
@@ -137,7 +138,7 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
             session.cur, skills.HOSTILE_NEAR):
         return None
     rows = {r["item"]: r for r in due(session) if not r["held"]}
-    tried = session.__dict__.setdefault("_sought_tried", set())
+    tried = world_memory(session).sought_tried
     for r in P.nearby_raw(session.cur) if rows else ():
         if r["base"] in rows and r["dist"] <= loot.REACH and r["ref"] not in tried and (
                 r["type"] in loot.NAMED and not loot.someone_elses(session, r["ref"])):

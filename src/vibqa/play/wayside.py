@@ -16,6 +16,7 @@ from typing import Any
 
 from vibqa.play import belongings, breath, gather, hazards, loot, preparation, skills
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 ASIDE = 500.0  # units from where she walks: a second and a half each way
 BESIDE, AHEAD = 200.0, 60.0  # one still ahead waits until she is beside it: near, or past this many degrees
@@ -134,7 +135,7 @@ def take(session: Any, row: dict[str, Any]) -> dict[str, Any]:
         if row["type"] == "FLOR":
             out = gather.pick(session, row["ref"])
             if not any(v.get("walk") in ("arrived", "at_target") for v in out.get("visited") or ()):
-                session.__dict__.get("gathered_plants", set()).discard(gather._key(row["ref"]))
+                world_memory(session).gathered_plants.discard(gather._key(row["ref"]))
             return {**out, "took": out.get("gained") or {}}
         out = loot.loot(session, row["ref"])
         if not known and "out of reach" in (out.get("skipped") or {}):

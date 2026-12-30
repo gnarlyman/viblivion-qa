@@ -12,6 +12,7 @@ from typing import Any
 
 from vibqa.play import afoot, belongings, keeper, kit, leveling, partner, potions, quest_log, readiness
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 STALLED = 25  # decisions on one goal without a step forward, however often it was left and taken up again
 RESTED = 60  # decisions such a goal is set aside for
@@ -45,8 +46,9 @@ SERVES = {
 def memory(session: Any) -> dict[str, Any]:
     """Decisions spent on each goal since it moved. Saved with the storage state, so a new session goes on."""
     state = getattr(session, "_stash", None)
-    home = state if isinstance(state, dict) else session.__dict__
-    return home.setdefault("goals", {"count": 0, "spent": {}, "rest": {}})
+    if not isinstance(state, dict):
+        return world_memory(session).goals
+    return state.setdefault("goals", {"count": 0, "spent": {}, "rest": {}})
 
 
 def lair(session: Any) -> dict[str, Any] | None:
@@ -664,7 +666,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
 def serve(session: Any, action: dict[str, Any], named: str | None) -> str:
     """The goal this decision works on. An action that cannot serve the named goal counts where it can."""
     fits = SERVES.get(str(action.get("type")))
-    focus = session.__dict__.setdefault("_goal_focus", {"id": None})
+    focus = world_memory(session).goal_focus
     # One accepted reply. The journal, the next prompt and consult can all read the same result.
     memory(session)["count"] += 1
     focus["pending"] = True
@@ -686,7 +688,7 @@ NEVER_PARKED = ("level_up",)
 def note_progress(session: Any, rows: list[dict[str, Any]]) -> None:
     """Count the decisions spent on the current goal since it last moved. Turning to another goal and back
     does not reset it: Shara went between one shop and one cellar for 60 decisions (`nat_01_i`)."""
-    focus = session.__dict__.setdefault("_goal_focus", {"id": None})
+    focus = world_memory(session).goal_focus
     book = memory(session)
     for r in rows:
         old = book["spent"].get(r["id"])
@@ -713,7 +715,7 @@ def note_progress(session: Any, rows: list[dict[str, Any]]) -> None:
 
 def ordered(session: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The goal being worked on, then open ones, then later ones, then what is done."""
-    focus = (getattr(session, "_goal_focus", None) or {}).get("id")
+    focus = world_memory(session).goal_focus.get("id")
     rank = {"open": 0, "later": 1, "done": 2}
     return sorted(rows, key=lambda r: (r["id"] != focus, rank[r["state"]]))
 
@@ -770,7 +772,7 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
     note_progress(session, rows)
     if len(memory(session)["rest"]) < resting:
         rows = build(session, obs, stash)  # a step forward opened the others again
-    focus = getattr(session, "_goal_focus", None) or {}
+    focus = world_memory(session).goal_focus or {}
     rows = ordered(session, rows)
 
     def brief(r: dict[str, Any]) -> dict[str, Any]:
@@ -797,7 +799,7 @@ def _n(value: Any) -> str:
 def status(session: Any, model_turn: int | None) -> dict[str, Any]:
     """The same goals for the web page."""
     rows = ordered(session, build(session, session.cur or {}, getattr(session, "_goal_stash", None)))
-    focus = (getattr(session, "_goal_focus", None) or {}).get("id")
+    focus = world_memory(session).goal_focus.get("id")
     return {"tracked": True, "source_session": session.id, "model_turn": model_turn, "goals": [
         {**{k: r[k] for k in ("id", "goal", "have", "target", "how", "state")},
          **({"why": r["why"]} if "why" in r else {}),

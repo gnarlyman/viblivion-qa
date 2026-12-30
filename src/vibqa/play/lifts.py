@@ -16,6 +16,7 @@ from typing import Any
 
 from vibqa.play import levers
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 AWAY = "lift_away"
 CALLED = "called"
@@ -31,8 +32,9 @@ LEVEL = 250.0  # a switch hangs this near the height of the floor it is for
 def _state(session: Any) -> dict[str, dict[str, Any]]:
     """Which of them stand above, with the hour. Kept with the storage state, like the gates."""
     state = getattr(session, "_stash", None)
-    home = state if isinstance(state, dict) else session.__dict__
-    return home.setdefault("lifts", {})
+    if not isinstance(state, dict):
+        return world_memory(session).lifts
+    return state.setdefault("lifts", {})
 
 
 def is_up(session: Any, lift: Any) -> bool:

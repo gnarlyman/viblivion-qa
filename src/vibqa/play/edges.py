@@ -34,6 +34,7 @@ from typing import Any
 
 from vibqa.play import ground, lava, solid
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 LOW = 90.0  # a jump brings her back up
 AROUND = 500.0  # units a look reaches to each side
@@ -87,7 +88,7 @@ def _map(session: Any, obs: dict[str, Any]) -> solid.Surfaces | None:
     pos, cell = [float(v) for v in obs["pos"][:3]], obs["cell_id"]
     space = None if P.is_interior(obs) else P.parse_hex_id(world.worldspace(P.fmt_id(P.parse_hex_id(cell))))
     place, land = space or cell, getattr(session, "ground", None)
-    looks = session.__dict__.setdefault("_edge_looks", [])  # the last one that is ready, and the next one
+    looks = world_memory(session).edge_looks  # the last one that is ready, and the next one
     if not looks or not looks[-1].is_alive() and not looks[-1].covers(place, pos, NEXT):
         looks.append(_Look(place, pos, lambda: solid.surfaces(
             placed, land if isinstance(land, ground.Ground) else None, space, P.parse_hex_id(cell), pos,
@@ -173,7 +174,7 @@ def drop(floors: solid.Surfaces, pos: list[float], heading: float, reach: float,
 
 def _back_up(session: Any, floors: solid.Surfaces, low: list[float], pos: list[float]) -> bool:
     """Whether she can walk or jump back up to where she stands. A look takes up to 0.1 seconds."""
-    known = session.__dict__.setdefault("_edge_backs", {})
+    known = world_memory(session).edge_backs
     key = (floors.x0, floors.y0, *(round(v / 64.0) for v in (*low, *pos)))
     if key not in known:
         if len(known) > 200:

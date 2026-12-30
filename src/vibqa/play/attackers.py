@@ -10,6 +10,7 @@ import math
 from typing import Any
 
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import world_memory
 
 ACTOR_TYPES = (35, 36)  # NPC_, CREA
 WATCH = 1200.0
@@ -46,12 +47,12 @@ def observe(session: Any, obs: dict | None) -> None:
     """Called on every game step."""
     if not isinstance(obs, dict):
         return  # an empty `nearby` is still a valid observation: it resets the HP and aim baselines
-    state = session.__dict__
-    ledger = state.setdefault("_attackers", {})
-    previous = state.get("_attackers_prev") or {}
-    hp, last_hp = obs.get("hp"), state.get("_attackers_hp")
+    state = world_memory(session)
+    ledger = state.attackers
+    previous = state.attackers_prev
+    hp, last_hp = obs.get("hp"), state.attackers_hp
     hurt = isinstance(hp, (int, float)) and isinstance(last_hp, (int, float)) and last_hp - hp > 0.5
-    state["_attackers_hp"] = hp
+    state.attackers_hp = hp
     pos = obs.get("pos")
     seen: dict[str, dict] = {}
     for actor in obs.get("nearby") or []:
@@ -80,11 +81,11 @@ def observe(session: Any, obs: dict | None) -> None:
             if point and len(point) >= 3 and obs.get("cell_id"):
                 entry.update(cell=obs["cell_id"], pos=[round(v) for v in point[:3]],
                              hp=actor.get("hp"), world_frame=obs.get("world_frame"))
-    state["_attackers_prev"] = seen
+    state.attackers_prev = seen
 
 
 def outstanding(session: Any) -> dict[str, dict]:
-    return {ref: e for ref, e in (session.__dict__.get("_attackers") or {}).items()
+    return {ref: e for ref, e in world_memory(session).attackers.items()
             if not e.get("dead") and not e.get("let_go")}
 
 

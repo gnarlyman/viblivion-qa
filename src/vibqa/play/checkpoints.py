@@ -704,7 +704,8 @@ def clean_progress(root: Path, node: dict[str, Any], *, visits: Progress | None 
         if state := _recall(home, keys[known - 1]):
             parent, plan, matched, assisted, skipped, completed = (state[k] for k in (
                 "parent", "plan", "matched", "assisted", "skipped", "completed"))
-            visits.__dict__.update(state["visits"])
+            for name, value in state["visits"].items():
+                setattr(visits, name, value)
             begin = known
             break
     for number, (sid, saved_nodes) in enumerate(groups[begin:], begin + 1):
@@ -766,7 +767,7 @@ def clean_progress(root: Path, node: dict[str, Any], *, visits: Progress | None 
         if visits is not None and number >= len(groups) - 1:  # the next start goes on from one of the two
             _remember(home, keys[number - 1], {
                 "parent": parent, "plan": plan, "matched": matched, "assisted": assisted, "skipped": skipped,
-                "completed": completed, "visits": visits.__dict__})
+                "completed": completed, "visits": vars(visits).copy()})
     return {
         "matched": matched,
         "assisted": assisted,
