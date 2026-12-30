@@ -49,6 +49,7 @@ from vibqa.db import (
     Database,
 )
 from vibqa.doctor import run_doctor
+from vibqa.net import keep_listening
 from vibqa.perf import find_regressions, perf_rows, run_fps
 from vibqa.runners.viblivion_runner import register_viblivion_exe
 from vibqa.sandbox import (
@@ -321,6 +322,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
     @asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
         nonlocal warmup_thread, reaper_thread
+        keep_listening(asyncio.get_running_loop())
         await run_in_threadpool(_reap_orphans)
         reaper_thread = threading.Thread(target=_reaper_worker, name="vibqa-run-reaper", daemon=True)
         reaper_thread.start()

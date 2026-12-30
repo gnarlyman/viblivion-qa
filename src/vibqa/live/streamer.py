@@ -31,7 +31,7 @@ from vibqa.live.encoder import Encoder
 from vibqa.live.frames import FrameSource, SoundSource, SourceUnavailable, qpc
 from vibqa.live.recorder import Recorder
 from vibqa.live.sound import SoundFeed
-from vibqa.net import no_delay
+from vibqa.net import keep_listening, no_delay
 from vibqa.procinfo import probe_process
 
 LINGER_S = 20.0  # keep the encoder warm after the last viewer: coming back is instant
@@ -389,6 +389,7 @@ class Streamer:
 
     async def run(self) -> None:
         self.loop = asyncio.get_running_loop()
+        keep_listening(self.loop)
         self.done = asyncio.Event()
         server = await asyncio.start_server(self.handle, "127.0.0.1", 0)
         self.port = server.sockets[0].getsockname()[1]

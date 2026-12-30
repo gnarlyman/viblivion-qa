@@ -131,13 +131,18 @@ def _sig(p: Path) -> tuple[int, int]:
         return 0, 0
 
 
-def _frame_url(sid: str, frame: str | None, width: int | None = None) -> str | None:
+def _frame_url(sid: str, frame: str | None, width: int | None = None, *, version: Any = None) -> str | None:
     if not frame:
         return None
     name = str(frame).replace("\\", "/").rsplit("/", 1)[-1]
     if not store.FRAME_RE.match(name):
         return None
-    return f"/api/ai/sessions/{sid}/frames/{name}" + (f"?w={width}" if width else "")
+    params = []
+    if isinstance(version, int) and not isinstance(version, bool) and version > 0:
+        params.append(f"v={version:x}")
+    if width:
+        params.append(f"w={width}")
+    return f"/api/ai/sessions/{sid}/frames/{name}" + (f"?{'&'.join(params)}" if params else "")
 
 
 def _pictures(d: Path) -> bool:
@@ -818,7 +823,11 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
         "t_ms": st.get("t_ms"),
         "updated_at": st.get("updated_at") or st.get("at"),
         "waiting_reason": st.get("waiting_reason"),
-        "frame": _frame_url(sid, _newest_frame(d, frame) if active else frame) if _pictures(d) else None,
+        "frame": (
+            _frame_url(sid, _newest_frame(d, frame) if active else frame, version=st.get("pid_started"))
+            if _pictures(d)
+            else None
+        ),
         "mode": mo.get("mode"),
         "hp": vitals.get("hp"),
         "vitals": vitals,
@@ -1357,7 +1366,9 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             if "guidance" not in ev and isinstance(after, dict) and after.get("walkthrough"):
                 # Legacy events only contain the post-action observation. Never label it as delivered.
                 ev["after_hint"] = after["walkthrough"]
-            ev["frame_url"] = _frame_url(sid, ev.get("frame"), 160) if kept else None
+            ev["frame_url"] = (
+                _frame_url(sid, ev.get("frame"), 160, version=st.get("pid_started")) if kept else None
+            )
         # The one before the first is only there for its observation.
         events = [ev for ev in events if _turn(ev) > since][-limit:]
         mo = _model_obs(d, st)

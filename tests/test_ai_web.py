@@ -435,6 +435,29 @@ def test_detail_etag_and_since(tmp_path: Path) -> None:
     assert c.get("/api/ai/sessions", headers={"If-None-Match": lst.headers["etag"]}).status_code == 304
 
 
+def test_frame_urls_include_session_birth_version_when_present(tmp_path: Path) -> None:
+    d = _session(tmp_path, "reused", turns=2)
+    status_path = d / "status.json"
+    st = json.loads(status_path.read_text(encoding="utf-8"))
+    born_a, born_b = 134431207147155389, 134431210991234567
+    st["pid_started"] = born_a
+    status_path.write_text(json.dumps(st), encoding="utf-8")
+    c = _client(tmp_path)
+
+    detail_a = c.get("/api/ai/sessions/reused").json()
+    assert detail_a["session"]["frame"] == f"/api/ai/sessions/reused/frames/t0007.png?v={born_a:x}"
+    want_thumb = f"/api/ai/sessions/reused/frames/t0007.png?v={born_a:x}&w=160"
+    assert detail_a["events"][0]["frame_url"] == want_thumb
+    assert c.get(detail_a["session"]["frame"]).status_code == 200
+    assert c.get(detail_a["events"][0]["frame_url"]).status_code == 200
+
+    st["pid_started"] = born_b
+    status_path.write_text(json.dumps(st), encoding="utf-8")
+    detail_b = c.get("/api/ai/sessions/reused").json()
+    assert detail_b["session"]["frame"] == f"/api/ai/sessions/reused/frames/t0007.png?v={born_b:x}"
+    assert detail_b["session"]["frame"] != detail_a["session"]["frame"]
+
+
 def test_frames_and_thumbnails(tmp_path: Path) -> None:
     _session(tmp_path, "s")
     c = _client(tmp_path)

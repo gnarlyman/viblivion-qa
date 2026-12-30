@@ -49,7 +49,7 @@ export function whenGone(root, then) {
 }
 
 export function thumb(url, w) {
-  return url ? `${url}?w=${w}` : "";
+  return url ? `${url}${url.includes("?") ? "&" : "?"}w=${w}` : "";
 }
 
 /** A newer picture simply supersedes one still loading. The shown one stays until its successor is in. */
