@@ -192,6 +192,11 @@ def decide(session: Any, seen: dict[str, Any], note: str) -> tuple[dict[str, Any
 
 
 def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """What goes without saying, or None: the next move is hers. She does not begin that crouched."""
+    return _step(session, seen) or _up(session, getattr(session, "cur", None) or {})
+
+
+def _step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     state = onward_state(session)
     if (last := seen.get("last") or {}).get("action") in ("ask", "sit"):  # see `seats._talk`
         talk.spoken(session, ((last.get("result") or {}).get("speaker") or {}).get("ref"))
@@ -760,18 +765,17 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         if not skills.is_load_door(session, ref) and skills.gate_state(session, ref) != "shut":
             return None  # activating it would shut it
         return {"action": {"type": "activate"}, "why": f"through {name}"}
-    if plan["next"] == "gave up":
-        return None
     if plan["next"] == "hide":
         return _hide(session, obs, seen, plan)
-    if plan["next"] in ("pick", "through") and (cell != plan["cells"][-1]) and (up := _up(obs, plan)):
+    if plan["next"] in ("pick", "through") and (cell != plan["cells"][-1]) and (
+            up := _up(session, obs)):
         return up
     if plan["next"] == "pick":
         if cell != plan["cells"][-1]:
             plan["cells"].append(cell)
             return _look(plan) if plan["to"] else None
         if skills._target_ref(obs) != plan["door"] or not _free(session, obs, plan["door"]):
-            return _up(obs, plan)  # it did not open
+            return None  # it did not open
         plan.update(next="through", at=obs["pos"])
         return {"action": {"type": "activate"}, "why": "the lock is open"}
     if plan["next"] == "through":
@@ -790,7 +794,7 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             plan["opens"] = True
             return {"action": {"type": "wait", "ms": 500}, "why": "the door opens"}
         if cell == plan["cells"][-1] or not plan["beyond"] or plan["door"] in plan["passed"]:
-            return _up(obs, plan)  # it did not open, the way leads in a ring, or this was all she asked for
+            return None  # it did not open, the way leads in a ring, or this was all she asked for
         # The way up a tower can lead through one hall twice, on two floors of it. That is no ring, and
         # rt_shara_56 stopped there, with half of the way to the Sigil Stone to go (AI-731).
         plan["passed"] += _both_sides(session, plan["door"])
@@ -921,14 +925,16 @@ def _forbidden(session: Any, obs: dict[str, Any], ref: str) -> bool:
     if not (obs.get("crime_warning") or ref in vision.access_warnings(session, obs)):
         return False
     kind = P.FORM_TYPES.get((obs.get("target") or {}).get("form_type"))
-    return kind != "DOOR" or not alignment.may_enter_or_pick(session, ref) or bool(alignment.watcher(session))
+    return (kind != "DOOR" or not alignment.may_enter_or_pick(session, ref)
+            or bool(vision.shop_shut(session, ref)) or bool(alignment.watcher(session)))
 
 
 def _only_watched(session: Any, obs: dict[str, Any], seen: dict[str, Any], ref: str) -> bool:
     """Whether she would open this door against the law, and only somebody who looks on keeps her from it."""
     return (skills._target_ref(obs) == ref and _forbidden(session, obs, ref)
             and P.FORM_TYPES.get((obs.get("target") or {}).get("form_type")) == "DOOR"
-            and bool(alignment.may_enter_or_pick(session, ref)) and not companions.fighting(session, obs)
+            and bool(alignment.may_enter_or_pick(session, ref)) and not vision.shop_shut(session, ref)
+            and not companions.fighting(session, obs)
             and (skills.locked_target(obs) != ref or _can_pick(session, seen)))
 
 
@@ -940,16 +946,16 @@ def _hide(session: Any, obs: dict[str, Any], seen: dict[str, Any],
     if (obs.get("body") or {}).get("sneaking") != 1:
         if plan["hid"]:
             return None  # something made her stand up
-        plan["hid"] = 1
+        plan["hid"], onward_state(session).crouched = 1, True
         return {"action": {"type": "press", "key": "sneak"}, "why": "crouching: nobody may see her open it"}
     plan["hid"] += 1
     plan["unseen"] = 0 if alignment.watcher(session) else plan["unseen"] + 1
     if plan["unseen"] < UNSEEN:
-        return _up(obs, plan) if plan["hid"] > HIDES else {
+        return None if plan["hid"] > HIDES else {
             "action": {"type": "wait", "ms": 500}, "why": "crouched until nobody looks on"}
     if skills._target_ref(obs) != ref:  # to crouch lowers the view
         if plan.get("aimed"):
-            return _up(obs, plan)
+            return None
         plan["aimed"] = True
         return {"action": {"type": "go_to", "ref": ref}, "why": "back to the door, still crouched"}
     if skills.locked_target(obs) == ref:
@@ -959,13 +965,15 @@ def _hide(session: Any, obs: dict[str, Any], seen: dict[str, Any],
     return {"action": {"type": "activate"}, "why": "nobody looks on"}
 
 
-def _up(obs: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | None:
-    """She had crouched for the door, and that is over, whether it opened or not."""
-    if not plan.pop("hid", None) or (obs.get("body") or {}).get("sneaking") != 1:
+def _up(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
+    """She had crouched for a door, and that is over, whether it opened or not. vanilla_new_evil_021 crept
+    away from a bear, and fought it crouched until it had killed her."""
+    state = onward_state(session)
+    if not state.crouched or obs.get("mode") != 1:
         return None
-    if plan["next"] == "hide":
-        plan["next"] = "gave up"
-    return {"action": {"type": "press", "key": "sneak"}, "why": "standing up again"}
+    state.crouched = False
+    return {"action": {"type": "press", "key": "sneak"}, "why": "standing up again"} if (
+        obs.get("body") or {}).get("sneaking") == 1 else None
 
 
 def _may_pick(session: Any, obs: dict[str, Any], seen: dict[str, Any], ref: str) -> bool:
