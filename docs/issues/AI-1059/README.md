@@ -16,3 +16,6 @@ Checked on the real map from the six places where Urzara stood or got stuck: all
 
 ### Still to see
 Urzara using the orb in the live career.
+
+### Seen live, 2026-12-31
+`batch1_knight_191` (Urzara), first session with #354, in the same running game. From the entrance of Ceysel they ran past five Aurorans, reached the orb `010016FE` ("arrived", 88 away) and used it at 10:55:42 UTC (decisions 36–39). In session 190 every walk there had failed.
