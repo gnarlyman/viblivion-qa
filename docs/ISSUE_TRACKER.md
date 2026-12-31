@@ -501,7 +501,7 @@
 
 ---
 
-## Open AI Play Issues (309)
+## Open AI Play Issues (310)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1306,6 +1306,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1072](issues/AI-1072/README.md)** | AI play | IN SOAK (#367, unverified live) | A chest is given up when the crosshair slips off it as the key is pressed | #367 |
 | **[AI-1073](issues/AI-1073/README.md)** | AI play | IN SOAK (#367, wait verified in lab_eye1, unverified live) | Waiting crouched at a watched door counts as getting nowhere and ends the session | #367 |
 | **[AI-1074](issues/AI-1074/README.md)** | AI play | IN SOAK (#368, unverified live) | The body that has what a quest waits for is not told from any other | #368 |
+| **[AI-1075](issues/AI-1075/README.md)** | AI play | **OPEN** | Death in Howling Cave: caught in the open by five and staggered without end | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
