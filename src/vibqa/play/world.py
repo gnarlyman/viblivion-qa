@@ -1488,10 +1488,10 @@ class World:
         groups = [self._by_type[kind] for kind in categories if kind in self._by_type]
         if groups:
             matches = self._typed_matches(groups, source, origin, limit)
-        elif re.fullmatch("[0-9a-f]{8}", term) and (chest := self.chests.get(int(term, 16))):
-            matches = [chest]  # `shelves` knows it by its reference: there are hundreds of "Drawers"
         elif re.fullmatch("[0-9a-f]{8}", term) and (one := self._person_record(int(term, 16))):
             matches = self._where_now([one], where, seen) if where else [one]  # (AI-839)
+        elif re.fullmatch("[0-9a-f]{8}", term) and (thing := self._placed.get(int(term, 16))):
+            matches = [thing]  # there are hundreds of "Drawers", and eight Turn Handles in one hall
         elif type_query not in _TYPE_QUERIES:
             matches = [
                 record for name, records in self._by_name.items() if term in name for record in records

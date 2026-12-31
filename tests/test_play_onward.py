@@ -582,6 +582,18 @@ def test_a_place_is_reached_once_she_is_in_it():
     assert onward.decide(s, seen(None), "") is None
 
 
+def test_the_ways_out_are_not_the_thing_that_nobody_knows():
+    """batch1_good_202 looked for a handle by its reference inside a fort, and was led out of it twice."""
+    exit_ = {"ref": DOOR, "type": "DOOR", "name": "Old Wooden Door", "can_approach": True}
+    s = player([exit_])
+    s.survey_query = "exits"
+    onward.asked(s, {"type": "travel", "query": "01001442"}, s.cur)
+    assert onward.decide(s, seen("searched"), "") is None
+    s.survey_query = "01001442"  # it is known, and this door is on the way
+    onward.asked(s, {"type": "travel", "query": "01001442"}, s.cur)
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0}
+
+
 def test_fast_travel_leaves_the_building_first():
     ways = {HALL: GATE, STREET: DOOR}  # a cellar, the hall above it, and then the street
     s = player(obs=world(HALL, cflags=1), world=SimpleNamespace(way_out=lambda cell, pos, shut: ways[cell]))
