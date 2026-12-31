@@ -266,11 +266,11 @@ def _behind(session: Any, door: str) -> str | None:
     world = getattr(session, "world", None)
     if not hasattr(world, "leads_into"):
         return None
-    needs = getattr(session, "quest_things", None) or {}
-    for form, title, _ in quest_spots.open_stages(session):
-        # Only of a quest that asks for a thing is it known whether there is another way.
-        worth = quest_things.steals(session, title) if form in needs else of(session).may_steal_for(
-            quest_side(session, title), other_way=False)
+    for _, title, _ in quest_spots.open_stages(session):
+        # Only while a quest asks for a thing is it known whether there is another way: one without the thing.
+        # That of Agarmir asks for a shovel at its end, and kept the lawful out of his house till then.
+        worth = quest_things.steals(session, title) if quest_things.waiting(session, title) else of(
+            session).may_steal_for(quest_side(session, title), other_way=False)
         if worth and any(world.leads_into(door, row.get("cell")) for row in (
                 *quest_spots.rows(session, title), *quest_spots.rows(session, title, quest_spots.aiming),
                 *quest_uses.rows(session, title), *quest_things.rows(session, title))):
