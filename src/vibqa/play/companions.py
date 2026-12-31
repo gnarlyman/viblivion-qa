@@ -30,6 +30,7 @@ BLADE_CONE = 30.0  # degrees. A blow lands within 20 (fCombatHitConeAngle), and 
 BESIDE_CONE = 12.0  # while the foe stands: she looks at it, and both of them move meanwhile
 BARE_CONE = 5.0  # the least that keeps a blow off a friend
 BLADE_REACH = 250.0  # units a forward power attack may carry the blade
+DEADLY = 100.0  # health that a heavy blow can take
 BESIDE = 40.0  # units farther than the foe that somebody may stand and still be hit in its place
 FALLS = 0.25  # share of its health below which the foe may be dead before the blow lands
 STAYS = ("In a fight they do not come along. If you go on or take a door now, they stay behind and can die. "
@@ -121,12 +122,15 @@ def at_peace(session: Any, ref: str) -> None:
     combat_memory(session).companions.turned.discard(P.parse_hex_id(ref))
 
 
-def in_the_way(session: Any, obs: dict[str, Any], foe: str, *, tired: bool = False) -> int:
+def in_the_way(session: Any, obs: dict[str, Any], foe: str, *, tired: bool = False,
+               heavy: bool = False) -> int:
     """Where to step so that a blow at this foe does not hit a friend: 1 right, -1 left, 0 it is clear.
 
     A blow hits one only: of those in reach whoever is nearest to where she looks (GetFacingTarget). While the
     foe lives, somebody a little to the side is in no danger. Farwil stood behind the Dremora with 6 health.
-    It died first, and her power attack went on into Farwil. `tired`: she has tried for a while."""
+    It died first, and her power attack went on into Farwil. `tired`: she has tried for a while. `heavy`: a
+    blow that takes a second to come down and carries her forward. The foe may be gone by then: Viera Lerus,
+    with 7 health, died of one behind a Dremora that stepped aside. For whom it would kill that counts."""
     rows, at, aim = people(obs), obs.get("pos"), P.parse_hex_id(foe)
     it = next((r for r in rows if _ref(r) == aim and r.get("pos")), None)
     if it is None or not at:
@@ -141,7 +145,9 @@ def in_the_way(session: Any, obs: dict[str, Any], foe: str, *, tired: bool = Fal
                 P.parse_hex_id(row.get("base"))) in outlaws:
             continue
         dist, side = math.dist(at[:2], row["pos"][:2]), P.wrap180(_toward(at, row["pos"]) - ahead)
-        if abs(side) <= cone and dist <= BLADE_REACH and (falls or dist <= far + BESIDE):
+        frail = heavy and (row.get("hp") or 0.0) <= DEADLY
+        if abs(side) <= (BLADE_CONE if frail else cone) and dist <= BLADE_REACH and (
+                falls or frail or dist <= far + BESIDE):
             # A step to the right moves what is near farther to the left than what is far.
             return (1 if side >= 0 else -1) * (1 if dist >= far else -1)
     return 0

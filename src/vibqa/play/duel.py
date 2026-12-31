@@ -2552,6 +2552,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             for v in views
         )
 
+        def alone_before_her(foe: str = opp.ref, now: dict[str, Any] = obs) -> bool:
+            return not companions.in_the_way(session, now, foe, heavy=True)
+
         tick = TICK if min(v.d for v in views) < 600 else FAR_TICK
         lines: list[str] = []
         aim_z = float(face.e["pos"][2]) + bodies.middle(session, face.e, AIM_RISE.get(face.type, 50.0))
@@ -3071,7 +3074,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 opp.d <= max(POWER_NEAR, opp.reach.ours - POWER_SHORT))
             # A blocker is out of its recoil and behind its shield before a power attack lands: tap it.
             power = power and (BLOCKER_POWER or not (opp.reach.blocker and opp.act == ACT_RECOIL))
-            power = power and (bow or opp.reach.power_on_recoil())
+            power = power and (bow or opp.reach.power_on_recoil()) and alone_before_her()
             if PUNISH_SMART:
                 # A power attack commits us for about 1.3 s. A guard-raiser is behind its shield first, and
                 # a second foe in reach gets free blows (ab34, 4 reps: Caitiff 38 HP lost with taps vs 70 with
@@ -3441,6 +3444,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                  or (abs(float(opp.e["pos"][2]) - float(ppos[2])) < 100.0 and stuck_frames == 0))
             and isinstance(obs.get("fatigue"), (int, float))
             and obs["fatigue"] >= _power_floor(session, obs)
+            and alone_before_her()
         ):
             # It hovers just past our reach (Caitiffs keep 150-250 away and cast): a forward power attack
             # carries the body into it while the blow lands.
@@ -3621,7 +3625,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                          and (opp.magic_blow or opp.reach.worth(idle_cls, dry))
                          and fat >= _power_floor(session, obs) and shield_clear and abs(opp.b) < HIT_CONE - 4
                          and face is opp
-                         and opp.d <= opp.reach.ours + 10.0)
+                         and opp.d <= opp.reach.ours + 10.0 and alone_before_her())
             if RECOIL_ONLY:
                 # Into its follow-through the next wind-up catches us (15 of 16); a foe that only waits gets
                 # one only after a long stand-off, so a blocker that never swings still dies.
