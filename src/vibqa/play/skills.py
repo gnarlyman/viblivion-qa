@@ -131,6 +131,7 @@ from vibqa.play.nav.motor import (
 )
 from vibqa.play.nav.walker import IN_THE_WAY, Walker, in_the_way
 from vibqa.play.results import ActionResult
+from vibqa.play.state.memory import world_memory
 from vibqa.play.ui.memory import ui_memory
 
 MAX_FRAMES = 8 * P.SHIM_FPS  # 8 s of game time
@@ -1106,6 +1107,29 @@ class _GateWalk:
         if _open_state(self.session, gate) == 3:
             press = dataclasses.replace(press, frames=DOOR_LOOK)
         return self.session.step(press, "open_gate")
+
+    def opens(self, to: list[float]) -> bool:
+        """The shut door that keeps her from this spot right before her, opened. In Baenlin's House the floors
+        led into the crawlspace, and she pushed at its shut door from three sides instead of using it."""
+        s, pos = self.session, self.session.cur["pos"]
+        far = _dist_xy(pos, to) or 1.0
+        beyond = [pos[k] + (to[k] - pos[k]) / far * PICK_DIST for k in (0, 1)] + [pos[2]]
+        door = shut_door_between(s, s.cur, beyond) if self.nav else None
+        if (door is None or door == self.ref or self._spent(door) or not passage.local(s, door)
+                or door in getattr(s, "blocked_gates", {}) or _turned_away(s, door)
+                or shut_to_her(s, s.cur, door) or self._foe(s.cur)):
+            return False
+        self.tried.add(door)
+        self.passed.discard(door)
+        opened = open_door(s, door)
+        self.waited = [opened.get("steps") or 0, opened.get("frames") or 0]
+        self.events.append(dict(ref=door, source="walk", delivered=opened["outcome"] == "opened",
+                                outcome=opened["outcome"]))
+        while self.waited[1] < DOOR_SWING and _open_state(s, door) == 2 and s.cur.get("mode") == 1:
+            after = s.step(P.TurnFile(s.seq, DOOR_LOOK, False), "gate_opens")
+            self.waited[0] += 1
+            self.waited[1] += int(after.get("frames_run") or 0)
+        return gate_seen(s, door) == "open"
 
     def _foe(self, obs: dict) -> Any:
         """On a trip the enemies that end it, and no others: one on the floor above does not bar a door."""
@@ -2554,6 +2578,9 @@ def note_gate_toggle(session: Any, before: dict[str, Any], after: dict[str, Any]
 def place_changed(session: Any, obs: dict[str, Any], within: float = math.inf) -> None:
     """Something moved here that can open a way: walks that failed before it prove nothing any more. The fire
     before the Shield of the Crusader was out, and three failures from before kept Veyra from going there."""
+    walks = world_memory(session)
+    for kept in (walks.footings, walks.strayed, walks.held_up):
+        kept[:] = [row for row in kept if obs.get("cell_id") not in row]
     stuck = getattr(session, "stuck_targets", None)
     here = {r["ref"] for r in P.nearby_raw(obs) if r["dist"] <= within} if isinstance(stuck, dict) else ()
     for ref in [r for r in stuck if r in here] if here else ():

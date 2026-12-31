@@ -8,6 +8,7 @@ from vibqa.play import loot, passage, skills, vision, zones
 from vibqa.play import protocol as P
 from vibqa.play.nav import NoWay, near
 from vibqa.play.nav.memory import door_memory
+from vibqa.play.state.memory import world_memory
 
 EXIT, GATE = "000000A1", "000000B2"
 
@@ -596,3 +597,39 @@ def test_a_question_or_a_gate_that_moves_is_no_refusal(monkeypatch, how):
     walk = skills._GateWalk(s, EXIT)
     walk.attempt(s.cur, [0, 150, 0], 3)
     assert walk.events[-1]["outcome"] != "refused" and not door_memory(s).refused
+
+
+@pytest.mark.parametrize("state, own, locked, opened", [
+    (3, EXIT, False, True), (1, EXIT, False, False), (3, GATE, False, False), (3, EXIT, True, False)])
+def test_a_shut_door_that_the_floors_lead_through_is_opened_once(monkeypatch, state, own, locked, opened):
+    """The crawlspace door of Baenlin's House: her way over the floor ended 29 units before its middle."""
+    s, used = Hall(), []
+    row = dict(ref=GATE, ft=24, pos=[0, 40, 90], mid=[0, 29, 60], rad=90.0, open_state=state)
+    s.cur.update(nearby=[row], target=None)
+    s.gate_known = {}
+
+    def open_door(session, ref):
+        used.append(ref)
+        row["open_state"] = 1
+        return {"outcome": "opened", "steps": 2, "frames": 40}
+
+    monkeypatch.setattr(skills, "open_door", open_door)
+    monkeypatch.setattr(skills, "shut_to_her", lambda *a: locked)
+    walk = skills._GateWalk(s, own)
+    assert walk.opens([0, 24, 0]) is opened and used == [GATE] * opened
+    assert walk.waited == ([2, 40] if opened else [0, 0])
+    row["open_state"] = 3
+    assert walk.opens([0, 24, 0]) is (state == 1)  # once on one walk
+    assert not skills._GateWalk(s, own, enabled=False).opens([0, 24, 0])
+
+
+def test_after_a_door_has_opened_a_place_may_be_tried_again():
+    s = Hall()
+    walks = world_memory(s)
+    walks.footings += [("09", [0, 0, 0]), ("10", [0, 0, 0])]
+    walks.held_up += [(3, "09", [0, 5, 0])]
+    walks.strayed += [("09", [0, 0, 0])]
+    s.stuck_targets, s.stuck_where = {EXIT: 4}, {EXIT: []}
+    skills.place_changed(s, s.cur)
+    assert walks.footings == [("10", [0, 0, 0])] and not walks.held_up and not walks.strayed
+    assert not s.stuck_targets

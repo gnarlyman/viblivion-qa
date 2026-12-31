@@ -380,7 +380,8 @@ class Walker:
         lost = self.points and not self.indoors and footing.off(self.session, obs, self.points[0])
         if not (held or lost or footing.astray(self.session, self.grid, obs, self.points, goal)):
             return False
-        way = footing.past(self.session, self.grid, self.points, goal, self.ref, blocked=held)
+        way = footing.past(
+            self.session, self.grid, self.points, goal, self.ref, blocked=held, gates=self.gates)
         if way is None:
             return False
         self.spent(way)
