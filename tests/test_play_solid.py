@@ -383,6 +383,20 @@ def test_without_a_way_the_other_remedies_have_their_turn(known):
     assert footing.past(world, world.nav, [THERE], THERE) is None
 
 
+@pytest.mark.parametrize("level, cflags, looks", [
+    (50.0, 0, [*footing.REACH, footing.ASHORE]), (-50.0, 0, [*footing.REACH]), (50.0, 1, [*footing.REACH])])
+def test_in_the_water_she_looks_farther_for_a_shore(known, monkeypatch, level, cflags, looks):
+    """batch1_knight_202 stood in the water of Anvil's harbour, and the shore was half a harbour away."""
+    ground, seen = known(_block(300.0)), []
+    world = _walk(ground, _path((8, 8, 0), (8, 700, 0)), THERE)
+    world.world = SimpleNamespace(water=lambda cell: level)
+    world.cur["cflags"] = cflags
+    monkeypatch.setattr(footing, "_surfaces", lambda s, obs, reach, keep=True: seen.append(reach) or ground)
+    monkeypatch.setattr(footing, "_on_foot", lambda *_: None)
+    ground.way = lambda *_, **more: None
+    assert footing.past(world, world.nav, [THERE], THERE) is None and seen == looks
+
+
 def test_off_the_edge_she_looks_for_the_path_that_is_down_there(known):
     """rt_life_22 stood 700 below its path and ran at the rock under it."""
     up = _quad((-900, 400, 700), (900, 400, 700), (900, 900, 700), (-900, 900, 700))

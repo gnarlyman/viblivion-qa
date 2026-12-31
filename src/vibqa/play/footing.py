@@ -22,6 +22,7 @@ from vibqa.play.nav import cleared, motor
 from vibqa.play.state.memory import world_memory
 
 REACH = (1000.0, 2000.0)  # units to each side: first the near surroundings
+ASHORE = 3000.0  # and so far from the water, when no nearer way leads out of it. That look takes five seconds
 CLOSE = 20.0  # she stands at a point
 LEVEL = 60.0  # and at its height
 PACE = 5.0  # units a frame at a run
@@ -60,6 +61,12 @@ def _dives(session: Any, obs: dict[str, Any]) -> bool:
         return motor.submerged(obs)
     level = getattr(getattr(session, "world", None), "water", lambda cell: None)(obs.get("cell_id"))
     return level is None or obs["pos"][2] < level - lava.AFLOAT - solid.STEP
+
+
+def _in_water(session: Any, obs: dict[str, Any], at: list[float]) -> bool:
+    """She swims or wades outdoors."""
+    level = getattr(getattr(session, "world", None), "water", lambda cell: None)(obs.get("cell_id"))
+    return level is not None and at[2] < level and not P.is_interior(obs)
 
 
 def _under_way(session: Any, obs: dict[str, Any]) -> bool:
@@ -470,6 +477,11 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
                 break
         if not found and (obs.get("hp") or 0) >= HEALTHY:
             found = ground.way(at, _ends(grid, at, wps, goal, reach), fall=FARTHER, avoid=held)
+        if not found and _in_water(session, obs, at) and (
+                ground := _surfaces(session, obs, ASHORE, keep=False) or ground):
+            # Between a hull and the quay of Anvil every path was up on the docks, and the shore half a
+            # harbour away. batch1_knight_202 jumped at the quay wall until the session was given up.
+            found = ground.way(at, _ends(grid, at, wps, goal, ASHORE), avoid=held)
         if not look:
             tried.append((begin["cell_id"], first))
         if not found and (round_it := _on_foot(session, obs, at, goal, held, look)):
