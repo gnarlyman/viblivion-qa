@@ -306,15 +306,21 @@ def test_a_crash_of_the_game_is_in_the_record_even_when_the_session_was_only_sto
     assert career.crashes({"stop_reason": "stopped", "game": {"final": {"error": "no process"}}}) == {}
 
 
-def test_after_a_quest_lost_to_the_clock_she_starts_from_the_save_with_the_most_time():
+def test_after_a_game_lost_while_she_lived_each_loss_goes_twice_as_far_back():
     """AI-692: Martin was slain at the end of the Great Gate's 15 minutes. She went on from the newest
-    save, two minutes before that, and then from two newer ones."""
-    s, line = life(career.LIFE), lambda nid: {"a_t9": ["a_t9", "a_t0"], "b_t2": ["b_t2", "a_t0"]}[nid]
+    save, two minutes before that, and then from two newer ones. batch1_knight_181 went back to the first of
+    59 saves instead, and lost an hour of play over a battle of three minutes."""
+    line = [f"a_t{n}" for n in range(9, 0, -1)]
+    s, back = life(career.LIFE), lambda nid: line[line.index(nid):] if nid in line else [nid]
     clock = {**lost(s), "alive": True}
-    career.settle(s, ended("load_menu", "b_t2", "b_t5", "b_t8", start="a_t9"), clock, line)
-    assert s["node"] == "b_t2"  # the first save of that session
-    career.settle(s, ended("load_menu", "c_t1", start="b_t2"), dict(clock), line)
-    assert s["node"] == "a_t0"  # and then one from before
+    career.settle(s, ended("load_menu", *line[::-1], start="a_t1"), dict(clock), back)
+    assert s["node"] == "a_t9"  # the newest
+    career.settle(s, ended("load_menu", start="a_t9"), dict(clock), back)
+    assert s["node"] == "a_t7"
+    career.settle(s, ended("load_menu", start="a_t7"), dict(clock), back)
+    assert s["node"] == "a_t3"
+    career.settle(s, ended("load_menu", start="a_t3"), dict(clock), back)
+    assert s["node"] == "a_t1"  # there is none before it
     said = career.told(s["losses"], "0x00000001", 0)
     assert "lost while you lived" in said and "Leave this place" not in said
     assert career.told(s["losses"], "0x00000009", 40) is None  # the place is not to blame

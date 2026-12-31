@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import itertools
 import json
 import os
 import shutil
@@ -416,17 +417,18 @@ def _after_loss(state: dict[str, Any], result: dict[str, Any], new: list[dict[st
     takers = [r["keeper"].get("name") for r in mine if r.get("keeper")]
     robbed = {who for who in takers if takers.count(who) >= state.get("again", AGAIN)}
     row = [*places, *([*lineage(start)] if start else [])]
-    if loss.get("alive"):
-        # Time ran out, or somebody had to live: the newest save has the least time left. So the first save of
-        # that session, and after a second loss like it one from before (AI-692).
-        before = state["losses"][-2:-1]
-        again = bool(before and before[0].get("alive") and before[0].get("part") == part)
-        row = [*([] if again else reversed(places)), *([*lineage(start)] if start else [])]
     fit = [n for n in row if not state["tries"].get(n)
            and (places.get(n) or about(n).get("cell")) not in deadly
            and (about(n).get("keeper") or {}).get("name", "") not in robbed]
     # One made on her flight, hurt and with them behind her, begins with a lost fight (AI-782).
-    pick = next((n for n in fit if not about(n).get("lost")), fit[0] if fit else "")
+    whole = [n for n in fit if not about(n).get("lost")] or fit
+    # Time ran out, or somebody had to live. The newest save may leave too little time for it, but how much
+    # is needed nobody knows. So each loss like it in a row goes twice as far back: 0, 1, 3, 7 saves. The
+    # first save of that session, taken before, was an hour of play and two finished quests ago.
+    alike = list(itertools.takewhile(lambda r: r.get("alive") and r.get("part") == part,
+                                     reversed(state["losses"])))
+    back = 2 ** (len(alike) - 1) - 1 if alike else 0
+    pick = whole[min(back, len(whole) - 1)] if whole else ""
     if not pick:
         state["tries"] = {}
         pick = row[-1] if row else start
