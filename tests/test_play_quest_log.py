@@ -333,3 +333,18 @@ def test_a_late_entry_does_not_set_the_stage_back():
     s.quest_updates.live["canvas the castle"] = "She needs to"  # the popup is cut off
     s.quest_updates.pending.add("other")  # moved on, and not read yet
     assert quest_log.stages_now(s) == {5: 75}
+
+
+@pytest.mark.parametrize("form, own", [(0x3571B, 0x3571B), (0x0203571B, 0x0103571B), (0x3571B, 0x3571C)])
+def test_the_stages_that_an_entry_asks_for_are_read(form, own):
+    def when(stage, value, *, op=0, function=59):
+        return _sub(b"CTDA", struct.pack("<B3xfIIII", op << 5, value, function, own, stage, 0))
+
+    record = b"".join([
+        _sub(b"FULL", b"Swamp\0"),
+        _stage(35, _item("Report.") + when(40, 1.0), _item("Look.") + when(40, 0.0)),
+        _stage(40, _item("Kill.") + when(35, 1.0, op=1), _item("Other.") + when(7, 1.0, function=58))])
+    asks = quest_log._read_quest(record, form).asks
+    yes, no = (frozenset({40}), frozenset()), (frozenset(), frozenset({40}))
+    assert asks == ({0: yes, 1: no, 2: (frozenset(), frozenset({35}))} if own & 0xFFFFFF == 0x3571B else {})
+    assert quest_log._read_quest(record).asks == {}

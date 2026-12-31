@@ -41,6 +41,9 @@ class Quest:
     # Entry items whose QSDT flags byte has Complete Quest (0x01) set (AI-291).
     completes: frozenset[int] = frozenset()
     branches: bool = False  # its parts can be done in any order (quest_targets.branches)
+    # Entry item to the stages of this quest that have to be done, and not to be done, for it to be written.
+    asks: dict[int, tuple[frozenset[int], frozenset[int]]] = field(
+        default_factory=dict, compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +86,7 @@ class Updates:
         self.moves = 0  # how often one did
         self.unread: set[str] = set()  # quests that moved since the page of current quests was looked at
         self._showing: set[str] = set()
+        self._reached: dict[int, list[int]] = {}  # the stages done while she played, the newest last
 
     def observe(self, obs: dict) -> None:
         if obs.get("active_quests") is not None:
@@ -149,6 +153,9 @@ class Updates:
                 continue
             if old.get(form) == row:
                 continue
+            had, done = (r.done_stages or frozenset() if r else frozenset() for r in (old.get(form), row))
+            self._reached[form] = [
+                *(s for s in self._reached.get(form, ()) if s in done), *sorted(done - had)]
             self.pending.add(name)
             self.newest = name
             if form in old:
@@ -162,6 +169,8 @@ class Updates:
         row = (self.quests or {}).get(form)
         if not row or not self.index:
             return None
+        if form in master and (late := self._late(form, master[form], saved)):
+            return late
         # A silent stage can follow a logged stage. Never guess a conditional
         # variant from the order of CNAMs in a plugin.
         for number in (row.stage, *sorted(row.done_stages or (), reverse=True)):
@@ -180,6 +189,24 @@ class Updates:
                             return text
                 return None
         return None
+
+    def _late(self, form: int, quest: Quest, saved: SavedJournal | None) -> str | None:
+        """The entry of an earlier stage that was written for one who is as far as the highest one."""
+        done = self.quests[form].done_stages or frozenset()
+        rows = [(s, i) for f, s, i in getattr(saved, "entries", None) or () if f == form and s in done]
+        reached = [s for s in self._reached.get(form, ()) if s in done and all(s != at for at, _ in rows)]
+        for n, stage in enumerate(reached):
+            before = done - set(reached[n:])
+            fits = [i for i, (at, text) in enumerate(quest.entries) if at == stage and text and (
+                (asks := quest.asks.get(i, (frozenset(), frozenset())))[0] <= before
+                and not asks[1] & before)]
+            if len(fits) == 1:
+                rows.insert(0, (stage, fits[0]))
+        if not rows:
+            return None
+        best = max(rows, key=lambda row: far(quest, *row, done))
+        logged = max((s for s, text in quest.entries if text and s in done), default=0)
+        return _entry_text(quest, *best) if best[0] < logged <= far(quest, *best, done) else None
 
     def shown(self, entries: dict[str, str]) -> None:
         """The page of current quests, just read. A quest that is not on it is finished."""
@@ -205,11 +232,12 @@ class Updates:
         self.unread.clear()
 
 
-def _read_quest(record: bytes) -> Quest | None:
+def _read_quest(record: bytes, form: int | None = None) -> Quest | None:
     names = []
     entries: list[tuple[int | None, str | None]] = []
     completes: set[int] = set()
     settled: list[tuple[bytes, int]] = []
+    asks: dict[int, tuple[set[int], set[int]]] = {}
     target = None
     stage = None
     item = None
@@ -235,6 +263,13 @@ def _read_quest(record: bytes) -> Quest | None:
         elif tag == b"CTDA" and target is not None and len(raw) >= 20 and (
                 int.from_bytes(raw[8:12], "little") == quest_targets.STAGE_DONE):
             settled.append((target, int.from_bytes(raw[16:20], "little")))
+        elif tag == b"CTDA" and target is None and item is not None and len(raw) >= 20 and (
+                int.from_bytes(raw[8:12], "little") == quest_targets.STAGE_DONE
+                and form is not None  # each file counts its own forms: only the last three bytes are the same
+                and int.from_bytes(raw[12:15], "little") == form & 0xFFFFFF and raw[0] >> 5 in (0, 1)
+                and (wants := unpack_from("<f", raw, 4)[0]) in (0.0, 1.0)):
+            asks.setdefault(item, (set(), set()))[(raw[0] >> 5 == 0) != (wants == 1.0)].add(
+                int.from_bytes(raw[16:20], "little"))
         elif tag == b"QSTA":
             target = raw[:4]
             item = None
@@ -243,7 +278,8 @@ def _read_quest(record: bytes) -> Quest | None:
         return None
     if len(entries) > 256:
         return Quest(names[0], ())
-    return Quest(names[0], tuple(entries), frozenset(completes), quest_targets.branches(settled))
+    return Quest(names[0], tuple(entries), frozenset(completes), quest_targets.branches(settled),
+                 {i: (frozenset(done), frozenset(not_done)) for i, (done, not_done) in asks.items()})
 
 
 class SessionCatalog(dict[int, Quest]):
@@ -397,7 +433,7 @@ def catalog(master_path: Path, plugins: esm_names.Plugins = None) -> dict[int, Q
         if form in seen:
             quests.pop(form, None)
         elif form and form >> 24 < len(paths):
-            if quest := _read_quest(record):
+            if quest := _read_quest(record, form):
                 quests[form] = quest
         seen.add(form)
     return quests
@@ -549,6 +585,14 @@ def _entry_text(quest: Quest, stage: int, item: int) -> str | None:
     return text
 
 
+def far(quest: Quest, stage: int, item: int, done: Container[int]) -> int:
+    """How far somebody is for whom this entry was written. The parts of a quest can end in another order
+    than they are numbered. Fifteen trolls lie dead in Swampy Cave at stage 35, the bodies of the villagers
+    are found at stage 40, and "I should report to Drarana Thelis" is written at stage 35 only if 40 is done.
+    Urzara was told to kill the remaining trolls for 50 minutes after the last one."""
+    return max((stage, *(s for s in quest.asks.get(item, ((),))[0] if s in done)))
+
+
 def further_on(quest: Quest, recorded: list[tuple[int, int]], live: str | None = None) -> str | None:
     """The entry of the furthest stage, when the newest one belongs to an earlier part of the quest (AI-438).
 
@@ -557,14 +601,15 @@ def further_on(quest: Quest, recorded: list[tuple[int, int]], live: str | None =
     went back and forth between two witnesses for 60 decisions."""
     if not recorded or quest.branches:
         return None
+    done = {stage for stage, _ in recorded}
     if live is None:
-        newest = recorded[0][0]
+        newest = far(quest, *recorded[0], done)
     else:
         head = " ".join(live.split())
-        newest = max((s for s, text in quest.entries if s is not None and text and text.startswith(head)),
-                     default=None)
-    best = max(recorded, key=lambda r: r[0])
-    return _entry_text(quest, *best) if newest is not None and best[0] > newest else None
+        newest = max((far(quest, s, i, done) for i, (s, text) in enumerate(quest.entries)
+                      if s is not None and text and text.startswith(head)), default=None)
+    best = max(recorded, key=lambda r: far(quest, *r, done))
+    return _entry_text(quest, *best) if newest is not None and far(quest, *best, done) > newest else None
 
 
 def _further(quest: Quest, recorded: list[tuple[int, int]], live: str | None = None) -> dict[str, str]:

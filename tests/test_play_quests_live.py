@@ -199,3 +199,28 @@ def test_after_the_free_rounds_and_the_charm_gold_decides(monkeypatch, gold, spe
     rows = [{"topic": "Conspiracy", "needs_disposition": 80}]
     menu = {"text": ["Kithlan"], "options": [{"label": "Persuasion"}]}
     assert talk._winnable(s, menu, "7", rows) == (rows if held else [])
+
+
+TROLLS, REPORT, LOOK, CORPSES = "Kill the rest.", "Report it.", "Look for proof.", "Found them. Report."
+
+
+@pytest.mark.parametrize("seen, entries, now", [
+    # In the order that Urzara did it: the corpses at 40, the last troll at 35. The highest stage is 40 and
+    # its entry still asks for trolls. batch1_knight_195 went through an empty cave for 50 minutes.
+    ([(30, 40), (30, 40, 35)], ((40, 1), (30, 0)), REPORT),
+    ([(30, 35, 40)], ((35, 2), (40, 1), (30, 0)), REPORT),  # the same out of a save
+    ([(30, 40)], ((40, 1), (30, 0)), TROLLS),
+    ([(30, 35), (30, 35, 40)], ((40, 4), (35, 3), (30, 0)), CORPSES),  # in the order of the numbers
+    ([(30, 35, 40)], ((30, 0),), None),  # both at once and none of it in the save: not known
+])
+def test_an_entry_of_an_earlier_stage_can_be_the_last_word(seen, entries, now):
+    stages = QuestStage(30, ("Go in.",), False), QuestStage(35, (REPORT, LOOK), False), QuestStage(
+        40, (TROLLS, CORPSES), False)
+    updates = log.Updates(QuestIndex({"0000002A": QuestRecord("0000002A", "FGC10Swamp", "Swamp", stages)}))
+    master = {MAIN: log.Quest(
+        "Swamp", ((30, "Go in."), (40, TROLLS), (35, REPORT), (35, LOOK), (40, CORPSES)),
+        asks={2: (frozenset({40}), frozenset()), 3: (frozenset(), frozenset({40}))})}
+    for done in seen:
+        updates.observe(dict(active_quests=[quest(MAIN, max(done), *done)]))
+    saved = log.SavedJournal(tuple((MAIN, *entry) for entry in entries), MAIN)
+    assert updates.entry(MAIN, master, saved) == now

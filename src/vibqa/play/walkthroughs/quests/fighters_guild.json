@@ -628,10 +628,23 @@
     },
     {
      "at": [
-      35,
+      35
+     ],
+     "do": "Kill every troll in Swampy Cave (fifteen).",
+     "any_order": "every troll is dead"
+    },
+    {
+     "at": [
       40
      ],
-     "do": "Kill every troll in Swampy Cave (about fifteen) and see the corpses, then tell Drarana Thelis about Disappearances."
+     "do": "Find the townsfolk's corpses in Swampy Cave, Eduard Denile among them.",
+     "any_order": "the corpses are found"
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Tell Drarana Thelis in Harlun's Watch about Disappearances."
     },
     {
      "at": [
