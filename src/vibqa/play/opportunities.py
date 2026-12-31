@@ -623,6 +623,18 @@ _MAGES_STAFF_FORM = 0x34E14  # MG08MagesStaff ("A Mage's Staff")
 _ARCANE_UNI_FORMS = frozenset({
     0x3564F, 0x35F28, 0x36300, 0x395F, 0x3960, 0x3961, 0xC039, 0xC03A, 0xC03B, 0xC03C, 0xA78CE,
 })
+_DARK_BROTHERHOOD_FACTION = "0002F872"
+_THIEVES_GUILD_FACTION = "00024164"
+_PENALTY_TITLES = frozenset({
+    "blood price",
+    "mages guild suspension",
+    "mages guild second suspension",
+    "cast out of the thieves guild",
+    "expelled from the fighters guild",
+})
+_PENALTY_PREFIXES = ("expelled from", "cast out of")
+
+
 _DAEDRIC_WAIT_COUNT = 14
 
 
@@ -687,6 +699,9 @@ def quest_leads(session: Any, *, query: str = "", limit: int | None = None) -> l
     level = int(stats.get("level") or 1)
     raw_ranks = stats.get("skills") or {}
     ranks = {str(k).casefold(): int(v) for k, v in raw_ranks.items() if isinstance(v, (int, float))}
+    factions = stats.get("faction_ranks") or {}
+    in_db = factions.get(_DARK_BROTHERHOOD_FACTION, -1) >= 0
+    in_tg = factions.get(_THIEVES_GUILD_FACTION, -1) >= 0
     poss = (getattr(session, "cur", None) or {}).get("possessions") or {}
     gold = belongings.gold_count(poss) or 0
     align = alignment.of(session)
@@ -727,7 +742,19 @@ def quest_leads(session: Any, *, query: str = "", limit: int | None = None) -> l
             continue
         if alignment.refuses(session, title):
             continue
+        if key in _PENALTY_TITLES or key.startswith(_PENALTY_PREFIXES):
+            continue
         line = entry["line"]
+        if line == "Dark Brotherhood":
+            if align.moral != "evil":
+                continue
+            if title != "A Knife in the Dark" and not in_db:
+                continue
+        elif line == "Thieves Guild":
+            if align.law == "lawful":
+                continue
+            if title not in {"Finding the Thieves Guild", "May the Best Thief Win"} and not in_tg:
+                continue
         places = entry.get("places") or ()
         area = places[0] if places else line
         start = entry.get("start", "")
@@ -946,7 +973,7 @@ def jobs(session: Any, query: str = "", page: int = 1) -> dict:
             result.update(guild_goods(session))
         # Preserve the requested local list and offer at most one unlisted alternative.
         titles = {row["title"] for row in rows}
-        best = max((len(fits[t]) for t in titles), default=0)
+        best = max((len(fits.get(t, ())) for t in titles), default=0)
         alternatives = [
             card for card in available if card["area"].casefold() != (term or region)
             and card["title"] not in titles and len(fits[card["title"]]) >= max(1, best)

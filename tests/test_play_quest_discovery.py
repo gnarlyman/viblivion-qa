@@ -50,7 +50,11 @@ def test_quest_leads_arcane_university_daedric_db_tg_trainers_houses_and_arena()
     s_low = _base_session(alignment=alignment.parse("lawful_good"))
     titles_low = {c["title"] for c in opportunities.quest_leads(s_low)}
     assert "A Knife in the Dark" not in titles_low
+    assert "Whodunit?" not in titles_low
     assert "Finding the Thieves Guild" not in titles_low
+    assert "Expelled from the Fighters Guild" not in titles_low
+    assert "Mages Guild Suspension" not in titles_low
+    assert "Blood Price" not in titles_low
     assert "Boethia" not in titles_low  # level 20
     assert "Ulterior Motives" not in titles_low  # MG08 not done
     assert "Blade Training" not in titles_low  # skill < 70

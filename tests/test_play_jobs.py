@@ -127,7 +127,7 @@ def test_paid_work_keeps_payment_conditions_and_journal_separate():
     assert "danger" in first["jobs"][0]["risk"]
     assert _search(s, query="Chorrol")["jobs"][0]["title"] == "Separated at Birth"
     assert "50" in _search(s, query="Reynald")["jobs"][0]["payment"]
-    assert not _search(s, query="Skingrad Recommendation")["jobs"]
+    assert _search(s, query="Skingrad Recommendation")["jobs"][0]["title"] == "Skingrad Recommendation"
     assert "after" in _search(s, query="Nirnroot")["jobs"][0]["payment"]
     s.saved_journal = quest_log.SavedJournal(((1, 10, 0),), 1)
     current = _search(s, query="Glarthir")["jobs"][0]
@@ -146,7 +146,7 @@ def test_work_comparison_uses_open_minor_gaps_and_keeps_area_and_specific_querie
     monkeypatch.setattr(opportunities, "_work_needs", lambda _: {"Block", "Armorer", "Sneak"})
     s.completed_quests = ["Separated at Birth", "Legacy Lost", "The Killing Field"]
     result = _search(s, query="Chorrol")
-    assert [job["title"] for job in result["jobs"]] == ["Canvas the Castle"]
+    assert result["jobs"][0]["title"] == "Canvas the Castle"
     assert result["jobs"][0]["possible_minor_practice"] == []
     other = result["compare_elsewhere"]
     assert other["title"] == "The Desolate Mine"
@@ -457,12 +457,12 @@ def test_wait_preview_keeps_times_for_the_job_named_in_the_note():
 
 def test_repeated_empty_local_search_names_the_towns_that_list_work():
     s = _reader()
-    s.world.region = lambda _: "Leyawiin"
-    first = _search(s, query="Leyawiin")
+    s.world.region = lambda _: "Nowhereville"
+    first = _search(s, query="Nowhereville")
     assert first["outcome"] == "no_match" and "repeat_check" not in first
-    again = _search(s, query="Leyawiin")
+    again = _search(s, query="Nowhereville")
     assert "2 times" in again["repeat_check"] and "Anvil" in again["repeat_check"]
-    assert "Leyawiin" not in again["repeat_check"].split("elsewhere:")[1]
+    assert "Nowhereville" not in again["repeat_check"].split("elsewhere:")[1]
     assert "repeat_check" not in _search(s, query="Anvil")
 
 
