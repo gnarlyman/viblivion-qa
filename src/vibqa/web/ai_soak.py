@@ -29,6 +29,29 @@ def _read(path):
     return {}
 
 
+def _character_name(root, sessions):
+    """Prefer the most recent save for this process, even just after a handover."""
+    from vibqa.web.ai import _NODE, _autosave_name, _local_file, _saved_header, _sig
+
+    def name_at(nid, owner=None):
+        match = _NODE.fullmatch(nid) if isinstance(nid, str) else None
+        if not match or (owner and match[1] != owner):
+            return None
+        path = _local_file(root, "_nodes", nid, "save.ess")
+        return _saved_header(path, _sig(path))[2] if path else None
+
+    for sid in reversed(sessions):
+        folder = root / sid
+        if name := name_at(_read(folder / "status.json").get("checkpoint_id"), sid):
+            return name
+        # A fresh session may still be playing from the previous session's checkpoint.
+        if name := name_at(_read(folder / "manifest.json").get("from_node")):
+            return name
+        if name := _autosave_name(folder):
+            return name
+    return None
+
+
 def _result(path):
     """Large pretty-printed results embed entire save histories after the process summary."""
     if not retention._ordinary(path):
@@ -223,7 +246,7 @@ def report(root: Path, *, now=None):
     if not root.is_dir():
         return {"runs": []}
     careers = _careers(root)
-    # Read small summaries only. Never open turns, mailbox files, frame images or game saves here.
+    # Read small summaries only. Keep the process scan independent of turn logs, frames and mailbox files.
     for folder in root.iterdir():
         sid = folder.name
         if not retention._session_id(sid) or not retention._ordinary(folder, True):
@@ -290,6 +313,8 @@ def report(root: Path, *, now=None):
                 )
             )
     data = [_summary(key, parts, now) for key, parts in runs.items()]
+    for run in data:
+        run["character_name"] = _character_name(root, run["sessions"])
     data.sort(key=lambda r: (r["live"], r["until"], r["pid"]), reverse=True)
     return {"runs": data}
 

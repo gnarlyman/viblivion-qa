@@ -13,7 +13,7 @@ function elapsed(s) {
 const date = t => new Date(t * 1000).toLocaleString(undefined, {
   month:"short", day:"numeric", hour:"numeric", minute:"2-digit"
 });
-const title = r => r.career || r.sessions.at(-1);
+const title = r => r.character_name || r.career || r.sessions.at(-1);
 const state = r => `<span class="sk-state ${r.live ? "live" : ""}">${r.live ? "Running" : "Recorded"}</span>`;
 
 function metric(label, m, color, unit = "") {
@@ -67,7 +67,7 @@ function detail(r) {
 }
 
 const columns = [
-  ["name", "Career or session"], ["build", "Build"], ["pid", "PID"], ["until", "Last seen"],
+  ["name", "Character"], ["build", "Build"], ["pid", "PID"], ["until", "Last seen"],
   ["uptime_s", "Uptime"], ["handovers", "Handovers"], ["chapters", "Chapters"],
 ];
 const names = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -140,7 +140,7 @@ export async function renderSoak(root, params) {
     }
     const list = runs.slice().sort((a, b) => compareRuns(a, b, sortKey, direction));
     setHtml(body.querySelector("tbody"), list.slice(0, limit).map(r => `<tr class="${r === current ? "chosen" : ""}">
-      <td><button data-id="${esc(r.id)}" aria-pressed="${r === current}">${esc(title(r))}</button></td>
+      <td><button data-id="${esc(r.id)}" title="${esc(r.sessions.at(-1))}" aria-pressed="${r === current}">${esc(title(r))}</button></td>
       <td>${r.build == null ? "—" : "#" + esc(r.build)}</td><td>${r.pid}</td>
       <td>${r.live ? "Running" : date(r.until)}</td><td>${elapsed(r.uptime_s)}</td>
       <td>${r.handovers}</td><td>${r.chapters}</td></tr>`).join(""));

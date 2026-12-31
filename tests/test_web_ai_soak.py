@@ -95,3 +95,50 @@ def test_final_loads_from_result_and_parking_note_do_not_double_count(tmp_path, 
     (run,) = ai_soak.report(tmp_path)["runs"]
     assert run["sessions"] == ["a", "b"]
     assert (run["cell_loads"], run["loads"], run["samples"]) == (21, 2, 1)
+
+
+def test_process_name_follows_its_own_saves_across_handover_and_pid_reuse(tmp_path, monkeypatch):
+    monkeypatch.setattr(ai_soak, "probe_process", lambda pid: ("alive", 200))
+    root = tmp_path / "ai_sessions"
+
+    def checkpoint(sid, name):
+        node = f"{sid}_t00003"
+        path = root / "_nodes" / node / "save.ess"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"TES4SAVEGAME" + bytes(30) + b"\x06" + name + b"\0\x03\0\x05Weye\0")
+        put(root / sid / "status.json", dict(checkpoint_id=node))
+        return node
+
+    for sid, born, at in [("old", 100, 102), ("first", 200, 201), ("next", 200, 202)]:
+        put(root / sid / "proc_metrics.jsonl", dict(pid=42, born=born, at=at))
+    checkpoint("old", b"Veyra")
+    checkpoint("first", b"Elara")
+    put(root / "next/status.json", dict(checkpoint_id="old_t00003"))
+    current, old = ai_soak.report(root, now=210)["runs"]
+    assert current["character_name"] == "Elara" and current["sessions"] == ["first", "next"]
+    assert old["character_name"] == "Veyra"
+
+    checkpoint("next", b"Helga")
+    app = FastAPI()
+    register_ai_routes(app, tmp_path)
+    with TestClient(app) as client:
+        current = client.get("/api/ai/soak").json()["runs"][0]
+        assert current["character_name"] == "Helga"
+
+
+def test_process_starting_save_and_missing_name(tmp_path):
+    put(tmp_path / "lab/proc_metrics.jsonl", dict(pid=13, born=10, at=11))
+    put(tmp_path / "lab/manifest.json", dict(from_node="../foreign_t00001"))
+    assert ai_soak.report(tmp_path)["runs"][0]["character_name"] is None
+    path = tmp_path / "_nodes/parent_t00001/save.ess"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"TES4SAVEGAME" + bytes(30) + b"\x06Elara\0\x03\0\x05Weye\0")
+    put(tmp_path / "lab/manifest.json", dict(from_node="parent_t00001"))
+    assert ai_soak.report(tmp_path)["runs"][0]["character_name"] == "Elara"
+
+    put(tmp_path / "lab/status.json", dict(checkpoint_id="seed:weye.ess"))
+    put(tmp_path / "lab/manifest.json", {})
+    autosave = tmp_path / "lab/saves/autosave.ess"
+    autosave.parent.mkdir()
+    autosave.write_bytes(path.read_bytes())
+    assert ai_soak.report(tmp_path)["runs"][0]["character_name"] == "Elara"

@@ -5,7 +5,7 @@ import { esc } from "../api.js";
 
 import { decisionsPanel } from "./ai_decisions.js";
 import { clock, size } from "./ai_video.js";
-import { PURPOSES, ago, count, duration, money, pace, recordingHref, sessionHref, titled, vitalsHtml } from "./ai_shared.js";
+import { PURPOSES, ago, count, duration, money, pace, recordingHref, sessionHref, sessionName, titled, vitalsHtml } from "./ai_shared.js";
 import { VERDICTS, capital, didWords, placeWords, plain, resultWords, stopWords } from "./ai_words.js";
 
 export const PANELS = ["Goals", "Decisions", "Character", "Lifetime", "Gear", "Tactics", "Incidents", "Guide", "Run"];
@@ -128,7 +128,7 @@ function lifetimePanel(d, life, error) {
   const skills = Object.entries(life.first_skills).filter(([key, value]) =>
     Number.isFinite(value) && Number.isFinite(c?.skills?.[key]));
   skills.sort(([a, x], [b, y]) => (c.skills[b] - y) - (c.skills[a] - x));
-  const title = [c?.name || d.session.name, c?.level && `Level ${c.level}`, c?.records?.["Days Passed"] != null && `${number(c.records["Days Passed"])} days passed`].filter(Boolean).join(" · ");
+  const title = [c?.name || d.session.character_name || d.session.name, c?.level && `Level ${c.level}`, c?.records?.["Days Passed"] != null && `${number(c.records["Days Passed"])} days passed`].filter(Boolean).join(" · ");
   const time = (ms) => duration(ms) || "–";
   const link = (id) => `<a href="${esc(sessionHref(id))}">${esc(id)}</a>`;
   const date = (iso) => Number.isFinite(Date.parse(iso)) ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
@@ -549,7 +549,7 @@ function runPanel(d, previous, view, ask) {
       isRt ? row("QA incidents caught", s.incidents_count > 0 ? toned(String(s.incidents_count), "warn") : "0") : "",
       s.build_id != null ? row("Game build", esc(s.build_id), { sub: esc(build) }) : "",
       d.prompt_file ? row("Prompt", esc(d.prompt_file)) : "",
-      s.label ? row("Session", esc(s.session_id)) : "",
+      row("Session", esc(s.session_id), { sub: esc(s.label || "") }),
       s.guide_step ? row("Guide step", esc(s.guide_step)) : "",
       Number.isFinite(s.level) ? row("Level", esc(s.level)) : "",
       s.updated_at ? row("Last sign of life", esc(ago(s.updated_at))) : "",
@@ -560,7 +560,7 @@ function runPanel(d, previous, view, ask) {
       isRt ? link(`#ai?start=1&mode=rt-play${s.build_id != null ? `&build=${encodeURIComponent(s.build_id)}` : ""}`, "Start another 60 Hz RT run") : ""}${
       d.timeline_url ? link(d.timeline_url, "Open the timeline", ' target="_blank" rel="noopener"') : ""}</div>`],
     ["stop", !s.active ? "" : ask.stopping ? '<div class="aip-actions"><button type="button" class="btn btn-block" disabled>Stopping…</button></div>'
-      : ask.open ? `<div class="aip-ask"><p>Stop ${esc(s.session_id)}? Saved checkpoints are kept.</p>
+      : ask.open ? `<div class="aip-ask"><p>Stop ${esc(sessionName(s))}? Saved checkpoints are kept.</p>
           <div><button type="button" class="btn aip-stop" data-do="stop">Stop run</button><button type="button" class="btn" data-do="keep">Keep running</button></div></div>`
         : '<div class="aip-actions"><button type="button" class="btn btn-block btn-danger-ghost" data-do="ask">Stop run…</button></div>'],
   ];

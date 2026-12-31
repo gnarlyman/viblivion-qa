@@ -128,7 +128,8 @@ export const recordingHref = name => `#ai?recordings=1&clip=${encodeURIComponent
 export const sessionHref = (sid) => `#ai?s=${encodeURIComponent(sid)}`;
 /** Which way of playing it is: with a character, `rt-play` looks like the other modes. */
 export const playingWords = (s) => (s.soak ? "60 Hz Live" : s.decision_mode === "rt-play" ? "Playing in rt-play" : "Playing");
-export const sessionName = (s) => s.label || s.session_id;
+export const runName = (s) => s.label || s.session_id;
+export const sessionName = (s) => s.character_name?.trim() || runName(s);
 
 // ---- vitals ----
 const VITALS = [["hp", "Health"], ["mp", "Magicka"], ["fatigue", "Stamina"]];

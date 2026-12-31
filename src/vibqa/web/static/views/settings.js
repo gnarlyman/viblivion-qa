@@ -451,7 +451,8 @@ async function twitchCard(card) {
     el("#tw-disconnect").hidden = !auth.connected && code.hidden;
     el("#tw-disconnect").textContent = auth.connected ? "Disconnect" : "Cancel";
     el("#tw-connect").disabled = !code.hidden;
-    el(".tw-status").textContent = state.running ? [state.state, state.career, state.holding_slate && "Holding screen"].filter(Boolean).join(" · ") : "Offline";
+    const broadcaster = state.character_name || data.careers.find(c => c.career === state.career)?.character_name;
+    el(".tw-status").textContent = state.running ? [state.state, broadcaster || state.career, state.holding_slate && "Holding screen"].filter(Boolean).join(" · ") : "Offline";
     el(".tw-status").classList.toggle("ai-folder-ok", state.running);
     const statsEl = el(".tw-stats");
     const dropped = state.dropped_frames || 0;

@@ -339,6 +339,20 @@ def test_tactics_name_every_enemy_nearby(page) -> None:
     assert "None nearby." in text and "Places to fight from" not in text
 
 
+def test_live_tabs_use_character_names_and_cards_keep_run_names(page) -> None:
+    bodies = _bodies({"character_name": "Elara", "label": "Gate run"})
+    other = bodies["/api/ai/sessions?"]["active"][1]
+    other.update(character_name="Veyra", label=None)
+    _open(page, "/#ai?s=a", bodies)
+    assert page.locator(".aiw-tabs b").all_inner_texts() == ["Elara", "Veyra"]
+    assert page.locator(".aiw-tabs a").nth(1).get_attribute("href") == "#ai?s=b"
+    assert page.locator(".aiw-switch b").text_content() == "Switch to Veyra"
+    assert page.title().startswith("Elara")
+    _open(page, "/#ai?all=1", bodies)
+    assert page.locator(".ai-card .ai-location").first.inner_text().startswith("Gate run,")
+    assert page.locator(".ai-card .ai-location").last.inner_text().startswith("b,")
+
+
 def test_all_sessions_show_level_in_gold_then_name_and_alignment(page) -> None:
     bodies = _bodies({"character_name": "Elara", "alignment": "chaotic_good"})
     done = {**SESSION, "session_id": "z", "active": False, "outcome": "died"}

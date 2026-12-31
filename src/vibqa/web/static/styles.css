@@ -1655,11 +1655,15 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 .aiw-top { flex: 0 0 48px; display: flex; align-items: stretch; border-bottom: 1px solid var(--surface-3); }
 .aiw-tabs { flex: 1; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: none; }
 .aiw-tabs a, .aiw-switch a { display: flex; align-items: center; gap: 10px; color: var(--text-2); text-decoration: none; }
-.aiw-tabs a { flex: none; padding: 0 16px 0 8px; border-right: 1px solid var(--surface-3); }
+.aiw-tabs a { container-type: inline-size; flex: 0 1 195px; min-width: 84px; padding: 0 8px; border-right: 1px solid var(--surface-3); }
 .aiw-tabs a:hover { background: var(--surface); }
 .aiw-tabs a[aria-current] { background: #121824; color: #fff; box-shadow: inset 0 -2px 0 var(--accent); }
 .aiw-tabs img, .aiw-tabs i { width: 44px; height: 33px; object-fit: cover; border-radius: 4px; background: #000; }
 .aiw-tabs span, .aiw-switch span { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.aiw-tabs b, .aiw-tabs small { overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 118px) {
+  .aiw-tabs img, .aiw-tabs i { display: none; }
+}
 .aiw-tabs b { font-size: 13px; font-weight: 600; white-space: nowrap; }
 .aiw-tabs small { font-size: 12px; color: #98a3b6; white-space: nowrap; }
 .aiw-links { flex: none; display: flex; align-items: center; gap: 4px; padding: 0 12px; }
