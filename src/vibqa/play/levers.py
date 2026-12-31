@@ -2253,6 +2253,15 @@ def settle(session: Any, goal: Any) -> None:
         left -= some
 
 
+def below(session: Any, ref: str | None) -> list[float] | None:
+    """Where one stands to pull this rope. Its position is on the ceiling, up to 423 above the floor, and no
+    walk takes that floor for its goal. Elara pressed against the rock that lay between her and one."""
+    rope = next((s for g in here(session) for s in g.switches if s.ref == ref and "Rope" in s.name), None)
+    floor = _floor(session, bare=True) if rope else None
+    at = floor.beside(rope) if floor else None
+    return None if at is None else [float(v) for v in floor.pts[at][:3]]
+
+
 def _let_down(session: Any) -> None:
     """The bridge at the door she came out of begins to move only as she comes. Wait for it once."""
     pos = session.cur.get("pos")
