@@ -514,11 +514,11 @@ def _call(session: Any, obs: dict[str, Any]) -> None:
                    for name, s in places if name == title)
         call = book.get(title)
         if here and call is None:
-            call = book[title] = {"stage": now[title], "times": 0, "at": -math.inf, "here": False,
+            call = book[title] = {"stage": now[title], "times": 0, "at": -VISIT, "here": False,
                                   "entry": entry}
         elif call is not None and entry is not None:
             if call.get("entry") not in (None, entry):
-                call.update(times=0, at=-math.inf, entry=entry, broken=False)
+                call.update(times=0, at=-VISIT, entry=entry, broken=False)
             elif call.get("entry") is None:
                 call["entry"] = entry
         if here and not call["here"] and hours - call["at"] >= VISIT:
@@ -531,7 +531,7 @@ def reset_calls(session: Any, title: str) -> None:
     """Reset silent-spot visit counters for one quest after dialogue or scene progression."""
     book = ui_memory.ledger(session).get("quest_calls") or {}
     if call := book.get(title):
-        call.update(times=0, at=-math.inf, broken=False)
+        call.update(times=0, at=-VISIT, broken=False)
 
 
 def watch_scene(session: Any, title: str) -> str | None:

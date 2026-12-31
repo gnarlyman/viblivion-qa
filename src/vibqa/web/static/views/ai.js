@@ -12,6 +12,7 @@
 import { emptyState, esc, parseHash } from "../api.js";
 
 import { ACTIVE_URL, PURPOSES, RECENT_URL, ago, characterHtml, chipHtml, compassHtml, count, duration, getIfChanged, lastBodies, liveWords, money, pace, playingWords, poll, sessionPages, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals } from "./ai_shared.js";
+import { healthStrip } from "./ai_decisions.js";
 import { liveView, prepareVideo } from "./ai_video.js";
 import { WATCHED_KEY, menuButton, renderWatch } from "./ai_watch.js";
 import { actionWords, didWords, outcomeWords, placeWords, plain, resultWords } from "./ai_words.js";
@@ -52,6 +53,7 @@ function tileHtml(s) {
     <span class="ai-card-line"><span class="ai-character"></span><span class="ai-location"></span></span>
     <strong></strong>
     <span class="ai-card-note"></span>
+    <span class="ai-health"></span>
     <div class="ai-vitals" data-vitals-id="${esc(s.session_id)}"></div>
   </a>`;
 }
@@ -87,6 +89,7 @@ function liveTiles(grid) {
     if (build.title !== tooltip) build.title = tooltip;
     setHtml(el.querySelector(".ai-character"), characterHtml(s.level, s.character_name) + compassHtml(s.alignment));
     setText(el.querySelector(".ai-card-note"), note);
+    setHtml(el.querySelector(".ai-health"), healthStrip(s.decision_health));
     const place = s.location ? `, ${placeWords(s.location).replace(/^(Near|Last) /, (word) => word.toLowerCase())}` : "";
     setText(el.querySelector(".ai-location"), `${sessionName(s)}${place}`);
     const [text, tone] = s.incidents_count > 0
