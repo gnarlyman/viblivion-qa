@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import levers, loot, onward, told
+from vibqa.play.soak.chapters import TurnRing
 
 DOOR, BASE = "0004D779", "0018D140"
 FIRST, SECOND = ("0018D13E", "First Hunter's Run Key"), ("0018D13F", "Second Hunter's Run Key")
@@ -60,6 +61,27 @@ def test_a_door_that_does_not_say_what_it_needs_is_tried_twice():
     told.note(s, "It won't budge.")
     assert told.refusal(s)["outcome"] == "says_the_same"
     use(s, ref="0x00005678")  # a lever somewhere
+    assert told.refusal(s) is None
+
+
+def test_a_door_is_tried_again_after_hours_also_when_only_the_last_records_are_kept():
+    """Agarmir's door is barred while he is home. Elara waited until 16 and 17, he was out, and the door was
+    refused five times: its place in the list of records lay beyond the end of the 128 that are kept."""
+    s = session(base="00001234")
+    s.turns = TurnRing(8)
+    for _ in range(20):
+        s.turns.append({"actor": "skill", "action": {"type": "walk"}, "before": {}})
+    for _ in range(2):
+        use(s)
+        told.note(s, "It appears that Agarmir is home, and the door is barred from the inside.")
+    assert told.refusal(s)["outcome"] == "says_the_same"
+    s.turns.append({"actor": "model", "action": {"type": "wait_hour"}, "before": {}})
+    assert told.refusal(s) is None
+    use(s)
+    told.note(s, "It appears that Agarmir is home, and the door is barred from the inside.")
+    assert told.refusal(s)["outcome"] == "says_the_same"
+    for _ in range(8):  # so much later that the use of the door is no longer among them
+        s.turns.append({"actor": "skill", "action": {"type": "walk"}, "before": {}})
     assert told.refusal(s) is None
 
 
