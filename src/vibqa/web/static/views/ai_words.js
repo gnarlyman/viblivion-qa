@@ -284,6 +284,7 @@ const STOPS = {
   wall_limit: "The time limit", max_active_ms: "The limit of game time",
   driver_invalid: "The model's answers could not be used", driver_timeout: "The model did not answer in time", obs_timeout: "The game did not answer in time",
   game_exited: "The game closed", exited: "The game closed", shim_missing: "The game capture was missing",
+  ended_by_tool: "Ended by a tool",
   game_crashed: "The game crashed", main_freeze: "The main thread froze", render_hang: "The Vulkan renderer hung",
   loading_hang: "Stuck on a loading screen", fade_hang: "Stuck on a screen fade",
   rt_shm_timeout: "Real-time telemetry did not connect in time", game_exited_on_boot: "The game closed during startup",

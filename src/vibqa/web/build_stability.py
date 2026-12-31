@@ -12,7 +12,7 @@ from pathlib import Path
 
 from vibqa import crashes
 from vibqa.config import AppConfig
-from vibqa.crash_dumps import is_crash_exit_code, local_dump_folder
+from vibqa.crash_dumps import is_crash_exit_code, is_tool_kill_exit_code, local_dump_folder
 from vibqa.play import store
 from vibqa.web.ai import _local_file, _sig
 from vibqa.web.ai_lifetime import Row, _dict, _num
@@ -44,7 +44,7 @@ def _attempt(root: Path, sid: str, cache: Row) -> Row:
             continue
         event = _dict(value)
         code = event.get("exit_code")
-        forced |= bool(event.get("killed"))
+        forced |= bool(event.get("killed")) or is_tool_kill_exit_code(code)
         if event.get("crash_dump") or (not event.get("killed") and _exception(code)):
             crashes.append(
                 dict(
@@ -62,7 +62,7 @@ def _attempt(root: Path, sid: str, cache: Row) -> Row:
         kind = "crash"
     elif reason == "obs_timeout":
         kind = "timeout"
-    elif forced:
+    elif forced or reason == "ended_by_tool":
         kind = "forced"
     elif final.get("parked") is True:
         kind = "kept"  # the character's next session plays on in the same game (AI-880)

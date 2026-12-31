@@ -31,6 +31,7 @@ from vibqa.crash_dumps import (
     dump_written_since,
     find_crash_dump,
     is_crash_exit_code,
+    is_tool_kill_exit_code,
     keep_dump,
 )
 from vibqa.rt_play.repro_packager import IncidentPackager, IncidentRecord
@@ -299,6 +300,10 @@ class QaWatchdog:
         expected_quit: bool = False,
     ) -> IncidentRecord | None:
         """Collect WER `.dmp`, resolve `Oblivion64.exe+<RVA>`, and package crash incidents."""
+        if is_tool_kill_exit_code(exit_code):
+            cand = find_crash_dump(self.exe_name, self.game_pid, wait_s=0.0) if self.game_pid else None
+            if cand is None or not dump_written_since(cand, self.started_epoch):
+                return None
         crashed = is_crash_exit_code(exit_code) or (not expected_quit and exit_code not in (0, None))
         if not crashed:
             return None

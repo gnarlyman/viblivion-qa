@@ -45,6 +45,14 @@ def is_crash_exit_code(code: int | None) -> bool:
     return u >= 0xC0000000 or u in FATAL_NTSTATUS_CODES
 
 
+TOOL_KILL_EXIT_CODES = frozenset({137, 143})  # 128 + SIGKILL / SIGTERM from external tools (H-527)
+
+
+def is_tool_kill_exit_code(code: int | None) -> bool:
+    """True for POSIX signal exit codes (137, 143) injected by external tools like Git Bash timeout."""
+    return type(code) is int and code in TOOL_KILL_EXIT_CODES
+
+
 FATAL_NTSTATUS_CODES = frozenset({
     0x40000015,  # STATUS_FATAL_APP_EXIT (C++ abort / std::terminate / OpenAL __condvar)
     0x80000001,  # STATUS_GUARD_PAGE_VIOLATION
