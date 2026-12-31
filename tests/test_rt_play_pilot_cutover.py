@@ -200,3 +200,22 @@ def test_no_visual_step_during_menu_or_fight(pilot_factory, monkeypatch):
     assert not p._visual_move({"menu": {"kind": "load_menu"}}, [], lambda a: a)
     assert not p._visual_move({"situation": {"hostiles": True}}, [], lambda a: a)
     assert not p._visual_move({}, [], lambda a: None)
+
+
+def test_a_detour_she_may_not_walk_now_does_not_hold_up_the_planner(pilot_factory, monkeypatch):
+    """batch1_neutral_196 stood beside a gnarl that Mirili had frozen: an enemy near, so no detour, and with a
+    detour in hand no plan was asked for. 70 of its last 75 decisions were empty waits."""
+    s, p, calls = setup_vision(pilot_factory, monkeypatch)
+    attempt(p)
+    attempt(p)
+    assert p._diagnosing.done.wait(3)
+    p._take_vision()
+    assert p._detour
+    woken = []
+    monkeypatch.setattr(p, "_wake_planner", lambda seen, turn: woken.append(turn))
+    monkeypatch.setattr(p, "_moves", lambda *a: moves.available([], lambda move: True))
+    frozen = {"hostiles": [{"ref": "FF00B485"}]}
+    p.consult({"nearby": [DOOR], "situation": frozen}, 3, "", nearby_refs={DOOR["ref"]})
+    assert woken == [3] and p._detour
+    p.consult({"nearby": [DOOR]}, 4, "", nearby_refs={DOOR["ref"]})
+    assert woken == [3]  # free to walk it: first the way round, then a plan
