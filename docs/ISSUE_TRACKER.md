@@ -1335,7 +1335,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1094](issues/AI-1094/README.md)** | AI play | IN SOAK (#388, ran 21 decisions in the game lab without error, unverified live) | The same place is visited again and again for a quest that does not move | PR #388, incident 313 |
 | **[AI-1095](issues/AI-1095/README.md)** | AI play | IN SOAK (#389, unverified live) | A thing named by its reference is not found, and the character walks out of the building instead | PR #389 |
 | **[AI-1096](issues/AI-1096/README.md)** | AI play | IN SOAK (#394, unverified live) | In a fight a character runs over an edge, flies past the ledge below and lands in a hole | #394 |
-| **[AI-1097](issues/AI-1097/README.md)** | AI play | IN SOAK (#395, unverified live) | A quest potion with a script effect cannot be drunk (Hist Sap) | #395 |
+| **[AI-1097](issues/AI-1097/README.md)** | AI play | VERIFIED LIVE (#395): batch1_good_204 finished The Hist | A quest potion with a script effect cannot be drunk (Hist Sap) | #395 |
 | **[AI-1098](issues/AI-1098/README.md)** | AI play | IN SOAK (#395, unverified live) | With an open plan she only waits until the session is called stalled | #395 |
 | **[AI-1099](issues/AI-1099/README.md)** | AI Play Issue (rt-play architecture) | IN PROGRESS (3-team brainstorm) | Hierarchical objective commitment, interruption-repair-resume, and spatial/mechanism persistence in rt-play | - |
 | **[AI-1100](issues/AI-1100/README.md)** | AI play | IN SOAK (#398, lab-verified, unverified in a live career) | A shut inner door on the way over the floor was never opened (Baenlin's House) | #398 |
