@@ -1291,7 +1291,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1058](issues/AI-1058/README.md)** | AI play | **OPEN** | No character can open a lock with a spell or a scroll | - |
 | **[AI-1059](issues/AI-1059/README.md)** | AI play | FIXED (#354, seen live) | No way indoors to things that hang more than 130 above a floor | PR #354 |
 | **[AI-1060](issues/AI-1060/README.md)** | AI play | IN SOAK (#355, unverified live) | A door that refused twice is never tried again in a long session | PR #355 |
-| **[AI-1061](issues/AI-1061/README.md)** | AI play | **OPEN** | A fight with the lesser weapon to spare the level is not watched | - |
+| **[AI-1061](issues/AI-1061/README.md)** | AI play | IN SOAK (#356, unverified live) | A fight with the lesser weapon to spare the level is not watched | PR #356 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
