@@ -13,3 +13,10 @@
 
 ### Still to see
 Elara opening the door unseen, in the live career.
+
+### Seen live, 2026-12-31
+`batch1_good_193` (Elara), first session with #353, in the same running game: at 10:40 UTC they went to `0001CE2F`, picked the Average lock and opened the door (decisions 2–4). At 10:42 they went in (decision 27).
+
+The basement door `0001D04F` has a Hard lock for Elara (Security 27, 7 picks: one try in 25, about one chance in four in all). That refusal is right. For `vanilla_new_evil_024` the same lock was Average. The planner now looks for a key, more picks or a stronger Open spell (AI-1058).
+
+Idea, not started: "Come back with more lockpicks" could say how many. Here it is 18 for an even chance.
