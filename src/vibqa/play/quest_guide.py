@@ -262,6 +262,19 @@ def unseen(ref: str | None) -> bool:
     return ref in _unseen()
 
 
+def wants_unseen(session: Any) -> bool:
+    """Whether a step that is open now, in any quest, can only be done invisible."""
+    for entry in entries():
+        if not any(step.get("unseen") for step in entry["steps"]):
+            continue
+        status, stage = _standing(session, entry)
+        if status == "open" and stage is not None and any(
+                step.get("unseen") and _span(step)[0] <= stage <= _span(step)[1]
+                for step in _as_it_stands(session, entry, stage)["steps"]):
+            return True
+    return False
+
+
 def too_soon(session: Any, action: dict[str, Any], title: str | None) -> str | None:
     """Why it is no use to lie in wait for people now: in the quest that the plan is for, they meet at a later
     stage. batch1_knight_171 listened above an alley three times, and nobody had a reason to come yet."""

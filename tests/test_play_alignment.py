@@ -12,6 +12,7 @@ from test_play_quest_spots import _group, _rec, _sub
 from vibqa.play import (
     alignment,
     career,
+    chores,
     locks,
     loot,
     onward,
@@ -286,7 +287,7 @@ def test_she_takes_the_quests_thing_unseen_and_nothing_else(monkeypatch):
 
 @pytest.mark.parametrize("door,potion,active,outcome", [
     (None, "drunk", False, "done"), (None, "not_carried", True, "done"),
-    (None, "not_carried", False, "not_carried"), ("00053025", "drunk", False, "door_shut")])
+    ("00053025", "drunk", False, "door_shut")])
 def test_what_is_guarded_is_taken_invisible_or_not_approached(monkeypatch, door, potion, active, outcome):
     # Upright and crouched Veyra was thrown out of the armory of Vitharn. Invisible the arrows were taken.
     s, log = _room(monkeypatch, wants="")
@@ -304,6 +305,25 @@ def test_what_is_guarded_is_taken_invisible_or_not_approached(monkeypatch, door,
     walks = [row[1] for row in log if row[0] == "went"]
     assert walks == ([True] if outcome == "done" else []) and s.cur["body"]["sneaking"] == 0
     assert outcome == "done" or out["hint"]
+
+
+@pytest.mark.parametrize("can_brew,picked,outcome", [
+    (True, True, "not_carried"), (False, True, "done"), (False, False, "not_taken")])
+def test_without_a_potion_she_brews_one_or_runs_for_it(monkeypatch, can_brew, picked, outcome):
+    # batch1_good_188 was shut in at Vitharn, had no potion, and was refused the arrows for good.
+    s, _ = _room(monkeypatch)
+    s.cur["crime_warning"] = False
+    monkeypatch.setattr(loot, "someone_elses", lambda session, ref: False)
+    monkeypatch.setattr(loot.quest_guide, "unseen", lambda ref: ref == "00000A01")
+    monkeypatch.setattr(loot.skills, "shut_door_on_the_way", lambda session, obs, goal: None)
+    monkeypatch.setattr(loot.potions, "drink", lambda session, query: {
+        "outcome": "not_carried", "steps": 0, "frames": 0})
+    monkeypatch.setattr(chores, "recipes", lambda session, query=None: [(6, {})] if can_brew else [])
+    if not picked:
+        monkeypatch.setattr(loot._Search, "open", lambda self: False)
+    out = loot.loot(s, "00000A01")
+    assert out["outcome"] == outcome and bool(out["took"]) == (outcome == "done")
+    assert ("brew" in out.get("hint", "")) == (outcome != "done")
 
 
 def test_before_the_eyes_of_others_she_leaves_it(monkeypatch):

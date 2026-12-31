@@ -188,6 +188,15 @@ def test_parts_in_any_order_are_to_do_until_each_is_done(monkeypatch, done, now,
     assert quest_guide.consult(s, "Ghosts of Vitharn")["walkthrough_entry"]["now"]  # nothing known: as before
 
 
+@pytest.mark.parametrize("done, wants", [
+    ({20}, False), ({20, 80, 130}, True), ({20, 95, 130}, False)])
+def test_an_open_step_that_only_an_unseen_hand_can_do_is_known(monkeypatch, done, wants):
+    # batch1_good_188 stood at stage 130 with Althel still waiting for her arrows.
+    monkeypatch.setattr(quest_guide.quest_log, "progress_now", lambda s: {0x120DA: (frozenset(done), {})})
+    s = session(entry_of("Ghosts of Vitharn"), max(done))
+    assert quest_guide.wants_unseen(s) is wants
+
+
 def test_what_is_only_to_be_had_unseen_is_marked():
     assert quest_guide.unseen("00012D23") and not quest_guide.unseen("00053025")
     assert not quest_guide.unseen(None)

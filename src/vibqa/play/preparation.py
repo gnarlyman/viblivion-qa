@@ -355,6 +355,18 @@ def nearest_batch(session: Any) -> str:
     return f"Nearest to a batch: {have} ({', '.join(best['effects'])}). It takes {lacks}. "
 
 
+def wanted_now(session: Any) -> frozenset[str]:
+    """Effects that a quest cannot go on without, and no potion in the pack has. The batch of ten is a rule
+    for stock. batch1_good_188 was shut in at Vitharn with nine Motherwort Sprigs, needed one potion of
+    Invisibility, and was refused it for want of a tenth."""
+    from vibqa.play import potions, quest_guide
+
+    if not quest_guide.wants_unseen(session) or any(
+            potions.UNSEEN in p["effects"] for p in potions.carried(session.cur or {}, session.magic)):
+        return frozenset()
+    return frozenset({potions.UNSEEN})
+
+
 def _batches(session: Any, source: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
     """Carried pairs with a full batch of both, as (potions it makes, pair)."""
     magic = getattr(session, "magic", None)
@@ -376,9 +388,12 @@ def _batches(session: Any, source: dict[str, Any]) -> list[tuple[int, dict[str, 
     heals = {name for name, effects, *_ in ingredients.values()
              if any(e.get("effect") == "Restore Health" for e in effects[:2])}
 
-    def order(m: tuple[int, dict[str, Any]]) -> tuple[bool, bool, int]:
+    wanted = wanted_now(session)
+
+    def order(m: tuple[int, dict[str, Any]]) -> tuple[bool, bool, bool, int]:
         healing = "Restore Health" in m[1]["effects"]
-        return not healing, not healing and not heals.isdisjoint(m[1]["ingredients"]), -m[0]
+        later = not healing and not heals.isdisjoint(m[1]["ingredients"])
+        return wanted.isdisjoint(m[1]["effects"]), not healing, later, -m[0]
 
     # nat_01_zv needed nine more Intelligence gains and could brew 44 potions from three to seven of each.
     # One brew action goes through all of them, so small batches cost nothing. Healing plants wait for ten.
@@ -399,9 +414,11 @@ def _batches(session: Any, source: dict[str, Any]) -> list[tuple[int, dict[str, 
     mixed = active(getattr(session, "goal", None)) and together >= min(stock, max(1, missing))
 
     def enough(m: tuple[int, dict[str, Any]]) -> bool:
+        if not wanted.isdisjoint(m[1]["effects"]):
+            return m[0] > 0
         if "Restore Health" in m[1]["effects"] and mixed:
             return m[0] > 0
-        return m[0] >= (stock if order(m)[:2] != (True, False) else small)
+        return m[0] >= (stock if order(m)[1:3] != (True, False) else small)
 
     return sorted(filter(enough, made), key=order)
 
@@ -870,8 +887,10 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
                     held[name] = held.get(name, 0) + n
             makes = _altogether(held, alike)
             what += " and every other pair you carry"
-        offer("brew", f"Brew {makes} potions of {what} in one action",
-              {"type": "brew"}, ["potions" if heals else "alchemy practice"], makes * 2)
+        needed = not wanted_now(session).isdisjoint(pair["effects"])
+        offer("brew", f"Brew {makes} potions of {what} in one action" + ", which a quest needs" * needed,
+              {"type": "brew"}, ["quests" if needed else "potions" if heals else "alchemy practice"],
+              makes * 2)
     worst, hammers = field_repair.worst(session, needs["condition"]["have"]), needs["hammers"]["have"] or 0
     from vibqa.play import chores
 
