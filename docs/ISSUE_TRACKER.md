@@ -1253,7 +1253,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1020](issues/AI-1020/README.md)** | AI play | IN SOAK (#324, unverified live) | In a big window every small button is missed: the game shrinks its window and the harness does not notice | #324 |
 | **[AI-1021](issues/AI-1021/README.md)** | AI play | IN SOAK (#325, unverified live) | A session that hangs, or is ended from outside, costs the career its running game | #325 |
 | **[AI-1022](issues/AI-1022/README.md)** | AI play | IN SOAK (#326, unverified live) | A long journey that begins beside an enemy is walked to its end, the map is never tried | #326 |
-| **[AI-1023](issues/AI-1023/README.md)** | AI play | **OPEN** | In a fight a tall shut door is not seen once she stands against it, and is never opened | - |
+| **[AI-1023](issues/AI-1023/README.md)** | AI play | IN SOAK (#327, unverified live) | In a fight a tall shut door is not seen once she stands against it, and is never opened | #327 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 

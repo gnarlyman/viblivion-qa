@@ -8,3 +8,5 @@ A fight ends with `door_shut` after half a second behind a shut door, and `chore
 
 ## Fix
 The shut door under the crosshair counts as well, when she faces the goal and the goal lies beyond the door. Replayed on the whole session, the answer changes for this door and this enemy only (329 readings).
+
+A related weakness, not fixed: with the drawn middle behind her, a goal at her back counts as beyond that door. In a fight this needs an enemy out of sight behind her for half a second; the replay of the session shows no such case.
