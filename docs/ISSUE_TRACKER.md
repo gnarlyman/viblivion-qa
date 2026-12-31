@@ -27,7 +27,7 @@
 
 ---
 
-## Open Game Issues (78)
+## Open Game Issues (79)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -125,6 +125,7 @@
 | **[G-214](issues/G-214/README.md)** | Game Issue (`viblivion`, probably also Retail) / Magic, quests | **CONFIRMED VANILLA 1.2.0416 PARITY** (Vanilla Data/Script Bug; USIP v1.6.2 binary diff does **not** cover Case C missed bolts — live USIP re-test needed) | Muurine survives the execution, and The Lady of Paranoia can't be finished | USIP v1.5.4/v1.6.2 audit |
 | **[G-215](issues/G-215/README.md)** | Game Issue / Stability / Threading | Soaking in Build #408 (qa-live-rc9; fork PR #116 Ready) | Crash while loading a save: SpeedTree instance missing from its parent's list (unlocked destructor) | gnarlyman/viblivion#116, Build #408 (qa-live-rc9) |
 | **[G-216](issues/G-216/README.md)** | Game Issue (viblivion) / Rendering / Threading | **OPEN** | Script::PurgeCellBuffers (pcb) calls ClearAllCells without RenderThreadTouch, crashing RenderAlphaTestPassList | - |
+| **[G-217](issues/G-217/README.md)** | Game Issue (viblivion) / Vanilla 1.2 Memory Leak (BSShader) | **OPEN** | (Original Oblivion Bug) BSTPersistentList: ~BSTPersistentList() orphans pNextFreeItem nodes from NiTAbstractPoolAllocator<unsigned int> | - |
 
 ---
 
