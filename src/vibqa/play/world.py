@@ -267,6 +267,7 @@ class World:
         self._by_type: dict[str, dict[int, list[_Record]]] = defaultdict(lambda: defaultdict(list))
         self._edges: dict[Space, list[tuple[Space, _Record]]] = defaultdict(list)
         self._regions: dict[Space, str] = {}
+        self._ways_in: dict[int, frozenset[int]] = {}
         self._map_points: dict[str, list[_Record]] = defaultdict(list)
         self._landmarks: dict[int, list[_Record]] = defaultdict(list)
         self._incoming: dict[int, list[tuple[_Record, _Record]]] = defaultdict(list)
@@ -695,6 +696,30 @@ class World:
             frontier = {dest for dest, _ in ways} - seen
             seen = seen | frontier
         return []
+
+    def leads_into(self, ref: Any, cell_id: Any) -> bool:
+        """Whether this door is on the way into that room, through as few rooms as there are: the front door
+        of a house for its cellar too. A house over the sewers is no way to all that lies in them."""
+        door, cell = self._by_ref.get(parse_hex_id(ref)), parse_hex_id(cell_id)
+        if door is None or cell not in self._cells:
+            return False
+        if self._cells[cell].world is not None:
+            other = self._by_ref.get(door.link) if door.link else None
+            return other is not None and other.cell == cell
+        if cell not in self._ways_in:
+            self._ways_in[cell] = self._doors_into((False, cell))
+        return door.ref in self._ways_in[cell]
+
+    def _doors_into(self, room: Space) -> frozenset[int]:
+        """Every door that brings one a room nearer to this one, up to those that stand outdoors."""
+        doors, seen, frontier = set(), {room}, {room}
+        while frontier:
+            ways = [(dest, door) for near in frontier for dest, door in self._edges.get(near, ())
+                    if dest not in seen]
+            doors.update(door.link for _, door in ways if self._by_ref[door.link].link == door.ref)
+            frontier = set() if any(dest[0] for dest, _ in ways) else {dest for dest, _ in ways}
+            seen |= frontier
+        return frozenset(doors)
 
     def _walks(
         self, cell_id: str, pos: list[float], goals: list[_Record], stops: list[str]

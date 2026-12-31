@@ -150,7 +150,7 @@ def _street(monkeypatch, key, *, quest=False, watched=False, side=None):
     return SimpleNamespace(
         alignment=alignment.parse(key), names={}, name_of=lambda ref, base: "Guard", quest_things={},
         quest_sides={1: side} if side else {}, quest_catalog={1: SimpleNamespace(title="A Quest")},
-        world=SimpleNamespace(door_destination=lambda ref: INSIDE if ref == DOOR else None),
+        world=SimpleNamespace(leads_into=lambda ref, cell: (ref, cell) == (DOOR, INSIDE)),
         cur={"mode": 1, "pos": [0, 0, 0], "cell_id": OUTSIDE, "nearby": [guard] if watched else [],
              "target": {"ref": f"0x{DOOR}", "form_type": 24}, "crime_warning": True,
              "possessions": {"items": [{"id": "0x0000000A", "count": 90}]}},
