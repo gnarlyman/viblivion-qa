@@ -890,3 +890,19 @@ def test_every_action_belongs_to_something_the_page_shows() -> None:
              "console", "done", "give_up"}
     left = {a for a in ACTION_TYPES_CLEAN if doings.group(a, None) == doings.EXPLORE}
     assert left <= about, "say in doings._ACTIONS what these belong to"
+
+def test_tail_window_ignores_partial_records_and_refreshes_on_finish(tmp_path, monkeypatch):
+    from vibqa.web import ai
+
+    path = tmp_path / "turns.tail.jsonl"
+    path.write_bytes(b'{"turn":1}\n{"turn":2}\n{"turn":3')
+    assert ai._tail_rows(path, 1) == [{"turn": 2}]
+    monkeypatch.setattr(ai.time, "monotonic", lambda: 15.0)
+    key = ai._tail_key(tmp_path, path)
+    with path.open("ab") as stream:
+        stream.write(b"}\n")
+    assert ai._tail_key(tmp_path, path) == key
+    monkeypatch.setattr(ai.time, "monotonic", lambda: 16.6)
+    assert ai._tail_key(tmp_path, path) != key
+    (tmp_path / "result.json").touch()
+    assert ai._tail_key(tmp_path, path) == ai._sig(path)

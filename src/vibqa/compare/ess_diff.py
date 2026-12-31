@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import math
 import struct
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -295,7 +297,29 @@ def _read_bstr(data: bytes, offset: int) -> tuple[str, int]:
     return text, end
 
 
+_seed: ContextVar[dict[Path, EssSaveData | None] | None] = ContextVar("seed", default=None)
+
+
+@contextmanager
+def shared_seed(path: Path):
+    """Share one immutable checkpoint parse only during the read-only seed probes."""
+    token = _seed.set({path: None})
+    try:
+        yield
+    finally:
+        _seed.reset(token)
+
+
 def parse_ess(path: Path) -> EssSaveData:
+    cache = _seed.get()
+    if cache is None or path not in cache:
+        return _parse_ess(path)
+    if cache[path] is None:
+        cache[path] = _parse_ess(path)
+    return cache[path]
+
+
+def _parse_ess(path: Path) -> EssSaveData:
     """Parse an Oblivion TES4SAVEGAME .ess binary save file end-to-end."""
     data = path.read_bytes()
     total_len = len(data)

@@ -376,7 +376,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
         summary = db.overview_summary()
         summary["builds"] = db.list_builds(limit=8)
         summary["worker"] = db.get_worker_status()
-        cmps = _list_comparisons(limit=200)
+        cmps = _list_comparisons(limit=48)
         latest_cmps = [c for c in cmps["comparisons"] if c["is_latest_for_scenario"]]
         latest_counts: dict[str, Any] = {
             "MATCH": 0,

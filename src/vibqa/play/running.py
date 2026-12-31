@@ -36,7 +36,8 @@ METER_S = 60.0
 # How a session ends whose game is still good to play on with. A stop that is to end the game too leaves its
 # word in the mailbox, and the game quits on that.
 KEPT = frozenset(("dead", "load_menu", "stalled", "give_up", "loop_guard", "max_turns", "max_active_ms",
-                  "wall_limit", "complete", "exited", "done", "stopped", "hung"))
+                  "wall_limit", "complete", "exited", "done", "stopped", "hung",
+                  "error", "driver_timeout", "driver_error", "driver_invalid"))
 HUNG_S = 480.0  # of computing without a step. The game gives up on a session after 900
 BUSY = 0.5  # of a core. One that waits for a model takes next to nothing
 # What a start gives the game that belongs to one session, or only matters while it starts.
@@ -312,7 +313,9 @@ def differs(game: dict[str, Any], *, build: Any, shim: str, env: dict[str, str],
         return {k: v for k, v in e.items() if k.startswith(("VIBQA_", "TES4_")) and k not in OWN_ENV}
 
     def settings(rows: list[Any]) -> dict[tuple[str, str], str]:
-        return {(s.casefold(), k.casefold()): str(v) for s, k, v in rows if k.casefold() not in START_INI}
+        return {(s.casefold(), k.casefold()): str(v) for s, k, v in rows
+                if k.casefold() not in START_INI
+                and (s.casefold(), k.casefold()) != ("audio", "bmusicenabled")}
 
     launch = game.get("launch") or {}
     if lasting(launch.get("env") or {}) != lasting(env):
@@ -467,7 +470,7 @@ def load_save(hand: Hand) -> None:
     """Load SAVE_NAME as a player does: the pause menu, Load, the save, Yes. The list is read when the menu
     opens, so one that is open already (the game shows it after a death) is closed first. The one a failed
     quest forces on her cannot be closed; its row does as well, as the game opens the file by its name."""
-    listed = asked = False
+    listed = selected = asked = False
     escapes = 0
     for _ in range(LOAD_STEPS):
         obs, menu = hand.obs, top_menu(hand.obs)
@@ -479,25 +482,38 @@ def load_save(hand: Hand) -> None:
             else:
                 hand.press(ESCAPE, "open the pause menu")
         elif menu == LOAD_MENU:
-            if not listed and (button := tile_named(obs, "return")):
+            if not listed and (button := tile_named(obs, "return", "back", "cancel")):
                 hand.click(button, "close the old list")
             elif row := tile_named(obs, SAVE_NAME):
                 hand.click(row, "choose the save")
-                listed = True
+                selected = True
+            elif escapes < 3:
+                escapes += 1
+                if back := tile_named(obs, "return", "back", "cancel"):
+                    hand.click(back, "refresh the list")
+                else:
+                    hand.press(ESCAPE, "close the stale list")
+                listed = selected = False
             else:
                 raise CannotTakeOver("the save is not in the list")
         elif menu == PAUSE_MENU:
             button = tile_named(obs, "load")
             if button is None:
-                raise CannotTakeOver("the pause menu has no Load")
+                if escapes >= 3:
+                    raise CannotTakeOver("the pause menu has no Load")
+                escapes += 1
+                hand.press(ESCAPE, "close incomplete pause menu")
+                continue
             hand.click(button, "open the list of saves")
             listed = True
         elif menu == MESSAGE:
-            button = tile_named(obs, "yes") if listed else tile_named(obs, "ok", "done", "no", "continue")
+            button = tile_named(obs, "yes") if selected else tile_named(
+                obs, "no", "cancel", "ok", "done", "continue")
             if button is None:
                 raise CannotTakeOver("a message without a known answer")
-            hand.click(button, "yes, load it" if listed else "close a message")
-            asked = asked or listed
+            hand.click(button, "yes, load it" if selected else "close a message")
+            asked = asked or selected
+            selected = False
         elif asked:
             hand.step("wait", frames=STEP_FRAMES)
         else:
@@ -505,7 +521,8 @@ def load_save(hand: Hand) -> None:
             if escapes > 6:
                 raise CannotTakeOver(f"menu {menu} stays open")
             # The pause menu opens over a notice, but the game loads nothing as long as that one waits.
-            if last := tile_named(obs, "goodbye", "continue"):
+            if last := tile_named(
+                    obs, "goodbye", "continue", "return", "exit menu", "cancel", "back", "done"):
                 hand.click(last, "say goodbye, or that she has read it")
             else:
                 hand.press(TAB if escapes % 2 else ESCAPE, "close a menu")

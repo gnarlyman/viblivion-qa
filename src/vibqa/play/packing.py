@@ -22,6 +22,8 @@ import json
 import lzma
 import os
 import stat
+import subprocess
+import sys
 import tarfile
 import tempfile
 from collections.abc import Iterator
@@ -248,9 +250,9 @@ def mailbox(folder: Path, name: str = "mailbox") -> Iterator[Path]:
 
 
 @contextlib.contextmanager
-def alone(folder: Path) -> Iterator[bool]:
+def alone(folder: Path, name: str = LOCK) -> Iterator[bool]:
     """Whether no other process is at this session. The mark goes away with the process that made it."""
-    mark, goes_by_itself = folder / LOCK, getattr(os, "O_TEMPORARY", 0)
+    mark, goes_by_itself = folder / name, getattr(os, "O_TEMPORARY", 0)
     try:
         fd = os.open(mark, os.O_CREAT | os.O_EXCL | os.O_RDWR | goes_by_itself)
     except (FileExistsError, PermissionError):
@@ -312,3 +314,73 @@ def unpack(folder: Path) -> list[str]:
         done.append(name)
     (folder / journal.CONTENTS).unlink(missing_ok=True)
     return done
+
+
+def start_worker(job: str, folder: Path) -> subprocess.Popen:
+    """Use the same pinned code as the writer, even across a supervisor upgrade."""
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
+    flags = 0
+    if os.name == "nt":
+        flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
+    with (folder / "packing.log").open("ab") as log:
+        def launch(extra):
+            return subprocess.Popen(
+                [sys.executable, "-m", "vibqa.play.packing", job, str(folder.resolve())],
+                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env,
+                creationflags=flags | extra, start_new_session=os.name != "nt",
+            )
+        if os.name == "nt":
+            try:
+                return launch(subprocess.CREATE_BREAKAWAY_FROM_JOB)
+            except OSError:
+                pass
+        return launch(0)
+
+
+def finalize(folder: Path) -> None:
+    from collections import deque
+
+    from vibqa.play import retention, review
+    from vibqa.play.soak.chapters import _pack_chapter, metadata
+    from vibqa.play.viewer import render_timeline
+
+    result = json.loads((folder / "result.json").read_bytes())
+    with alone(folder, ".packing.lock") as owner, alone(folder) as available:
+        if not owner or not available:
+            return
+        for seal in sorted((folder / "chapters").glob("*/seal.json")):
+            streams = metadata(seal.parent)["streams"]
+            if any(streams[k]["bytes"] and "packed_bytes" not in streams[k] for k in ("turns", "status")):
+                _pack_chapter(seal.parent)
+        try:
+            status = store.current_status(folder) or {}
+            tail = folder / "turns.tail.jsonl"
+            with journal.open_lines(tail if tail.exists() else folder / "turns.jsonl") as lines:
+                turns = [json.loads(line) for line in deque(lines, maxlen=128)]
+            render_timeline(folder, {**result, **status}, turns, refresh=False)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"Timeline unavailable: {exc}")
+        try:
+            review.write(folder)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"Review unavailable: {exc}")
+        if os.environ.get("VIBQA_PLAY_UNPACKED") != "1":
+            pack(folder)
+            retention.shrink(folder)
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--chapter", type=Path)
+    mode.add_argument("--finalize", type=Path)
+    args = parser.parse_args()
+    if args.chapter:
+        from vibqa.play.soak.chapters import _pack_chapter
+
+        _pack_chapter(args.chapter)
+    else:
+        finalize(args.finalize)

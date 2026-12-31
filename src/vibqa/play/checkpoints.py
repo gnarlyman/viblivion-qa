@@ -66,6 +66,28 @@ def _sha256(p: Path) -> str:
     return h.hexdigest()
 
 
+def _save_hash(path: Path, cache: Path) -> str:
+    """Only immutable committed saves qualify. Rehash changed and uncached files."""
+    stamp = path.stat()
+    key = [stamp.st_size, stamp.st_mtime_ns]
+    receipt = cache / "save_hash" / f"{path.parent.name}.json"
+    old = _read_json(receipt)
+    if isinstance(old, dict) and old.get("stamp") == key and isinstance(old.get("sha256"), str):
+        return old["sha256"]
+    digest = _sha256(path)
+    after = path.stat()
+    if [after.st_size, after.st_mtime_ns] != key:
+        raise ValueError(f"Checkpoint changed during verification: {path}")
+    try:
+        receipt.parent.mkdir(parents=True, exist_ok=True)
+        tmp = receipt.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(dict(stamp=key, sha256=digest)), encoding="utf-8")
+        tmp.replace(receipt)
+    except OSError:
+        pass
+    return digest
+
+
 def _parses(p: Path) -> bool:
     from vibqa.compare.ess_diff import parse_ess
 
@@ -308,7 +330,8 @@ def load(sessions_root: Path, nid: str, *, verify: bool = False) -> dict[str, An
     node = _read_json(d / "node.json")
     if not isinstance(node, dict) or not (d / "save.ess").is_file():
         raise ValueError(f"no save-tree node {nid!r} under {nodes_root(sessions_root)}")
-    if verify and node.get("save_sha256") and _sha256(d / "save.ess") != node["save_sha256"]:
+    if (verify and node.get("save_sha256")
+            and _save_hash(d / "save.ess", sessions_root / "_cache") != node["save_sha256"]):
         raise ValueError(f"save-tree node {nid!r}: save.ess does not match its recorded sha256")
     return {**node, "dir": str(d), "save": str(d / "save.ess")}
 
@@ -618,7 +641,8 @@ _CHECKED_BY = ("compare/ess_diff.py", "probe_saves.py", *(f"play/{name}.py" for 
 _CHECKED_PART = {"play/care.py": ("_number", "restores_health", "self_restoration"),
                  "play/v3.py": ("CHARACTER_CREATION_MENU", "MENU_NAMES", "_shown", "quest_notice",
                                 "quest_popup")}
-REMEMBERED = 48  # results
+_VERIFIER_FILES = _CHECKED_BY
+REMEMBERED = 256  # results
 
 
 def _names(node: ast.stmt) -> set[str]:
@@ -641,25 +665,33 @@ def _code(path: Path, stamp: int, only: tuple[str, ...] = ()) -> str:
     return ast.dump(tree)
 
 
-def _prefix_keys(root: Path, groups: list[tuple[str, list[dict[str, Any]]]]) -> list[str]:
-    """One key for each run of whole sessions from New Game on: the code, and the size and time of every file
-    that was read. A file that changed gives another key, so what is remembered about it is not used."""
+def _prefix_keys(root: Path, groups: list[tuple[str, list[dict[str, Any]]]],
+                 snapshots: dict[str, str] | None = None) -> list[str]:
+    """Hash verifier logic and evidence incrementally, independent of unrelated releases."""
     digest = hashlib.sha256()
     package = Path(__file__).resolve().parents[1]
-    for name, only in [*((name, ()) for name in _CHECKED_BY), *_CHECKED_PART.items()]:
+    for name, only in [*((name, ()) for name in _VERIFIER_FILES), *_CHECKED_PART.items()]:
         file = package / name
         digest.update(_code(file, file.stat().st_mtime_ns, only).encode())
+
+    def include(path: Path):
+        try:
+            size, at = journal.signature(path)
+            digest.update(f"{path.name} {size} {at}\n".encode())
+        except OSError:
+            digest.update(f"{path.name} -\n".encode())
+
     keys = []
     for sid, saved in groups:
-        paths = [root / sid / name for name in ("manifest.json", "turns.jsonl", "result.json")]
-        paths += [Path(n["dir"]) / name for n in saved for name in ("node.json", "save.ess")]
-        for path in paths:
-            try:
-                size, at = journal.signature(path)
-                digest.update(f"{path.name} {size} {at}\n".encode())
-            except OSError:
-                digest.update(f"{path.name} -\n".encode())
-        digest.update(" ".join([sid, str(_same_code(root / sid)), *(n["node_id"] for n in saved)]).encode())
+        digest.update(f"session {sid}\n".encode())
+        for name in ("manifest.json", "turns.jsonl", "result.json"):
+            include(root / sid / name)
+        for node in saved:
+            digest.update(f"node {node['node_id']}\n".encode())
+            for name in ("node.json", "save.ess"):
+                include(Path(node["dir"]) / name)
+            if snapshots is not None:
+                snapshots[node["node_id"]] = digest.hexdigest()
         keys.append(digest.hexdigest())
     return keys
 
@@ -678,6 +710,12 @@ def _remember(home: Path, key: str, state: dict[str, Any]) -> None:
         fresh = home / f"{key}.{os.getpid()}.tmp"
         fresh.write_bytes(pickle.dumps(state))
         fresh.replace(home / f"{key}.pkl")
+    except OSError:
+        pass
+
+
+def _trim(home: Path) -> None:
+    try:
         kept = sorted(home.glob("*.pkl"), key=lambda p: p.stat().st_mtime, reverse=True)
         for old in kept[REMEMBERED:]:
             old.unlink(missing_ok=True)
@@ -699,7 +737,8 @@ def clean_progress(root: Path, node: dict[str, Any], *, visits: Progress | None 
     groups = [(sid, list(rows)) for sid, rows in groupby(
         _clean_chain(root, node.get("node_id")), key=lambda saved: saved["session_id"])]
     home, begin = root / "_cache" / "clean_progress", 0
-    keys = _prefix_keys(root, groups) if visits is not None else []
+    snapshots: dict[str, str] = {}
+    keys = _prefix_keys(root, groups, snapshots) if visits is not None else []
     for known in range(len(keys), 0, -1):
         if state := _recall(home, keys[known - 1]):
             parent, plan, matched, assisted, skipped, completed = (state[k] for k in (
@@ -708,7 +747,7 @@ def clean_progress(root: Path, node: dict[str, Any], *, visits: Progress | None 
                 setattr(visits, name, value)
             begin = known
             break
-    for number, (sid, saved_nodes) in enumerate(groups[begin:], begin + 1):
+    for sid, saved_nodes in groups[begin:]:
         session_dir = root / sid
         manifest = _read_json(session_dir / "manifest.json")
         if not isinstance(manifest, dict) or manifest.get("session_id") != sid:
@@ -764,10 +803,12 @@ def clean_progress(root: Path, node: dict[str, Any], *, visits: Progress | None 
             matched, plan, parent = saved_matches, saved_plan, saved
             if visits is not None:
                 visits.practice.checkpoint(Path(saved["save"]))
-        if visits is not None and number >= len(groups) - 1:  # the next start goes on from one of the two
-            _remember(home, keys[number - 1], {
-                "parent": parent, "plan": plan, "matched": matched, "assisted": assisted, "skipped": skipped,
-                "completed": completed, "visits": vars(visits).copy()})
+                _remember(home, snapshots[saved["node_id"]], {
+                    "parent": parent, "plan": plan, "matched": matched, "assisted": assisted,
+                    "skipped": skipped,
+                    "completed": completed, "visits": vars(visits).copy()})
+    if visits is not None and begin < len(groups):
+        _trim(home)
     return {
         "matched": matched,
         "assisted": assisted,
