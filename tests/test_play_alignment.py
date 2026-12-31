@@ -145,10 +145,10 @@ def _street(monkeypatch, key, *, quest=False, watched=False, side=None):
     monkeypatch.setattr(quest_spots, "rows", lambda s, title, among=None: [{"cell": INSIDE}] if quest else [])
     for module in (quest_uses, quest_things):
         monkeypatch.setattr(module, "rows", lambda s, title: [])
-    monkeypatch.setattr(quest_things, "steals", lambda s, title: s.alignment.may_steal_for(side, False))
     guard = {"ref": "0x00000A11", "base": "0x00000A12", "ft": 35, "pos": [200, 0, 0], "hp": 100}
     return SimpleNamespace(
-        alignment=alignment.parse(key), names={}, name_of=lambda ref, base: "Guard",
+        alignment=alignment.parse(key), names={}, name_of=lambda ref, base: "Guard", quest_things={},
+        quest_sides={1: side} if side else {}, quest_catalog={1: SimpleNamespace(title="A Quest")},
         world=SimpleNamespace(door_destination=lambda ref: INSIDE if ref == DOOR else None),
         cur={"mode": 1, "pos": [0, 0, 0], "cell_id": OUTSIDE, "nearby": [guard] if watched else [],
              "target": {"ref": f"0x{DOOR}", "form_type": 24}, "crime_warning": True,
@@ -173,6 +173,35 @@ def test_who_opens_a_door_against_the_law(monkeypatch, key, quest, side, opens):
     note = locks.note(s, target)
     assert ("Guard would see it" in note) is opens and not onward._free(s, s.cur, DOOR)
     assert moves._lock({"target": {**target, "lock_note": note}}) == ""
+
+
+def test_at_a_watched_door_she_crouches_until_nobody_looks(monkeypatch):
+    """The Watch walks the street of Roland Jenseric day and night: nobody near was never true there."""
+    s = _street(monkeypatch, "lawful_good", quest=True, side="good", watched=True)
+    s.cur.update(hud=["average"], body={"sneaking": 0})
+    monkeypatch.setattr(onward.companions, "fighting", lambda s, obs: False)
+    seen = {"target": {"name": "Door", "lock_prompt": "Average"}}
+    assert onward._only_watched(s, s.cur, seen, DOOR) and not onward._may_pick(s, s.cur, seen, DOOR)
+    plan = {"door": DOOR, "next": "hide", "hid": 0, "unseen": 0}
+
+    def turn(**body):
+        s.cur["body"] = body
+        out = onward._hide(s, s.cur, seen, plan)
+        return out and out["action"]
+
+    press, wait = {"type": "press", "key": "sneak"}, {"type": "wait", "ms": 500}
+    assert turn(sneaking=0) == press
+    for eye in (1, 3, 1, 2):  # the eye shows the time before for a moment
+        assert turn(sneaking=1, detected=eye) == wait
+    assert turn(sneaking=1, detected=1) == {"type": "activate"} and plan["next"] == "pick"
+    assert onward._up(s.cur, plan)["action"] == press and onward._up(s.cur, plan) is None
+    # Somebody never looks away: she gives it up, and does not stay crouched.
+    plan = {"door": DOOR, "next": "hide", "hid": 1, "unseen": 0}
+    acts = [turn(sneaking=1, detected=3) for _ in range(onward.HIDES)]
+    assert acts[-1] == press and set(map(str, acts[:-1])) == {str(wait)} and plan["next"] == "gave up"
+    # And who has no reason to go in does not crouch there.
+    s = _street(monkeypatch, "lawful_good", watched=True)
+    assert not onward._only_watched(s, s.cur, seen, DOOR)
 
 
 def _met(monkeypatch, key, *, about=(), alone=True, stages=()):

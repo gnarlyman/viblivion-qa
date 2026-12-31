@@ -71,7 +71,7 @@ from vibqa.play.quests.memory import quest_memory
 
 ON = os.environ.get("VIBQA_ONWARD", "1") == "1"
 STEPS = 24  # steps for one request
-ON_THE_WAY = ("walk", "through", "pick", "unlock", "climb", "climbed")  # not there yet, with one of these
+ON_THE_WAY = ("walk", "through", "hide", "pick", "unlock", "climb", "climbed")  # not there yet
 HURT = 0.1  # share of full health lost since she asked, after which she decides anew
 WEAK = 0.5  # of her health or magicka: resting first is her choice
 CLICKS = 45  # of one persuasion: Olav took four rounds and two bribes
@@ -97,6 +97,8 @@ PLACES = ("CELL", "PLACE")
 NAMESAKES = 3  # more than this with one name, and it is what they are, not who
 AT_HAND = 8000.0  # units
 AGAIN = 3.0  # hours of the game within which she decides whether to speak to the same person once more
+HIDES = 24  # half seconds that she crouches at a door until nobody looks on
+UNSEEN = 3  # of them in a row that nobody sees her: the eye still shows the time before for a moment
 MOVED = 100.0  # units from one floor to the next at the least
 BEDS = frozenset({"bed", "beds", "bedroll", "bedrolls", "a bed"})
 IN_TOWN = 15000.0  # units on foot. The next town is several times as far
@@ -152,9 +154,16 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
         state.plan = {"to": to, "door": door, "beyond": beyond, "next": following, "then": then,
                            "asked": action, "floors": [], "foot": foot,
                            "whom": whom and whom["ref"], "ask": following == "ask",
+                           "warned": _warned(session),
                            "steps": 0, "cells": [obs.get("cell_id")], "passed": [], "quest": trip._quest(obs),
                            "hp": obs.get("hp") or 0.0}
     return action
+
+
+def _warned(session: Any) -> bool:
+    """Whether she has been told that she gets nowhere, as `seen["stalled"]` says it to her."""
+    progress, gains = getattr(session, "progress", None), getattr(session, "gains", None)
+    return bool(getattr(progress, "alert", None) or gains and gains.told())
 
 
 def _kept(hit: dict[str, Any]) -> dict[str, Any]:
@@ -589,7 +598,11 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
              seen: dict[str, Any]) -> dict[str, Any] | None:
     held = obs.get("possessions") or {}
     hp, full = obs.get("hp") or 0.0, held.get("max_hp") or 0.0
-    if seen.get("mode") != "game" or seen.get("stalled") or trip._quest(obs) != plan["quest"]:
+    if seen.get("mode") != "game" or trip._quest(obs) != plan["quest"]:
+        return None
+    # A warning that comes up on the way ends it. One that was there before is what she decided with: "take
+    # another way" was heard, and then each way ended with the look for it, 54 times out of 56.
+    if seen.get("stalled") and not plan["warned"]:
         return None
     if use := _press(session, obs, plan, seen) or _examine(session, obs, plan, seen):
         return use
@@ -731,6 +744,9 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         if ref != plan.get("tried") and (key := skills.key_held(session, obs, ref)):
             plan.update(next="through", tried=ref, at=obs["pos"])
             return {"action": {"type": "activate"}, "why": f"she has the key: {key}"}
+        if ref != plan.get("tried") and _only_watched(session, obs, seen, ref):
+            plan.update(next="hide", tried=ref, hid=0, unseen=0)
+            return _hide(session, obs, seen, plan)
         if not _free(session, obs, ref):
             if ref == plan.get("tried") or not _may_pick(session, obs, seen, ref):
                 return None
@@ -744,12 +760,18 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         if not skills.is_load_door(session, ref) and skills.gate_state(session, ref) != "shut":
             return None  # activating it would shut it
         return {"action": {"type": "activate"}, "why": f"through {name}"}
+    if plan["next"] == "gave up":
+        return None
+    if plan["next"] == "hide":
+        return _hide(session, obs, seen, plan)
+    if plan["next"] in ("pick", "through") and (cell != plan["cells"][-1]) and (up := _up(obs, plan)):
+        return up
     if plan["next"] == "pick":
         if cell != plan["cells"][-1]:
             plan["cells"].append(cell)
             return _look(plan) if plan["to"] else None
         if skills._target_ref(obs) != plan["door"] or not _free(session, obs, plan["door"]):
-            return None  # it did not open
+            return _up(obs, plan)  # it did not open
         plan.update(next="through", at=obs["pos"])
         return {"action": {"type": "activate"}, "why": "the lock is open"}
     if plan["next"] == "through":
@@ -768,7 +790,7 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             plan["opens"] = True
             return {"action": {"type": "wait", "ms": 500}, "why": "the door opens"}
         if cell == plan["cells"][-1] or not plan["beyond"] or plan["door"] in plan["passed"]:
-            return None  # it did not open, the way leads in a ring, or this was all she asked for
+            return _up(obs, plan)  # it did not open, the way leads in a ring, or this was all she asked for
         # The way up a tower can lead through one hall twice, on two floors of it. That is no ring, and
         # rt_shara_56 stopped there, with half of the way to the Sigil Stone to go (AI-731).
         plan["passed"] += _both_sides(session, plan["door"])
@@ -902,6 +924,50 @@ def _forbidden(session: Any, obs: dict[str, Any], ref: str) -> bool:
     return kind != "DOOR" or not alignment.may_enter_or_pick(session, ref) or bool(alignment.watcher(session))
 
 
+def _only_watched(session: Any, obs: dict[str, Any], seen: dict[str, Any], ref: str) -> bool:
+    """Whether she would open this door against the law, and only somebody who looks on keeps her from it."""
+    return (skills._target_ref(obs) == ref and _forbidden(session, obs, ref)
+            and P.FORM_TYPES.get((obs.get("target") or {}).get("form_type")) == "DOOR"
+            and bool(alignment.may_enter_or_pick(session, ref)) and not companions.fighting(session, obs)
+            and (skills.locked_target(obs) != ref or _can_pick(session, seen)))
+
+
+def _hide(session: Any, obs: dict[str, Any], seen: dict[str, Any],
+          plan: dict[str, Any]) -> dict[str, Any] | None:
+    """Crouched before the door until nobody looks on, and then through it. The house of Roland Jenseric
+    stands in a street that the Watch walks day and night, and his quest goes on inside."""
+    ref = plan["door"]
+    if (obs.get("body") or {}).get("sneaking") != 1:
+        if plan["hid"]:
+            return None  # something made her stand up
+        plan["hid"] = 1
+        return {"action": {"type": "press", "key": "sneak"}, "why": "crouching: nobody may see her open it"}
+    plan["hid"] += 1
+    plan["unseen"] = 0 if alignment.watcher(session) else plan["unseen"] + 1
+    if plan["unseen"] < UNSEEN:
+        return _up(obs, plan) if plan["hid"] > HIDES else {
+            "action": {"type": "wait", "ms": 500}, "why": "crouched until nobody looks on"}
+    if skills._target_ref(obs) != ref:  # to crouch lowers the view
+        if plan.get("aimed"):
+            return _up(obs, plan)
+        plan["aimed"] = True
+        return {"action": {"type": "go_to", "ref": ref}, "why": "back to the door, still crouched"}
+    if skills.locked_target(obs) == ref:
+        plan["next"] = "pick"
+    else:
+        plan.update(next="through", at=obs["pos"])
+    return {"action": {"type": "activate"}, "why": "nobody looks on"}
+
+
+def _up(obs: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | None:
+    """She had crouched for the door, and that is over, whether it opened or not."""
+    if not plan.pop("hid", None) or (obs.get("body") or {}).get("sneaking") != 1:
+        return None
+    if plan["next"] == "hide":
+        plan["next"] = "gave up"
+    return {"action": {"type": "press", "key": "sneak"}, "why": "standing up again"}
+
+
 def _may_pick(session: Any, obs: dict[str, Any], seen: dict[str, Any], ref: str) -> bool:
     """Only a lock keeps her out: no law that counts for her, and enough picks for it. Burd had allowed
     the search of Jearl's house. rt_life_11 came to its door three times, with 72 picks, and went to
@@ -910,6 +976,10 @@ def _may_pick(session: Any, obs: dict[str, Any], seen: dict[str, Any], ref: str)
         return False
     if _forbidden(session, obs, ref) or companions.fighting(session, obs):
         return False
+    return _can_pick(session, seen)
+
+
+def _can_pick(session: Any, seen: dict[str, Any]) -> bool:
     level = (seen.get("target") or {}).get("lock_prompt")
     return locks.worth_it(level, locks.security(session), locks.picks_carried(session), door=True)
 

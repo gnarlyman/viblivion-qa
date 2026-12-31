@@ -264,7 +264,8 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
         if not (reason := alignment.may_enter_or_pick(session, target.get("ref"))):
             return "To pick this lock is a crime. Look for its key, or for another way."
         if who := alignment.watcher(session):
-            return f"To pick this lock is a crime, and {who} would see it. Come back unseen: {reason}."
+            return f"To pick this lock is a crime, and {who} would see it. travel to this door " \
+                   f"crouches there and picks it when nobody looks: {reason}."
         why = f"{UNSEEN}: {reason}. "
     if p is None or p >= 0.2 and picks > 3:
         return why.strip() or None

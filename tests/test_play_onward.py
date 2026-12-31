@@ -1478,3 +1478,20 @@ def test_the_one_place_where_a_quest_goes_on_is_meant_whatever_she_called_it():
     assert onward._found([{**spot, "can_approach": False}], asked) is None
     assert onward._found([spot, {**spot, "ref": SHOP}], asked) is None  # she has to choose
     assert onward._found([{**spot, "type": "DOOR"}], asked) is None
+
+
+def test_only_a_warning_that_is_new_ends_the_way():
+    """"You are going in circles: take another way." In Vitharn Keep batch1_good_186 chose to leave three
+    times, and three times it ended with the look for the exits."""
+    def way(first, then):
+        s = player([smith(via=GATE)], gains=SimpleNamespace(told=lambda: first))
+        onward.asked(s, {"type": "travel", "query": "Rasheda"}, s.cur)
+        out = onward.decide(s, seen("searched", stalled=first), "n")
+        assert out[0]["action"]["type"] == "travel"
+        s.cur = world(HALL, GATE)
+        out = onward.decide(s, seen(stalled=then), "n")
+        return out and out[0]["action"]["type"]
+
+    assert way(None, None) == way("In circles.", None) == "activate"
+    assert way("In circles: 54.", "In circles: 55.") == "activate"
+    assert way(None, "In circles.") is None
