@@ -204,3 +204,14 @@ def test_preflight_cache_isolates_sessions_and_tracks_plugins_and_code(tmp_path,
     for entry in cache.glob("*.pkl"):
         entry.write_bytes(b"torn")
     assert read().entries == [] and len(calls) == 4
+
+
+def test_only_the_last_used_bundles_are_kept(tmp_path):
+    bundles = [tmp_path / f"preflight_bundle_v1_{n:024x}.pkl" for n in range(session.BUNDLES + 3)]
+    for n, path in enumerate([*bundles, other := tmp_path / "esm_world.json.gz"]):
+        path.write_bytes(b"x")
+        os.utime(path, (n, n))
+    os.utime(bundles[0], (999, 999))  # an older version that is still in use
+    session._drop_old_bundles(tmp_path)
+    assert [p.exists() for p in bundles] == [True, *[False] * 3, *[True] * (session.BUNDLES - 1)]
+    assert other.exists()
