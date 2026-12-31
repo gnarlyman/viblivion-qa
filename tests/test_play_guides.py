@@ -88,7 +88,8 @@ def test_she_goes_with_whoever_leads_her_after_the_talk(monkeypatch):
 
 
 @pytest.mark.parametrize("other", [
-    {"stage": 50}, {"dead": 1}, {"hostile": 1}, {"pos": [9000, 0, 0]}, {"base": "0x00000001"}])
+    {"stage": 50}, {"dead": 1}, {"hostile": 1}, {"pos": [9000, 0, 0]}, {"base": "0x00000001"},
+    {"follows": 1}])  # batch1_neutral_198-200 in Atatar: each waited for the other, and all three stalled
 def test_nobody_leads_her(other):
     assert guides.step(_player(**other), _seen()) is None
 

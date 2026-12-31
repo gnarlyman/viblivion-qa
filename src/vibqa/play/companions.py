@@ -48,6 +48,11 @@ def people(obs: dict[str, Any]) -> list[dict[str, Any]]:
             if r.get("ft") in (35, 36) and _ref(r) not in (None, P.PLAYER_REF)]
 
 
+def followers(obs: dict[str, Any]) -> set[str]:
+    """Whom the game has on its list of those who follow the player, right now."""
+    return {P.fmt_id(_ref(r)) for r in people(obs) if r.get("follows")}
+
+
 def go_with(session: Any, ref: str) -> None:
     """She has set out to follow this one. It holds as long as they are not apart for longer than KEPT."""
     now = (getattr(session, "cur", None) or {}).get("world_frame")
