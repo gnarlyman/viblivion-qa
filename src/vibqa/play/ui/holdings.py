@@ -60,15 +60,20 @@ def _of_gear(form: str, gear: Any, price: dict[str, Any]) -> ItemRecord:
     value = price.get("base_value") or 0
     if hasattr(gear, "skill"):
         return ItemRecord(
-            form, gear.name, "WEAP", gear.weight, value, gear.rating,
+            form, gear.name, "WEAP", getattr(gear, "weight", 0.0), value, gear.rating,
             "melee" if gear.skill in MELEE else gear.skill, gear.skill, False,
-            gear.gets_through, gear.enchanted, gear.charge, gear.health, "weapon", gear.pure)
-    armor = bool(gear.base)
+            getattr(gear, "gets_through", False), getattr(gear, "enchanted", False),
+            getattr(gear, "charge", 0), getattr(gear, "health", 100), "weapon",
+            getattr(gear, "pure", False))
+    armor = bool(getattr(gear, "base", 0.0))
+    mask = getattr(gear, "mask", 0)
     return ItemRecord(
-        form, gear.name, "ARMO" if armor else "CLOT", gear.weight, value, gear.base,
-        "+".join(s for i, s in enumerate(_SLOTS) if gear.mask & (1 << i)),
-        ("Heavy Armor" if gear.heavy else "Light Armor") if armor else "", False, False, gear.enchanted, 0,
-        gear.health, "armor" if armor else "clothing")
+        form, gear.name, "ARMO" if armor else "CLOT", getattr(gear, "weight", 0.0), value,
+        getattr(gear, "base", 0.0),
+        "+".join(s for i, s in enumerate(_SLOTS) if mask & (1 << i)),
+        ("Heavy Armor" if getattr(gear, "heavy", False) else "Light Armor") if armor else "",
+        False, False, getattr(gear, "enchanted", False), 0,
+        getattr(gear, "health", 100), "armor" if armor else "clothing")
 
 
 def _called(session: Any, form: str) -> str | None:

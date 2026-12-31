@@ -121,6 +121,8 @@ class ItemCatalog:
     def load_data_dir(cls, data_dir: Path, plugins: Iterable[str | Path] | None = None) -> ItemCatalog:
         """Read official items. An explicit plugin sequence is in runtime load order."""
         paths = cls.load_order(data_dir, plugins)
+        if len(paths) == 1:
+            return cls.load(paths[0])
         records: dict[str, ItemRecord] = {}
         weap_ench: dict[str, str] = {}
         enchants: dict[str, tuple[int, list[tuple[bytes, int, int, int]]]] = {}
