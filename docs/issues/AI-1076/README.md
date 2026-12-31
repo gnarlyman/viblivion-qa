@@ -13,3 +13,8 @@ A roof that clears her head by less than `SPACE` is in the way of a swimmer who 
 
 ## How often
 60 sessions of the six careers: 59 holds at the surface indoors, 54 of them at this arch.
+
+## Lab, 2026-12-31 07:17 MST
+`lab_arch3`, build 407, from `vanilla_new_good_024_t04367` (the same character, just before the pool). `go_to 0006E4D2`: held at `1622, 1106, -123` (record 265), "the way on is under water: dives", under the arch at -136 to -199 with 29 of 30 seconds of air left, `arrived` after 62 steps with no `unstuck` move. The same walk had ended `stuck` in the live session.
+
+Live: Brienne was handed over (session 026) and came past the pool another way, so a dive in a live career has not been seen yet.
