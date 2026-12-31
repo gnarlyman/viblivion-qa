@@ -80,9 +80,9 @@ class _Look(threading.Thread):
 
 def _map(session: Any, obs: dict[str, Any]) -> solid.Surfaces | None:
     """The floors around her, None while they are not known. The next look begins before the last one ends."""
-    from vibqa.play import footing
+    from vibqa.play.nav import cleared
 
-    placed, world = footing._placed(session), getattr(session, "world", None)
+    placed, world = cleared.standing(session), getattr(session, "world", None)
     if placed is None or not hasattr(world, "worldspace"):
         return None
     pos, cell = [float(v) for v in obs["pos"][:3]], obs["cell_id"]

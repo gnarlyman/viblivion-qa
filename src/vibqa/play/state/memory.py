@@ -19,6 +19,7 @@ class WorldMemory:
     # Footing, collision queries, and the bounded history used to estimate walking speed.
     aloft: tuple[int, int] | None = None
     solid: Any = UNREAD  # None is a cached miss.
+    cleared: Any = None  # and what of it is gone (nav/cleared.py)
     ground_map: tuple[tuple, Point, Any] | None = None
     stretch: tuple[tuple, Point, bool] | None = None
     looks: dict[tuple, tuple[int, int]] = field(default_factory=dict)

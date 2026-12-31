@@ -2,7 +2,8 @@
 
 from types import SimpleNamespace
 
-from vibqa.play import attackers, books, deadly, footing, levers, locks, navguide, tracker, whereabouts
+from vibqa.play import attackers, books, deadly, levers, locks, navguide, tracker, whereabouts
+from vibqa.play.nav import cleared
 from vibqa.play.state import WorldMemory, world_memory
 
 
@@ -47,11 +48,11 @@ def test_failed_solid_load_is_cached_once_per_session(monkeypatch):
         calls.append(files)
         raise OSError
 
-    monkeypatch.setattr(footing.solid, "load", load)
+    monkeypatch.setattr(cleared.solid, "load", load)
     s = Session()
     s.master, s.cache, s.plugins = "esm", "local", ["Knights.esp"]
-    assert footing._placed(s) is None
-    assert footing._placed(s) is None
+    assert cleared.standing(s) is None
+    assert cleared.standing(s) is None
     assert calls == [("esm", "local", ["Knights.esp"])]
 
 

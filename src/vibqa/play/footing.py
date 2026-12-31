@@ -18,8 +18,8 @@ import numpy as np
 
 from vibqa.play import climb, floorroute, lava, navgrid, solid, trip
 from vibqa.play import protocol as P
-from vibqa.play.nav import motor
-from vibqa.play.state.memory import UNREAD, world_memory
+from vibqa.play.nav import cleared, motor
+from vibqa.play.state.memory import world_memory
 
 REACH = (1000.0, 2000.0)  # units to each side: first the near surroundings
 CLOSE = 20.0  # she stands at a point
@@ -99,18 +99,6 @@ def off(session: Any, obs: dict[str, Any], to: list[float]) -> bool:
     return lost(obs, to) and lost({"pos": feet(session, obs)}, to)
 
 
-def _placed(session: Any) -> solid.Placed | None:
-    """Read when it is needed first: most walks never ask."""
-    memory = world_memory(session)
-    if memory.solid is UNREAD:
-        master, cache = getattr(session, "master", None), getattr(session, "cache", None)
-        try:
-            memory.solid = solid.load(master, cache, session.plugins) if master and cache else None
-        except (OSError, ValueError, KeyError):
-            memory.solid = None
-    return memory.solid
-
-
 def _afloat(world: Any, space: int | None, cell: int, pos: list[float], reach: float) -> Any:
     """How high the feet of a swimmer are round there, column by column: every cell has a water of its own."""
     if space is None:
@@ -129,7 +117,7 @@ def _afloat(world: Any, space: int | None, cell: int, pos: list[float], reach: f
 
 def _surfaces(session: Any, obs: dict[str, Any], reach: float, keep: bool = True) -> solid.Surfaces | None:
     """The map of what is around her. One is kept while she is near its middle."""
-    placed, world = _placed(session), getattr(session, "world", None)
+    placed, world = cleared.standing(session), getattr(session, "world", None)
     if placed is None:
         return None
     space = None if P.is_interior(obs) else P.parse_hex_id(
@@ -177,8 +165,8 @@ def ahead(session: Any, obs: dict[str, Any], wps: list[list[float]]) -> list[lis
     World Breaker that led `rt_life_36` along the wrong side of the rail of the stairs, twenty times."""
 
     pos = obs.get("pos")
-    if not wps or not pos or not obs.get("cell_id") or len(wps[0]) < 3 or _placed(session) is None or (
-            not _under_way(session, obs)):
+    if not wps or not pos or not obs.get("cell_id") or len(wps[0]) < 3 or not _under_way(session, obs) or (
+            cleared.standing(session) is None):
         return []
     at, to = [float(v) for v in pos[:3]], [float(v) for v in wps[0][:3]]
     far = math.dist(at[:2], to[:2])
@@ -222,7 +210,7 @@ def around(session: Any, obs: dict[str, Any], goal: list[float], most: float = A
     """The points to walk by to somebody behind what stands between them (AI-696), without a jump or a drop
     she can't come back up. Empty when nothing solid is between, or no such way is known."""
     pos = obs.get("pos")
-    if not pos or not goal or not obs.get("cell_id") or _placed(session) is None:
+    if not pos or not goal or not obs.get("cell_id") or cleared.standing(session) is None:
         return []
     at, to = [float(v) for v in pos[:3]], [float(v) for v in goal[:3]]
     far = math.dist(at[:2], to[:2])

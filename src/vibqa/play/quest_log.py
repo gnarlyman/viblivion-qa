@@ -58,6 +58,7 @@ class SavedJournal:
     closed: frozenset[int] = frozenset()  # Oblivion Gates that are closed for good
     destroyed: frozenset[int] = frozenset()  # what the game has marked so: closed gates, and picked plants
     there: frozenset[int] | None = None  # what the game has switched on or left on. None: not known
+    off: frozenset[int] = frozenset()  # and what it has switched off
     # Quest to the stages that are done, also those without an entry, and the variables of its script.
     progress: dict[int, tuple[frozenset[int], dict[int, float]]] = field(
         default_factory=dict, compare=False, repr=False)
@@ -571,7 +572,7 @@ def snapshot(save_path: Path, *, expected_sha256: str | None = None,
         if rec.form_type == 59 and rec.flags & CHANGE_QUEST_FLAGS and rec.data and rec.data[0] & COMPLETED)
     return SavedJournal(tail["quest_log"], tail["active_quest"], script_only, done, closed,
                         _destroyed(marked), frozenset(r for r, flags in marked.items() if not flags & _OFF),
-                        progress, gates, angles)
+                        frozenset(r for r, flags in marked.items() if flags & _OFF), progress, gates, angles)
 
 
 def _entry_text(quest: Quest, stage: int, item: int) -> str | None:

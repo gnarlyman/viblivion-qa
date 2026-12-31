@@ -242,9 +242,10 @@ def shores(session: Any, obs: dict[str, Any]) -> list[list[list[float]]]:
 def _way_out(session: Any, obs: dict[str, Any], held: list[list[float]]) -> list[list[float]] | None:
     """The shortest way out by the shapes around her: over the surface to where she can walk up, and on to a
     path. None when they are not known, or no way is."""
-    from vibqa.play import footing, skills, solid
+    from vibqa.play import skills, solid
+    from vibqa.play.nav import cleared
 
-    top, grid, placed = level(session, obs), skills.nav_for(session, obs), footing._placed(session)
+    top, grid, placed = level(session, obs), skills.nav_for(session, obs), cleared.standing(session)
     if placed is None or top is None or not hasattr(grid, "near"):
         return None
     at = [*(float(v) for v in obs["pos"][:2]), top - AFLOAT]

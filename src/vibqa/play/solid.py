@@ -69,10 +69,14 @@ class Placed(NamedTuple):
 NO = 1 << 20
 
 
-def build(files: tuple[Path, ...]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+_Row = tuple[tuple[int, int, int], int, tuple[float, ...], int]
+
+
+def _rows(files: tuple[Path, ...]) -> tuple[dict[int, str], list[_Row]]:
+    """The models by what is placed, and each placed thing: where it is filed, what, its pose, and which."""
     models: dict[int, str] = {}
     doors: set[int] = set()
-    placed: list[tuple[tuple[int, int, int], int, tuple[float, ...], bool]] = []
+    placed: list[tuple[tuple[int, int, int], int, tuple[float, ...], int, bool]] = []
     groups = {*KINDS, b"CELL", b"WRLD"}
     for kind, flags, ref, space, cell, data in E.IndexRecords(files, groups).select(groups):
         if flags & E.DELETED:
@@ -96,10 +100,14 @@ def build(files: tuple[Path, ...]) -> tuple[np.ndarray, np.ndarray, np.ndarray, 
             if at is not None:
                 key = (cell, NO, NO) if space is None else (
                     space, math.floor(at[0] / CELL), math.floor(at[1] / CELL))
-                placed.append((key, base, (*at, scale), leads))
+                placed.append((key, base, (*at, scale), ref, leads))
     # A door opens, but one that leads to another place stays as it is. The one of the World Breaker has the
     # stairs up to it in its model.
-    rows = sorted(row[:3] for row in placed if row[1] in models and (row[3] or row[1] not in doors))
+    return models, sorted(row[:4] for row in placed if row[1] in models and (row[4] or row[1] not in doors))
+
+
+def build(files: tuple[Path, ...]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    models, rows = _rows(files)
     names = sorted(set(models.values()))
     number = {name: i for i, name in enumerate(names)}
     return (np.array(names), np.array([r[0] for r in rows], np.int64).reshape(-1, 3),
@@ -125,6 +133,30 @@ def load(esm_path: Path, cache_dir: Path, plugins: Iterable[str | Path] | None =
             tmp.unlink(missing_ok=True)
     with np.load(file) as z:
         return Placed(z["names"].tolist(), z["keys"], z["model"], z["pose"], files[0].parent)
+
+
+def refs(esm_path: Path, cache_dir: Path, plugins: Iterable[str | Path] | None = None) -> np.ndarray:
+    """Which thing each row of `Placed` is."""
+    files = E.load_order(Path(esm_path), plugins)
+    file = Path(cache_dir) / f"solid_refs_{E.signature(files)}_v{VERSION}.npy"
+    if not file.is_file():
+        found = np.array([row[3] for row in _rows(files)[1]], np.int64)
+        Path(cache_dir).mkdir(parents=True, exist_ok=True)
+        tmp = file.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        with tmp.open("wb") as out:
+            np.save(out, found)
+        try:
+            tmp.replace(file)
+        except PermissionError:  # another session reads the one it has just made
+            tmp.unlink(missing_ok=True)
+        return found
+    return np.load(file)
+
+
+def without(placed: Placed, rows: np.ndarray) -> Placed:
+    """The same place, but these rows of it are gone."""
+    return placed._replace(**{name: np.delete(getattr(placed, name), rows, 0)
+                              for name in ("keys", "model", "pose")})
 
 
 def pits(placed: Placed, room: int) -> list[Zone]:
