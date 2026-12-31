@@ -493,6 +493,14 @@ class _Search(menus.Clicks):
         self.step({"type": "activate"}, "loot_pick_up")
         for _ in range(OPEN_WAITS):
             menu = _menu(self.s)
+            if menu.get("kind") == "quantity":
+                choice = menus.option(menu, "Ok" if keep else "Cancel")
+                if choice is None or self.pick(choice) != "clicked":
+                    break
+                self.step(None, "loot_wait")
+                if not keep:
+                    return {}
+                break
             if menu.get("kind") != "book":
                 break
             books.note(self.s, book)
@@ -550,9 +558,15 @@ class _Search(menus.Clicks):
             # What she took can move a quest on, and the game says so when the list has closed: inv_lab_loot7
             # stood before that notice, and neither went on searching nor put on what it had found.
             if self.s.cur.get("mode") == 2 and not self.past(self.menu()):
-                if self.s.cur.get("top_menu") == 1011:
+                cur_menu = self.menu()
+                if cur_menu.get("kind") == "quantity":
+                    cancel = menus.option(cur_menu, "Cancel")
+                    if cancel is None or self.pick(cancel) != "clicked":
+                        return False
+                elif self.s.cur.get("top_menu") == 1011:
                     return False  # a message needs its own button: nat_01_b pressed Tab at one 39 times
-                self.step({"type": "press", "key": "tab"}, "loot_close")
+                else:
+                    self.step({"type": "press", "key": "tab"}, "loot_close")
             for _ in range(OPEN_WAITS):
                 if self.s.cur.get("mode") == 1 and not self.s.cur.get("fade_lock"):
                     return True
