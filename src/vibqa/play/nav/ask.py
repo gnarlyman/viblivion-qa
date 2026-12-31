@@ -10,7 +10,7 @@ from vibqa.play import floorroute, levers
 from vibqa.play.nav import NoWay, Way
 from vibqa.play.nav.memory import door_memory
 from vibqa.play.nav.plan import Atlas, Can, with_locks
-from vibqa.play.protocol import fmt_id, is_interior, parse_hex_id
+from vibqa.play.protocol import fmt_id, is_interior, nearby_raw, parse_hex_id
 from vibqa.play.state import WorldSnapshot
 
 BY_CHANCE = "a place drawn by lot: look again from there"
@@ -125,6 +125,21 @@ def _spot(session: Any, obs: dict[str, Any], target: dict[str, Any]) -> tuple[in
     if rec is not None and rec.cell in world._cells and world._space(rec.cell) == world._space(cell):
         return rec.cell, floorroute._front(rec)
     return cell, target.get("pos")
+
+
+def bound_for(session: Any, obs: dict[str, Any], ref: str | None) -> tuple[int, Any] | None:
+    """The spot she is on her way to when she goes to `ref`, for `head_for` once she is behind a door."""
+    if not ref or atlas(session, obs) is None:
+        return None
+    row = next((r for r in nearby_raw(obs) if r["ref"] == ref), {})
+    cell, at = (_cell(obs), row["pos"]) if row.get("type") in ("NPC_", "CREA") else _spot(
+        session, obs, {"ref": ref, "pos": row.get("pos")})
+    return (cell, at) if at else None
+
+
+def head_for(session: Any, spot: tuple[int, Any]) -> None:
+    """The doors to that spot are the ones `pending` tells from now on."""
+    session.world.atlas.heading = spot
 
 
 def steps(session: Any, found: Way, pos: Any) -> list[dict[str, Any]]:
