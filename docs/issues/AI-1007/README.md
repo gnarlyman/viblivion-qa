@@ -9,3 +9,5 @@
 **Fix**
 1. Guide entries for the 11 quests, checked against `Knights.esp` like the others.
 2. A container whose own script counts a thing in it and then moves something on (a quest stage, or a variable of another thing) takes that thing. Owner: `quest_uses`. `stash` allows exactly that deposit.
+
+Merged in #309. The guide tests check the 11 entries against `Knights.esp`. The rule finds ten waiting chests in the whole game, each with the right thing. Not yet seen live: the Stone Guardians with the number of pulls from the guide, and the chest room.
