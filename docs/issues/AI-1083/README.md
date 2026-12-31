@@ -41,3 +41,21 @@ For the fight layer plan: choose blows by damage per stamina and time, let stami
 **Correction to the note above (same day)**
 - Two blades were used. The first column of the table is the Debaser. From decision 228 on it was the Blade of Woe (194 blows, two fights): taps fell from 4.2 to 2.5, lunges and power blows stayed at 9–14. How much of the fall is wear and how much is stamina was not separated.
 - Of the 20 decisions 230–249, five were walks to the door upstairs (0001496E), and all five were cut short. None of the five ran past enemies. The one walk that did went to the Sealed Portal.
+
+## Brienne, `vanilla_new_good_043`, died 2026-12-31 16:24 (Howling Cave, two Dread Zombies)
+
+| turn | health | what |
+|---|---|---|
+| 420-423 | 241 → 219 | leaves the Lower Galleries by the door; one zombie follows, alone |
+| 424-426 | 226 | `heal` (partial), then `retreat` twice; the zombie is 104, 230, 246 units away |
+| 428-430 | 226 → 204 | `travel Necromancer`: back through the same door, to the second zombie |
+| 431-433 | 204 → 136 | `retreat` three times, each "danger", 23 health lost each time |
+| 434 | 112 | `travel Necromancer` again, with both beside her |
+| 435 | 112 → 38 | the first `attack`: 5,334 frames, 24 swings, one zombie down to 46 % |
+| 437 | 0 | dies on the way out |
+
+With both on her she took 54 % off one zombie for 74 health. Alone with it at 226 health she would very likely have won.
+
+**What the fight layer has to answer:** a pursuer that came through the door alone is the fight to take, there and
+then. A retreat that does not shake it off costs health and wins nothing, so after one of those the choice is between
+fighting and leaving for good. A step of the plan does not lead back to the enemies she has just left.
