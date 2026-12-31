@@ -301,6 +301,24 @@ def test_the_quests_of_her_side_come_first_and_refused_ones_last(tmp_path, monke
     assert order() == ["Next of Kin", "Go Fish", "Cheydinhal Recommendation"]
 
 
+def test_a_quest_at_a_standstill_is_told_last_with_the_reason(tmp_path, monkeypatch):
+    """Garrus never came to the inn. Its entry stood in full at the head of the log, and Brienne went back
+    there 42 times (AI-1114)."""
+    names = ["Corruption and Conscience", "Go Fish"]
+    monkeypatch.setattr(talk, "open_quests", lambda s: [{"title": t, "entry": t} for t in names])
+    monkeypatch.setattr(talk, "leads", lambda s: [])
+    monkeypatch.setattr(quest_things, "theft", lambda s, title: None)
+    monkeypatch.setattr(tracker, "_told", lambda s, q: f"all of {q['title']}")
+    session = _knows(tmp_path, alignment=alignment.parse("lawful_good"))
+    held = {names[0]: "nothing came of it"}
+    monkeypatch.setattr(quest_spots, "silent", lambda s, title: held.get(title))
+    text = tracker._quests(session)
+    assert "In your log: all of Go Fish. " in text and f"{names[0]} (nothing came of it)" in text
+    held[names[1]] = "nothing came of it either"
+    text = tracker._quests(session)
+    assert "all of" not in text and "In your log, consult journal by title for those: " in text
+
+
 GEM, VASE = ("0000AAAA", _row("Black Soul Gem", 1, 50, "Miscellaneous")), (
     "0000BBBB", _row("Gold", 0, 1, "Miscellaneous"))
 

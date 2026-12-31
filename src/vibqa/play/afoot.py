@@ -4,8 +4,9 @@ The goals of `tracker` are ranked the same wherever she stands. shara_after_025 
 courtyard and followed Savlian into the Great Hall of Castle Kvatch. There she turned round for Chorrol with
 full health: a goal wanted two more pounds of room in her pack, and the card for the level told her not to
 fight. Errands and the plan of a level are for the time between quests. So this asks: did the journal of a
-quest move since she was last in a city, and is she still out there? Then that quest comes first, and what
-would take her away from it waits."""
+quest move since she was last in a city, and is she still out there? Or does one go on in the very cave or
+plane she is in? Then that quest comes first, and what would take her away from it waits. In a house in town
+nothing has to wait: the smith is next door."""
 
 from __future__ import annotations
 
@@ -61,16 +62,18 @@ def quest(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
 
     Urzara had no way back to the gate, and was told to see a smith in Anvil. They looked for a way there for
     300 decisions, with the Sigil Stone at hand (AI-864)."""
-    from vibqa.play import talk, tracker
+    from vibqa.play import talk
     from vibqa.play.nav import ask
 
     if ask.cut_off_from_home(session, obs):
         return STONE
-    title = tracker.memory(session).get("afoot")
-    if not title or in_city(session, obs) is not False or _beaten(session):
+    if in_city(session, obs) is not False or _beaten(session):
         return None
-    row = next((q for q in talk.open_quests(session) if q["title"].casefold() == title.casefold()), None)
-    if row is None:
+    still = {q["title"].casefold(): q for q in talk.open_quests(session)}
+    row = still.get((_moved(session) or "").casefold())
+    if row is None and (trip := expedition(session, obs)):
+        row = still.get(trip["quest"].casefold())
+    if row is None or quest_spots.silent(session, row["title"]):
         return None
     now = quest_log.standing(getattr(session, "quest_catalog", None) or {},
                              getattr(session, "saved_journal", None), row["title"], session.quest_updates)
@@ -100,7 +103,7 @@ def expedition(session: Any, obs: dict[str, Any], quest: str | None = None) -> d
     if behind and title is None:
         # Whatever she is after, this gate stands between it and her.
         title = quest if quest in journal else next(iter(journal), None) if len(journal) == 1 else None
-    if title is None:
+    if title is None or not behind and quest_spots.silent(session, title):
         return None
     gate = world.behind(P.fmt_id(world.gate_in)) if behind and world.gate_in else None
     root = P.fmt_id(gate[0]) if gate else revisits.began(session)

@@ -419,23 +419,26 @@ def _balanced_leads(new: list[dict[str, Any]], limit: int = 6) -> list[dict[str,
 
 def _quests(session: Any) -> str:
     """What is in the log and what could be. The user: seek quests out, pile them up, do one when ready."""
-    from vibqa.play import alignment, quest_things, sought, talk
+    from vibqa.play import alignment, quest_spots, quest_things, sought, talk
 
     mine, new, hers = talk.open_quests(session), talk.leads(session), alignment.of(session)
     barred = {q["title"]: why for q in mine if (
-        why := alignment.refuses(session, q["title"]) or quest_things.theft(session, q["title"]))}
+        why := alignment.refuses(session, q["title"]) or quest_things.theft(session, q["title"])
+        or quest_spots.silent(session, q["title"]))}
     mine.sort(key=lambda q: (q["title"] in barred or sought.too_dear(session, q["title"]),
                              hers.prefers(alignment.quest_side(session, q["title"]))))
     text = sought.says(session)
+    full = [q for q in mine if q["title"] not in barred][:IN_FULL]
     if mine:
-        text += ("In your log: " + "; ".join(_told(session, q) for q in mine[:IN_FULL])
-                 + ". This is all the journal says about them. " + (
-                     "Also in it, consult journal by title for those: " + ", ".join(
+        text += (("In your log: " + "; ".join(_told(session, q) for q in full)
+                  + ". This is all the journal says about them. " if full else "") + (
+                     ("Also in it" if full else "In your log")
+                     + ", consult journal by title for those: " + ", ".join(
                          q["title"] + (f" ({more.rstrip('. ')})" if (
                              more := barred.get(q["title"]) or sought.terms(session, q["title"]) or (
                                  _halls(session) if q["title"] == GUILD else "")) else "")
-                         for q in mine[IN_FULL:])
-                     + ". " if mine[IN_FULL:] else "")
+                         for q in mine[len(full):])
+                     + ". " if mine[len(full):] else "")
                  + "Do one only when you feel ready for it: weigh what it risks against your health, gear "
                  "and magicka. The rest can wait in the log. ")
     if new:
