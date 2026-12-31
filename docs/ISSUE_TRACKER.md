@@ -27,7 +27,7 @@
 
 ---
 
-## Open Game Issues (79)
+## Open Game Issues (80)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -126,6 +126,7 @@
 | **[G-215](issues/G-215/README.md)** | Game Issue / Stability / Threading | Soaking in Build #408 (qa-live-rc9; fork PR #116 Ready) | Crash while loading a save: SpeedTree instance missing from its parent's list (unlocked destructor) | gnarlyman/viblivion#116, Build #408 (qa-live-rc9) |
 | **[G-216](issues/G-216/README.md)** | Game Issue (viblivion) / Rendering / Threading | **OPEN** | Script::PurgeCellBuffers (pcb) calls ClearAllCells without RenderThreadTouch, crashing RenderAlphaTestPassList | - |
 | **[G-217](issues/G-217/README.md)** | Game Issue (viblivion) / Vanilla 1.2 Memory Leak (BSShader) | **QA-SOAKING in integration/qa-live Build #410 (qa-live-rc10, 6122640e) — PR #118 labeled qa-soaking; s_look_around V#15530 PASS. Live #408 processes stay untouched; #410 rolls in on game stop/restart.** | (Original Oblivion Bug) BSTPersistentList: ~BSTPersistentList() orphans pNextFreeItem nodes from NiTAbstractPoolAllocator<unsigned int> | PR #118 · V#15527 vs V#15528 · V#15529 · Build #410 (qa-live-rc10) · V#15530 |
+| **[G-218](issues/G-218/README.md)** | Game Issue / Havok / Ragdoll | **OPEN** | Dead bodies sink through the ground without end: a quest key is lost with one | - |
 
 ---
 
