@@ -72,9 +72,8 @@ DROP_PRICE = 600.0
 HOLE_XY, HOLE_DZ = 320.0, 60.0  # from the middle of a hole in the floor to the paths above and below it
 GOAL_Z_BELOW = 110.0
 GOAL_Z_ABOVE = 60.0
-# A thing that hangs this high above a floor is still within arm's reach. It counts only when no floor closer
-# to its height is near. The Sigil Stones hang 96 to 121 above their walkway (AI-563).
-GOAL_HANGS = 130.0
+ARM_UP = 270.0  # what one gets hold of from the floor: the eyes are 120 up, and an arm is 150 long
+SAME_FLOOR = 48.0  # paths that differ by less in height are on one floor
 PIT = 400.0  # a floor this far below a straight walk is no floor of it
 
 
@@ -439,10 +438,13 @@ class NavGrid:
         ):
             above = GOAL_Z_BELOW  # Undertow Cavern puts those who come in 77 under its nearest node
         below = GOAL_Z_BELOW
-        if zt is not None and not any(
-            -above <= gz - self.pts[i][2] <= below for _, i in self.near(gx, gy, INDOOR_STRAIGHT)
-        ):
-            below = GOAL_HANGS
+        if zt is not None and (
+            under := [gz - self.pts[i][2] for _, i in self.near(gx, gy, INDOOR_STRAIGHT)
+                      if -above <= gz - self.pts[i][2] <= ARM_UP]
+        ) and min(under) > below:
+            # It hangs over the floor: a Sigil Stone by 96 to 121, the orb of Ceysel by 134. One takes it from
+            # the highest floor that it is in reach of.
+            below = min(under) + SAME_FLOOR
 
         def goal_level(z: float) -> bool:  # a floor at z can step off the graph to the goal
             return (zt is None and not anchored) or -above <= gz - z <= below
@@ -499,7 +501,7 @@ class NavGrid:
         # Prefer the connected climb from a nearby level anchor. Keep the steeper
         # links available for a sparse or disconnected grid.
         level_anchor = start_tol is not None and any(
-            d <= START_FREE and abs(self.pts[i][2] - sz) <= 48 for d, i in links
+            d <= START_FREE and abs(self.pts[i][2] - sz) <= SAME_FLOOR for d, i in links
         )
         # Only when a node at our own height is in reach: with none, the old pricing stands.
         stacked = stacked and any(abs(self.pts[i][2] - sz) <= START_Z_TOL for _, i in links)
@@ -510,7 +512,7 @@ class NavGrid:
                 d *= off_factor
             if k and links[0][0] <= INDOOR_ANCHOR:  # what bars the link bars the straight way beside it
                 d += self.risk.get((links[0][1], i), 0.0)
-            if level_anchor and (rise := abs(self.pts[i][2] - sz)) > 48:
+            if level_anchor and (rise := abs(self.pts[i][2] - sz)) > SAME_FLOOR:
                 d += rise * off_factor
             elif stacked and (rise := abs(self.pts[i][2] - sz)) > START_Z_TOL:
                 d += rise * off_factor

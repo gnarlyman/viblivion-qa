@@ -194,8 +194,20 @@ def test_the_way_to_a_sigil_stone_ends_on_the_walkway_beside_it():
     # rt_shara_08: the walkway is 113 below the stone, the landing 103. She left the way there and fell.
     grid, stone = _sigillum()
     assert grid.route([-900.0, 0.0, -800.0], stone, off_factor=6.0)[-2] == [0.0, -380.0, 226.0]
-    grid, high = _sigillum(200.0)
+    grid, high = _sigillum(navgrid.ARM_UP + 10)
     assert [0.0, -380.0, 226.0] not in grid.route([-900.0, 0.0, -800.0], high, off_factor=6.0)
+
+
+def test_what_hangs_over_a_platform_is_taken_from_the_platform():
+    """The orb of Ceysel hangs 134 above its platform. Urzara had no way to it, and walked at the wall."""
+    pts = [(-600.0, 0.0, -12.0), (0.0, -900.0, 6.0), (0.0, -400.0, 336.0), (0.0, -216.0, 344.0),
+           (100.0, 0.0, 200.0), (150.0, -100.0, -12.0)]
+    grid = navgrid.NavGrid(pts=pts, adj=[[1, 5], [0, 2], [1, 3], [2], [5], [0, 4]], z_tol=navgrid.START_Z_TOL)
+    for hangs in (134.0, navgrid.ARM_UP - 10):  # not from the step beside it, which is lower and nearer
+        orb = [0.0, 0.0, 344.0 + hangs]
+        for start in ([-600.0, 0.0, -12.0], [150.0, -100.0, -12.0]):
+            way = grid.route(start, orb, off_factor=6.0)
+            assert way[-3:-1] == [[0.0, -400.0, 336.0], [0.0, -216.0, 344.0]]
 
 
 def test_a_long_straight_walk_over_a_pit_is_refused():
