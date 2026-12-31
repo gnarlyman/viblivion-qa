@@ -502,7 +502,7 @@
 | **[H-527](issues/H-527/README.md)** | Harness | FIXED (PR #374) | Git Bash's timeout can end a running game | PR #374 |
 | **[H-528](issues/H-528/README.md)** | Harness / Career Supervisor | **OPEN** | career._upgrade_supervisor os.execve crashes with 0xC0000005 on Windows CPython 3.13 | - |
 | **[H-529](issues/H-529/README.md)** | Harness / Live Twitch Broadcaster | **OPEN** | Twitch broadcaster drops 6.5%-9% of frames due to synchronous NVENC delay=0, 1 Hz Pillow sidebar rebuilds, CPU scaling/swizzle churn, and blocking RTMPS mux | - |
-| **[H-530](issues/H-530/README.md)** | AI play | **OPEN** | A switch of the stream ends two healthy long games at the next session change (window size) | - |
+| **[H-530](issues/H-530/README.md)** | AI play | FIX MERGED, IN SOAK (unverified live) | A switch of the stream ends two healthy long games at the next session change (window size) | PR #379 |
 
 ---
 
