@@ -9,3 +9,5 @@
 **Fix:** the session and the hand-over ask the window for the size it really draws. The ordered size is kept for starting the game and for the question whether the next session can go on in it.
 
 **Evidence:** `frames/t0011` to `t0020` of session 177 show the pointer beside Exit. The live window measured 1388 x 1041.
+
+**Verified live (2026-12-30, `batch1_knight_180`):** in the 1388 x 1041 window menus and dialogue answers are hit, and the session plays on. The repair window and the hand-over to the next session have not come up yet.
