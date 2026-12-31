@@ -1270,7 +1270,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1037](issues/AI-1037/README.md)** | AI play | IN SOAK (#338, unverified live) | A heavy blow at a foe kills a wounded friend behind it | #338 |
 | **[AI-1038](issues/AI-1038/README.md)** | AI play | IN SOAK (#339, unverified live) | Nothing says that a foe comes back to life, so she kills it again and again | #339 |
 | **[AI-1039](issues/AI-1039/README.md)** | AI Play / Reload & Continuity | Merged on main (#343, #344, 4955feee); warm preflight 53.86s->2.02s, live handover soak pending | Death and load_menu reloads stall 115-173s idle and 5 paths unnecessarily kill Oblivion64.exe | PR #343, PR #344 |
-| **[AI-1040](issues/AI-1040/README.md)** | AI Play / Gear & Inventory | **OPEN** | Restricted Crusader relics loop ready_armor, strip fallback armor, dump relics, and fake 0% break | - |
+| **[AI-1040](issues/AI-1040/README.md)** | AI Play / Gear & Inventory | Merged on main (#341, c8aabcf7); unit verified (684 passed), live handover soak pending | Restricted Crusader relics loop ready_armor, strip fallback armor, dump relics, and fake 0% break | PR #341 |
 | **[AI-1041](issues/AI-1041/README.md)** | AI Play / Weapons & Combat | **OPEN** | Weapon rating ignores ENCH strike cost and magnitude; hits_ghosts and recharge split-brain when depleted | - |
 | **[AI-1042](issues/AI-1042/README.md)** | AI Play / Harness & WebUI Perf | **OPEN** | rt-play loses 21-33% Python wall time per session and active WebUI session poll takes 1.37s | - |
 | **[AI-1043](issues/AI-1043/README.md)** | AI Play / Quests & Alignment | **OPEN** | Quest discovery stalls at 33-37% (14-job funnel, topic strip, alignment/crime bans, 358h parking, slop) | - |
