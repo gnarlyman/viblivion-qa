@@ -116,7 +116,6 @@ class Expedition:
     milestone: str = ""
     started_turn: int = 0
     started_hour: float | None = None
-    deaths_at_level: dict[str, int] = field(default_factory=dict)
     rejections: int = 0
     last_reject_sig: str = ""
     paused_for: str | None = None
@@ -140,11 +139,6 @@ class Expedition:
         self.milestone = str(self.milestone or "")
         self.started_turn = int(self.started_turn or 0)
         self.started_hour = float(self.started_hour) if isinstance(self.started_hour, int | float) else None
-        self.deaths_at_level = {
-            str(k): int(v)
-            for k, v in (self.deaths_at_level or {}).items()
-            if int(v or 0) > 0
-        }
         self.rejections = max(0, int(self.rejections or 0))
         self.last_reject_sig = str(self.last_reject_sig or "")
         self.paused_for = str(self.paused_for) if self.paused_for else None
@@ -160,17 +154,6 @@ class Expedition:
             return False
         self.region_cells.append(cid)
         return True
-
-    def note_death(self, level: int | str | None) -> int:
-        """Increment death count at `level` (JSON-safe string key)."""
-        key = str(level if level is not None and str(level).strip() else 1)
-        count = int(self.deaths_at_level.get(key, 0)) + 1
-        self.deaths_at_level[key] = count
-        return count
-
-    def deaths_for(self, level: int | str | None) -> int:
-        key = str(level if level is not None and str(level).strip() else 1)
-        return int(self.deaths_at_level.get(key, 0))
 
     def evidence_sig(self, untried_ways: Sequence[str] = (), *, extra: str = "") -> str:
         """Signature of open ways and site progress since the last rejected departure."""
@@ -196,7 +179,6 @@ class Expedition:
             "milestone": self.milestone,
             "started_turn": self.started_turn,
             "started_hour": self.started_hour,
-            "deaths_at_level": dict(self.deaths_at_level),
             "rejections": self.rejections,
             "last_reject_sig": self.last_reject_sig,
             "paused_for": self.paused_for,
@@ -212,8 +194,6 @@ class Expedition:
             return None
         region_raw = data.get("region_cells")
         region = list(region_raw) if isinstance(region_raw, list | tuple | set) else []
-        deaths_raw = data.get("deaths_at_level")
-        deaths = dict(deaths_raw) if isinstance(deaths_raw, Mapping) else {}
         return cls(
             quest=quest,
             entry=str(data.get("entry") or ""),
@@ -224,7 +204,6 @@ class Expedition:
             milestone=str(data.get("milestone") or ""),
             started_turn=int(data.get("started_turn") or 0),
             started_hour=data.get("started_hour"),
-            deaths_at_level=deaths,
             rejections=int(data.get("rejections") or 0),
             last_reject_sig=str(data.get("last_reject_sig") or ""),
             paused_for=str(data.get("paused_for")) if data.get("paused_for") else None,
@@ -604,6 +583,214 @@ def _item_in_region(about: str, expedition: Expedition | None, session: Any, obs
     return False
 
 
+_FOE_REACH = 1200.0
+_BROAD_PLACES = CITIES | set(OUTSIDE_LANDS) | {"the wilds", "cyrodiil wilderness"}
+
+
+def _int_level(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    raw = str(value).strip()
+    if raw.isdigit():
+        num = int(raw)
+        return num if num > 0 else None
+    return None
+
+
+def career_losses(session: Any) -> list[dict[str, Any]]:
+    """Return career death/loss rows from `session.opt.career["losses"]` (or fallback list)."""
+    opt = getattr(session, "opt", None)
+    career_state = getattr(opt, "career", None)
+    if isinstance(career_state, Mapping):
+        rows = career_state.get("losses")
+        if isinstance(rows, Sequence) and not isinstance(rows, str | bytes):
+            return [dict(r) for r in rows if isinstance(r, Mapping)]
+    fallback = getattr(session, "_career_losses", None)
+    if isinstance(fallback, Sequence) and not isinstance(fallback, str | bytes):
+        return [dict(r) for r in fallback if isinstance(r, Mapping)]
+    return []
+
+
+def _collect_foes(session: Any, cur: Mapping[str, Any], prev: Mapping[str, Any]) -> dict[str, int]:
+    from vibqa.play import protocol as P
+
+    name_of = getattr(session, "name_of", lambda _r, _b: None)
+    candidates: list[Mapping[str, Any]] = []
+    for sample in (cur, prev):
+        if not sample:
+            continue
+        parsed = P.nearby_raw(dict(sample))
+        if parsed:
+            candidates = parsed
+            break
+    if not candidates:
+        for sample in (cur, prev):
+            raw = sample.get("nearby") if isinstance(sample, Mapping) else None
+            if isinstance(raw, Sequence) and not isinstance(raw, str | bytes) and raw:
+                candidates = [r for r in raw if isinstance(r, Mapping)]
+                break
+    foes: dict[str, int] = {}
+    for row in candidates:
+        if not row.get("hostile") or row.get("dead"):
+            continue
+        dist = row.get("dist")
+        if isinstance(dist, int | float) and dist > _FOE_REACH:
+            continue
+        name = name_of(row.get("ref"), row.get("base")) or row.get("name") or "someone"
+        foes[str(name)] = foes.get(str(name), 0) + 1
+    return foes
+
+
+def record_death(
+    session: Any,
+    *,
+    obs: Mapping[str, Any] | None = None,
+    fallback_obs: Mapping[str, Any] | None = None,
+    level: int | str | None = None,
+    reason: str = "dead",
+) -> dict[str, Any]:
+    """Record an in-session death directly into the session's career `losses` list."""
+    cur = obs if isinstance(obs, Mapping) else (getattr(session, "cur", None) or {})
+    prev = fallback_obs if isinstance(fallback_obs, Mapping) else {}
+    cell = norm_cell(cur.get("cell_id") or prev.get("cell_id")) or None
+    world = getattr(session, "world", None)
+    place = (
+        (str(world.place(cell) or "") if cell and hasattr(world, "place") else "")
+        or str(cur.get("place") or prev.get("place") or "")
+        or None
+    )
+    lvl = _int_level(level) or _int_level((getattr(session, "saved_stats", None) or {}).get("level"))
+    row: dict[str, Any] = {
+        "cell": cell,
+        "place": place,
+        "foes": _collect_foes(session, cur, prev),
+        "level": lvl,
+        "reason": reason,
+    }
+    opt = getattr(session, "opt", None)
+    if opt is not None:
+        career_state = getattr(opt, "career", None)
+        if not isinstance(career_state, dict):
+            career_state = dict(career_state) if isinstance(career_state, Mapping) else {}
+            opt.career = career_state
+        existing = career_state.get("losses")
+        if not isinstance(existing, list):
+            existing = list(existing) if isinstance(existing, Sequence) and not isinstance(
+                existing, str | bytes
+            ) else []
+            career_state["losses"] = existing
+        existing.append(row)
+    else:
+        session.__dict__.setdefault("_career_losses", []).append(row)
+    return row
+
+
+def deaths_at(
+    session: Any = None,
+    *,
+    cells: Iterable[Any] = (),
+    quest: str | None = None,
+    journal: Mapping[str, str] | None = None,
+    entry: str = "",
+    level: int | str | None = None,
+    max_above: int = 1,
+    same_region: bool = False,
+    losses: Iterable[Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Career death rows matching `cells` (or where `quest` points) not outgrown by `max_above` levels."""
+    rows = (
+        [dict(r) for r in losses if isinstance(r, Mapping)]
+        if losses is not None
+        else career_losses(session)
+    )
+    if not rows:
+        return []
+    cur_lvl = _int_level(level)
+    if cur_lvl is None and session is not None:
+        cur_lvl = _int_level((getattr(session, "saved_stats", None) or {}).get("level"))
+    if cur_lvl is None and session is not None:
+        try:
+            from vibqa.play import leveling
+
+            cur_lvl = _int_level(leveling.current(session).get("level"))
+        except Exception:
+            cur_lvl = None
+
+    target_cells = {c for raw in (cells or ()) if (c := norm_cell(raw))}
+    q_title = str(quest or "").strip()
+    q_entry = str(entry or "").strip()
+    if q_title:
+        if not q_entry and journal:
+            q_entry = str(
+                next((v for k, v in journal.items() if k.casefold() == q_title.casefold()), "") or ""
+            ).strip()
+        if not q_entry and session is not None:
+            try:
+                from vibqa.play import quest_log
+
+                q_entry = str(
+                    next(
+                        (
+                            v
+                            for k, v in (quest_log.current(session) or {}).items()
+                            if k.casefold() == q_title.casefold()
+                        ),
+                        "",
+                    )
+                    or ""
+                ).strip()
+            except Exception:
+                q_entry = ""
+        if session is not None:
+            try:
+                from vibqa.play import vision
+
+                for spot in vision.where_it_goes_on(session, q_title.casefold()) or ():
+                    if isinstance(spot, Mapping) and (cid := norm_cell(spot.get("cell"))):
+                        target_cells.add(cid)
+            except Exception:
+                pass
+
+    world = getattr(session, "world", None) if session is not None else None
+    target_spaces: set[Any] = set()
+    if hasattr(world, "site") and hasattr(world, "space_of"):
+        for cid in target_cells:
+            target_spaces.update(world.site(cid) or ())
+    target_regions: set[str] = set()
+    if same_region and hasattr(world, "region"):
+        target_regions = {
+            reg for cid in target_cells if (reg := str(world.region(cid) or "").strip())
+        }
+    entry_low = q_entry.casefold()
+
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        if row.get("alive") or row.get("reason") not in ("dead", "load_menu"):
+            continue
+        loss_lvl = _int_level(row.get("level"))
+        if cur_lvl is not None and loss_lvl is not None and cur_lvl > loss_lvl + max_above:
+            continue
+        rc = norm_cell(row.get("cell"))
+        matched = bool(rc and rc in target_cells)
+        if not matched and rc and target_spaces and hasattr(world, "space_of"):
+            matched = world.space_of(rc) in target_spaces
+        if not matched and rc and target_regions and hasattr(world, "region"):
+            matched = str(world.region(rc) or "").strip() in target_regions
+        if not matched and entry_low:
+            p_low = str(row.get("place") or "").strip().casefold()
+            if (
+                len(p_low) >= 4
+                and p_low not in _BROAD_PLACES
+                and re.search(rf"\b{re.escape(p_low)}\b", entry_low)
+            ):
+                matched = True
+        if matched:
+            out.append(row)
+    return out
+
+
 def verify_leave(
     leaves_spec: Any,
     expedition: Expedition | None,
@@ -622,6 +809,8 @@ def verify_leave(
     no_healing: bool = False,
     alignment_refused: bool = False,
     player_level: int | str | None = None,
+    quest: str | None = None,
+    losses: Iterable[Mapping[str, Any]] | None = None,
 ) -> tuple[bool, str]:
     """Mechanically verify a planner's `leaves` specification against game and session state."""
     if not isinstance(leaves_spec, Mapping):
@@ -707,9 +896,23 @@ def verify_leave(
     if reason == "too_strong":
         lvl = player_level
         if lvl is None and session is not None:
-            lvl = (getattr(session, "saved_stats", None) or {}).get("level") or 1
-        if expedition is not None and expedition.deaths_for(lvl) >= 1:
-            return True, f"died in this expedition at level {lvl or 1}"
+            lvl = (getattr(session, "saved_stats", None) or {}).get("level")
+        q_name = str(quest or (expedition.quest if expedition is not None else "") or "").strip()
+        q_entry = expedition.entry if expedition is not None else ""
+        if hits := deaths_at(
+            session,
+            cells=expedition.region_cells if expedition is not None else (),
+            quest=q_name,
+            journal=journal,
+            entry=q_entry,
+            level=lvl,
+            max_above=1,
+            losses=losses,
+        ):
+            last = hits[-1]
+            where = str(last.get("place") or last.get("cell") or "this site")
+            at_lvl = _int_level(last.get("level"))
+            return True, f"died at {where}" + (f" at level {at_lvl}" if at_lvl is not None else "")
         if combat_deficit or no_healing:
             return True, "lethal combat deficit or no healing remaining"
         forecast = ((cur_obs.get("situation") or {}).get("exchange_forecast") or {}) if isinstance(

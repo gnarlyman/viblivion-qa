@@ -919,10 +919,14 @@ class RtPilot(SituationController):
         if reason == MOVED_ON:
             self._wish = MOVED_ON
         else:
-            if reason == "death" and self.expedition is not None and not self._death_noted:
+            if reason == "death" and not self._death_noted:
                 self._death_noted = True
-                self.expedition.note_death(self._player_level())
-                commitment.store_session_expedition(self.session, self.expedition)
+                commitment.record_death(
+                    self.session,
+                    obs=self.session.cur,
+                    fallback_obs=self._origin,
+                    level=self._player_level(),
+                )
                 self._keep_state(last_event="death")
             elif reason == "handover":
                 self._keep_state(last_event="handover")
@@ -931,6 +935,7 @@ class RtPilot(SituationController):
             self._dismissed_expedition = None
             if reason == "reload":
                 self._began = False
+                self._death_noted = False
             self._ends.clear()
             self._strikes.clear()
             self.churn.reset()
@@ -1119,11 +1124,6 @@ class RtPilot(SituationController):
         if restored_exp and (not journal_now or restored_exp.quest in journal_now):
             if journal_now and restored_exp.quest in journal_now:
                 restored_exp.entry = journal_now[restored_exp.quest]
-            if lost and not getattr(self, "_death_noted", False) and (
-                not isinstance(snap, dict) or snap.get("last_event") != "death"
-            ):
-                restored_exp.note_death(self._player_level())
-                self._death_noted = True
             self.expedition = restored_exp
             commitment.store_session_expedition(s, restored_exp)
             errands.protect_expedition(s, active=True)
@@ -3087,6 +3087,7 @@ class RtPilot(SituationController):
         guard_applies = not journal_moved and self._on_quest() and (
             exp is not None or waits is not None or not why.startswith(FAILED)
         )
+        departed_quest: str | None = None
         if guard_applies and self.focus is not None:
             departs, depart_why = (
                 commitment.step_leaves_expedition(reply, exp, self.session, journal=journal)
@@ -3133,15 +3134,18 @@ class RtPilot(SituationController):
                     return True
                 event = "surrender" if verdict.surrender else "close"
                 old_exp = exp
+                departed_quest = old_exp.quest if old_exp else self.focus.quest
                 if exp is not None:
                     self._dismissed_expedition = commitment.dismiss_expedition(self.session, exp)
                     self.expedition = None
                     commitment.store_session_expedition(self.session, None)
                     errands.protect_expedition(self.session, active=False)
+                if quest is None or quest.casefold() != departed_quest.casefold():
+                    self.focus = None
                 self._emit_commitment(
                     event,
                     turn,
-                    quest=old_exp.quest if old_exp else self.focus.quest,
+                    quest=departed_quest,
                     expedition_id=old_exp.id if old_exp else None,
                     site=old_exp.root_cell if old_exp else "",
                     phase=old_exp.kind if old_exp else "",
@@ -3149,6 +3153,8 @@ class RtPilot(SituationController):
                     reason=verdict.reason,
                 )
         resolved = focus.serves(reply, journal)
+        if departed_quest and quest is None and resolved and resolved.casefold() == departed_quest.casefold():
+            resolved = None
         if resolved and (self.focus is None or self.focus.quest != resolved or not self.focus.holds(journal)):
             self.focus = focus.Focus(resolved, journal[resolved])
         return False

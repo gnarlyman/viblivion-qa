@@ -91,6 +91,7 @@ class Focus:
     ) -> LeaveVerdict:
         """Verify `leaves_spec` mechanically or apply bounded `surrender` when zero new ways exist."""
         ways = [str(w).strip() for w in untried_ways if str(w).strip()]
+        verify_kw.setdefault("quest", expedition.quest if expedition is not None else self.quest)
         ok, detail = commitment.verify_leave(
             leaves_spec,
             expedition,
