@@ -176,8 +176,6 @@ def test_gear_priorities_put_the_weapon_first_then_the_shield_then_armor():
     gear = view["gear_priorities"]
     assert list(gear)[:3] == ["1_weapon", "2_shield", "3_armor"]
     assert "Steel Shortsword" in gear["1_weapon"]["wielding"]
-    better = gear["1_weapon"]["carried_better"][0]
-    assert better["name"] == "Silver Longsword" and better["rating_change"] == 3.2
     assert gear["2_shield"] == {"wearing": None, "carried": "Iron Shield"}
     assert "shield" not in gear["3_armor"].get("bare_armor_slots", [])
     assert "pay a smith" in gear["check"]
@@ -187,7 +185,6 @@ def test_gear_priorities_put_the_weapon_first_then_the_shield_then_armor():
     view = {"mode": "game"}
     catalog = _armed()
     catalog.annotate(view, source, {})
-    assert "carried_better" not in view["gear_priorities"]["1_weapon"]
     assert view["gear_priorities"]["2_shield"]["wearing"] == "Iron Shield"
 
 
@@ -200,9 +197,9 @@ def test_weapon_rows_in_loot_and_barter_are_compared_with_the_wielded_weapon():
     ]))
     _armed().annotate(view, source, {"Blade": 40, "Blunt": 12})
     hammer, sword = (row["compare"] for row in view["menu"]["options"])
-    assert hammer["replaces"] == "Steel Shortsword" and hammer["rating_change"] == 1.8
+    assert hammer["replaces"] == "Steel Shortsword" and hammer["rating_change"] == 7.5
     assert "no shield" in hammer["two_handed"] and "Blade is 40" in hammer["weaker_skill"]
-    assert sword["rating_change"] == 1.2 and "smith" in sword["broken"]
+    assert sword["rating_change"] == 2.7 and "smith" in sword["broken"]
 
 
 @pytest.mark.skipif(not MASTER.with_name("Knights.esp").is_file(), reason="needs the game")

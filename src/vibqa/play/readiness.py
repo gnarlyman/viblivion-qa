@@ -30,7 +30,7 @@ CONDITION = 85  # percent of a piece's full health
 # The least base armor rating a slot's piece needs: steel's. Iron falls short, dwarven and better pass.
 ARMOR = {"torso": 11.25, "legs": 6.75, "feet": 4.5, "hands": 4.5, "head": 4.5, "shield": 13.5}
 LIGHT = {"torso": 7.5, "legs": 4.0, "feet": 3.0, "hands": 3.0, "head": 3.0, "shield": 7.5}  # chainmail's
-BLADE_RATING = 10.8  # damage times speed: a Steel Shortsword's
+BLADE_RATING = 9.3  # a Steel Shortsword's
 HEAL_PER_CAST = 25  # Heal Major Wounds 000A9822, Restoration 25. The gate runs healed about 7 a cast
 HAMMER = 0x0C
 

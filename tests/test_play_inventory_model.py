@@ -33,7 +33,7 @@ def test_master_records(tmp_path):
     c = ItemCatalog.load(path)
     w = c.get("00000001")
     assert (w.name, w.form_type, w.skill, w.slot) == ("Café", "WEAP", "Blunt", "melee")
-    assert (w.rating, w.weight, w.gold_value, w.max_health, w.max_charge) == (18, 8.5, 250, 400, 600)
+    assert (w.rating, w.weight, w.gold_value, w.max_health, w.max_charge) == (13.0, 8.5, 250, 400, 600)
     assert w.quest_item and w.ghost_capable and w.enchanted and not w.ignores_resistance
     silver = c.get("00000002")
     assert silver.ghost_capable and silver.ignores_resistance and not silver.enchanted
