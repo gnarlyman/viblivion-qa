@@ -629,6 +629,12 @@ def rows(session: Any, title: str) -> list[dict[str, Any]]:
             for row in _look(session, title, [p for _, p in known.values()])]
 
 
+def holders(session: Any, title: str) -> set[str]:
+    """Those who alone have a thing that this quest waits for."""
+    return {place.holder for thing in waiting(session, title)
+            if all(p.person and p.holder for p in thing.places) for place in thing.places}
+
+
 def named(session: Any, name: str) -> str:
     """The quest in her log that waits for a thing of this name, or "". She gets that one, not any copy."""
     return next((title for _, title, _ in quest_spots.open_stages(session)

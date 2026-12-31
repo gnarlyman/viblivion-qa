@@ -151,6 +151,21 @@ def unbeaten(session: Any) -> dict[str, str]:
             if _stood(session, obs, base, math.inf)}
 
 
+def outheals(session: Any) -> dict[str, tuple[str, float]]:
+    """Base to name and healing of the kinds that heal at least as fast as she hurts anybody, by the game's
+    data alone. vanilla_new_evil learned that of Gable the Traitor when he stood before her, and by then he
+    was after her: she was dead twice, and went down to him once more."""
+    dealt, obs = pace(session)[0], getattr(session, "cur", None) or {}
+    return {base: (name, grows) for base, name in bestiary.healers(bestiary.level_of(session)).items()
+            if (grows := poisons.heals(session, base)) >= dealt
+            and not poisons.supply(session, obs, base, math.inf)}
+
+
+def hopeless(session: Any) -> dict[str, str]:
+    """Base to name of all kinds that she cannot bring down as she is, whether she has met them or not."""
+    return {**{base: name for base, (name, _) in outheals(session).items()}, **unbeaten(session)}
+
+
 def _foes(obs: dict[str, Any]) -> dict[str, dict[str, Any]]:
     z = (obs.get("pos") or (0.0, 0.0, 0.0))[2]
     return {r["ref"]: r for r in P.nearby_raw(obs)

@@ -1,16 +1,26 @@
 """What the journal does not know. batch1_knight went to the Gatekeeper three times to fetch a dead man, and
 ran from it with three bottles of the cure in the pack."""
 
+from functools import lru_cache
 from types import SimpleNamespace as NS
 
 import pytest
 
-from vibqa.play import bestiary, poisons, prospects, quest_news, quest_targets, whereabouts
+from vibqa.play import (
+    bestiary,
+    poisons,
+    prospects,
+    quest_news,
+    quest_targets,
+    quest_things,
+    whereabouts,
+)
 from vibqa.play import protocol as P
 from vibqa.play.session import PlaySession
 from vibqa.rt_play import focus, pilot
 
 KEEPER, TEARS, SWORD, AXE, JAYRED = "000435A2", "00013205", "00035E6A", "00035E6B", 0x11FC4
+GABLE = "000366BA"
 TITLE = "Through the Fringe of Madness"
 TEXT = ("I've squeezed the handkerchief full of tears into a bottle. Jayred is still willing to "
         "come fight the Gatekeeper with me.")
@@ -101,6 +111,32 @@ def test_a_body_that_she_has_seen_is_remembered():
     whereabouts._meet(s, s.cur)
     whereabouts._meet(s, s.cur)
     assert s._stash["seen_dead"] == [JAYRED] and whereabouts.all_dead(s, "Jayred Ice-Veins")
+
+
+def _against_gable(monkeypatch, dealt, holder="Gable the Traitor"):
+    """vanilla_new_evil_016: he has the key that the quest waits for, and she has not met him yet."""
+    s = _knight()
+    s.too_strong, s._stash["fight_pace"] = {}, [dealt * 100.0, 100.0, 200.0, 100.0]
+    monkeypatch.setattr(bestiary, "healers", lru_cache(lambda level=None: {GABLE: "Gable the Traitor"}))
+    monkeypatch.setattr(bestiary, "kind", lambda base, level=None: bestiary.Kind(
+        name="Gable the Traitor", regrows=4.0) if base == GABLE else bestiary.Kind())
+    key = quest_things.Thing("000366BC", "Small Key", 1, 80, (), (
+        quest_things.Place("0x000366BB", holder, (0.0, 0.0, 0.0), 1, person=True),))
+    monkeypatch.setattr(quest_things, "waiting", lambda session, title: [key])
+    return s
+
+
+@pytest.mark.parametrize("dealt, holder, barred", [
+    (3.0, "Gable the Traitor", True), (6.0, "Gable the Traitor", False), (3.0, "Grantham", False)])
+def test_whom_she_cannot_beat_is_told_before_she_meets_him(monkeypatch, dealt, holder, barred):
+    s, text = _against_gable(monkeypatch, dealt, holder), "I should search the wreck of the Emma May."
+    monkeypatch.setattr(quest_news.quest_log, "current", lambda session: {"The Forlorn Watchman": text})
+    said = quest_news.how(s, "The Forlorn Watchman", text)
+    assert ("Gable the Traitor has what this quest waits for, heals 4 health a second" in said) is barred
+    assert quest_news.stuck(s, "The Forlorn Watchman") is barred
+    # Only spoken of: the way to beat him may be what the quest is about.
+    monkeypatch.setattr(quest_things, "waiting", lambda session, title: [])
+    assert quest_news.how(s, "The Forlorn Watchman", "I must weaken Gable the Traitor.") == ""
 
 
 def test_a_quest_with_an_unbeatable_foe_does_not_hold_her(monkeypatch):

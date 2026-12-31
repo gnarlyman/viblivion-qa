@@ -75,9 +75,13 @@ def _in_need(state: SituationState, exchange: ExchangeForecast, stays: bool) -> 
         exchange.recommendation in ("disengage", "funnel_or_kite", "heal_now") and exchange.ttd_p10_s < SOON)
 
 
-def _gets_away(row: dict[str, Any]) -> bool:
-    """Whether going there leaves the enemies behind: through a door, or far enough. Unknown counts as far."""
+def _gets_away(row: dict[str, Any], hostiles: list[Any]) -> bool:
+    """Whether going there leaves the enemies behind: through a door, or far enough. Unknown counts as far.
+    The last survey may have been for the enemy itself."""
     dist = row.get("dist")
+    if row.get("type") == "CREA" or any(row.get("ref") == h.ref_id or row.get("name") == h.name
+                                        for h in hostiles):
+        return False
     return bool(row.get("type") == "DOOR" or row.get("doors") or dist is None or dist >= ESCAPE_FAR)
 
 
@@ -100,7 +104,8 @@ def exit_route(state: SituationState, seen: dict, masked: set[str]) -> str | Non
     if state.interior is False and state.player.on_pathgrid:
         for row in seen.get("survey") or ():
             if (isinstance(row, dict) and "i" in row and row.get("destination_area") != "interior"
-                    and not row.get("locked") and not row.get("into_oblivion") and _gets_away(row)):
+                    and not row.get("locked") and not row.get("into_oblivion")
+                    and _gets_away(row, state.live_hostiles())):
                 return f"travel:{row['i']}"
     return None
 
@@ -586,7 +591,7 @@ def generate_options(
             # Not through the door of a place, either: Elara ran from two foes into the goblin mine she was on
             # her way to, and died there (AI-848).
             survey_rows = [r for r in model_obs.get("survey") or [] if isinstance(r, dict) and "i" in r
-                           and r.get("destination_area") != "interior" and _gets_away(r)]
+                           and r.get("destination_area") != "interior" and _gets_away(r, hostiles)]
             if survey_rows:
                 dest_label = str(survey_rows[0].get("name") or "mapped route")
                 options.append(

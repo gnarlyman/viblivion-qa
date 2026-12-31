@@ -547,6 +547,12 @@ def test_live_run_calibration_refinements() -> None:
     for rows, option in ((herbs, 1), (herbs[2:], 2)):
         away, _ = generate_options(s_ext, dict(m_ext, survey=rows))
         assert next(o for o in away if o.option_id == "escape_via_travel").action["option"] == option
+    # The last survey was for the enemy: vanilla_new_evil_017 "broke contact" along the way to him, twice.
+    foe = s_ext.live_hostiles()[0]
+    for hit in (dict(name=foe.name, type="SPAWN"), dict(name="Rat", ref=foe.ref_id),
+                dict(name="x", type="CREA")):
+        after, _ = generate_options(s_ext, dict(m_ext, survey=[dict(i=0, dist=6155.0, **hit)]))
+        assert "escape_via_travel" not in {o.option_id for o in after}
     s_ext.player.target_ref, s_ext.player.target_type = "0x000E0842", "FLOR"
     assert "activate_target" not in {o.option_id for o in generate_options(s_ext, m_ext)[0]}
     s_ext.player.target_type = "CONT"
