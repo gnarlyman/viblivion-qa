@@ -1299,7 +1299,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1065](issues/AI-1065/README.md)** | AI play | IN SOAK (#358, unverified live) | A ware whose name is a little off is asked for until the run stalls | PR #358 |
 | **[AI-1066](issues/AI-1066/README.md)** | AI play | IN SOAK (#362, unverified live) | Under a ledge she pushes against the rock, with open water beside her | PR #362 |
 | **[AI-1067](issues/AI-1067/README.md)** | AI play | IN SOAK (#361, unverified live) | A chest that moves a quest on as it opens is closed unsearched | PR #361 |
-| **[AI-1068](issues/AI-1068/README.md)** | AI play | **OPEN** | A prisoner within reach is not spoken to, because the cell is locked | - |
+| **[AI-1068](issues/AI-1068/README.md)** | AI play | IN SOAK (#363, unverified live) | A prisoner within reach is not spoken to, because the cell is locked | PR #363 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
