@@ -1456,3 +1456,14 @@ def test_what_lies_behind_the_wall_is_fetched_through_the_door(asked_for):
         done = seen("done")
         done["last"]["result"]["took"] = {"Suspicious Letter": 1}
         assert onward.decide(s, done, "") is None
+
+
+def test_the_one_place_where_a_quest_goes_on_is_meant_whatever_she_called_it():
+    """"Torture Chamber" found only the spot of "The Lady of Paranoia", in the same house. It was not taken as
+    the answer, batch1_good_181 went out of the house instead, and that broke the scene."""
+    spot = {"ref": GATE, "name": "The Lady of Paranoia", "type": "SPOT", "cell": HALL, "can_approach": True}
+    asked = {"query": "Torture Chamber"}
+    assert onward._found([spot], asked) == 0
+    assert onward._found([{**spot, "can_approach": False}], asked) is None
+    assert onward._found([spot, {**spot, "ref": SHOP}], asked) is None  # she has to choose
+    assert onward._found([{**spot, "type": "DOOR"}], asked) is None

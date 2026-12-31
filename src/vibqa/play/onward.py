@@ -1076,6 +1076,8 @@ def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None,
         elif not fits:  # the one chest or the one person that has the thing
             has = [i for i, hit in enumerate(hits) if str(hit.get("has")).casefold() == want]
             fits = has if len(has) == 1 else _in_town(hits, has)
+            if not fits and len(hits) == 1 and hits[0].get("type") == quest_spots.KIND:
+                fits = [0]  # a quest goes on there. It bears the name of the quest, whatever she called it
         first = {(hits[i].get("getting_there") or hits[i]).get("ref") for i in fits}
         if len(first) == 1 and None not in first:
             fits = sorted(fits, key=lambda i: hits[i].get("type") == "DOOR")[:1]
