@@ -72,6 +72,7 @@ from vibqa.play import (
     talk,
     told,
     tracker,
+    turning,
     vision,
     whereabouts,
 )
@@ -1277,6 +1278,8 @@ class RtPilot(SituationController):
             # rt_life_01 had walked through the gate when the plan sent her back to its button, and that
             # shut it again (AI-571).
             return "what it opens stands open, and using it again would shut that"
+        if kind == "go_to" and turning.left(self.session, x.action.get("ref")) == 0:
+            return "its statue faces the right way, and one more pull would turn it away"
         if kind == "go_to" and (seal := told.shut(self.session).get(x.action.get("ref"))):
             return f"it is shut off {seal}"  # (AI-697)
         if kind == "go_to" and levers.shut_passage(self.session, x.action.get("ref")):

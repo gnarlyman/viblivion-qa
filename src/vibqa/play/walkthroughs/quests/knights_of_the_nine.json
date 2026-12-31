@@ -286,7 +286,7 @@
      "at": [
       30
      ],
-     "do": "In the lower level each of four Stone Guardians has a Turn Handle. All four must look at the middle. Pulls from the start, earlier ones count: 01001442 once, 0100143F four times, 01001441 twice, 01001440 once. If each has been pulled just once: three more at 0100143F, one more at 01001441. Wait 12 seconds between two pulls of the same handle. Then a secret wall opens."
+     "do": "In the lower level each of four Stone Guardians has a Turn Handle. All four must look at the middle. `survey \"Turn Handle\"` in that hall says of each how many `pulls_left` it has: 01001442, 0100143F, 01001441, 01001440. Go to each with some left and use it once: that one use makes all its pulls and waits in between. Do not count pulls yourself. With none left at all four a secret wall opens."
     },
     {
      "at": [
@@ -296,13 +296,6 @@
     }
    ],
    "watch": [
-    {
-     "at": [
-      30,
-      30
-     ],
-     "do": "After too many pulls go on round: a full turn is 2, 8, 4 and 4 pulls."
-    },
     {
      "at": [
       40,
