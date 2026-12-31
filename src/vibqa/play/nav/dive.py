@@ -18,7 +18,7 @@ from typing import Any
 
 from vibqa.play import footing, solid
 from vibqa.play import protocol as P
-from vibqa.play.nav.motor import STUCK_MIN_PROGRESS, dist_xy, submerged, swims, walk_step
+from vibqa.play.nav.motor import STEEPEST, STUCK_MIN_PROGRESS, dist_xy, submerged, swims, walk_step
 
 Cell = tuple[int, int]
 At = tuple[int, int, int]  # a column, and which of its openings
@@ -28,7 +28,6 @@ SPACE = 40.0  # so far she keeps from floors and roofs where there is room
 WIDTHS = (2, 1)  # columns to each side that have to be open: with room to spare, else only her own width
 REACHED = 40.0  # units from a point of the way
 AT_GOAL = 48.0
-STEEPEST = 85.0  # degrees
 STILL = 4  # steps without getting nearer: something is there that the map does not have
 
 

@@ -68,6 +68,19 @@ def test_under_water_the_way_is_at_the_depth_of_the_opening(edge, monkeypatch) -
     assert s.body["breath"] > 15
 
 
+def test_she_swims_straight_down_a_shaft() -> None:
+    # vanilla_new_knight_021 in the Test of Courage: 340 down and 40 along from one point of the path to the
+    # next. The walk went by the 40: steps of four frames, a view of 60 degrees, and "stuck" on the way down.
+    hatch = dict(ref="0002E551", ft=24, pos=at(-150, 300, -2300), base="0x000000B1")
+    s = Flooded(level=0, z=-300, refs=[hatch], grid=network(
+        [(0, 0, -300), (0, 300, -340), (-10, 306, -640), (-20, 266, -960), (-50, 240, -1290),
+         (-70, 220, -1650), (-110, 260, -2000), (-150, 300, -2300)]))
+    s.floor = -2400
+    result = skills.travel(s, at(-150, 300, -2300))
+    assert result["outcome"] == "arrived" and result.get("unstuck", 0) == 0, (result, s.pos)
+    assert s.body["breath"] > 25 - 1.35 * (300 + 2000) / SPEED / P.SHIM_FPS  # near what the way itself takes
+
+
 @pytest.mark.parametrize("roof, dives", [(119, True), (400, False)])
 def test_she_dives_under_an_arch_that_just_clears_her_head(roof, dives, monkeypatch) -> None:
     # vanilla_new_good_024 in The Hunter's Run: a pool 86 deep, and the arch 119 above a floating one's feet.
