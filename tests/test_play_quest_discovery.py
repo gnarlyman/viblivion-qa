@@ -330,12 +330,13 @@ def test_quest_spots_cap_backoff_reset_on_scene_progression_and_honor_watch_scen
     assert quest_spots.watch_scene(s, "The Lady of Paranoia") is not None
     assert quest_spots.silent(s, "The Lady of Paranoia") is None
     assert "Stay in this room" in quest_spots.aim(s, "The Lady of Paranoia")
-    # Even if broken/over-cap, backoff is capped at <= 24.0 hours (never 358h+).
+    # A quest found broken waits longer than a silent one, and no longer than BROKEN_LONGEST (AI-1063).
     s._stash["quest_calls"]["The Lady of Paranoia"].update(times=30, broken=True)
-    msg = quest_spots.silent(s, "The Lady of Paranoia")
-    assert msg and "in 24 hours" in msg
-    # Progression via quest_updates.moves resets times to 0.
+    assert f"in {quest_spots.BROKEN_LONGEST:.0f} hours" in quest_spots.silent(s, "The Lady of Paranoia")
+    # That other quests move on changes nothing. Its own progress does.
     s.quest_updates.moves = 2
     quest_spots._call(s, s.cur)
+    assert s._stash["quest_calls"]["The Lady of Paranoia"]["times"] == 30
+    quest_spots.reset_calls(s, "The Lady of Paranoia")
     assert s._stash["quest_calls"]["The Lady of Paranoia"]["times"] == 0
     assert quest_spots.silent(s, "The Lady of Paranoia") is None
