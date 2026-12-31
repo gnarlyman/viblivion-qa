@@ -20,6 +20,7 @@ TRAVEL_Z_TOL = 90.0
 EDGE_LOOKAHEAD = 150.0  # aim this far along the current route edge, not at its far node
 STEEP = 0.5  # rise over run. One in ten of the mapped legs outdoors is steeper
 SWIM_EYE = 20.0  # camera above the reference position while swimming, approximate
+STEEPEST = 85.0  # degrees that a swimmer looks up or down
 # Unstuck ladder (AI_PLAY_DESIGN.md): strafe, other strafe, back off then jump forward.
 UNSTUCK = (
     [("left", 24, True)],
@@ -204,6 +205,14 @@ def submerged(obs: dict[str, Any]) -> bool:
     return body_of(obs).get("underwater") == 1 or body_of(obs).get("submerged") == 1
 
 
+def nearer(before: dict[str, Any], after: dict[str, Any], aim: list[float]) -> float:
+    """How much nearer a step brought her to what she goes at. Under water down and up are ways as good as
+    along: the shaft of the Test of Courage leads 340 down and 40 along."""
+    a, b = before["pos"], after["pos"]
+    along = dist_xy(a, aim) - dist_xy(b, aim)
+    return max(along, math.dist(a[:3], aim[:3]) - math.dist(b[:3], aim[:3])) if submerged(before) else along
+
+
 def level_pitch(obs: dict[str, Any]) -> float:
     """Return walking view to the horizon without disturbing underwater steering."""
     pitch = P.pitch_deg_of(obs)
@@ -220,5 +229,5 @@ def swim_pitch(obs: dict[str, Any], pos: list[float], dist: float, aim_dz: float
     cur = P.pitch_deg_of(obs) or 0.0
     eye = float(obs["pos"][2]) + SWIM_EYE
     want = math.degrees(math.atan2(eye - (float(pos[2]) + aim_dz), max(dist, 1.0)))
-    want = max(-60.0, min(60.0, want))
+    want = max(-STEEPEST, min(STEEPEST, want))
     return max(-30.0, min(30.0, want - cur))

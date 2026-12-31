@@ -31,6 +31,7 @@ from vibqa.play.nav.motor import (
     body_of,
     dist_xy,
     edge_aim,
+    nearer,
     route_length,
     submerged,
     swim_pitch,
@@ -191,6 +192,8 @@ class Walker:
             self._fresh(obs["pos"], LADDER_RESET_OPEN)
         aim = self.gates.steer(obs["pos"], aim, self.steps, self.gains)
         turn = P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0.0, aim)
+        if submerged(obs) and dist_xy(obs["pos"], aim) <= STUCK_MIN_PROGRESS:
+            turn = 0.0  # straight over it or under it: down or up, with no turning round
         if again := self._bounce.seen(self.steps, obs["pos"], turn):
             if again > 2 or not self.points:
                 return self._end("stuck")
@@ -242,7 +245,8 @@ class Walker:
             self.strict or self.exact or footing.exact(self.session, self.points)
             or (self.indoors and len(self.points) > 1 and abs(self.points[1][2] - before[2]) > TRAVEL_Z_TOL)
         )
-        near_wp = dist_xy(before, self.points[0]) if tight else math.inf
+        far = math.dist if submerged(obs) else dist_xy  # a swimmer has the way down before her too
+        near_wp = far(before[:3], self.points[0][:3]) if tight else math.inf
         slow = near_wp <= 105.0 and abs(turn) <= WALK_MAX_BEARING
         step_frames = max(4, min(STEP_FRAMES, round(near_wp / 4.5))) if slow else 0
         pitch = self.pitch(obs, aim, turn)
@@ -258,7 +262,7 @@ class Walker:
                 submerged(obs) and abs(after["pos"][2] - before[2]) >= STUCK_MIN_PROGRESS):
             self.gains.clear()  # turning is no failed step, and going down is getting on
         else:
-            self.gains.append(dist_xy(before, aim) - dist_xy(after["pos"], aim))
+            self.gains.append(nearer(obs, after, aim))
 
     def _feel(self, obs: dict[str, Any]) -> None:
         """How far she is below the highest point of this flight, or came down from it. That decides whether
