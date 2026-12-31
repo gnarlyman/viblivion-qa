@@ -1747,3 +1747,28 @@ def test_generate_options_skips_retreat_from_nearly_dead_close_foe() -> None:
     state = SituationTracker().update(raw, obs)
     opts, _ = generate_options(state, obs)
     assert not any(o.action.get("type") == "retreat" for o in opts)
+
+
+@pytest.mark.parametrize("behind, ref", [(63, "0007214D"), (700, None)])
+def test_she_leaves_by_a_door_that_no_enemy_is_nearer_to(behind, ref) -> None:
+    """vanilla_new_evil_031 stood at the door she had come out of, and ran past four Clannfears to another,
+    566 away. Two of them were nearer to it, and she lost 160 of her 216 health on the way."""
+    foes = [{"ref": f"FF00294{i}", "type": "CREA", "name": "Clannfear", "dist": dist, "dz": 0,
+             "hostile": True, "bearing_deg": bearing}
+            for i, dist, bearing in (("C", 582, 116), ("A", 833, 113))]
+    came, other = ({"ref": door, "type": "DOOR", "name": "Door to Chapel of Akatosh", "dist": dist,
+                    "dz": 121, "bearing_deg": bearing, **more}
+                   for door, dist, bearing, more in (("0007214D", behind, 100, {"back_to_previous": True}),
+                                                     ("0007214E", 566, 137, {"visited": True})))
+    raw = _raw_obs(world_frame=120, hp=216.0, nearby=[
+        {"ref": "0x" + f["ref"], "form_type": 36, "base": "0x00034EA3", "pos": [float(f["dist"]), 0.0, 0.0],
+         "dist": float(f["dist"]), "hp": 142.0, "hostile": 1, "dead": 0} for f in foes])
+    seen = _model_obs(nearby=[*foes, came, other])
+    state = SituationTracker().update(raw, seen)
+    state.tactical_spots = TacticalField().build_spots(state, seen)
+    first = {spot.ref_id: spot.foe_first for spot in state.tactical_spots}
+    assert first == {"0007214D": ref is None, "0007214E": True}
+    pull = next(o for o in generate_options(state, seen)[0] if o.option_id == "pull_and_isolate")
+    assert pull.action.get("ref") == ref if ref else pull.action["type"] == "retreat"
+    assert all("nearer to it than you" in spot.label for spot in state.tactical_spots if spot.foe_first)
+    assert state.tactical_spots[0].ref_id == (ref or state.tactical_spots[0].ref_id)

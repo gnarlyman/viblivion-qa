@@ -10,7 +10,14 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from vibqa.play.situation_v1.belief import DEAD_END, OUTSIDE, Belief, SituationState, TacticalSpot
+from vibqa.play.situation_v1.belief import (
+    DEAD_END,
+    FOE_FIRST,
+    OUTSIDE,
+    Belief,
+    SituationState,
+    TacticalSpot,
+)
 
 PLAYER_RUN_UPS = 220.0
 
@@ -110,15 +117,14 @@ class TacticalField:
             if model_obs.get("current_area") == "interior":
                 outside = row.get("destination_area") in ("open world", "separate exterior")
                 leads = OUTSIDE if outside else DEAD_END if row.get("dead_end") else ""
-            # Penalize routes that cross directly through a hostile's bearing at closer distance
-            crossing_threat = any(
-                h.dist < dist and abs(((h.bearing_deg - bearing + 180) % 360) - 180) < 35.0 for h in hostiles
-            )
+            # Of 97 walks to a door that an enemy was nearer to, 41 did not get there, and all that cost much
+            # were among them. Of 126 others 20 did not. To go back where she came from went best of all.
+            foe_first = any(h.dist < 2 * dist * math.cos(math.radians(h.bearing_deg - bearing))
+                            for h in hostiles)
             score = (
                 (1.35 if is_exit else 0.95) * trav_conf
-                - (0.85 if back_prev else 0.0)
                 + {OUTSIDE: 0.6, DEAD_END: -0.6}.get(leads, 0.0)
-                - (0.5 if crossing_threat else 0.0)
+                - (0.5 if foe_first else 0.0)
                 - dist / 2000.0
             )
             ang = math.radians(state.player.yaw_deg + bearing)
@@ -127,7 +133,8 @@ class TacticalField:
                 state.player.pos[1] + dist * math.cos(ang),
                 state.player.pos[2] + dz,
             )
-            suffix = (" [back to previous]" if back_prev else "") + (f" [{leads}]" if leads else "")
+            suffix = (" [back to previous]" if back_prev else "") + (f" [{leads}]" if leads else "") + (
+                f" [{FOE_FIRST}]" if foe_first else "")
             spots.append(
                 TacticalSpot(
                     spot_id="",
@@ -141,11 +148,12 @@ class TacticalField:
                     travel_s=dist / PLAYER_RUN_UPS,
                     max_simultaneous_attackers=1,  # doorway funnel hypothesis
                     traversable=Belief(trav_conf >= 0.4, trav_conf, "inferred", now, 900),
-                    los_broken=Belief(not crossing_threat, 0.65, "inferred", now, 900),
+                    los_broken=Belief(not foe_first, 0.65, "inferred", now, 900),
                     outside_heal_range=is_exit and not back_prev,
                     ledge_risk=0.05,
                     score=score,
                     leads=leads,
+                    foe_first=foe_first,
                 )
             )
 

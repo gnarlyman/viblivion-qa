@@ -276,6 +276,7 @@ class PlayerState:
 
 
 OUTSIDE, DEAD_END = "leads outside", "dead end: no other way out of there"
+FOE_FIRST = "an enemy is nearer to it than you are"
 
 
 @dataclass(slots=True)
@@ -299,6 +300,7 @@ class TacticalSpot:
     ledge_risk: float = 0.0  # 0..1
     score: float = 0.0
     leads: str = ""  # of a door inside: OUTSIDE or DEAD_END
+    foe_first: bool = False  # an enemy is nearer to it than she is
 
     def compact(self, now_frame: int) -> dict[str, Any]:
         return {

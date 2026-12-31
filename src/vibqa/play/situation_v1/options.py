@@ -458,6 +458,7 @@ def generate_options(
                     s
                     for s in state.tactical_spots
                     if s.kind in ("doorway", "exit") and s.ref_id and s.ref_id != failed and s.dist <= 900.0
+                    and not s.foe_first
                 ),
                 None,
             )
@@ -800,7 +801,8 @@ def _spot_option(
             },
         )
     if spot.kind in ("doorway", "exit") and spot.ref_id and "withdraw" not in masked:
-        can_escape, there = spot.travel_s < exchange.ttd_p10_s, _at_door(state, spot)
+        there = _at_door(state, spot)
+        can_escape = there or spot.travel_s < exchange.ttd_p10_s and not spot.foe_first
         return OptionForecast(
             option_id=f"withdraw_via_{spot.spot_id}",
             kind="withdraw",
