@@ -46,6 +46,7 @@ from vibqa.play import (
     liking,
     locks,
     loot,
+    onlookers,
     potions,
     prospects,
     quest_guide,
@@ -97,8 +98,7 @@ PLACES = ("CELL", "PLACE")
 NAMESAKES = 3  # more than this with one name, and it is what they are, not who
 AT_HAND = 8000.0  # units
 AGAIN = 3.0  # hours of the game within which she decides whether to speak to the same person once more
-HIDES = 24  # half seconds that she crouches at a door until nobody looks on
-UNSEEN = 3  # of them in a row that nobody sees her: the eye still shows the time before for a moment
+HIDES = 3  # waits at one door: somebody can come round the corner while she turns back to it
 MOVED = 100.0  # units from one floor to the next at the least
 BEDS = frozenset({"bed", "beds", "bedroll", "bedrolls", "a bed"})
 IN_TOWN = 15000.0  # units on foot. The next town is several times as far
@@ -750,7 +750,7 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             plan.update(next="through", tried=ref, at=obs["pos"])
             return {"action": {"type": "activate"}, "why": f"she has the key: {key}"}
         if ref != plan.get("tried") and _only_watched(session, obs, seen, ref):
-            plan.update(next="hide", tried=ref, hid=0, unseen=0)
+            plan.update(next="hide", tried=ref, hid=0)
             return _hide(session, obs, seen, plan)
         if not _free(session, obs, ref):
             if ref == plan.get("tried") or not _may_pick(session, obs, seen, ref):
@@ -934,6 +934,7 @@ def _only_watched(session: Any, obs: dict[str, Any], seen: dict[str, Any], ref: 
     return (skills._target_ref(obs) == ref and _forbidden(session, obs, ref)
             and P.FORM_TYPES.get((obs.get("target") or {}).get("form_type")) == "DOOR"
             and bool(alignment.may_enter_or_pick(session, ref)) and not vision.shop_shut(session, ref)
+            and not onlookers.in_vain(session, ref)
             and not companions.fighting(session, obs)
             and (skills.locked_target(obs) != ref or _can_pick(session, seen)))
 
@@ -948,11 +949,12 @@ def _hide(session: Any, obs: dict[str, Any], seen: dict[str, Any],
             return None  # something made her stand up
         plan["hid"], onward_state(session).crouched = 1, True
         return {"action": {"type": "press", "key": "sneak"}, "why": "crouching: nobody may see her open it"}
-    plan["hid"] += 1
-    plan["unseen"] = 0 if alignment.watcher(session) else plan["unseen"] + 1
-    if plan["unseen"] < UNSEEN:
-        return None if plan["hid"] > HIDES else {
-            "action": {"type": "wait", "ms": 500}, "why": "crouched until nobody looks on"}
+    if ((seen.get("last") or {}).get("result") or {}).get("outcome") in (onlookers.WATCHED, onlookers.BROKEN):
+        return None
+    if plan["hid"] == 1 or alignment.watcher(session):
+        plan["hid"] += 1
+        return None if plan["hid"] > HIDES + 1 else {
+            "action": {"type": "wait", "ms": 500}, "why": onlookers.WHY}
     if skills._target_ref(obs) != ref:  # to crouch lowers the view
         if plan.get("aimed"):
             return None

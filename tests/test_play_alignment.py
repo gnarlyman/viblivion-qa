@@ -15,6 +15,7 @@ from vibqa.play import (
     chores,
     locks,
     loot,
+    onlookers,
     onward,
     quest_log,
     quest_spots,
@@ -183,32 +184,68 @@ def test_at_a_watched_door_she_crouches_until_nobody_looks(monkeypatch):
     monkeypatch.setattr(onward.companions, "fighting", lambda s, obs: False)
     seen = {"target": {"name": "Door", "lock_prompt": "Average"}}
     assert onward._only_watched(s, s.cur, seen, DOOR) and not onward._may_pick(s, s.cur, seen, DOOR)
-    plan = {"door": DOOR, "next": "hide", "hid": 0, "unseen": 0}
+    plan = {"door": DOOR, "next": "hide", "hid": 0}
 
-    def turn(**body):
+    def turn(outcome=None, **body):
         s.cur["body"] = body
-        out = onward._hide(s, s.cur, seen, plan)
+        out = onward._hide(s, s.cur, {**seen, "last": {"result": {"outcome": outcome}}}, plan)
         return out and out["action"]
 
     press, wait = {"type": "press", "key": "sneak"}, {"type": "wait", "ms": 500}
     assert turn(sneaking=0) == press
-    for eye in (1, 3, 1, 2):  # the eye shows the time before for a moment
-        assert turn(sneaking=1, detected=eye) == wait
-    assert turn(sneaking=1, detected=1) == {"type": "activate"} and plan["next"] == "pick"
+    # The eye shows the time before for a moment: she waits, whatever it says. And again if somebody comes.
+    assert turn(sneaking=1, detected=1) == wait and turn("unseen", sneaking=1, detected=3) == wait
+    assert turn("unseen", sneaking=1, detected=1) == {"type": "activate"} and plan["next"] == "pick"
     # However it ends, she stands up before the next move is hers (vanilla_new_evil_021 fought crouched).
     monkeypatch.setattr(onward, "_step", lambda s, seen: None)
     s.cur["mode"] = 2
     assert onward.step(s, seen) is None  # the lock is still on the screen
     s.cur["mode"] = 1
     assert onward.step(s, seen)["action"] == press and onward.step(s, seen) is None
-    # Somebody never looks away: she gives it up.
-    plan = {"door": DOOR, "next": "hide", "hid": 1, "unseen": 0}
-    assert [turn(sneaking=1, detected=3) for _ in range(onward.HIDES)] == [wait] * (onward.HIDES - 1) + [None]
+    # Somebody never looks away, or an enemy comes: she gives it up.
+    for outcome in ("watched", "interrupted"):
+        plan = {"door": DOOR, "next": "hide", "hid": 2}
+        assert turn(outcome, sneaking=1, detected=3) is None
+    plan = {"door": DOOR, "next": "hide", "hid": 1}
+    assert [turn("unseen", sneaking=1, detected=3) for _ in range(4)] == [wait] * onward.HIDES + [None]
     monkeypatch.setattr(onward.vision, "shop_shut", lambda s, ref: "It opens at 9.")
     assert not onward._only_watched(s, s.cur, seen, DOOR)  # to wait costs nothing
     # And who has no reason to go in does not crouch there.
     s = _street(monkeypatch, "lawful_good", watched=True)
     assert not onward._only_watched(s, s.cur, seen, DOOR)
+
+
+def test_the_wait_at_a_watched_door_is_one_action_with_an_end(monkeypatch):
+    """vanilla_new_good_021 waited half a second at a time at Agarmir's house. The third wait counted as
+    getting nowhere, she stood up, and with the tenth the session was over."""
+    s = _street(monkeypatch, "lawful_good", quest=True, side="good", watched=True)
+    s.seq, s._stash, s.onward_state = 0, {"hours": 50.0}, onward.onward_state(s)
+    eyes: list[int] = []
+
+    def step(turn, kind):
+        s.cur["body"] = {"sneaking": 1, "detected": eyes.pop(0) if eyes else 3}
+        return {**s.cur, "frames_run": turn.frames}
+
+    s.step, s.cur["body"], s.cur["mode"], s.cur["hp"] = step, {"sneaking": 1}, 1, 50.0
+    assert onlookers.door(s) is None  # any other wait is what it says
+    s.onward_state.plan = {"door": DOOR, "next": "hide"}
+    assert onlookers.door(s) == DOOR
+    eyes[:] = [3] * 40 + [1, 3, 2, 1, 2]
+    assert onlookers.at_door(s, DOOR) == {"outcome": "unseen", "steps": 45, "frames": 45 * onlookers.LOOK}
+    assert not onlookers.in_vain(s, DOOR)
+    out = onlookers.at_door(s, DOOR)
+    assert out["outcome"] == "watched" and out["frames"] == onlookers.PATIENCE
+    assert "another hour" in out["hint"]
+    seen = {"target": {"name": "Door", "lock_prompt": "Average"}}
+    target = {"type": "DOOR", "ref": DOOR, "name": "Door", "crime_warning": True, "lock_prompt": "Average"}
+    monkeypatch.setattr(onward.companions, "fighting", lambda s, obs: False)
+    assert "in vain" in locks.note(s, target) and not onward._only_watched(s, s.cur, seen, DOOR)
+    s._stash["hours"] += 2.0
+    assert "crouches there" in locks.note(s, target) and onward._only_watched(s, s.cur, seen, DOOR)
+    # A wound ends it, and so does a menu.
+    for change in ({"hp": 40.0}, {"mode": 2}):
+        s.step = lambda turn, kind, change=change: {**s.cur, **change, "frames_run": turn.frames}
+        assert onlookers.at_door(s, DOOR)["outcome"] == "interrupted"
 
 
 def _met(monkeypatch, key, *, about=(), alone=True, stages=()):
@@ -320,7 +357,7 @@ def test_without_a_potion_she_brews_one_or_runs_for_it(monkeypatch, can_brew, pi
         "outcome": "not_carried", "steps": 0, "frames": 0})
     monkeypatch.setattr(chores, "recipes", lambda session, query=None: [(6, {})] if can_brew else [])
     if not picked:
-        monkeypatch.setattr(loot._Search, "open", lambda self: False)
+        monkeypatch.setattr(loot._Search, "open", lambda self, *_: False)
     out = loot.loot(s, "00000A01")
     assert out["outcome"] == outcome and bool(out["took"]) == (outcome == "done")
     assert ("brew" in out.get("hint", "")) == (outcome != "done")

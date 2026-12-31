@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from vibqa.play import alignment, leveling, skills
+from vibqa.play import alignment, leveling, onlookers, skills
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play.state.memory import world_memory
@@ -273,7 +273,11 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
             # Elara was told to travel there and pick it, came back six times, and had too few picks for it.
             return (f"{says(level, skill, picks)}. That is too few to try. Come back with {n} or more, "
                     f"or with its key: {reason}.")
-        if who := alignment.watcher(session):
+        who = alignment.watcher(session)
+        if who and onlookers.in_vain(session, target.get("ref")):
+            return (f"To pick this lock is a crime, and {who} would see it. You waited here in vain for a "
+                    f"moment when nobody looked. {onlookers.OTHER_HOUR}")
+        if who:
             return f"To pick this lock is a crime, and {who} would see it. travel to this door " \
                    f"crouches there and picks it when nobody looks: {reason}."
         why = f"{UNSEEN}: {reason}. "

@@ -110,6 +110,7 @@ from vibqa.play import (
     market,
     navgrid,
     navguide,
+    onlookers,
     onward,
     opportunities,
     outcome,
@@ -5697,6 +5698,8 @@ class PlaySession:
             and self.pursuit.pending(self.cur)
         ):
             return lambda: skills.watch_pursuit(self, action["ms"])
+        if typ == "wait" and self.new_game and self.cur.get("mode") == 1 and (door := onlookers.door(self)):
+            return lambda: onlookers.at_door(self, door)
         if typ == "wait" and self.new_game and skills.lets_a_scene_play(self.cur, action["ms"]):
             # Where the game stands still between two moves, a quest that counts seconds needs them here.
             return lambda: skills.listen(
