@@ -587,8 +587,9 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
                 passed.append("lost")
             elif out.get("outcome") == "arrived" and way is not leg:
                 way = leg  # nobody here: look once more
-            elif out.get("outcome") == "locked_door" and walk(
+            elif out.get("outcome") == "locked_door" and out.get("blocked_by") not in worked and walk(
                     lambda at=out.get("blocked_by"): let_in(session, at))["outcome"] == "let_in":
+                worked.add(out["blocked_by"])  # once: an open door that still ends the walk ends the trip
                 passed.append("somebody opened the door")
             elif out.get("outcome") == lifts.AWAY and out["lift"] not in worked:
                 worked.add(out["lift"])
