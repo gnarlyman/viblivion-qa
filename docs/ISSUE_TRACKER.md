@@ -1337,7 +1337,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1096](issues/AI-1096/README.md)** | AI play | IN SOAK (#394, unverified live) | In a fight a character runs over an edge, flies past the ledge below and lands in a hole | #394 |
 | **[AI-1097](issues/AI-1097/README.md)** | AI play | VERIFIED LIVE (#395): batch1_good_204 finished The Hist | A quest potion with a script effect cannot be drunk (Hist Sap) | #395 |
 | **[AI-1098](issues/AI-1098/README.md)** | AI play | IN SOAK (#395, unverified live) | With an open plan she only waits until the session is called stalled | #395 |
-| **[AI-1099](issues/AI-1099/README.md)** | AI Play Issue (rt-play architecture) | IN PROGRESS (3-team brainstorm) | Hierarchical objective commitment, interruption-repair-resume, and spatial/mechanism persistence in rt-play | - |
+| **[AI-1099](issues/AI-1099/README.md)** | AI Play Issue (rt-play architecture) | IN PROGRESS (3-team brainstorm) | Hierarchical objective commitment, interruption-repair-resume, and spatial/mechanism persistence in rt-play | #399 |
 | **[AI-1100](issues/AI-1100/README.md)** | AI play | IN SOAK (#398, lab-verified, unverified in a live career) | A shut inner door on the way over the floor was never opened (Baenlin's House) | #398 |
 | **[AI-1101](issues/AI-1101/README.md)** | AI play | **OPEN** | A door that speaks instead of opening counts as opened, and crouching before it ends the session as stalled | - |
 

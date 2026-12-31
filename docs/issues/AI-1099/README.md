@@ -25,3 +25,9 @@
 3. **No Sunk-Cost / Spatial-Depth Switching Weights or Chore Context Gating:** Mid-dungeon/mid-Oblivion-plane prompts still surface town chores (`practice_weapon`, `stash`, `sell`, `level_up`), with no explicit switching-cost vs abandonment calculus (lethal capability deficit, missing external prerequisite/key/hour, exhausted distinct routes).
 4. **`DecisionMind` Doubt Hysteresis & `PlannerMind` Anti-Surrender Framing:** `new_plan >= 0.45` and open-ended `"change the approach"` prompts drive premature `"unreachable this session / stalled tower"` surrender.
 5. **Non-Atomic Mechanism/Elevator Handling & Missing Dungeon Sub-Area Topology Ledger:** `lifts.py` / `results.py:179` (`lift_away` treated as `IMPOSSIBLE/OUT_OF_REACH` rather than transient wait/call state), `Corpse Masher` ping-pong, and missing multi-cell interior dead-end vs unvisited upper-exit frontier memory.
+
+## Lift, `@claude-lead` (#399, merged 2026-12-31)
+- The lift was never away. Steps 10476–10568 of `vanilla_new_knight_031`: it rose with Mograsha on it 1–2 s after the report `lift_away`. Cause: `lifts.py` kept a note of where the lift should be and waited fixed times.
+- What began it: "Ascension Call" was used while the lift stood beside her. By the scripts of the game that sends it away.
+- Later the wrong note led her into the empty shaft (75 health).
+- Now the plate's height is read from the game in every observation. Lab `lab_lift1` from node `vanilla_new_knight_031_t10010`: up and at the upper exit `000475F4` in two `travel` actions, no health lost. **Not yet seen in a live career.**
