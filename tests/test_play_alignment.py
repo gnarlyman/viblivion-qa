@@ -2,13 +2,28 @@
 
 import json
 import re
+import struct
 from types import SimpleNamespace
 
 import pytest
 from test_play_loot import _row, _world
 from test_play_quest_spots import _group, _rec, _sub
 
-from vibqa.play import alignment, career, loot, quest_log, quest_things, skills, talk, tracker
+from vibqa.play import (
+    alignment,
+    career,
+    locks,
+    loot,
+    onward,
+    quest_log,
+    quest_spots,
+    quest_things,
+    quest_uses,
+    skills,
+    talk,
+    tracker,
+)
+from vibqa.rt_play import moves
 
 
 def test_there_are_nine_and_each_has_its_words():
@@ -54,13 +69,18 @@ def test_the_old_ban_on_theft_makes_room_for_it():
 
 
 def _quest(form, editor_id, title, *scripts):
-    rows = ((b"EDID", editor_id), (b"FULL", title), *((b"SCTX", s) for s in scripts))
-    return _rec(b"QUST", form, *(_sub(tag, text.encode() + b"\0") for tag, text in rows))
+    """`scripts`: of its stages, with whether each one completes it."""
+    rows = [_sub(b"EDID", editor_id.encode() + b"\0"), _sub(b"FULL", title.encode() + b"\0")]
+    for ends, script in ((0, s) if isinstance(s, str) else s for s in scripts):
+        rows += [_sub(b"QSDT", bytes([ends])), _sub(b"SCTX", script.encode() + b"\0")]
+    return _rec(b"QUST", form, *rows)
 
 
-SIDES = {"Cheydinhal Recommendation": "good", "Next of Kin": "evil", "The Lonely Wanderer": "evil",
-         "Untaxing the Poor": "thieves", "Corruption and Conscience": "either", "Molag Bal": None,
-         "Go Fish": None}
+SIDES = {"Cheydinhal Recommendation": "good", "Next of Kin": "murder", "The Lonely Wanderer": "murder",
+         "Untaxing the Poor": "thieves", "Corruption and Conscience": "either", "Molag Bal": "evil",
+         "Go Fish": None, "Azura": "good", "Unfriendly Competition": "either", "A Bad Bargain": "evil",
+         "Mazoga the Orc": "good"}
+MURDERS = {"Next of Kin", "The Lonely Wanderer"}
 
 
 def _master(path):
@@ -72,7 +92,13 @@ def _master(path):
         _quest(4, "TG02taxes", "Untaxing the Poor", "ModPCInfamy 2"),
         _quest(5, "MS10", "Corruption and Conscience", "ModPCFame 1", "ModPCInfamy 2"),
         _quest(6, "DAMolagBal", "Molag Bal", "ModPCFame 1"),
-        _quest(7, "SQ09", "Go Fish", "; ModPCFame 1")))
+        _quest(7, "SQ09", "Go Fish", "; ModPCFame 1"),
+        _quest(8, "DAAzura", "Azura", "ModPCInfamy 1"),
+        _quest(9, "MS29", "Unfriendly Competition", (1, "player.additem gold001 5"), (1, "ModPCInfamy 1")),
+        _quest(10, "MSX", "A Bad Bargain", (0, "player.additem gold001 5"), (1, "ModPCInfamy 1")),
+        _quest(11, "MS91", "Mazoga the Orc")) + _group(b"DIAL", 0, _rec(
+            b"DIAL", 90, _sub(b"EDID", b"Mazoga\0")), _group(struct.pack("<I", 90), 7, _rec(
+                b"INFO", 91, _sub(b"QSTI", struct.pack("<I", 11)), _sub(b"SCTX", b"ModPCFame 1\0")))))
     return path
 
 
@@ -88,15 +114,86 @@ def test_fame_and_infamy_say_what_a_quest_serves(tmp_path):
 
 
 @pytest.mark.parametrize(("key", "refused"), [
-    ("lawful_good", {"Next of Kin", "The Lonely Wanderer", "Untaxing the Poor"}),
-    ("chaotic_good", {"Next of Kin", "The Lonely Wanderer"}),
-    ("true_neutral", {"Next of Kin", "The Lonely Wanderer"}),
+    ("lawful_good", {*MURDERS, "Molag Bal", "A Bad Bargain", "Untaxing the Poor"}),
+    ("chaotic_good", {*MURDERS, "Molag Bal", "A Bad Bargain"}),
+    ("lawful_neutral", {*MURDERS, "Molag Bal", "A Bad Bargain", "Untaxing the Poor"}),
+    ("true_neutral", MURDERS),
+    ("chaotic_neutral", MURDERS),
     ("lawful_evil", {"Untaxing the Poor"}),
     ("chaotic_evil", set()),
 ])
 def test_who_refuses_what(tmp_path, key, refused):
     session = _knows(tmp_path, alignment=alignment.parse(key))
     assert {title for title in SIDES if alignment.refuses(session, title)} == refused
+
+
+def test_what_she_has_begun_she_can_finish():
+    """A good character took on a quest of no side, and would not take the one thing it goes on with."""
+    for key in alignment.KEYS:
+        hers = alignment.parse(key)
+        for side in (None, *alignment.ASKED_FOR.values(), alignment.THIEVES):
+            assert hers.may_steal_for(side, other_way=False) is (hers.refuses(side) is None), (key, side)
+            assert not (hers.may_steal_for(side, other_way=True) and hers.law == "lawful")
+    assert not alignment.parse("chaotic good").may_steal_for(None, other_way=True)
+
+
+DOOR, INSIDE, OUTSIDE = "00000D00", "00000C01", "00000C02"
+
+
+def _street(monkeypatch, key, *, quest=False, watched=False, side=None):
+    monkeypatch.setattr(quest_spots, "open_stages", lambda s: [(1, "A Quest", 10)])
+    monkeypatch.setattr(quest_spots, "rows", lambda s, title, among=None: [{"cell": INSIDE}] if quest else [])
+    for module in (quest_uses, quest_things):
+        monkeypatch.setattr(module, "rows", lambda s, title: [])
+    monkeypatch.setattr(quest_things, "steals", lambda s, title: s.alignment.may_steal_for(side, False))
+    guard = {"ref": "0x00000A11", "base": "0x00000A12", "ft": 35, "pos": [200, 0, 0], "hp": 100}
+    return SimpleNamespace(
+        alignment=alignment.parse(key), names={}, name_of=lambda ref, base: "Guard",
+        world=SimpleNamespace(door_destination=lambda ref: INSIDE if ref == DOOR else None),
+        cur={"mode": 1, "pos": [0, 0, 0], "cell_id": OUTSIDE, "nearby": [guard] if watched else [],
+             "target": {"ref": f"0x{DOOR}", "form_type": 24}, "crime_warning": True,
+             "possessions": {"items": [{"id": "0x0000000A", "count": 90}]}},
+        saved_stats={"skills": {"Security": 40}})
+
+
+@pytest.mark.parametrize("key,quest,side,opens", [
+    ("chaotic_evil", False, None, True), ("lawful_evil", False, None, False),
+    ("lawful_good", False, None, False), ("lawful_good", True, "good", True),
+    ("chaotic_good", True, None, True), ("lawful_good", True, "thieves", False)])
+def test_who_opens_a_door_against_the_law(monkeypatch, key, quest, side, opens):
+    """The one who steals for gain stood before Agarmir's house, and only looked for another way."""
+    s = _street(monkeypatch, key, quest=quest, side=side)
+    assert bool(alignment.may_enter_or_pick(s, DOOR)) is opens
+    assert onward._free(s, s.cur, DOOR) is opens
+    target = {"type": "DOOR", "ref": DOOR, "name": "Door", "crime_warning": True, "lock_prompt": "Average"}
+    note = locks.note(s, target)
+    assert note.startswith(locks.UNSEEN) is opens
+    assert bool(moves._lock({"target": {**target, "lock_note": note}})) is opens
+    s = _street(monkeypatch, key, quest=quest, side=side, watched=True)
+    note = locks.note(s, target)
+    assert ("Guard would see it" in note) is opens and not onward._free(s, s.cur, DOOR)
+    assert moves._lock({"target": {**target, "lock_note": note}}) == ""
+
+
+def _met(monkeypatch, key, *, about=(), alone=True, stages=()):
+    people = [{"ref": f"0x{n:08X}", "base": "0x00000A12", "ft": 35, "pos": [200, n, 0], "hp": 40}
+              for n in (0xB1, 0xB2)[:1 if alone else 2]]
+    monkeypatch.setattr(quest_spots, "aimed_at", lambda s: dict.fromkeys(about, "A Contract"))
+    monkeypatch.setattr(quest_log, "stages_now", lambda s: dict.fromkeys(stages, 10))
+    return SimpleNamespace(alignment=alignment.parse(key), cur={"pos": [0, 0, 0], "nearby": people},
+                           name_of=lambda ref, base: "Rufio", quest_sides={2: "murder"}, saved_stats={})
+
+
+def test_only_the_evil_attack_who_means_them_no_harm(monkeypatch):
+    for key in alignment.KEYS:
+        s = _met(monkeypatch, key, about=[0xB1], alone=False, stages=[2])
+        assert bool(alignment.may_attack_person(s, "000000B1")) is key.endswith("evil"), key
+        assert not alignment.may_attack_person(s, "000000B2")  # her contract is about the other one
+    s = _met(monkeypatch, "neutral_evil")
+    assert "Dark Brotherhood" in alignment.may_attack_person(s, "000000B1")
+    assert not alignment.may_attack_person(_met(monkeypatch, "neutral_evil", alone=False), "000000B1")
+    s.saved_stats = {"faction_ranks": {"0002F872": 0}}
+    assert not alignment.may_attack_person(s, "000000B1")  # one murder was enough
 
 
 def test_the_quests_of_her_side_come_first_and_refused_ones_last(tmp_path, monkeypatch):

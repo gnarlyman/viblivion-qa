@@ -124,8 +124,8 @@ def test_with_it_in_the_pack_nothing_is_missing(tmp_path):
 
 def test_a_quest_that_goes_on_only_with_a_theft_is_left(tmp_path):
     # onward_try_047 searched seven chests in Falcar's rooms, went to pick flowers, came back and began again.
-    # Shara keeps to the law and is good: only for a quest that serves good would she take it (AI-553).
-    session = _session(quest_things.load(_master(tmp_path / "a.esm")))
+    # Shara keeps to the law and is good: for a quest that serves evil she would not take it (AI-553).
+    session = _serving("evil", quest_things.load(_master(tmp_path / "a.esm")))
     why = ("It goes on only with the Black Soul Gem in the Drawers (Mages Guild Basement), and that belongs "
            "to somebody else: taking it is theft. Leave this quest in the log.")
     assert quest_things.theft(session, TITLE) == quest_things.how(session, TITLE) == why
@@ -138,7 +138,7 @@ def test_a_chest_that_stays_shut_does_not_hide_the_other_thing(tmp_path):
     """"The Coming Storm" wants an amulet from a chest that is frozen shut, and a ring that belongs to a
     museum. The chest is nobody's, so only the chest was named, again and again."""
     needs = quest_things.load(_master(tmp_path / "a.esm", **PUT))
-    good, plain = _serving("good", needs), _session(needs)
+    good, plain = _serving("good", needs), _serving("evil", needs)
     for session in (good, plain):
         assert [row["ref"] for row in quest_things.rows(session, TITLE)] == [f"{DESK:08X}"]
         said = locks.refused(session, f"{DESK:08X}", "It's frozen shut.")
@@ -191,7 +191,8 @@ def test_with_a_talk_that_takes_it_on_too_it_is_not_only_a_theft(tmp_path):
         "theft. Find another: ask the people it is about.")
     # A line that is said at another stage is no way on from here.
     other = quest_things.load(_master(tmp_path / "b.esm", "setstage MG02 90", [(0, 20.0, 58)]))
-    assert quest_things.theft(_session(other), TITLE)
+    assert quest_things.theft(_serving("evil", other), TITLE)
+    assert quest_things.theft(_session(other), TITLE) is None  # of no side, and there is no other way
 
 
 def test_what_a_quest_puts_there_for_her_is_no_theft(tmp_path):
