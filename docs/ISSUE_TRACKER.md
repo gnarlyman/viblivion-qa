@@ -1282,7 +1282,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1049](issues/AI-1049/README.md)** | AI play | IN SOAK (#348) | A start after a change of the history cache takes longer than a parked game waits, and the cache forgets long-running careers | PR #348; live: batch1_good_188 to 189 took over in seconds at 02:20 on 2026-12-31. A renewed park by the session itself is not yet seen live |
 | **[AI-1050](issues/AI-1050/README.md)** | AI play | IN SOAK (#347, unverified live) | After a door that did not open the character stays crouched, creeps away from a foe and fights crouched | - |
 | **[AI-1051](issues/AI-1051/README.md)** | AI play | IN SOAK (#349, unverified live) | The batch rule of ten also refuses the one potion that a quest needs | PR #349 |
-| **[AI-1052](issues/AI-1052/README.md)** | AI play | **OPEN** | A step to one ghost of Vitharn was closed with the news about another one who shares the last word of the name | - |
+| **[AI-1052](issues/AI-1052/README.md)** | AI play | IN SOAK (#350, unverified live) | A step to one ghost of Vitharn was closed with the news about another one who shares the last word of the name | #350 |
 | **[AI-1053](issues/AI-1053/README.md)** | AI play | **OPEN** | ask gives up on a person whom the quest brings back to life, and stays below one who stands on a wall | - |
 | **[AI-1054](issues/AI-1054/README.md)** | AI play | **OPEN** | What Volanaro wants to be asked was unknown: a dead body has the same name, and the excuse at 50 hid the deal at 70 | - |
 | **[AI-1055](issues/AI-1055/README.md)** | AI play | **OPEN** | A run past enemies goes on while a necromancer and what they summon take her health from 203 to 78 | - |
