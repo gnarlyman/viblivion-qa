@@ -8,6 +8,10 @@ darts, and an atronach that stood 1,200 units off behind two walls was blamed.
 So here is asked: is a trap firing at her because she stands where she stands? It is when the area arms
 itself again, which its script tells, she has lost health in it since she came in, and nobody is close enough
 to have done it. Then nothing else is done in there, and she goes to the nearest point of the paths outside.
+
+And: can she pay for what she wants in there? What it takes from her in a frame is measured, and so is the
+way that is left. Elara turned back 175 units before the handle that opens the only way on, eleven times: a
+walk of forty health was left, and the way out cost more.
 """
 
 from __future__ import annotations
@@ -16,19 +20,23 @@ import math
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
 from vibqa.play import esm_names as E
-from vibqa.play import hazards, zones
+from vibqa.play import hazards, levers, turning, zones
 from vibqa.play import protocol as P
 from vibqa.play.nav import walks
 
 LOSS = 0.4  # health: less is rounding
 BLADE = 250.0  # units: from here an enemy may have done it
 FAR = 1500.0  # units of path to look for a way out
-TRIES = 3  # times she leaves the same area. What she wants in there is worth its price then,
-SPARE = 2  # as long as she can pay it so many times
+TRIES = 3  # times she leaves the same area. What she wants in there is worth its price then
+PACE = 5.0  # units a frame at a run
+USE = 60  # frames to turn to something in reach and use it
+FIRST = 60  # frames that the first loss counts for at the least: it comes at one blow
+SPARE = 1.3  # so much more than it has cost so far it may cost yet
 NAME = "hazard_near"
 WHY = "a trap fires at whoever stands here: out of its area"
 HINT = "A trap fires at you here again and again, for as long as you stay in its area. Leave it first."
@@ -39,7 +47,7 @@ _REARMS = re.compile(r"^\s*begin\s+gamemode\b(?:(?!^\s*end\s*$).)*?\bset\s+trigg
 class TrapMemory:
     struck: str | None = None  # the area that she has lost health in and has not left since
     left: dict[str, int] = field(default_factory=dict)
-    cost: dict[str, float] = field(default_factory=dict)  # the most that one look showed her losing in it
+    toll: dict[str, tuple[float, int]] = field(default_factory=dict)  # health lost in it, in so many frames
 
 
 def _memory(session: Any) -> TrapMemory:
@@ -99,7 +107,12 @@ def observe(session: Any, before: dict[str, Any] | None, after: dict[str, Any]) 
         memory.struck = None
     if lost and here and not _foe_at(after):
         memory.struck = min(here)
-        memory.cost[memory.struck] = max(was - now, memory.cost.get(memory.struck, 0.0))
+    else:
+        lost = False
+    if memory.struck:
+        paid, frames = memory.toll.get(memory.struck, (0.0, 0))
+        memory.toll[memory.struck] = (paid + (was - now if lost else 0.0),
+                                      frames + int(after.get("frames_run") or 0))
 
 
 def _foe_at(obs: dict[str, Any]) -> bool:
@@ -118,27 +131,70 @@ def firing(session: Any) -> bool:
     """Whether she has to get out of here before she does anything else."""
     if not within(session):
         return False
-    memory, hp = _memory(session), session.cur["hp"]
-    return memory.left.get(memory.struck, 0) < TRIES or hp <= SPARE * memory.cost[memory.struck]
+    memory = _memory(session)
+    if memory.left.get(memory.struck, 0) < TRIES and not _at_switch(session):
+        return True
+    return session.cur["hp"] <= _price(memory, _length(session, session.cur["pos"]) + USE * PACE)
 
 
-def paying(session: Any) -> bool:
-    """Whether she walks on through it and pays the price: she has left it often enough, and can afford it."""
-    return within(session) and not firing(session)
+def _at_switch(session: Any) -> bool:
+    """Whether she has something under the crosshair that is still to be used: a handle of a gate that is
+    shut, or of a statue that looks the wrong way."""
+    from vibqa.play import skills
+
+    ref = skills._target_ref(session.cur)
+    note = levers.row_note(session, ref) if ref else {}
+    return bool(ref) and ("opens" in note and not note.get("used") or bool(turning.left(session, ref)))
 
 
-def _way(session: Any, areas: list[zones.Zone]) -> list[list[float]]:
-    """The shortest walk along the paths to a point outside of all of them."""
+def _price(memory: TrapMemory, units: float) -> float:
+    """The health that so long a walk in there takes."""
+    paid, frames = memory.toll.get(memory.struck, (0.0, 0))
+    return SPARE * paid / max(frames, FIRST) * units / PACE
+
+
+def paying(session: Any, left: float | None = None, goal: Any = None) -> bool:
+    """Whether she walks on through it and pays the price. `goal` is where this walk leads, and `left` how far
+    that is yet. A goal in the area has to be used and left again. She also goes on when that is the shorter
+    way out."""
+    if not within(session):
+        return False
+    memory, pos = _memory(session), session.cur["pos"]
+    area = dict(_around(session, session.cur)).get(memory.struck)
+    if area is None or goal is None:
+        return not firing(session)
+    rest = math.dist(pos[:3], goal[:3]) if left is None else float(left)
+    if _in(area, goal):
+        return session.cur["hp"] > _price(memory, rest + _length(session, goal) + USE * PACE)
+    rest = min(rest, 2 * math.hypot(*area.half[:2]))  # the rest of the walk is outside
+    return session.cur["hp"] > _price(memory, rest) or rest <= _length(session, pos)
+
+
+def _length(session: Any, pos: Any) -> float:
+    """How far it is from there out of the area."""
+    areas = dict(_around(session, session.cur))
+    first = areas.pop(_memory(session).struck, None)
+    way = [list(pos[:3]), *_way(session, [first, *areas.values()], pos)] if first else []
+    return sum(math.dist(a, b) for a, b in pairwise(way))
+
+
+def _way(session: Any, areas: list[zones.Zone], pos: Any = None) -> list[list[float]]:
+    """The shortest walk along the paths to a point outside of all of them, and through no gate that is shut.
+    The hole where a drawbridge will lie is one, also while it is coming down: Elara was led out over it."""
     from vibqa.play import navguide, skills
 
-    pos = session.cur["pos"]
+    pos = pos or session.cur["pos"]
     clear = zones.BODY + navguide.RETRACE_ARRIVE  # the walk ends that far from the point
     grid = skills.nav_for(session, session.cur)
     at = walks.anchor(grid, pos) if hasattr(grid, "near") else None
-    far = walks.follow(grid.pts, grid.adj, at[0], FAR) if at else {}
-    if off := [i for i in far if not any(area.crossed(grid.pts[i], grid.pts[i], clear) for area in areas)]:
-        return [[float(v) for v in grid.pts[i]] for i in walks.back(grid.pts, grid.adj, far, min(
-            off, key=far.get))]
+    if at:
+        made, floor = levers.split(grid), levers._floor(session)
+        shut = frozenset(i for i, gate in floor.of.items() if made and gate in made.walls
+                         or levers.coming_down(session, gate)) if floor else frozenset()
+        pts, adj = (floor.pts, floor.adj) if floor else (grid.pts, grid.adj)
+        far = walks.follow(pts, adj, at[0], FAR, shut=shut)
+        if off := [i for i in far if not any(area.crossed(pts[i], pts[i], clear) for area in areas)]:
+            return [[float(v) for v in pts[i]] for i in walks.back(pts, adj, far, min(off, key=far.get))]
     area = areas[0]
     away = [pos[k] - area.pos[k] for k in (0, 1)]
     size = math.hypot(*away) or 1.0
@@ -148,9 +204,14 @@ def _way(session: Any, areas: list[zones.Zone]) -> list[list[float]]:
 
 def leave(session: Any) -> dict[str, Any] | None:
     """Go out of it, whatever that costs on the way. None when no trap fires at her."""
+    return out(session) if firing(session) else None
+
+
+def out(session: Any) -> dict[str, Any] | None:
+    """The same when what she wanted in there is done. None when she does not stand in one."""
     from vibqa.play import navguide
 
-    if not firing(session):
+    if not within(session):
         return None
     memory = _memory(session)
     ref = memory.struck
@@ -160,5 +221,5 @@ def leave(session: Any) -> dict[str, Any] | None:
         return None
     memory.left[ref] = memory.left.get(ref, 0) + 1
     way = _way(session, [around.pop(ref), *around.values()])
-    out = navguide._walk_points(session, None, way, through=True)
-    return {**out, "hint": HINT} if memory.struck else out
+    walk = navguide._walk_points(session, None, way, through=True)
+    return {**walk, "hint": HINT} if memory.struck else walk

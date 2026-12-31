@@ -89,9 +89,13 @@ def test_the_area_of_a_trap_is_no_barrier(monkeypatch):
         traps.observe(s, before, s.cur)
         hurting.observe(s, before, s.cur)
         assert not hurting.burning(s) and hurting.passing(s)
-    assert traps.firing(s) and trip.heed(s, s.cur) == {"outcome": "hp_drop"}  # dear: the nearest way
-    s.trap_memory.left[AREA] = traps.TRIES
-    assert traps.paying(s) and trip.heed(s, s.cur) is None  # through, without a stop
+    monkeypatch.setattr(traps, "_way", lambda session, areas, pos=None: [OUT])
+    assert traps.firing(s)
+    assert trip.heed(s, s.cur, 300.0, OUT) is None  # through, without a stop
+    assert trip.heed(s, s.cur, 60.0, SPOT) is None  # to the handle, and out again
+    assert trip.past(s, s.cur, {"ref": "0100144E", "effect": "impact"})  # each stop would cost more
+    s.cur = {**s.cur, "hp": 120.0}
+    assert trip.heed(s, s.cur, 300.0, SPOT) == {"outcome": "hp_drop"}  # she could not pay for the way back
     s.trap_areas = frozenset()  # nobody knows what hurts there
     s.trap_memory.struck = None
     for before, s.cur in pairwise(LEDGE):
@@ -127,16 +131,14 @@ def test_she_leaves_by_the_shortest_way_and_not_for_ever(paths):
     assert through and points[-1] == [1177.0, -2300.0, 270.0] and P.is_interior(s.cur)
     assert traps.leave(s) is None
     for n in range(traps.TRIES):  # what she wants in there is worth its price at last
-        s.trap_memory.cost.clear()
-        traps.observe(s, look(276.0), look(206.0))
-        s.cur = look(206.0)
+        traps.observe(s, look(336.0), look(306.0))
+        s.cur, s.trap_memory.toll[AREA] = look(306.0), (200.0, 200)
         assert traps.firing(s) is (n < traps.TRIES - 1)
         traps.leave(s)
-    s.cur = look(206.0, [*SPOT])
-    traps.observe(s, look(276.0), s.cur)
-    assert not traps.firing(s)
-    s.cur = look(140.0)  # two more of those would kill her (batch1_knight_149)
-    traps.observe(s, look(206.0), s.cur)
+    s.cur = look(306.0, [*SPOT])
+    traps.observe(s, look(336.0), s.cur)
+    assert not traps.firing(s) and s.trap_memory.toll[AREA] == (230.0, 215)
+    s.cur = look(140.0)  # the way out would take more (batch1_knight_149)
     assert traps.firing(s)
 
 
@@ -146,3 +148,32 @@ def test_the_way_out_ends_as_far_outside_as_the_walk_may_end_short_of_it(paths):
     s = stand(look(346.0), look(276.0))
     traps.leave(s)
     assert paths[0][0][-1] == [1177.0, -2300.0, 270.0]
+
+
+def test_what_she_came_for_is_used_before_she_leaves(paths, monkeypatch):
+    """batch1_knight_187 and batch1_neutral_183 stood at the handle of the drawbridge and were led away."""
+    s, row = stand(look(346.0), look(326.0)), {}
+    monkeypatch.setattr(traps.levers, "row_note", lambda session, ref: row)
+    s.cur["target"] = {"ref": "0x0100155F", "form_type": 18}
+    assert traps.firing(s)  # it opens nothing
+    row["opens"] = "Drawbridge"
+    assert not traps.firing(s)
+    row["used"] = True
+    assert traps.firing(s)
+
+
+def test_the_way_out_does_not_lead_over_a_raised_drawbridge(paths, monkeypatch):
+    grid = skills.nav_for(None, None)
+    bridge, walls, coming = "0100144A", set(), []
+    monkeypatch.setattr(traps.levers, "_floor", lambda session: SimpleNamespace(
+        pts=grid.pts, adj=grid.adj, of={1: bridge}))
+    monkeypatch.setattr(traps.levers, "split", lambda grid: SimpleNamespace(walls=walls) if walls else None)
+    monkeypatch.setattr(traps.levers, "coming_down", lambda session, gate: 300 if gate in coming else 0)
+    s = stand(look(346.0), look(276.0))
+    over, round_it = [1177.0, -2300.0, 270.0], [400.0, -1900.0, 270.0]
+    assert traps._way(s, [traps.zones.read(ZONE)])[-1] == over
+    walls.add(bridge)
+    assert traps._way(s, [traps.zones.read(ZONE)])[-1] == round_it
+    walls.clear()
+    coming.append(bridge)  # its handle has been used, and it needs six seconds
+    assert traps._way(s, [traps.zones.read(ZONE)])[-1] == round_it

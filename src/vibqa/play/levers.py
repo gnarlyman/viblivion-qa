@@ -2237,17 +2237,21 @@ def doors_behind(session: Any) -> frozenset[int]:
                      for door in rows[ref]["doors"])
 
 
+def coming_down(session: Any, gate: Gate | None) -> int:
+    """The frames until this drawbridge lies. Its handle has been used, so it counts as open already."""
+    row = _known(session).get(gate.ref) if gate and gate.hole else None
+    now, then = session.cur.get("world_frame"), (row or {}).get("frame")
+    if not row or not row["open"] or not isinstance(now, int) or not isinstance(then, int) or now < then:
+        return 0
+    return max(0, LOWER * P.SHIM_FPS // 1000 - (now - then))
+
+
 def settle(session: Any, goal: Any) -> None:
     """Let a drawbridge on the way come down. shara_after_046 used the handle herself, set out 3 seconds
     later and walked off the edge while the bridge was still coming."""
     _let_down(session)
-    gate = across(session, goal)
-    row = _known(session).get(gate.ref) if gate and gate.hole else None
-    now, then = session.cur.get("world_frame"), (row or {}).get("frame")
-    if not row or not row["open"] or not isinstance(now, int) or not isinstance(then, int):
-        return
-    left = LOWER * P.SHIM_FPS // 1000 - (now - then)
-    while now >= then and left > 0 and session.cur.get("mode") == 1:
+    left = coming_down(session, across(session, goal))
+    while left > 0 and session.cur.get("mode") == 1:
         some = min(left, SWING * P.SHIM_FPS // 1000)
         session.step(P.TurnFile(session.seq, some, False), "lever")
         left -= some
@@ -2281,6 +2285,7 @@ def _let_down(session: Any) -> None:
 def pull(session: Any, gate: Gate) -> dict[str, Any]:
     """Open this gate from here, or say what would."""
     from vibqa.play import navguide, skills
+    from vibqa.play.nav import traps
 
     steps = frames = 0
     near = None  # a switch on our side that this walk did not get to
@@ -2303,6 +2308,8 @@ def pull(session: Any, gate: Gate) -> dict[str, Any]:
         for action in ({"type": "activate"}, *[rest] * (LOWER // SWING if gate.hole else 1)):
             obs = session.step(P.compile_action(action, session.seq), "lever")
             steps, frames = steps + 1, frames + int(obs.get("frames_run") or 0)
+            if off := traps.out(session):  # it fires at whoever waits here
+                steps, frames = steps + off["steps"], frames + off["frames"]
         _opened(session, gate)
         session.failed_walk = None
         if gate.at:
