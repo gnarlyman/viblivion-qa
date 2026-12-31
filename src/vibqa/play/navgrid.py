@@ -95,6 +95,7 @@ class NavGrid:
     found: set[tuple[int, int]] = field(default_factory=set)
     gates: tuple[Any, ...] = ()  # that stand across its links (see levers.split)
     told: dict[str, bool | None] = field(default_factory=dict)  # of them all: whether they are open
+    facts: dict[str, Any] = field(default_factory=dict)  # what `floorroute` was told about it (see `_fact`)
     _buckets: dict[tuple[int, int], list[int]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:

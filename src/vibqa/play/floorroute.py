@@ -51,6 +51,19 @@ def _cached(kind: str, obj: Any) -> Any:
     return hit[1] if hit is not None and hit[0] is obj else None
 
 
+def _fact(kind: str, obj: Any) -> Any:
+    """What was put in once and cannot be worked out again from `obj`: its gates, floors and crossings. It is
+    kept with it, so a session that starts from the stored catalogs has it too. In `_CACHE` it was lost there:
+    no plane had a great gate, and Mograsha went over the rocks beside one that stood open."""
+    return (getattr(obj, "facts", None) or {}).get(kind)
+
+
+def _put(kind: str, obj: Any, value: Any) -> None:
+    if getattr(obj, "facts", None) is None:
+        obj.facts = {}
+    obj.facts[kind] = value
+
+
 def _parts(grid: Any) -> list[int]:
     """The part (lowest node index reached) of each node, cached on the grid. A shut gate parts them too."""
     made = levers.split(grid)
@@ -97,11 +110,11 @@ class _Pull(NamedTuple):
 
 def gated(nav: Any, gates: Any) -> None:
     """These great gates stand in the lands of `nav` (see levers._walls)."""
-    _CACHE[("gates", id(nav))] = (nav, tuple(gates))
+    _put("gates", nav, tuple(gates))
 
 
 def great_gates(nav: Any) -> tuple[Any, ...]:
-    return _cached("gates", nav) or ()
+    return _fact("gates", nav) or ()
 
 
 def _pulls(nav: Any, opened: frozenset[str]) -> list[_Pull]:
@@ -171,13 +184,13 @@ def let_through(grid: Any, opened: frozenset[str]) -> None:
     grid ends before and behind it. rt_shara_14 opened one, walked straight at the door that lies beyond it,
     and went over a ledge (AI-588)."""
     _draw(grid, opened)
-    walls = [gate for gate in _cached("walls", grid) or () if not gate.locks]
+    shut = [gate for gate in walls(grid) if not gate.locks]
     done = _cached("open", grid) or {}
-    want = {gate.ref for gate in walls} & opened
+    want = {gate.ref for gate in shut} & opened
     if want == {ref for ref, (_, ends) in done.items() if ends}:
         return
     done = dict(done)
-    for gate in walls:
+    for gate in shut:
         here, ends = done.get(gate.ref) or (None, ())
         if gate.ref in want and not ends:
             x, y, z = gate.points[0]
@@ -231,7 +244,7 @@ def _passes(grid: Any) -> list[tuple[Any, int, int]]:
 
 def walls(grid: Any) -> tuple[Any, ...]:
     """The great gates of this land."""
-    return _cached("walls", grid) or ()
+    return _fact("walls", grid) or ()
 
 
 def pieces(grid: Any) -> list[int]:
@@ -245,9 +258,8 @@ def pieces(grid: Any) -> list[int]:
 def cross(grid: Any, rows: list[Any]) -> None:
     """Put the ways between the paths of a land that were found on its ground into them, once (see
     `crossings`). Where she jumps or falls it is a way for this direction only."""
-    if _cached("crossed", grid) is not None:
-        return
-    _CACHE[("crossed", id(grid))] = (grid, lay(grid, rows))
+    if _fact("crossed", grid) is None:
+        _put("crossed", grid, lay(grid, rows))
 
 
 def lay(grid: Any, rows: list[Any]) -> set[int]:
@@ -309,7 +321,7 @@ def _terraces(grid: Any) -> list[int]:
     if cached is not None and len(cached) == len(grid.pts):
         return cached
     parts, gates = pieces(grid), walls(grid)
-    if _cached("crossed", grid) is not None:
+    if _fact("crossed", grid) is not None:
         _CACHE[(kind, id(grid))] = (grid, parts)
         return parts
 
@@ -335,7 +347,7 @@ def _terraces(grid: Any) -> list[int]:
 
 
 def _on_land(grid: Any, p: list[float] | tuple[float, ...]) -> int | None:
-    between = _cached("crossed", grid) or ()
+    between = _fact("crossed", grid) or ()
     near = (i for _, i in grid.near(p[0], p[1], LAND_XY)
             if abs(grid.pts[i][2] - p[2]) <= LAND_DZ and i not in between)
     i = min(near, key=lambda i: math.dist(grid.pts[i], p[:3]), default=None)
@@ -349,13 +361,13 @@ def bridge(nav: Any, world: Any) -> None:
     and walked at the wall below them for twelve minutes. Every door up there has one partner at its height,
     in another tower, and the bridge between the two is straight."""
     if not (hasattr(nav, "for_world") and hasattr(world, "plane") and hasattr(world, "_by_ref")) or (
-            _cached("bridges", nav) is world):
+            _fact("bridges", nav)):
         return
-    _CACHE[("bridges", id(nav))] = (nav, world)
-    gates = _cached("gates", nav) or ()
+    _put("bridges", nav, True)
+    gates = great_gates(nav)
     for land in {gate.cell for gate in gates}:
         if (grid := nav.for_world(land)) is not None:
-            _CACHE[("walls", id(grid))] = (grid, tuple(gate for gate in gates if gate.cell == land))
+            _put("walls", grid, tuple(gate for gate in gates if gate.cell == land))
     for space, doors in _doors_by_cell(world).items():
         if any(rec.cell != space for rec in doors) and (grid := nav.for_world(space)) is not None:
             for a, b in _spans(grid, world, doors):
@@ -403,7 +415,7 @@ def in_pieces(world: Any, lands: Iterable[int]) -> None:
 
 def on_floors(grid: Any, floors: Any) -> None:
     """The floors of this place as they really are (see `nav.rooms`)."""
-    _CACHE[("floors", id(grid))] = (grid, floors)
+    _put("floors", grid, floors)
 
 
 def part_at(grid: Any, p: list[float] | tuple[float, ...], whole: bool = False) -> int | None:
@@ -415,7 +427,7 @@ def part_at(grid: Any, p: list[float] | tuple[float, ...], whole: bool = False) 
     parts = (_whole if whole else _parts)(grid)
     # Beside the gate to Sel Vanua the nearest point is one behind it, and rt_life_26 counted as through.
     beyond = set() if whole else levers.behind(grid, p)
-    floors = _cached("floors", grid)
+    floors = _fact("floors", grid)
     if floors is not None and (floor := floors.at(p)) is not None:
         if not (on := floors.nodes.get(floor)):
             return -2 - floor

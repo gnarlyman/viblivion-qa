@@ -1,6 +1,7 @@
 """AI-588: the gates that shut the yards round an Oblivion keep, and the switches up in the towers."""
 
 import math
+import pickle
 from types import SimpleNamespace
 
 import pytest
@@ -86,7 +87,6 @@ def test_the_paths_meet_in_the_gateway_while_it_stands_open():
         [(-1000, 0, 0), (-300, 0, 0), (300, 0, 0), (1000, 0, 0), (0, -99, 2900), (0, 99, 2900)],
         [[1], [0], [3], [2], [5], [4]])
     s.nav.for_world = {PLANE: land}.get
-    floorroute._CACHE.pop(("bridges", id(s.nav)), None)
     assert vision.skills.nav_for(s, s.cur) is land and land.adj[1] == [0]
     levers._note(s, WALL.ref, True)
     for _ in range(2):
@@ -95,6 +95,21 @@ def test_the_paths_meet_in_the_gateway_while_it_stands_open():
     levers._note(s, WALL.ref, False)  # she has gone back to an earlier save
     assert vision.skills.nav_for(s, s.cur).adj == [[1], [0], [3], [2], [5], [4], []]
     assert _way(s)[0] == TOWER_DOOR
+
+
+def test_a_stored_plane_still_has_its_gates_floors_and_crossings():
+    # Only the first session after a change built the catalogs. The others read them back and knew no gate.
+    plane, room = _path((-300, 0, 0), (300, 0, 0)), _path((0, 0, 0))
+    nav = navgrid.NavGrid(interiors={TOWER: room}, exteriors={PLANE: plane})
+    floorroute.gated(nav, (WALL,))
+    floorroute.bridge(nav, _atlas())
+    floorroute.cross(plane, [])
+    floorroute.on_floors(room, "floors")
+    nav, points = pickle.loads(pickle.dumps(nav)), len(plane.pts)
+    floorroute.bridge(nav, _atlas())  # as every session does, and it adds nothing twice
+    plane = nav.for_world(PLANE)
+    assert floorroute.great_gates(nav) == floorroute.walls(plane) == (WALL,) and len(plane.pts) == points
+    assert plane.facts["crossed"] == set() and nav.for_cell(TOWER).facts["floors"] == "floors"
 
 
 @pytest.mark.parametrize("a, b, shut", [
