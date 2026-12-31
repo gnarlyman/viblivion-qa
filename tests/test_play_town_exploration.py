@@ -44,13 +44,18 @@ def test_identity_visited_and_surveys_and_cached_index(monkeypatch):
     assert len(town_exploration.interiors(session, set(), 1)) == 1
 
 
-@pytest.mark.parametrize("fault", ["owned", "dangerous", "reciprocal", "commerce", "locked"])
-def test_reject_private_dangerous_broken_and_locked_leads(fault):
+@pytest.mark.parametrize("fault", ["owned", "dangerous", "reciprocal", "commerce"])
+def test_reject_private_dangerous_and_broken_leads(fault):
     session = _session(**{fault: fault not in ("reciprocal", "commerce")})
     rows = town_exploration.interiors(session, set())
     assert "00000002" not in {r["cell"] for r in rows}
-    if fault in ("reciprocal", "commerce", "locked"):
+    if fault in ("reciprocal", "commerce"):
         assert rows == []
+
+
+def test_a_shop_that_locks_up_at_night_stays_on_the_list():
+    rows = town_exploration.interiors(_session(locked=True), set())
+    assert {r["cell"] for r in rows} == {"00000002", "00000003"}
 
 
 def test_live_warning_or_lock_blocks_all_doors_to_same_cell():
