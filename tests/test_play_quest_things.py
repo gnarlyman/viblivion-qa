@@ -7,6 +7,8 @@ from test_play_quest_spots import _group, _rec, _sub
 
 from vibqa.play import alignment, locks, quest_log, quest_things, tracker, vision
 from vibqa.play import world as W
+from vibqa.play.combat.memory import combat_memory
+from vibqa.rt_play import moves
 
 QUEST, GEM, DRAWERS, ORE, BOSS, GUILD = 0x2D410, 0x3C7FC, 0x884D, 0x4000, 0x5000, 0x22296
 HALL, CAVE = 0x6917, 0x7000
@@ -60,7 +62,12 @@ def _master(path, talk="setstage Other 5", conditions=(), flags=0, stages="", ha
                                   _sub(b"CNTO", _id(GEM) + _id(1))),
                  _rec(b"CONT", 0x102, _text(b"FULL", "Desk")))
         + _group(b"CREA", 0, _rec(b"CREA", 0x101, _text(b"FULL", "Ogre Chief"),
-                                  _sub(b"CNTO", _id(ORE) + _id(1))))
+                                  _sub(b"CNTO", _id(ORE) + _id(1))),
+                 _rec(b"CREA", 0x103, _text(b"FULL", "Old Ogre Chief"), _sub(b"CNTO", _id(ORE) + _id(1))),
+                 _rec(b"CREA", 0x104, _text(b"FULL", "Rat")))
+        + _group(b"LVLC", 0, *(_rec(b"LVLC", form, *(
+            _sub(b"LVLO", struct.pack("<IIHH", 1, kind, 1, 0)) for kind in kinds))
+            for form, kinds in ((0x105, (0x101, 0x103)), (0x106, (0x101, 0x104)))))
         + _group(b"QUST", 0, _rec(b"QUST", QUEST, _text(b"EDID", "MG02"), _sub(b"SCRI", _id(0x10)),
                                   _text(b"FULL", TITLE), _text(b"SCTX", stages)),
                  _rec(b"QUST", FIRST, _text(b"EDID", "MG01"), _text(b"FULL", "Fingers of the Mountain")))
@@ -205,6 +212,35 @@ def test_what_a_quest_puts_there_for_her_is_no_theft(tmp_path):
     assert row["there"] == "only once its quest has got that far"
     session.cur["nearby"] = [{"ref": row["ref"], "ft": 21, "pos": row["pos"]}]
     assert "there" not in quest_things.rows(session, TITLE)[0]  # it has come: she sees it
+
+
+def test_the_body_that_has_it_comes_before_the_place_the_quest_leads_to(tmp_path, monkeypatch):
+    """batch1_knight_192 killed the goblin boss with the Jade Amulet, went on to where the quest had led, and
+    left the mine without it (AI-1074)."""
+    lists = [_placed(b"REFR", ref, base, (0.0, 0.0, 0.0)) for ref, base in ((0x8860, 0x105), (0x8861, 0x106))]
+    needs = quest_things.load(_master(tmp_path / "a.esm", hall=lists))
+    ore = next(t for t in needs[QUEST].things if t.name == "Madness Ore")
+    # One of a list has it when each on the list does. A rat has none.
+    assert ore.carriers == ("00000101", "00000103")
+    assert {p.ref: p.holder for p in ore.places} == {f"{BOSS:08X}": "Ogre Chief", "00008860": "Ogre Chief"}
+    session = _session(needs, stage=50, cell=CAVE)
+    session.name_of = lambda ref, base: "Old Ogre Chief"
+    rows = [{"ref": f"0xFF00000{n}", "base": f"0x{base:08X}", "ft": 36, "pos": [900.0, n, 0.0], "dead": dead}
+            for n, base, dead in ((1, 0x103, 0), (2, 0x103, 1), (3, 0x104, 1))]
+    session.cur["nearby"] = rows
+    hit, = quest_things.bodies(session, TITLE)
+    assert (hit["ref"], hit["take"], hit["from"]) == ("FF000002", "Madness Ore", "Old Ogre Chief")
+    for query in (TITLE, "Madness Ore"):
+        assert vision.survey(session, query)[0]["ref"] == "FF000002"
+    view = {"nearby": [{"ref": f"FF00000{n}", "type": "CREA", "name": "Chief", "dist": 900, "dead": n > 1}
+                       for n in (1, 2, 3)]}
+    quest_things.mark(session, view)
+    assert [row.get("has") for row in view["nearby"]] == [
+        None, f'the Madness Ore, which "{TITLE}" waits for', None]
+    move, = moves._thing(view["nearby"][1], None)
+    assert move.text.endswith(f': it has the Madness Ore, which "{TITLE}" waits for')
+    combat_memory(session).opened_bodies.add("FF000002")
+    assert quest_things.bodies(session, TITLE) == []
 
 
 def test_what_somebody_carries_is_named_and_is_no_place(tmp_path):

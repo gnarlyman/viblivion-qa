@@ -964,7 +964,8 @@ def _nearest_first(world: Any, hits: list[dict[str, Any]], town: tuple[float, fl
 
 def _where_it_goes_on(session: Any, term: str) -> list[dict[str, Any]]:
     """Where the quest with this title goes on, or the one that waits for a thing of this name."""
-    return (quest_spots.rows(session, term) or quest_uses.rows(session, term)
+    return (quest_things.bodies(session, term) or quest_spots.rows(session, term)
+            or quest_uses.rows(session, term)
             or quest_things.rows(session, term)
             or quest_things.rows(session, quest_things.named(session, term)) or hearsay.rows(session, term)
             or locks.rows(session, term)

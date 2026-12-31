@@ -22,6 +22,7 @@ from typing import Any, NamedTuple
 from vibqa.play import alignment, commerce, quest_spots, sunken
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
+from vibqa.play.combat.memory import combat_memory
 from vibqa.play.quests.memory import quest_memory
 from vibqa.play.state.memory import world_memory
 
@@ -87,6 +88,7 @@ class Thing(NamedTuple):
     asks: tuple[tuple[str, int], ...]
     places: tuple[Place, ...]
     collection: bool = False  # each part is required, even after another has been found
+    carriers: tuple[str, ...] = ()  # kinds of people and creatures that have it on them
 
     def waits(self, stage: int | None) -> bool:
         return quest_spots.holds(self.asks, self.stage, stage)
@@ -236,7 +238,7 @@ def _restore(raw: list[Any]) -> QuestData:
     needs, items, names, (spots, aims, gates) = raw
     out = {}
     for key, (things, options) in needs.items():
-        rows = tuple(Thing(*row[:5], tuple(Place(*place) for place in row[5]), row[6])
+        rows = tuple(Thing(*row[:5], tuple(Place(*place) for place in row[5]), *row[6:])
                      for row in tuples(things))
         out[int(key)] = Needs(rows, tuple(Way(*way) for way in tuples(options)))
     locations = quest_spots.Locations(
@@ -254,13 +256,13 @@ def index(master: Path, plugins: Iterable[str | Path] | None = None,
 
 @lru_cache(maxsize=2)
 def _index(files: tuple[Path, ...], signature: str, cache_dir: Path | None) -> QuestData:
-    path = cache_dir / f"quest_data_{signature}_v2.json" if cache_dir else None
+    path = cache_dir / f"quest_data_{signature}_v3.json" if cache_dir else None
     if path and path.is_file():
         try:
             return _restore(json.loads(path.read_text(encoding="utf-8")))
         except (ValueError, TypeError, KeyError, IndexError, AttributeError, OSError):
             pass  # incomplete cache, read the game files again
-    source = quest_spots.Records(files, quest_spots._GROUPS | HOLDERS | {b"DIAL", b"INFO"})
+    source = quest_spots.Records(files, quest_spots._GROUPS | HOLDERS | {b"DIAL", b"INFO", b"LVLC"})
     data = _load(source)
     if path:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -291,7 +293,8 @@ def _load(source: quest_spots.Records) -> QuestData:
     puts: dict[str, set[str]] = {}  # chests a quest puts something into, by their name in the scripts
     has: dict[int, tuple[str, set[int], bool]] = {}
     calm: set[int] = set()  # scripts of people who start no fight
-    groups = {b"SCPT", b"QUST"} | GOODS | commerce.GOODS | HOLDERS
+    drawn: dict[int, list[int]] = {}  # lists that the game draws one creature from, by her level
+    groups = {b"SCPT", b"QUST", b"LVLC"} | GOODS | commerce.GOODS | HOLDERS
     for tag, flags, form, record in source.forms(groups):
         rows = list(E._subrecords(record))
         row = dict(rows)
@@ -299,6 +302,8 @@ def _load(source: quest_spots.Records) -> QuestData:
         script = struct.unpack("<I", script)[0] if len(script) == 4 else 0
         if tag == b"SCPT":
             scripts[form] = E._zstr(row.get(b"SCTX", b""))
+        elif tag == b"LVLC":
+            drawn[form] = [E.level_form(raw) for kind, raw in rows if kind == b"LVLO" and len(raw) in (8, 12)]
         elif tag == b"QUST":
             if row.get(b"FULL"):
                 quests[name] = form, script
@@ -325,6 +330,12 @@ def _load(source: quest_spots.Records) -> QuestData:
         for chest, thing, quest, stage in _put_by(script):
             if thing in goods and quest in quests:
                 late.setdefault(chest, set()).add((goods[thing][0], quests[quest][0], stage))
+    carry = {base: items for base, (_, items, person) in has.items() if person}
+    for base, kinds in drawn.items():
+        # The boss in Exhausted Mine is one of three goblins, and each of them has the Jade Amulet.
+        if kinds and all(kind in carry for kind in kinds):
+            has[base] = min((has[k][0] for k in kinds), key=len), set.intersection(
+                *(carry[k] for k in kinds)), True
     wanted: dict[int, list[Any]] = {}
     for name, (form, script) in quests.items():
         for _, thing, count, stage, asks in read(scripts.get(script, ""), name):
@@ -371,7 +382,8 @@ def _load(source: quest_spots.Records) -> QuestData:
     needs = {}
     for quest, rows in wanted.items():
         things = tuple(Thing(P.fmt_id(form), name, count, stage, asks, tuple(places.get(form, ())),
-                             (quest, form, stage) in collections)
+                             (quest, form, stage) in collections,
+                             tuple(sorted(P.fmt_id(base) for base, items in carry.items() if form in items)))
                        for form, name, count, stage, asks in dict.fromkeys(rows) if name)
         needs[quest] = Needs(things, tuple(sorted(open_ways.get(quest, ()))))
 
@@ -611,10 +623,36 @@ def before_her(session: Any, ref: str) -> bool:
                for thing in waiting(session, title) for place in _places_now(session, thing))
 
 
+def _on_the_dead(session: Any) -> list[tuple[str, str, dict[str, Any]]]:
+    """(quest, thing, body) for the dead near her that have what an open quest waits for."""
+    opened = combat_memory(session).opened_bodies
+    dead = [r for r in P.nearby_raw(session.cur) if r["dead"] and r["type"] in ("NPC_", "CREA")
+            and r["ref"] not in opened and not sunken.gone(session, r["ref"])]
+    return [(title, thing.name, r) for _, title, _ in (quest_spots.open_stages(session) if dead else ())
+            for thing in waiting(session, title) for r in dead if r["base"] in thing.carriers]
+
+
+def bodies(session: Any, name: str) -> list[dict[str, Any]]:
+    """The dead near her that have what the quest of this title waits for, or the thing of this name, as rows
+    of a survey. batch1_knight_192 killed the Goblin Netherboss, went on to where the quest had led, searched
+    one of his shamans there, and left the mine without the amulet he had on him."""
+    out, cell = [], P.parse_hex_id(session.cur.get("cell_id"))
+    for title, thing, r in _on_the_dead(session) if _ready(session) else ():
+        if name.casefold() in (title.casefold(), thing.casefold()):
+            who = session.name_of(r["ref"], r["base"]) or "body"
+            out += [{**{k: v for k, v in row.items() if k != "there"}, "take": thing, "from": who}
+                    for row in _look(session, title, [Place(r["ref"], who, tuple(r["pos"]), cell)])]
+    return out
+
+
 def mark(session: Any, view: dict[str, Any]) -> None:
     """Say of a quest's thing nearby that one action takes it. batch1_knight_038 stood before the letter that
     Garrus wants, opened it, was told to leave it there, and closed it again, twice (AI-823)."""
+    has = {r["ref"]: f'the {thing}, which "{title}" waits for' for title, thing, r in (
+        _on_the_dead(session) if any(row.get("dead") for row in view.get("nearby") or ()) else ())}
     for row in view.get("nearby") or ():
+        if row.get("ref") in has:
+            row["has"] = has[row["ref"]]
         if row.get("quest_item") and before_her(session, str(row.get("ref"))):
             row["take_it"] = "loot with its ref takes it, unseen if it is somebody else's"
 

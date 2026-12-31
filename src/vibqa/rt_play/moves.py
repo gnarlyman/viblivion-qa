@@ -411,7 +411,8 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_h
     called, key = name or "something without a name", f"{name or kind}_{ref}".replace(" ", "_")
     if kind in ("NPC_", "CREA"):
         if row.get("dead"):
-            return [Move(f"loot_{key}", f"Search the body of {called}, {_far(row)}",
+            return [Move(f"loot_{key}", f"Search the body of {called}, {_far(row)}"
+                         + (f": it has {row['has']}" if row.get("has") else ""),
                          {"type": "loot", "ref": ref}, "here")]
         if row.get("hostile") or row.get("enemy") or row.get("attacks"):
             health = f" with {row['health_pct']}% health" if "health_pct" in row else ""
