@@ -870,6 +870,9 @@ class RtPilot(SituationController):
             return False
         if seen.get("menu"):
             return self._leaves_shop(seen["menu"], move)
+        if move.key == "wait":  # nothing is left to do here, whatever the plan says
+            self._wish = self._wish or NO_MOVE
+            return False
         if doubted and self._doubts < DOUBTS and self.plan and self.plan.open and self._foes():
             return False  # whom to strike she decides herself. The way goes on when they are dead (AI-715)
         if doubted:

@@ -16,6 +16,7 @@ class QuestMemory:
     had_for: dict[tuple[str, int], set[str]] = field(default_factory=dict)
     spots_seen: dict[str, int] = field(default_factory=dict)
     things_used: dict[str, int] = field(default_factory=dict)
+    in_reach: dict[tuple, frozenset[str]] = field(default_factory=dict)  # of the things a quest waits for
 
 
 class _LegacyMemory(QuestMemory):

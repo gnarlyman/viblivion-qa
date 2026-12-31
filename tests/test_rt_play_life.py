@@ -1448,6 +1448,16 @@ def _unsure(key, sure=0.25, **says):
     return minds.Choice(key, sure, {key: sure}, says, 100, 0.00001)
 
 
+def test_who_can_only_wait_asks_for_a_plan(flying):
+    """Urzara's plan began with a scroll that she could not use. Seven times she waited a second, with that
+    plan in hand, and then the session was over."""
+    _, p = flying(_Mind(), _Planner({"strategy": "Go on.", "steps": []}))
+    p.plan = pilot.Plan("Dive.", [_travel("Fin Gleam", tries=1)], turn=1, journal=p._journal())
+    wait = M.Move("wait", "Wait a second", {"type": "wait", "ms": 1000.0}, "here")
+    assert not p._in_doubt({}, 5, wait, minds.Choice("wait", 1.0, {}, {}, 0, 0.0))
+    assert p._wish == pilot.NO_MOVE and p._why_plan({}, 5) == pilot.NO_MOVE
+
+
 def test_in_doubt_she_stays_until_the_plan_is_there(flying):
     """She walked in and out of a shop for five minutes, 20 to 35 percent sure each time (AI-533)."""
     gate, planner = threading.Event(), _Planner({"strategy": "Go in.", "steps": []})

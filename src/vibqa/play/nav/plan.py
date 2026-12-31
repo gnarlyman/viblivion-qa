@@ -189,15 +189,20 @@ class Atlas:
 
     # The questions
 
+    def stands_on(self, cell: int, p: Any, can: Can | None = None) -> tuple[Any, ...]:
+        """All that decides which places there is a way to from this spot. How long the ways are is another
+        matter: from anywhere on the same floor the same ones are open."""
+        can, world = can or self.can, self.world
+        return (self.place(cell, p), can, world.came_by, world.gate_in, tuple(world.fallen.items()),
+                frozenset(getattr(world, "barred", ())), self._state(can))
+
     def reach(self, cell: int, p: Any, can: Can | None = None, exact: bool = True) -> Reach:
         """All that one gets to from this spot, as far as anybody has asked. Without `exact` it may be the
         search from another spot of the same floor: enough to tell whether there is a way at all."""
-        can, world = can or self.can, self.world
-        start = self.place(cell, p)
-        key = (start, tuple(round(v) for v in p[:3]) if exact else None, can, world.came_by, world.gate_in,
-               tuple(world.fallen.items()), frozenset(getattr(world, "barred", ())),
-               self._state(can))
-        found = self._reach.pop(key, None) or Reach(self, start, tuple(map(float, p[:3])), can)
+        can = can or self.can
+        where = self.stands_on(cell, p, can)
+        key = tuple(round(v) for v in p[:3]) if exact else None, where
+        found = self._reach.pop(key, None) or Reach(self, where[0], tuple(map(float, p[:3])), can)
         self._reach[key] = found
         if len(self._reach) > KEPT:
             self._reach.popitem(last=False)
