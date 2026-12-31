@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (280)
+## Open AI Play Issues (281)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1276,6 +1276,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1043](issues/AI-1043/README.md)** | AI Play / Quests & Alignment | **OPEN** | Quest discovery stalls at 33-37% (14-job funnel, topic strip, alignment/crime bans, 358h parking, slop) | - |
 | **[AI-1044](issues/AI-1044/README.md)** | AI play | **OPEN** | An attack on a distant group says nothing of what it will cost | - |
 | **[AI-1045](issues/AI-1045/README.md)** | AI play | IN SOAK (#342, unverified live) | A walk arrives at a lever or gate, and the view has already turned past it | #342 |
+| **[AI-1046](issues/AI-1046/README.md)** | AI Play / Fleeing | **OPEN** | Fleeing from what cannot be hurt, it tries doors between rooms before the way out | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
