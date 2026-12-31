@@ -1261,7 +1261,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1028](issues/AI-1028/README.md)** | AI play | IN SOAK (#331, unverified live) | Running down a steep trail she takes off and lands hard, and forgets the spot | #331 |
 | **[AI-1029](issues/AI-1029/README.md)** | AI play | **OPEN** | Nothing leads a chasing creature on: she outruns the one she should bring | - |
 | **[AI-1030](issues/AI-1030/README.md)** | AI play | IN SOAK (#332, unverified live) | She goes back to an enemy she cannot beat: told too late, a look becomes a walk, and an escape leads to him | #332 |
-| **[AI-1031](issues/AI-1031/README.md)** | AI play | **OPEN** | She looks again for a thing she has already found and given away | - |
+| **[AI-1031](issues/AI-1031/README.md)** | AI play | IN SOAK (#333, unverified live) | She looks again for a thing she has already found and given away | #333 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
