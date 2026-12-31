@@ -6238,6 +6238,8 @@ class PlaySession:
                         "check its full name and confirm the assignment in your journal or briefings. "
                         "Some items appear only after a quest update."
                     )
+                if vision.itself(self, action["query"]):
+                    result["hint"] = f"{vision.HERE} The survey lists the doors not yet tried here."
                 if not self.survey:
                     memory = getattr(getattr(self, "progress", None), "curiosity", None)
                     if memory and (meeting := memory.meeting(action["query"])):
@@ -6251,11 +6253,14 @@ class PlaySession:
                         # that holds it, was shown the way out first and took it.
                         goals = vision.laid_out(self, quest_spots.in_here(self))
                         self.survey = [{**row, "i": i} for i, row in enumerate([*goals, *ways])]
-                        self.survey_query = "exits"
-                        result["hint"] = ("Nothing by that name is known here. " + (
+                        # Looked for again as she walks on: her own plane stands for its untried doors.
+                        self.survey_query = "exits" if P.is_interior(self.cur) else (
+                            self.world.place(self.cur["cell_id"]))
+                        out = "ways out" if P.is_interior(self.cur) else "doors not yet tried"
+                        result["hint"] = (f"{vision.is_here(self, action['query'])} " + (
                             f"But {goals[0]['name']} goes on in this same building: that spot comes first, "
-                            "then the ways out." if goals else
-                            "The survey now lists the ways out of this place instead."))
+                            f"then the {out}." if goals else
+                            f"The survey now lists the {out} of this place instead."))
                     else:
                         result["hint"] = vision.empty_survey_hint(action["query"])
                     if not_there := vision.not_a_place(self, action["query"]):

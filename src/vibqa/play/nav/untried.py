@@ -9,11 +9,11 @@ with what it takes.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterable, Mapping, MutableMapping
 from typing import Any, NamedTuple
 
 from vibqa.play.nav import Way
+from vibqa.play.nav.ask import firm
 from vibqa.play.protocol import fmt_id, parse_hex_id
 
 MOST = 8  # doors told at once
@@ -50,15 +50,6 @@ def _label(world: Any, door: Any) -> str:
     return f"{world._name(door)} {fmt_id(door.ref)}"
 
 
-def _firm(plan: Any, cell: int, at: Any) -> tuple[int, Any]:
-    """In the water or on a rock no path tells which floor she is on: then it is that of the nearest path."""
-    space, part = plan.place(cell, at)
-    paths = plan._paths(space) if part is None and at is not None else None
-    if paths is None or not len(paths.pts):
-        return cell, at
-    return cell, tuple(min(paths.pts, key=lambda p: math.dist(p[:3], at[:3]))[:3])
-
-
 def doors(plan: Any, here: tuple[int, Any], cells: Iterable[Any], book: Mapping[str, Any],
           shut: Mapping[str, str]) -> Doors:
     """`plan`: the atlas. `here`: her cell and where in it she stands. `cells`: the region. `shut`: doors that
@@ -69,7 +60,7 @@ def doors(plan: Any, here: tuple[int, Any], cells: Iterable[Any], book: Mapping[
     passed |= {world._by_ref[ref].link for ref in passed} & world._by_ref.keys()
     floors = {plan.stand(world._by_ref[ref], out=True)[0] for ref in passed}
     been = {space[:2] for space, _ in floors}
-    here = _firm(plan, *here)
+    here = firm(plan, *here)
     floors.add(plan.place(*here))
 
     def new(rec: Any) -> bool:

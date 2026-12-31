@@ -7,12 +7,13 @@ from typing import Any
 from vibqa.play import errands, quest_log, quest_spots
 from vibqa.play import protocol as P
 from vibqa.play.nav import untried
-from vibqa.play.quests.visits import Now, Visits, why
+from vibqa.play.quests.visits import TWICE, Now, Visits, why
 from vibqa.play.ui.memory import ledger
 
 SERVED = frozenset({"sell", "buy", "enchant", "stash"})  # and a talk in which one of these was done
 DEALS = ("sold", "bought", "repairs", "trained")
 TOLD = 6  # places at most, for the planner
+NAMED = 3  # doors in the reason
 
 
 def _visits(session: Any) -> Visits:
@@ -52,6 +53,26 @@ def _resting(session: Any, quest: str | None) -> dict[str, tuple[int, float]]:
     return _visits(session).resting(quest, quest_spots._hours(session)) if quest else {}
 
 
+def region(session: Any) -> list[str]:
+    """Her cell and the rooms she has been in that hang together with it."""
+    world, cell = session.world, session.cur["cell_id"]
+    site = world.site(cell)
+    return [cell, *(room for room in _visits(session).book.get("rooms", ()) if world.space_of(room) in site)]
+
+
+def _elsewhere(session: Any, quest: str | None) -> list[str]:
+    """Behind a gate of Oblivion: the doors she has not been through, when she came back to a room there for
+    nothing. While there are any, that one time is enough."""
+    from vibqa.play import afoot
+
+    world, cell = getattr(session, "world", None), (getattr(session, "cur", None) or {}).get("cell_id")
+    visits = _visits(session)
+    if not cell or not hasattr(world, "site") or not world.behind_gate(cell) or not (
+            visits.resting(quest, quest_spots._hours(session), 1)):
+        return []
+    return (afoot.open_ways(session, region(session)) or {}).get("untried") or []
+
+
 def holds_back(session: Any, quest: str | None) -> bool:
     """Whether a place of this quest is left alone, so that she may turn to another one."""
     return bool(_resting(session, quest))
@@ -59,13 +80,15 @@ def holds_back(session: Any, quest: str | None) -> bool:
 
 def in_vain(session: Any, row: dict[str, Any], query: Any = None) -> str | None:
     """Why she does not go to this place, thing or person of a search now. `query`: what she looked for."""
-    from vibqa.play import onward
+    from vibqa.play import afoot, onward
 
     obs, visits = getattr(session, "cur", None) or {}, _visits(session)
     quest, world = visits.book.get("quest"), getattr(session, "world", None)
     if world is None or P.is_interior(obs) is not False or str(query).casefold().strip() in onward.BEDS:
         return None
-    if not (resting := _resting(session, quest)):
+    untried = _elsewhere(session, quest)
+    resting = visits.resting(quest, quest_spots._hours(session), 1) if untried else _resting(session, quest)
+    if not resting:
         return None
     behind = world.behind(row["ref"]) if row.get("type") == "DOOR" and row.get("ref") else None
     cell = P.fmt_id(behind[0]) if behind else _cell(row["cell"]) if row.get("cell") else None
@@ -74,8 +97,15 @@ def in_vain(session: Any, row: dict[str, Any], query: Any = None) -> str | None:
         cell = next((c for c in resting if world.place(c).casefold() in named), None)
     if cell not in resting:
         return None
-    left = visits.left(quest, cell, quest_spots._hours(session), row.get("type") in onward.PEOPLE)
-    return why(world.place(cell), quest, resting[cell][0], left) if left is not None else None
+    if untried and afoot.goes_on_in(session, quest, frozenset({world.space_of(cell)})):
+        untried, resting = [], _resting(session, quest)
+        if cell not in resting:
+            return None
+    left = visits.left(quest, cell, quest_spots._hours(session), row.get("type") in onward.PEOPLE,
+                       1 if untried else TWICE)
+    if left is None:
+        return None
+    return why(world.place(cell), quest, resting[cell][0], left, untried[:NAMED])
 
 
 def told(session: Any) -> list[dict[str, Any]]:

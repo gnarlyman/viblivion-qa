@@ -10,7 +10,7 @@ hours of the visits to each room that brought nothing. A room she has not been i
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, MutableMapping
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -88,26 +88,32 @@ class Visits:
     def _hours(self, quest: str | None, cell: str) -> list[float]:
         return (self._vain.get(quest) or {}).get("cells", {}).get(cell, [])
 
-    def left(self, quest: str | None, cell: str, hour: float, person: bool = False) -> float | None:
+    def left(self, quest: str | None, cell: str, hour: float, person: bool = False,
+             most: int = TWICE) -> float | None:
         """Hours until that room is worth another visit for this quest. None when it is worth one now.
-        `person`: she goes to somebody, and they keep hours of their own."""
+        `person`: she goes to somebody, and they keep hours of their own. `most`: see `resting`."""
         been = self._hours(quest, cell)
-        if len(been) < TWICE:
+        if len(been) < most:
             return None
-        left = been[-1] + min(LONGEST, REST * 2 ** min(len(been) - TWICE, 10)) - hour
+        left = been[-1] + min(LONGEST, REST * 2 ** min(max(len(been) - TWICE, 0), 10)) - hour
         if left <= 0 or person and len(been) < DAYLONG and all(
                 KEEPS <= (hour - at) % 24.0 <= 24.0 - KEEPS for at in been):
             return None
         return left
 
-    def resting(self, quest: str | None, hour: float) -> dict[str, tuple[int, float]]:
-        """The rooms that are left alone for this quest now: how often she was there, and for how long yet."""
+    def resting(self, quest: str | None, hour: float, most: int = TWICE) -> dict[str, tuple[int, float]]:
+        """The rooms that are left alone for this quest now: how often she was there, and for how long yet.
+        `most`: visits without a result until then. One is enough where she has not been everywhere."""
         cells = (self._vain.get(quest) or {}).get("cells", {})
         return {cell: (len(been), left) for cell, been in cells.items()
-                if (left := self.left(quest, cell, hour)) is not None}
+                if (left := self.left(quest, cell, hour, most=most)) is not None}
 
 
-def why(place: str, quest: str, times: int, left: float) -> str:
+def why(place: str, quest: str, times: int, left: float, untried: Sequence[str] = ()) -> str:
+    """`untried`: the doors round about that she has not been through, the nearest first."""
+    if untried:
+        return (f'you came back to {place or "that place"} for "{quest}", and nothing came of it. You have '
+                f"not been through these doors yet: {'; '.join(untried)}. Travel to one of them instead")
     return (f'you were in {place or "that place"} {times} times for "{quest}", and nothing came of it. Do '
             "another quest first, or find out what this one still lacks. Only a part of it that you have not "
             f"seen, or another {max(1, round(left))} hours, make it worth a visit")

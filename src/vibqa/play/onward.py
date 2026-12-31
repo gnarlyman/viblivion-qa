@@ -102,6 +102,7 @@ PLACES = ("CELL", "PLACE")
 NAMESAKES = 3  # more than this with one name, and it is what they are, not who
 AT_HAND = 8000.0  # units
 AGAIN = 3.0  # hours of the game within which she decides whether to speak to the same person once more
+ROUNDS = 2  # doors tried instead of the first
 HIDES = 3  # waits at one door: somebody can come round the corner while she turns back to it
 MOVED = 100.0  # units from one floor to the next at the least
 BEDS = frozenset({"bed", "beds", "bedroll", "bedrolls", "a bed"})
@@ -739,6 +740,8 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         plan["floors"].append(via)
         plan["next"] = "climb"
         return {"action": {"type": "go_to", "ref": via}, "why": "this door leads to its floor"}
+    if plan["next"] == "walk" and last.get("outcome") == "stuck" and _round_about(session, obs, plan):
+        return {**_look(plan), "why": "no walk got to that door: another one leads there too"}
     if plan["next"] == "climb":
         if last.get("outcome") not in THERE or not _free(session, obs, plan["floors"][-1]):
             return None
@@ -883,6 +886,27 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     plan.update(door=_door(session, hit), beyond=bool(hit.get("getting_there") or plan["then"]), next="walk")
     return {"action": {"type": "travel", "option": i, **plan["foot"]},
             "why": f"on to {hit.get('name') or 'it'}"}
+
+
+def _round_about(session: Any, obs: dict[str, Any], plan: dict[str, Any]) -> bool:
+    """The walk to a door got stuck. Whether another door leads to the same place: she looks again without the
+    first. On a plane of Oblivion a tower with six doors was given up twice for the one across the water."""
+    door, to, world = plan["door"], plan["to"], getattr(session, "world", None)
+    hit = next((h for h in session.survey if _same(h, to, None)), None) if "name" in to else None
+    if not door or hit is None or door in plan["floors"] or not hasattr(world, "behind") or (
+            plan.setdefault("rounds", 0) >= ROUNDS):
+        return False
+    itself = hit.get("ref") == door
+    goal = world.behind(door) if itself else (
+        P.parse_hex_id(str(hit.get("cell") or obs["cell_id"])),
+        None if hit.get("type") == "CELL" else hit.get("approach") or hit.get("pos"))
+    if goal is None or not ask.round_about(session, obs, door, goal):
+        return False
+    plan["rounds"] += 1
+    plan["floors"].append(door)
+    if itself:  # not that door, then, but the place behind it
+        plan.update(to={"query": world.place(P.fmt_id(goal[0]))}, beyond=True)
+    return True
 
 
 def _press(session: Any, obs: dict[str, Any], plan: dict[str, Any],

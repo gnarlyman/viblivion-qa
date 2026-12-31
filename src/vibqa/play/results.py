@@ -229,6 +229,7 @@ _ROWS = (
         unconfirmed_hostile unconfirmed_spell unknown wait_unconfirmed"""),
 )
 _MEANING: dict[str, _Meaning] = {word: meaning for row in _ROWS for word, meaning in row.items()}
+_UNKNOWN: _Meaning = (_S.FAILED, _C.UNKNOWN, Retry.NOW, None)
 # Words that mean something else after this action.
 _AFTER: dict[tuple[str, str], _Meaning] = {
     ("attack", "timeout"): (_S.INTERRUPTED, _C.TIME, Retry.NOW, None),  # the foe still stands: go on
@@ -271,7 +272,11 @@ def meaning(action: str, result: Mapping[str, Any]) -> _Meaning:
             return _S.FAILED, _C.UNCONFIRMED, Retry.NOW, None
         return _S.DONE, _C.NOT_CHECKED, Retry.NEVER, None  # a key pressed, a thing activated
     word = str(word).replace(" ", "_")
-    return _AFTER.get((action, word)) or _MEANING.get(word) or (_S.FAILED, _C.UNKNOWN, Retry.NOW, None)
+    if result.get("via_ref") and _MEANING.get(word, _UNKNOWN)[1] is _C.NO_ROUTE:
+        # No walk leads there, but the door that does is known. In the guild tower of Chorrol that was called
+        # a failure three steps before the character stood there, and a new plan led to Anvil.
+        return _S.INTERRUPTED, _C.NO_ROUTE, Retry.NOW, None
+    return _AFTER.get((action, word)) or _MEANING.get(word) or _UNKNOWN
 
 
 def known(word: str) -> bool:

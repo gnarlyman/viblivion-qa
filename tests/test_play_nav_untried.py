@@ -6,7 +6,7 @@ import pytest
 
 from vibqa.play import afoot, levers, navgrid, onward, quest_log, quest_spots, revisits, told, vision
 from vibqa.play import world as W
-from vibqa.play.nav import untried
+from vibqa.play.nav import ask, untried
 
 CITY, PLANE, TOWER, CAVE, DEEP, HOUSE = 1, 2, 3, 4, 5, 6
 GATE, BACK = 0x10, 0x11
@@ -164,3 +164,81 @@ def test_the_doors_she_comes_through_are_kept_with_the_save(her, monkeypatch):
     monkeypatch.setattr(quest_spots, "_hours", lambda s: 5.0)
     revisits.observe(her, QUEST, {})
     assert her._stash["passed"] == ["00000021"]
+
+
+def test_a_door_elsewhere_that_only_leads_back_to_her_is_known(her):
+    her.cur = {"cell_id": "00000002", "pos": [0.0, 0.0, 0.0], "cflags": 0, "nearby": []}
+    doors = 0x20, 0x21, 0x30, 0x31, 0x41, 0x45, 0x11
+    back = {ref for ref in doors if ask.only_back(her, her.cur, f"{ref:08X}")}
+    assert back == {0x21, 0x41}  # not 45: it comes out on the ledge above her
+    her.cur = {"cell_id": "00000001", "pos": [0.0, 0.0, 0.0], "cflags": 0, "nearby": []}
+    assert not ask.only_back(her, her.cur, "00000051")  # under the open sky she can walk anywhere
+
+
+def test_a_door_no_walk_gets_to_is_left_out_while_another_leads_there_too(her, monkeypatch):
+    monkeypatch.setattr(levers, "doors_off", lambda s: set())
+    her.cur, tower = {"cell_id": "00000002", "pos": [0.0, 0.0, 0.0], "cflags": 0, "nearby": []}, (TOWER, None)
+
+    def first():
+        return ask.steps(her, ask.way(her, her.cur, *tower), her.cur["pos"])[0]["ref"]
+
+    assert first() == "00000040" and ask.round_about(her, her.cur, "00000040", tower)
+    assert ask.gave_out(her) == {"00000040"} and first() == "00000042"
+    assert not ask.round_about(her, her.cur, "00000020", (CAVE, None))  # the only one
+    her.came_by = "00000021"  # out of the cave: the walk is a new one
+    assert not ask.gave_out(her) and first() == "00000040"
+
+
+def test_the_walk_to_a_door_got_stuck_and_she_looks_for_another(her, monkeypatch):
+    monkeypatch.setattr(levers, "doors_off", lambda s: set())
+    her.cur = {"cell_id": "00000002", "pos": [0.0, 0.0, 0.0], "cflags": 0, "nearby": []}
+    door = {"name": "Door to Tower", "ref": "00000040", "type": "DOOR", "cell": "00000002"}
+    her.survey, plan = [door], {"door": "00000040", "to": dict(door), "floors": [], "beyond": False}
+    assert onward._round_about(her, her.cur, plan)
+    assert plan["to"] == {"query": "Tower"} and plan["beyond"] and plan["floors"] == ["00000040"]
+    assert not onward._round_about(her, her.cur, plan)  # the same door again is no other one
+
+
+def _came_back(her, monkeypatch, at=2):
+    """She has been in the cave once more, for nothing, and stands before it again."""
+    monkeypatch.setattr(levers, "doors_off", lambda s: set())
+    monkeypatch.setattr(told, "shut", lambda s: {})
+    monkeypatch.setattr(quest_spots, "_hours", lambda s: 5.0)
+    her.cur = {"cell_id": f"{at:08X}", "pos": [0.0, 0.0, 0.0], "cflags": 0, "nearby": []}
+    vain = {QUEST: {"entry": her.journal[QUEST], "cells": {"00000004": [4.0]}}}
+    her._stash |= {"passed": ["00000021", "00000020"], "passed_behind": GATE,
+                   "visits": {"quest": QUEST, "rooms": ["00000004"], "vain": vain}}
+    return {"type": "CELL", "cell": "00000004"}
+
+
+def test_behind_a_gate_one_visit_for_nothing_is_enough_while_other_doors_are_left(her, monkeypatch):
+    row = _came_back(her, monkeypatch)
+    said = revisits.in_vain(her, row)
+    assert "Door to Deep Hall 00000030; Door to Tower 00000040" in said
+    assert revisits.in_vain(her, {"type": "DOOR", "ref": "00000040", "cell": "00000002"}) is None
+    assert not revisits.holds_back(her, QUEST)  # that is no reason to turn to another quest
+    her.where = [{"cell": "00000004"}]  # the quest goes on in there
+    assert revisits.in_vain(her, row) is None
+
+
+def test_with_nothing_else_to_try_or_under_the_open_sky_it_takes_two(her, monkeypatch):
+    row = _came_back(her, monkeypatch, CITY)
+    assert revisits.in_vain(her, row) is None
+    row = _came_back(her, monkeypatch)
+    her._stash["passed"] += ["00000031", "00000041", "00000045"]
+    her._stash["visits"]["rooms"] += ["00000005", "00000003"]
+    assert revisits.in_vain(her, row) is None
+
+
+def test_who_looks_for_the_plane_she_stands_in_is_told_the_doors_left(her, monkeypatch):
+    _came_back(her, monkeypatch)
+    seen = {"00000030": {"ref": "00000030", "name": "Door to Deep Hall", "i": 0},
+            "00000040": {"ref": "00000040", "name": "Door to Tower", "i": 0}}
+    monkeypatch.setattr(vision, "_survey", lambda s, ref: [{"ref": "00000010"}, seen[ref]])
+    assert vision.itself(her, "wastes ") and not vision.itself(her, "Tower")
+    assert [(row["i"], row["ref"]) for row in vision.ways_instead(her, "Wastes")] == [
+        (0, "00000030"), (1, "00000040")]
+    assert [row["ref"] for row in vision.survey(her, "Wastes")] == ["00000030", "00000040"]  # and again later
+    assert vision.is_here(her, "Wastes") == vision.HERE != vision.is_here(her, "Tower")
+    _came_back(her, monkeypatch, CITY)
+    assert vision.ways_instead(her, "Tamriel") == [] and not vision.itself(her, "")

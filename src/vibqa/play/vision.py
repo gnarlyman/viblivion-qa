@@ -8,6 +8,7 @@ from collections.abc import Callable, Container, Iterable
 from typing import Any
 
 from vibqa.play import (
+    afoot,
     hazards,
     hearsay,
     lava,
@@ -31,6 +32,7 @@ from vibqa.play.world import is_road_sign, service_info
 
 _LIMIT = 8
 SAME_FRAME = 60.0  # units between two doors that hang in one place, only one of them at a time
+HERE = "You are in that place already."
 NO_WAY = "it is on another level, and no way there is known"
 NO_WAY_BACK = ("no way back to the gate is known from here. Take the Sigil Stone of this place: that closes "
                "the gate and brings you out")
@@ -244,7 +246,7 @@ def no_go(session: Any, obs: dict[str, Any]) -> set[str]:
     """Doors to leave out of a way: a crime to open, or two walks to them have failed."""
     failed = getattr(session, "stuck_targets", None) or {}
     return {*access_warnings(session, obs), *(ref for ref, times in failed.items() if times >= 2),
-            *levers.doors_off(session)}
+            *levers.doors_off(session), *ask.gave_out(session)}
 
 
 def way_out(session: Any, obs: dict[str, Any]) -> str | None:
@@ -435,16 +437,38 @@ def not_a_place(session: Any, query: str) -> str | None:
                      "thing or place that is about, by its own name.")
 
 
+def is_here(session: Any, query: str) -> str:
+    """What to say to a search that shows nothing: Mograsha looked for the plane she stood in."""
+    here = session.world.place(session.cur["cell_id"]) or ""
+    return HERE if here and query.casefold().strip() == here.casefold() else (
+        "Nothing by that name is known here.")
+
+
+def itself(session: Any, query: str) -> bool:
+    """Whether she looks for the plane of Oblivion she stands in, and there are doors to try instead. The hits
+    by that name are doors of its towers that come out on it again."""
+    return P.is_interior(session.cur) is False and is_here(session, query) == HERE and bool(
+        ways_instead(session, query))
+
+
 def ways_instead(session: Any, query: str) -> list[dict[str, Any]]:
     """The exits of a building or cave, for a search there that found nothing.
 
     Half of 28 such searches were for the way on: "doors deeper into Telepe", "exit to outdoors". In the
     passage under Kvatch shara_after_024 looked for "Castle Gatehouse". Both ladders lead to "Kvatch", and
-    she tried to climb the wrong one for thirteen decisions."""
+    she tried to climb the wrong one for thirteen decisions. In a plane of Oblivion the only exit is the gate
+    she came by: there it is the doors that she has not been through."""
     term = query.casefold().strip().removeprefix("path to ").strip()
-    if not P.is_interior(session.cur) or not hasattr(session.world, "exits") or term in _GROUPS or (
+    if not hasattr(session.world, "exits") or term in _GROUPS or (
             term.startswith(("living", "scenery", "spawn", "supplies", "trade goods"))):
         return []
+    if not P.is_interior(session.cur):
+        from vibqa.play import revisits
+
+        left = afoot.open_ways(session, revisits.region(session)) if ask.apart(session, session.cur) else None
+        doors = [name[-8:] for name in (left or {}).get("untried", ())]
+        found = [hit for ref in doors for hit in _survey(session, ref) if hit.get("ref") == ref]
+        return [{**row, "i": i} for i, row in enumerate(found)]
     # The way she came by is the last one to offer, whether or not it is the shortest way outside.
     rows = sorted(survey(session, "exits"), key=lambda row: bool(row.get("back_to_previous")))
     return [{**{k: v for k, v in row.items() if k != "note"}, "i": i} for i, row in enumerate(rows)]
@@ -790,6 +814,8 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
     """The search as asked, then plainer. "path to Cloud Top" found nothing in nat_01_zzi and "Cloud Top" is a
     place on the map. "Great Chapel of Stendarr" cost nat_01_zn six searches."""
     ask.atlas(session, session.cur)
+    if itself(session, query):
+        return ways_instead(session, query)
     near = match[1] if (match := _NEAR.search(query)) else ""
     hits = _survey(session, query) or next(
         (hits for other in _rephrased(query) if (hits := _survey(session, other, near))), None) or (
@@ -1144,7 +1170,8 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
                 mapped = whereabouts.label(session, world.search(
                     term, cell, pos, limit=max(len(mapped), _LIMIT), **people))
             for hit in mapped:
-                if gone(hit) or whereabouts.not_here(session, hit):
+                if gone(hit) or whereabouts.not_here(session, hit) or (
+                        hit["type"] == "DOOR" and ask.only_back(session, obs, hit.get("ref"))):
                     continue
                 if hit.get("ref") in live or (hit["type"] == "SPAWN" and hit["name"].casefold() in actors):
                     continue
