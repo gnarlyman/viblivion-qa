@@ -103,8 +103,8 @@
     "area": "Imperial City Arena",
     "start": "Ask Owyn in the Arena Bloodworks about joining or the next match. Verify your raiment and supplies first.",
     "payment": "Speak to Owyn after a win to collect pay and check advancement.",
-    "details": "During the day, wear the chosen battle raiment and ask for a match. A shield and guarded melee can help against a single nearby opponent. The pit is locked until one side dies, and heal is refused while the opponent is within reach, so a heal spell does not help during the match. After the match use the Basin of Renewal if needed. Check injuries, gear condition and saved gains before deciding whether to continue.",
-    "risk": "Fatal without instant healing: there is no escape and no safe moment to cast a heal. Accept a match only at full health, carrying healing potions, after winning a similar fight outside without dropping below half health."
+    "details": "During the day, wear the chosen battle raiment and ask for a match. A shield and guarded melee can help against a single nearby opponent. The pit is locked until one side dies; carry healing potions for instant use in combat, and use the Basin of Renewal after the match if needed. Check injuries, gear condition and saved gains before deciding whether to continue.",
+    "risk": "Locked one-on-one duel: carry healing potions or a heal spell and fight at full health. Well-prepared fighters (level 5+ with healing) can advance reliably."
   },
   {
     "title": "The Unfortunate Shopkeeper",

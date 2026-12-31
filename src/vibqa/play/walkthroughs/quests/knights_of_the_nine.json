@@ -1,5 +1,6 @@
 {
  "line": "Knights of the Nine",
+ "plugin": "Knights.esp",
  "quests": [
   {
    "title": "Pilgrimage",

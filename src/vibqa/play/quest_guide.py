@@ -23,6 +23,7 @@ from typing import Any
 from vibqa.play import esm_names, quest_log, quest_targets
 
 FOLDER = Path(__file__).with_name("walkthroughs") / "quests"
+_LINE_PLUGINS = {"Knights of the Nine": "Knights.esp"}
 LIMIT = 1700  # characters of JSON of one answer. The pilot cuts at 2,400
 BRIEF = 2000  # and of what all open quests want now
 _JOURNAL = 280
@@ -62,8 +63,40 @@ def entries() -> tuple[dict[str, Any], ...]:
     out = []
     for path in sorted(FOLDER.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
-        out += [{**entry, "line": data["line"]} for entry in data["quests"]]
+        plugin = data.get("plugin") or _LINE_PLUGINS.get(data["line"])
+        out += [{**entry, "line": data["line"], **({"plugin": plugin} if plugin else {})}
+                for entry in data["quests"]]
     return tuple(out)
+
+
+def resolve_form(session: Any, entry: dict[str, Any]) -> int:
+    """Resolve a walkthrough entry's FormID against active `session.plugins` and `quest_catalog`."""
+    raw = int(entry["form"], 16)
+    plugin = (entry.get("plugin") or _LINE_PLUGINS.get(entry.get("line")) or "").casefold()
+    resolved = raw
+    plugins = getattr(session, "plugins", None)
+    if plugin and plugins:
+        names = [Path(p).name.casefold() for p in plugins]
+        if plugin in names:
+            idx = names.index(plugin)
+            slot = idx if names[0] == "oblivion.esm" else idx + 1
+            resolved = (slot << 24) | (raw & 0x00FFFFFF)
+    catalog = getattr(session, "quest_catalog", None)
+    if isinstance(catalog, dict) and catalog and resolved not in catalog:
+        if raw in catalog:
+            return raw
+        title = " ".join(entry["title"].casefold().split())
+        matches = [form for form, quest in catalog.items()
+                   if " ".join(getattr(quest, "title", "").casefold().split()) == title]
+        if len(matches) == 1:
+            return matches[0]
+        edid = str(entry.get("editor_id") or "").casefold()
+        if edid:
+            by_edid = [form for form, quest in catalog.items()
+                       if str(getattr(quest, "editor_id", "")).casefold() == edid]
+            if len(by_edid) == 1:
+                return by_edid[0]
+    return resolved
 
 
 def _norm(text: str) -> str:
@@ -136,7 +169,7 @@ def relates(query: str, passage: dict[str, Any]) -> bool:
 
 def _standing(session: Any, entry: dict[str, Any]) -> tuple[str, int | None]:
     """("open" | "done" | "not begun", journal stage). A stage of None: begun, and not saved since."""
-    form, title = int(entry["form"], 16), entry["title"].casefold()
+    form, title = resolve_form(session, entry), entry["title"].casefold()
     saved = getattr(session, "saved_journal", None)
     updates = getattr(session, "quest_updates", None)
     moved = set(getattr(updates, "pending", ()) or ()) | set(getattr(updates, "live", ()) or ())
@@ -162,7 +195,7 @@ def _as_it_stands(session: Any, entry: dict[str, Any], stage: int | None) -> dic
     parts = [step for step in entry["steps"] if step.get("any_order")]
     if not parts or stage is None or stage < min(_span(step)[0] for step in parts):
         return entry
-    if (done := quest_log.progress_now(session).get(int(entry["form"], 16))) is None:
+    if (done := quest_log.progress_now(session).get(resolve_form(session, entry))) is None:
         return entry
     still = [{**step, "at": [stage]} for step in parts if _span(step)[1] not in done[0]]
     if not still:
@@ -174,17 +207,46 @@ def _as_it_stands(session: Any, entry: dict[str, Any], stage: int | None) -> dic
     return {**entry, "steps": [*still, *ahead]}
 
 
-def spots(form: int, stage: int) -> list[tuple[str, int, tuple[float, float, float]]]:
+def spots(form: int, stage: int, session: Any = None) -> list[tuple[str, int, tuple[float, float, float]]]:
     """(reference, cell, position) of the spots that the steps of this quest name at this stage."""
-    now = [step["spot"] for entry in entries() if int(entry["form"], 16) == form for step in entry["steps"]
+    now = [step["spot"] for entry in entries()
+           if (resolve_form(session, entry) if session is not None else int(entry["form"], 16)) == form
+           for step in entry["steps"]
            if "spot" in step and _span(step)[0] <= stage <= _span(step)[1]]
     return [(s["ref"], int(s["cell"], 16), tuple(s["pos"])) for s in now]
 
 
-def speaks_of(form: int, stage: int, name: str | None) -> bool:
+_WATCH_SCENE = re.compile(
+    r"\b(?:do not leave|hear the sermon|stay in (?:this|the) (?:room|building))\b|`listen`", re.I,
+)
+
+
+def watch_scene(form: int, stage: int, session: Any = None) -> str | None:
+    """Return the active in-room watch/listen directive when a stage expects a scripted scene."""
+    for entry in entries():
+        eid = resolve_form(session, entry) if session is not None else int(entry["form"], 16)
+        if eid != form:
+            continue
+        for step in entry["steps"]:
+            if _span(step)[0] <= stage <= _span(step)[1] and (
+                step.get("watch_scene") or _WATCH_SCENE.search(step["do"])
+            ):
+                return step["do"]
+        for watch in entry.get("watch", ()):
+            if not isinstance(watch, str) and _span(watch)[0] <= stage <= _span(watch)[1] and (
+                _WATCH_SCENE.search(watch["do"])
+            ):
+                return watch["do"]
+    return None
+
+
+def speaks_of(form: int, stage: int, name: str | None, session: Any = None) -> bool:
     """Whether what this quest says to do at this stage names this person."""
-    text = " ".join(_norm(step["do"]) for entry in entries() if int(entry["form"], 16) == form
-                    for step in entry["steps"] if _span(step)[0] <= stage <= _span(step)[1])
+    text = " ".join(
+        _norm(step["do"]) for entry in entries()
+        if (resolve_form(session, entry) if session is not None else int(entry["form"], 16)) == form
+        for step in entry["steps"] if _span(step)[0] <= stage <= _span(step)[1]
+    )
     return bool(name and _norm(name)) and f" {_norm(name)} " in f" {text} "
 
 
@@ -206,7 +268,7 @@ def too_soon(session: Any, action: dict[str, Any], title: str | None) -> str | N
     if action.get("type") != "listen" or not action.get("unseen") or not title:
         return None
     for entry in entries():
-        stage = quest_log.stages_now(session).get(int(entry["form"], 16))
+        stage = quest_log.stages_now(session).get(resolve_form(session, entry))
         if stage is None or entry["title"].casefold() != title.casefold():
             continue
         meetings = [_span(step) for step in entry["steps"] if "listen" in step["do"].casefold()]
@@ -216,20 +278,35 @@ def too_soon(session: Any, action: dict[str, Any], title: str | None) -> str | N
     return None
 
 
-def _said(step: dict[str, Any]) -> str:
-    return f"{step['branch']}: {step['do']}" if step.get("branch") else step["do"]
+_BAD_BRANCH = re.compile(
+    r"\b(?:theft|steal|stolen|murder|betray|evil|rob|kill|poison|fight|attack)\b", re.I,
+)
+_GOOD_BRANCH = re.compile(r"\b(?:lawful|honest|spare|protect|help|save|refuse|peace|wish)\b", re.I)
 
 
-def _size(value: Any) -> int:
-    return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False))
+def _branch_fit(align: Any, step: dict[str, Any]) -> bool:
+    """Whether a branch step matches the character's moral alignment."""
+    text = f"{step.get('branch', '')} {step.get('do', '')}"
+    bad = bool(_BAD_BRANCH.search(text))
+    good = bool(_GOOD_BRANCH.search(text))
+    if getattr(align, "moral", None) == "evil":
+        return bad and not good
+    if getattr(align, "moral", None) == "good":
+        return good and not bad
+    if getattr(align, "law", None) == "lawful":
+        return good and not re.search(r"\b(?:theft|steal|stolen|murder|rob)\b", text, re.I)
+    return False
 
 
-def _cut(text: str, most: int) -> str:
-    return text if len(text) <= most else text[:most - 1].rsplit(" ", 1)[0] + "…"
+def _said(step: dict[str, Any], align: Any = None) -> str:
+    text = f"{step['branch']}: {step['do']}" if step.get("branch") else step["do"]
+    if align is not None and step.get("branch") and _branch_fit(align, step):
+        return f"{text} [fits {align.name}]"
+    return text
 
 
 def told(entry: dict[str, Any], status: str, stage: int | None, journal: dict | None = None,
-         limit: int = LIMIT) -> dict[str, Any]:
+         limit: int = LIMIT, *, align: Any = None) -> dict[str, Any]:
     """The answer about one quest: what to do now, what to watch out for, what comes after."""
     at = f"stage {stage}" if stage is not None else (
         "started since the last save" if status == "open" else status)
@@ -246,15 +323,24 @@ def told(entry: dict[str, Any], status: str, stage: int | None, journal: dict | 
         if not now and (past := [s for s in steps if _span(s)[0] <= stage]):
             now = [s for s in past if _span(s)[0] == _span(past[-1])[0]]
         later = [s for s in steps if _span(s)[0] > stage]
+    multi_now = len({s["branch"] for s in now if s.get("branch")}) > 1
+    use_align = align if multi_now else None
     if stage is None:
         body["start"] = entry["start"]
     else:
-        body["now"] = [_said(s) for s in now] or [entry["start"]]
+        body["now"] = [_said(s, use_align) for s in now] or [entry["start"]]
+        if use_align is not None:
+            fit = [s["branch"] for s in now if s.get("branch") and _branch_fit(use_align, s)]
+            if fit:
+                body["recommended_branch"] = fit[0]
+                if _size(answer) > limit:
+                    del body["recommended_branch"]
     watch = [w if isinstance(w, str) else w["do"] for w in entry.get("watch", ())
              if isinstance(w, str) or stage is None or stage <= _span(w)[1]]
     if now and later:
         body["order"] = "What is under `then` cannot happen before `now` is done. Plan only `now`."
-    for key, rows in (("watch", watch), ("then", [_said(s) for s in later])):
+    multi_later = len({s["branch"] for s in later if s.get("branch")}) > 1
+    for key, rows in (("watch", watch), ("then", [_said(s, align if multi_later else None) for s in later])):
         for row in rows:
             body.setdefault(key, []).append(row)
             if _size(answer) > limit:
@@ -354,16 +440,61 @@ def _so_far(session: Any, form: int, entry: dict[str, Any], stage: int) -> str:
     return (f"{over} " if over else "") + (f"Done of it: {' / '.join(said)} " if said else "")
 
 
-def packed(session: Any, text: str) -> dict[str, int]:
-    """What the text names and she carries. rt_life_12 read that Meridia takes Bonemeal, went looking for Mort
-    Flesh, Glow Dust and Troll Fat, and found the Bonemeal in her own pack three plans later (AI-610)."""
+def _size(value: Any) -> int:
+    return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False))
+
+
+def _cut(text: str, most: int) -> str:
+    return text if len(text) <= most else text[:most - 1].rsplit(" ", 1)[0] + "…"
+
+
+def _allowed_items(session: Any, scope: tuple[dict[str, Any], ...]) -> tuple[set[str], set[int]]:
+    """Structured quest item names and FormIDs allowed for `packed` matching."""
+    if scope:
+        names = {_norm(t) for e in scope for t in e.get("things") or () if _norm(t)}
+    else:
+        names = {_norm(t) for e in entries() for t in e.get("things") or ()
+                 if " " in t.strip() and _norm(t)}
+    forms: set[int] = set()
+    qthings = getattr(getattr(session, "quest_things", None), "needs", None) or {}
+    for e in scope:
+        for raw_form in e.get("thing_forms") or ():
+            forms.add(int(raw_form, 16) if isinstance(raw_form, str) else int(raw_form))
+        if needs := qthings.get(resolve_form(session, e)):
+            for thing in getattr(needs, "things", ()):
+                if isinstance(getattr(thing, "form", None), int):
+                    forms.add(thing.form)
+                elif isinstance(getattr(thing, "item", None), int):
+                    forms.add(thing.item)
+    return names, forms
+
+
+def packed(session: Any, text: str, entry: dict[str, Any] | None = None,
+           *, entries_list: tuple[dict[str, Any], ...] = ()) -> dict[str, int]:
+    """What structured quest items the text names and she carries (AI-610, Incident #211)."""
     from vibqa.play import belongings
+    from vibqa.play import protocol as P
 
     source = (getattr(session, "cur", None) or {}).get("possessions") or {}
-    text, out = f" {_norm(text)} ", {}
-    for row in belongings._rows(session, source, False) if source else ():
+    if not source:
+        return {}
+    scope = (entry,) if entry is not None else entries_list
+    allowed_names, allowed_forms = _allowed_items(session, scope)
+    if not allowed_names and not allowed_forms:
+        return {}
+    padded, out = f" {_norm(text)} ", {}
+    for row in belongings._rows(session, source, False):
         name = _norm(row["name"])
-        if name not in ("", "unknown", "gold") and re.search(rf" {re.escape(name.rstrip('s'))}s? ", text):
+        if name in ("", "unknown", "gold"):
+            continue
+        row_form = P.parse_hex_id(row.get("id"))
+        by_form = row_form is not None and row_form in allowed_forms
+        by_name = name in allowed_names or any(
+            name.rstrip("s") == target.rstrip("s") for target in allowed_names
+        )
+        if not by_form and not by_name:
+            continue
+        if re.search(rf" {re.escape(name.rstrip('s'))}s? ", padded):
             out[row["name"]] = out.get(row["name"], 0) + row["count"]
     return out
 
@@ -375,10 +506,10 @@ def toward(session: Any, form: str) -> tuple[str, str]:
     if status == "done":
         return status, ""
     entry = _as_it_stands(session, entry, stage)
-    body = told(entry, status, stage)["walkthrough_entry"]
+    body = told(entry, status, stage, align=getattr(session, "alignment", None))["walkthrough_entry"]
     first = [_said(step) for step in entry["steps"][:1]] if stage is None else []
     text = " ".join([*(body.get("now") or [body["start"]]), *first])
-    have = packed(session, text)
+    have = packed(session, text, entry=entry)
     return status, text + (f" In your pack: {', '.join(have)}." if have else "")
 
 
@@ -387,20 +518,22 @@ def brief(session: Any, wanted: str = "", limit: int = BRIEF) -> dict[str, str]:
     cave and went to report: nobody had asked the guide, which says why Erthor stays (AI-587)."""
     rows, wanted = [], wanted.casefold()
     at, closed = quest_log.stages_now(session), quest_log.over(session)
+    align = getattr(session, "alignment", None)
     for entry in entries():
-        title, stage = entry["title"], at.get(form := int(entry["form"], 16))
+        form = resolve_form(session, entry)
+        title, stage = entry["title"], at.get(form)
         if stage is None or form in closed:
             continue
         entry = _as_it_stands(session, entry, stage)
-        body = told(entry, "open", stage)["walkthrough_entry"]
+        body = told(entry, "open", stage, align=align)["walkthrough_entry"]
         watch = [w["do"] for w in entry.get("watch", ())
                  if not isinstance(w, str) and _span(w)[0] <= stage <= _span(w)[1]]
         fork = _fork(entry, stage)
         rows.append((title.casefold() not in wanted, title, " ".join((*body["now"], *watch, *fork)),
-                     _so_far(session, form, entry, stage)))
+                     _so_far(session, form, entry, stage), entry))
     out: dict[str, str] = {}
-    for other, title, text, done in sorted(rows, key=lambda row: row[0]):
-        have = ", ".join(packed(session, text))
+    for other, title, text, done, entry in sorted(rows, key=lambda row: row[0]):
+        have = ", ".join(packed(session, text, entry=entry))
         out[title] = done + _cut(text, 260 if other else 600) + (f" In your pack: {have}." if have else "")
         if _size(out) > limit:
             del out[title]
@@ -413,18 +546,21 @@ def consult(session: Any, query: str) -> dict[str, Any] | None:
     begun = [entry for entry in found if _standing(session, entry)[0] == "open"]
     if len({entry["title"] for entry in found}) == 1 and len(begun) == 1:
         found = begun
+    align = getattr(session, "alignment", None) if hasattr(session, "alignment") else None
     if len(found) == 1:
         entry = found[0]
         status, stage = _standing(session, entry)
-        answer = told(_as_it_stands(session, entry, stage), status, stage, _journal(session, entry["title"]))
+        answer = told(_as_it_stands(session, entry, stage), status, stage, _journal(session, entry["title"]),
+                      align=align)
         if over := quest_targets.given(session, entry["title"]):
             answer["walkthrough_entry"]["over_with"] = over  # its text names all of them, for ever
+        have = packed(session, json.dumps(answer.get("walkthrough_entry"), ensure_ascii=False), entry=entry)
     elif found:
         answer = _listed(session, query, found)
+        have = packed(session, json.dumps(answer.get("quests_naming_it"), ensure_ascii=False),
+                      entries_list=tuple(found))
     else:
         return None
-    have = packed(session, json.dumps(
-        answer.get("walkthrough_entry") or answer.get("quests_naming_it"), ensure_ascii=False))
     return {**answer, **({"in_your_pack": have} if have else {})}
 
 

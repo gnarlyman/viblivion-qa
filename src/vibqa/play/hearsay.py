@@ -243,8 +243,10 @@ def how(session: Any, title: str) -> str | None:
         who = ", ".join(dict.fromkeys(n for _, n in left[:MOST]))
         cost = " They want gold for it, or to like you well." if word.gold else (
             f" They have to like you: {word.likes}." if word.likes > 50 else "")
+        travel = (f"travel with query \"{title}\" goes to one of them, then ask them."
+                  if rows(session, title) else "Ask one of them when you meet them.")
         return (f"It goes on once somebody has told you about \"{word.topic}\""
                 + (f" in {word.where}" if word.where else "") + f": {who} can.{cost} "
                 "Until then nobody else has anything new to say about it. "
-                f"travel with query \"{title}\" goes to one of them, then ask them.")
+                + travel)
     return None

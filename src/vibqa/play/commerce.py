@@ -22,6 +22,77 @@ _BUYERS = {
     "ALCH": "potion merchant", "INGR": "potion merchant",
 }
 _KEEP = {0xF, 0xA, 0xC}  # Gold, lockpicks, repair hammers.
+THIEVES_GUILD_FACTION = "00024164"
+TG_FENCE_QUEST = 0x1EE46  # Independent Thievery (TG02Fence)
+# Verified base NPC FormIDs and Thieves Guild SNAM ranks from Oblivion.esm.
+THIEVES_FENCES: tuple[dict[str, object], ...] = (
+    {"name": "Ongar the World-Weary", "base": "00035ECA", "town": "Bruma", "rank": 0, "stage": 0},
+    {"name": "Dar Jee", "base": "00034E76", "town": "Leyawiin", "rank": 1, "stage": 30},
+    {"name": "Luciana Galena", "base": "0000A10A", "town": "Bravil", "rank": 2, "stage": 50},
+    {"name": "Orrin", "base": "0000A2A1", "town": "Anvil", "rank": 3, "stage": 70},
+    {"name": "Fathis Ules", "base": "0002BA47", "town": "Imperial City", "rank": 4, "stage": 100},
+)
+
+
+def stolen_items(session, obs: dict | None = None) -> set[str]:
+    """FormIDs of carried items marked stolen by the observation or session ledger."""
+    source = ((getattr(session, "cur", None) if obs is None else obs) or {}).get("possessions") or {}
+    out: set[str] = set()
+    for item in source.get("items") or ():
+        if isinstance(item, dict) and item.get("stolen") is True:
+            if fid := P.fmt_id(P.parse_hex_id(item.get("id"))):
+                out.add(fid)
+    stash = getattr(session, "_stash", None)
+    if isinstance(stash, dict):
+        for fid in stash.get("stolen_items") or ():
+            if parsed := P.fmt_id(P.parse_hex_id(fid)):
+                out.add(parsed)
+    return out
+
+
+def tg_fence_open(session) -> bool:
+    """Whether Independent Thievery (`TG02Fence`) is currently open."""
+    from vibqa.play import quest_log
+
+    stages = quest_log.stages_now(session)
+    return TG_FENCE_QUEST in stages and TG_FENCE_QUEST not in quest_log.over(session)
+
+
+def active_fences(session) -> list[dict[str, object]]:
+    """Unlocked Thieves Guild fences for this character, or empty if not in the guild."""
+    from vibqa.play import quest_log
+
+    ranks = (getattr(session, "saved_stats", None) or {}).get("faction_ranks") or {}
+    tg_rank = ranks.get(THIEVES_GUILD_FACTION, -1)
+    fence_stage = quest_log.stages_now(session).get(TG_FENCE_QUEST)
+    if tg_rank < 0 and fence_stage is None:
+        return []
+    out = []
+    for fence in THIEVES_FENCES:
+        rank_ok = tg_rank >= int(fence["rank"])
+        stage_ok = fence_stage is not None and fence_stage >= int(fence["stage"])
+        if rank_ok or stage_ok:
+            out.append(dict(fence))
+    return out or [dict(THIEVES_FENCES[0])]
+
+
+def is_fence(session, ref: str | None = None, name: str | None = None, base: str | None = None) -> bool:
+    """Whether the given NPC is an active Thieves Guild fence."""
+    fences = active_fences(session)
+    if not fences:
+        return False
+    bases = {str(f["base"]) for f in fences}
+    names = {str(f["name"]).casefold() for f in fences}
+    parsed_base = P.fmt_id(P.parse_hex_id(base))
+    if parsed_base and parsed_base in bases:
+        return True
+    if name and " ".join(name.casefold().split()) in names:
+        return True
+    if ref and hasattr(session, "name_of"):
+        looked = session.name_of(ref, base)
+        if looked and " ".join(looked.casefold().split()) in names:
+            return True
+    return False
 # A script that only notes in the tutorial's own quest what was picked up or put on. After the tutorial it
 # means nothing, but every piece from the first day has one, and none of it was ever offered for sale.
 _NOTES = re.compile(
@@ -306,6 +377,7 @@ def assess(session, query: str = "", page: int = 1) -> dict:
     ids = [P.fmt_id(P.parse_hex_id(r.get("id"))) if isinstance(r, dict) else None for r in items]
     duplicates = Counter(ids)
     rows = []
+    stolen = stolen_items(session)
     term = query.strip().casefold()
     for item, fid in zip(items, ids, strict=True):
         if not fid or duplicates[fid] != 1 or not isinstance(item, dict):
@@ -321,13 +393,19 @@ def assess(session, query: str = "", page: int = 1) -> dict:
             ))
         ):
             continue
-        category = _BUYERS.get(info["type"], "")
+        is_stolen = item.get("stolen") is True or fid in stolen
+        category = "thieves guild fence" if is_stolen else _BUYERS.get(info["type"], "")
         if term and not any(term in word.casefold() for word in (
             info["name"], fid, category, info["type"], info.get("kind", ""),
+            "stolen" if is_stolen else "",
             "scrolls consumables" if info.get("kind") == "scroll" else "",
         )):
             continue
-        rows.append(dict(id=fid, count=count, **info))
+        row = dict(id=fid, count=count, **info)
+        if is_stolen:
+            row["stolen"] = True
+            row["buyer"] = "thieves guild fence"
+        rows.append(row)
     rows.sort(key=lambda row: (
         row["base_value"] is None, -(row["base_value"] or 0) * row["count"], row["id"],
     ))
@@ -335,7 +413,9 @@ def assess(session, query: str = "", page: int = 1) -> dict:
     return {
         "outcome": "read", "complete": source.get("items_complete") is True,
         "rows": selected, "page": page, "more": len(rows) > 6 * page,
-        "buyer_terms": sorted({_BUYERS[r["type"]] for r in selected}),
+        "buyer_terms": sorted({
+            "thieves guild fence" if r.get("stolen") else _BUYERS[r["type"]] for r in selected
+        }),
         "check": "Recognized unequipped goods across all buyers. Base values per item are not offers. "
                  "Check ownership, quest restrictions, enchantments and condition. Keep useful spares. "
                  "Verify buyer, price and gold transfer in barter.",
@@ -350,6 +430,14 @@ def query(session, action: dict) -> dict:
     if session.cur.get("mode") != 1 or not getattr(session, "world", None):
         return answer
     for term in answer.get("buyer_terms", ()):
+        if term == "thieves guild fence":
+            for fence in active_fences(session):
+                answer.setdefault("possible_buyers", []).append({
+                    "name": fence["name"], "town": fence["town"], "survey": str(fence["name"]),
+                    "fence": True, "tg_fence_quest": tg_fence_open(session),
+                })
+                break
+            continue
         for hit in vision.survey(session, term):
             if (hit.get("last_dialogue") or {}).get("shown") is False:
                 continue

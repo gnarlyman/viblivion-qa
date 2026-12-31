@@ -470,7 +470,7 @@ def test_a_quest_that_stays_silent_after_five_visits_is_left_alone_for_a_day():
     s._stash["hours"] = 10.0 + quest_spots.REST
     assert quest_spots.silent(s, "Legacy Lost") is None  # one look a day
     visit(40.0)
-    assert "in 48 hours" in quest_spots.silent(s, "Legacy Lost")
+    assert "in 24 hours" in quest_spots.silent(s, "Legacy Lost")
     s._stash["quest_calls"]["Legacy Lost"].update(times=1)
     quest_spots.broken(s, "Legacy Lost")  # the planner says so on the spot
     quest_spots.broken(s, "Legacy Lost")

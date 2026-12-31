@@ -51,6 +51,8 @@ _MOD_DISPOSITION = re.compile(r"(?<![\w.])moddisposition\s+player\s+(-?\d+)", re
 _SET_STAGE = re.compile(r"\bsetstage\b", re.I)
 _PAYS = re.compile(r"\bremoveitem\s+(?:gold001|0*f)\b[\s,]+(\d+)", re.I)
 _SETS = re.compile(r"\bsetstage\s+(\w+)[\s,]+(\d+)", re.I)
+_SETS_ANY = re.compile(r"\bsetstage\s+\"?(\w+)\"?[\s,]+(\d+)", re.I)
+_STARTS = re.compile(r"\bstartquest\s+\"?(\w+)\"?", re.I)
 
 
 @dataclass(frozen=True)
@@ -108,9 +110,11 @@ class Gates:
         default_factory=dict)
     # {(speaker, topic), both casefolded: the quests that one of their answers to it can move}
     stirs: dict[tuple[str, str], frozenset[int]] = field(default_factory=dict)
+    # {(speaker or "", topic), both casefolded: quests started/set from stage 0 by StartQuest/SetStage}
+    starts: dict[tuple[str, str], frozenset[int]] = field(default_factory=dict)
 
     def __bool__(self) -> bool:
-        return bool(self.opens or self.replies or self.moves or self.stirs)
+        return bool(self.opens or self.replies or self.moves or self.stirs or self.starts)
 
     def _said(self, speaker: str, topic: str) -> list[Reply]:
         return [r for r in self.replies.get(topic.casefold(), ()) if r.who in ("", speaker.casefold())]
@@ -218,6 +222,27 @@ class Gates:
         found = self.moves_to(speaker, topic, stages)
         return found and found[0]
 
+    def starts_all(self, speaker: str, topic: str, stages: dict[int, int] | None = None,
+                   done: set[int] | None = None) -> tuple[int, ...]:
+        """Unstarted quests whose StartQuest or stage-0 SetStage result script fires on this topic."""
+        norm = " ".join(topic.casefold().split())
+        if not norm or not self.starts:
+            return ()
+        started = stages or {}
+        finished = done or set()
+        found: list[int] = []
+        for who in (speaker.casefold(), ""):
+            for quest in sorted(self.starts.get((who, norm), ())):
+                if quest not in started and quest not in finished and quest not in found:
+                    found.append(quest)
+        return tuple(found)
+
+    def starts_quest(self, speaker: str, topic: str, stages: dict[int, int] | None = None,
+                     done: set[int] | None = None) -> int | None:
+        """The first unstarted quest started by this topic, or None."""
+        found = self.starts_all(speaker, topic, stages, done)
+        return found[0] if found else None
+
     def cost(self, speaker: str, topic: str, stages: dict[int, int] | None = None,
              score: int | None = None) -> tuple[int, bool] | None:
         """The worst this may do now: (loss of disposition, whether it also sets a stage).
@@ -253,6 +278,9 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
     said_back: dict[int, list[tuple[int, ...]]] = {}  # the choices of each reply, in the same order
     quests: dict[str, int] = {}
     steps: list[tuple[int, int, dict[int, list[tuple[int, float]]], list[tuple[str, str]]]] = []
+    starters: list[
+        tuple[int | None, int, dict[int, list[tuple[int, float]]], list[tuple[str, str]], list[str]]
+    ] = []
     for kind, form, record in E.records(paths, {b"NPC_", b"QUST"}):
         tag = b"FULL" if kind == b"NPC_" else b"EDID"
         if name := next((E._zstr(v) for t, v in E._subrecords(record) if t == tag), ""):
@@ -305,10 +333,15 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
             gold=min(pays) if len(pays) == 1 else 0,
             ends=any(t == b"DATA" and len(v) >= 3 and v[2] & _GOODBYE for t, v in fields)),
             sets := _SETS.findall(script)))
+        sets_any = _SETS_ANY.findall(script)
+        starts_calls = _STARTS.findall(script)
         if loss > 0:
             pass  # no step on the way of a quest
-        elif plain and speaker is not None and sets:
-            steps.append((speaker, topic, at, sets))
+        elif plain:
+            if speaker is not None and sets:
+                steps.append((speaker, topic, at, sets))
+            if sets_any or starts_calls:
+                starters.append((speaker, topic, at, sets_any, starts_calls))
 
     owners: dict[str, set[int]] = {}
     for form, name in names.items():
@@ -341,6 +374,7 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
                        *(replace(reply, who=who) for who, reply in named if who is not None))
     moves: dict[tuple[str, str], list] = {}
     stirs: dict[tuple[str, str], set[int]] = {}
+    starts: dict[tuple[str, str], set[int]] = {}
     for speaker, topic, at, sets in steps:
         who, title = speaker_key(speaker), " ".join(topics.get(topic, "").casefold().split())
         if not who or not title or title in ("greeting", "hello", "goodbye"):
@@ -350,8 +384,23 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
                 stirs.setdefault((who, title), set()).add(quest)
             if needs := at.get(quest):
                 moves.setdefault((who, title), []).append((quest, tuple(needs), int(stage)))
+    for speaker, topic, at, sets_any, starts_calls in starters:
+        who, title = speaker_key(speaker), " ".join(topics.get(topic, "").casefold().split())
+        if who is None or not title or title in ("greeting", "hello", "goodbye"):
+            continue
+        for name in starts_calls:
+            if (quest := quests.get(name.casefold())) is not None:
+                starts.setdefault((who, title), set()).add(quest)
+        for name, stage in sets_any:
+            quest = quests.get(name.casefold())
+            if quest is None or int(stage) <= 0:
+                continue
+            conds = at.get(quest)
+            if not conds or all(_COMPARE[op](0, value) for op, value in conds):
+                starts.setdefault((who, title), set()).add(quest)
     return Gates(opens, said, {k: tuple(v) for k, v in moves.items()},
-                 {k: frozenset(v) for k, v in stirs.items()})
+                 {k: frozenset(v) for k, v in stirs.items()},
+                 {k: frozenset(v) for k, v in starts.items()})
 
 
 MOST_BRIBES = 6

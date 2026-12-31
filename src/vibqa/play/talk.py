@@ -53,6 +53,39 @@ NOT_YET = {"tutorial", "deliver the amulet", "find the heir", "breaking the sieg
            "weynon priory", "defense of bruma"}
 
 
+def refused_offer(session: Any, menu: dict[str, Any], topic: str | None = None,
+                  *, previous_topic: str | None = None) -> tuple[str, str] | None:
+    """Return `(quest_title, reason)` when a dialogue topic/choice only starts/advances a refused quest."""
+    gates = getattr(session, "dialogue_gates", None)
+    catalog = getattr(session, "quest_catalog", None) or {}
+    if not gates or not catalog:
+        return None
+    speaker = (dialogue_gates._speaker(menu, gates) if hasattr(gates, "opens") else None) or str(
+        (menu.get("text") or [""])[-1]
+    )
+    if not speaker:
+        return None
+    stages = quest_log.stages_now(session)
+    done_forms = quest_log.over(session)
+    labels = ([topic] if topic else [str(o.get("label") or "") for o in menu.get("options") or ()])
+    if not topic and previous_topic:
+        labels.append(previous_topic)
+    for label in labels:
+        if not label:
+            continue
+        targets: list[int] = []
+        if hasattr(gates, "starts_all"):
+            targets.extend(gates.starts_all(speaker, label, stages, done_forms))
+        if hasattr(gates, "moves_to") and (moved := gates.moves_to(speaker, label, stages)):
+            if moved[0] not in targets:
+                targets.append(moved[0])
+        titled = [catalog[q].title for q in targets if q in catalog]
+        if not titled:
+            continue
+        refused = [(t, why) for t in titled if (why := alignment.refuses(session, t))]
+        if len(refused) == len(titled):
+            return refused[0]
+    return None
 def is_service(label: str) -> bool:
     return bool(_SERVICE.search(label))
 
@@ -569,7 +602,7 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
                    **({"choose": choice} if choice else {}),
                    **({"hint": "They did not hear you, which is no answer. Speak to them again when they "
                        "stand still or are awake."} if opened and not lines and not choice else {}))
-    before, asked, seen = _pending(session), [], set()
+    before, asked, seen, skipped_alignment = _pending(session), [], set(), []
     outcome, choice = "done", []
     if topic and not _line(menu, topic):
         missed["not_offered"] = topic
@@ -580,6 +613,11 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
             break
         label = " ".join(rows[0]["label"].split())
         seen.add(label.casefold())
+        if refusal := refused_offer(session, menu, label):
+            skipped_alignment.append({"topic": label, "quest": refusal[0], "reason": refusal[1]})
+            if topic:
+                break
+            continue
         quest_memory(session).put_off.discard((ref, label.casefold()))
         had = _pending(session)
         if run.pick(rows[0]["i"]) != "clicked":
@@ -648,9 +686,16 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
         hearsay.note(session, ref)
     # Rosentia's ring took life_01_035 five decisions to put on (AI-459).
     worn = [] if skills._hostiles(session.cur, skills.HOSTILE_NEAR) else run.dress()
+    alignment_refused = (
+        refused_offer(session, menu, previous_topic=asked[-1]["topic"] if asked else None)
+        if outcome == "choice" else None
+    )
     hint = ""  # one, and the first of these: canvas_6 ended because there were two (AI-794)
     if outcome == "choice":
-        hint = ("They wait for an answer. Quests cost nothing to accept: they stay in the log until you are "
+        hint = (f"This offer for {alignment_refused[0]!r} conflicts with your alignment: "
+                f"{alignment_refused[1]} Decline or exit instead of accepting."
+                if alignment_refused else
+                "They wait for an answer. Quests cost nothing to accept: they stay in the log until you are "
                 "ready. Answer with menu_select, then ask again.")
     elif held:
         hint = ("They would tell more if they liked you better. You are still talking to them: choose "
@@ -690,6 +735,9 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
                   if shy and not held else {}),
                **({"your_choice": hers} if hers else {}),
                **({"told_before": told} if told else {}), **({"needs_item": lacks} if lacks else {}),
+               **({"skipped_alignment": skipped_alignment} if skipped_alignment else {}),
+               **({"alignment_refused": {"quest": alignment_refused[0], "reason": alignment_refused[1]}}
+                  if alignment_refused else {}),
                **({"choose": choice} if outcome == "choice" else {}), **({"hint": hint} if hint else {}))
 
 
@@ -751,9 +799,16 @@ def leads(session: Any) -> list[dict[str, Any]]:
     known |= {t.casefold() for t in getattr(session, "completed_quests", None) or ()}
     updates = getattr(session, "quest_updates", None)  # begun since the last save
     known |= {*(getattr(updates, "pending", None) or ()), *(getattr(updates, "live", None) or ())}
-    rows = [c for c in opportunities._job_reference()[0] if c["title"].casefold() not in known
-            and not alignment.refuses(session, c["title"])]
-    return sorted(rows, key=lambda c: c["area"].casefold() != here)
+    curated = [opportunities._adjusted_arena(session, c)
+               for c in opportunities._job_reference()[0]
+               if c["title"].casefold() not in known and not alignment.refuses(session, c["title"])]
+    curated_titles = {c["title"].casefold() for c in curated}
+    synthesized = [
+        c for c in opportunities.quest_leads(session)
+        if c["title"].casefold() not in known and c["title"].casefold() not in curated_titles
+    ]
+    rows = [*curated, *synthesized]
+    return sorted(rows, key=lambda c: (c["area"].casefold() != here, c.get("priority", 1)))
 
 
 def not_given(session: Any, query: Any) -> str | None:

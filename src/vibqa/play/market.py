@@ -120,12 +120,16 @@ def unused(session: Any) -> dict[str, dict[str, Any]]:
     if getattr(session, "apparel", None) is None:
         return {}
     out: dict[str, dict[str, Any]] = {}
+    stolen = commerce.stolen_items(session)
     for row, name, second in holdings.leaving(holdings.Pack(session)):
         item, held = row.record, out.get(name, {})
         kind = {"AMMO": "WEAP"}.get(item.form_type, item.form_type)
+        is_stolen = row.form_id in stolen
+        buyer = "thieves guild fence" if is_stolen else commerce._BUYERS.get(kind, "general merchant")
         out[name] = {"why": row.why or "one of them is enough", "count": held.get("count", 0) + row.leaving,
-                     "buyer": commerce._BUYERS.get(kind, "general merchant"),
+                     "buyer": buyer,
                      "weight": item.weight, "value": item.gold_value,
+                     **({"stolen": True} if is_stolen else {}),
                      # The list of a shop shows the condition, and so which one is hers.
                      **({"second": True} if second or held.get("second") else {})}
     return out
@@ -152,7 +156,9 @@ def takers(session: Any, reach: float = 2500.0) -> list[dict[str, Any]]:
                 or world.sells_again(row["ref"], obs.get("game_hour")) is not None):
             continue
         name = session.name_of(row["ref"], row.get("base"))
-        if any(g["buyer"] in offers and thing not in (refusals(session).get(name) or ())
+        fence = commerce.is_fence(session, row["ref"], name, row.get("base"))
+        if any((g["buyer"] == "thieves guild fence" and fence or g["buyer"] in offers)
+               and thing not in (refusals(session).get(name) or ())
                for thing, g in goods.items()):
             out.append({"ref": row["ref"], "name": name, "dist": row["dist"]})
     return sorted(out, key=lambda r: r["dist"])
@@ -184,7 +190,7 @@ def pile(session: Any) -> dict[str, Any] | None:
     goods, also = unused(session), getattr(getattr(session, "world", None), "also_buy", None)
     groups = {}
     for buyer in dict.fromkeys(row["buyer"] for row in goods.values()):
-        takes = {buyer} | (also(buyer) if also else set())
+        takes = {buyer} if buyer == "thieves guild fence" else {buyer} | (also(buyer) if also else set())
         groups[buyer] = {name: row for name, row in goods.items() if row["buyer"] in takes}
     best = None
     least = RICH_TRIP if rich(session) else WORTH_A_TRIP
@@ -204,6 +210,17 @@ def advice(session: Any) -> str:
     """What to sell and to whom, as a sentence, or nothing."""
     if not (heap := pile(session)):
         return ""
+    if heap["buyer"] == "thieves guild fence":
+        fences = commerce.active_fences(session)
+        if fences:
+            target = fences[0]
+            note = " for Independent Thievery" if commerce.tg_fence_open(session) else ""
+            return (f"Stolen goods to fence{note}: {', '.join(heap['things'])}. "
+                    f"Worth about {heap['base_value']} gold, weighs {heap['weight']}. "
+                    f"Ordinary merchants will not buy stolen items: travel with query \"{target['name']}\" "
+                    f"({target['town']}), open Barter, then use sell.")
+        return (f"Stolen goods cannot be sold to ordinary merchants: {', '.join(heap['things'])}. "
+                "Join the Thieves Guild to reach a fence.")
     return (f"To sell: {', '.join(heap['things'])}. Worth about {heap['base_value']} gold, weighs "
             f"{heap['weight']}. Survey \"{heap['buyer']}\", open Barter, then use sell."
             + (f" Do not go back to {', '.join(heap['refused_by'])}: refused already."
@@ -864,18 +881,24 @@ def sell(session: Any) -> dict[str, Any]:
     before, gold = loot.belongings_counts(session), menu["barter"].get("your_gold")
     merchant = next(
         (t for t in reversed(menu.get("text") or ()) if not str(t).replace(",", "").isdigit()), "")
-    if not set(rows) - set(refusals(session).get(str(merchant)) or ()):
+    fence = commerce.is_fence(session, name=str(merchant))
+    needs_fence = sorted(name for name, r in rows.items() if r.get("stolen") and not fence)
+    sellable = {name: r for name, r in rows.items() if fence or not r.get("stolen")}
+    if not set(sellable) - set(refusals(session).get(str(merchant)) or ()):
         # rt_shara_04 and 05 went through all pages of Borba's with nothing to sell, 40 clicks (AI-540).
         return {"outcome": "nothing_to_sell", "steps": 0, "frames": 0, "sold": {},
-                "hint": "You carry nothing you would sell to them." if not rows else
-                        "They do not buy what you have to sell. Another kind of merchant may."}
+                **({"needs_fence": needs_fence[:8]} if needs_fence else {}),
+                "hint": ("Ordinary merchants will not buy stolen items; take those to a Thieves Guild fence."
+                         if needs_fence else
+                         "You carry nothing you would sell to them." if not sellable else
+                         "They do not buy what you have to sell. Another kind of merchant may.")}
     outcome = "done" if _side(run, "inventory") else "stuck"
     tried: set[tuple] = set()
     for _ in range(CLICKS if outcome == "done" else 0):
         # One stack after another, in the order of the tabs, for each sale can change what the rest is for.
         found = [(TABS.index(holdings.tab(r).casefold()), name, r) for r, name, _ in holdings.leaving(
-            holdings.Pack(session)) if name in rows and (r.form_id, repr(r.stack.health), r.stack.charge,
-                                                         r.stack.count) not in tried]
+            holdings.Pack(session)) if name in sellable and (r.form_id, repr(r.stack.health), r.stack.charge,
+                                                             r.stack.count) not in tried]
         if not found:
             break
         tab, name, row = min(found, key=lambda f: f[:2])
@@ -889,9 +912,11 @@ def sell(session: Any) -> dict[str, Any]:
             if after.get(f, 0) < n and f != "0000000F"}
     now = (loot._menu(session).get("barter") or {}).get("your_gold")
     held = unused(session)  # what is still there. A brew's stacks share a name, so ask by name again
-    left = [n for n, r in rows.items() if n not in sold and (held.get(n) or {}).get("count", 0) >= r["count"]]
+    left = [n for n, r in sellable.items()
+            if n not in sold and (held.get(n) or {}).get("count", 0) >= r["count"]]
     if merchant and outcome == "done":
         refusals(session)[str(merchant)] = left
     return {"outcome": outcome, "steps": run.steps, "frames": run.frames, "sold": sold,
             **({"gold_gained": now - gold} if type(now) is int and type(gold) is int else {}),
-            **({"not_bought_here": left[:8]} if left else {})}
+            **({"not_bought_here": left[:8]} if left else {}),
+            **({"needs_fence": needs_fence[:8]} if needs_fence else {})}

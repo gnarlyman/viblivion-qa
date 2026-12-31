@@ -116,7 +116,7 @@ def takers(session: Any, title: str) -> str:
     heard = {topic.casefold() for _, topic in answers}  # handed over, when she has it no more
     for topic, wanted, who in gates.takes(form, stages):
         held = all(pack.get(item, 0) >= n for item, n in wanted)
-        left = held or topic not in heard and not any(item in gone for item, _ in wanted)
+        left = topic.casefold() not in heard and not any(item in gone for item, _ in wanted)
         if what := dialogue_gates.things(wanted, session.name_of):
             found.setdefault(who, {}).setdefault(topic, {}).update({what: held} if left else {})
     out = []
