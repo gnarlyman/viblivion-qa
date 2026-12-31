@@ -57,6 +57,38 @@ def test_a_cliff_is_walked_round():
         assert land.clear(G.WORLD, a, b)
 
 
+@pytest.mark.parametrize("dry", [False, True])
+def test_the_moves_of_a_whole_cell_are_priced_as_one_by_one(dry):
+    """One by one they took up to 28 seconds of a search, and the game ran on: vanilla_new_evil died in it."""
+    land = _land(lambda x, y: 170.0 * math.sin(x / 210) * math.cos(y / 260) + x / 30 - 60,
+                 ((0, 0), (1, 0), (0, 1)))
+    seen = set()
+    for i, j in ((i, j) for i in range(20, 44, 3) for j in range(0, 33)):
+        here, row = land.corner(G.WORLD, i, j), None
+        if here is not None:
+            row = land._moves(G.WORLD, i // (N - 1), j // (N - 1), dry)[j % (N - 1), i % (N - 1)]
+        for m, ((di, dj), run) in enumerate(G.MOVES):
+            h, price = land.corner(G.WORLD, i + di, j + dj), math.inf
+            if None not in (here, h) and G._passable(here, h, run) and not (dry and h < G.DEEP):
+                steep = land._faced(G.WORLD, (i, j), G.OVER[di, dj], h > here)
+                if steep is not None:
+                    price = run * (G.SWIM if h < G.DEEP else 1.0 + steep * steep)
+            if row is not None:
+                assert row[m] == price
+                seen.add(price < math.inf)
+    assert seen == {True, False}
+
+
+def test_the_same_question_is_answered_from_memory(monkeypatch):
+    land = _land(_cliff)
+    first = land.way(G.WORLD, [(TOP, 0.0)], FOOT)
+    monkeypatch.setattr(land, "_way", None)
+    again = land.way(G.WORLD, [(TOP, 0.0)], FOOT)
+    assert again == first
+    again[1].clear()  # whoever asked may change what it got
+    assert land.way(G.WORLD, [(TOP, 0.0)], FOOT) == first
+
+
 def test_two_ways_that_cost_the_same_are_no_trouble():
     """To a spot right on a corner of the land. This ended rt_shara_62 with an error (AI-754)."""
     goal = [20 * G.STEP, 12 * G.STEP, 0.0]

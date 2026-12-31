@@ -104,6 +104,8 @@ class Ground:
         self.heights = heights
         self._read: dict[int, list[list[int]]] = {}
         self._faces: dict[int, list[list[list[float]]]] = {}
+        self._priced: dict[tuple[int, int, int, bool], np.ndarray] = {}
+        self._ways: dict[tuple, tuple[int, list[list[float]]] | None] = {}  # the last answers
 
     def _cell(self, world: int, i: int, j: int) -> int | None:
         """Which land lies at this corner. The game's own rule (`TESWorldSpace::FindLandDataInFile`)."""
@@ -145,6 +147,44 @@ class Ground:
             faces = self._faces[n] = steepness(np.maximum(self.heights[n] * HEIGHT, AFLOAT)).tolist()
         return faces[j % (SIDE - 1)][i % (SIDE - 1)][bool(north)]
 
+    def _moves(self, world: int, i: int, j: int, dry: bool) -> np.ndarray:
+        """What each of MOVES costs from every corner of a cell, `[north][east][move]`: endless where nobody
+        gets through. One by one these prices took up to 28 seconds of a search, and the game ran on
+        meanwhile: vanilla_new_evil died in it twice, at full health."""
+        key = world, i, j, dry
+        if (known := self._priced.get(key)) is not None:
+            return known
+        n, wide = SIDE - 1, SIDE + 3  # with two corners of the cells around it on every side
+        high = np.full((3 * n, 3 * n), np.nan)
+        steep = np.full((3 * n, 3 * n, 2), np.inf)
+        for a in range(3):
+            for b in range(3):
+                if (k := self.cells.get((world, i + a - 1, j + b - 1))) is not None:
+                    at = slice(b * n, (b + 1) * n), slice(a * n, (a + 1) * n)
+                    high[at] = self.heights[k][:n, :n] * HEIGHT
+                    steep[at] = steepness(np.maximum(self.heights[k] * HEIGHT, AFLOAT))
+        high, steep = (v[n - 2:n - 2 + wide, n - 2:n - 2 + wide] for v in (high, steep))
+        own = slice(2, 2 + n)
+        here, out = high[own, own], np.full((n, n, len(MOVES)), np.inf)
+        for m, ((di, dj), run) in enumerate(MOVES):
+            there = high[2 + dj:2 + dj + n, 2 + di:2 + di + n]
+            up = there > here
+            sides = [np.maximum.reduce([steep[2 + y:2 + y + n, 2 + x:2 + x + n, int(north)]
+                                        for x, y, north in side]) for side in OVER[di, dj]]
+            face = np.minimum.reduce(sides)
+            low, top = np.maximum(here, AFLOAT), np.maximum(there, AFLOAT)
+            sunk = np.maximum(here, there) < DEEP
+            goes = (face <= np.where(up, STEEP, DOWN)) & (sunk | np.where(
+                top > low, top - low <= STEEP * run, low - top <= DOWN * run)) & ~np.isnan(there + here)
+            if dry:
+                goes &= there >= DEEP
+            price = run * np.where(there < DEEP, SWIM, 1.0 + face * face)
+            out[..., m] = np.where(goes, price, np.inf)
+        if len(self._priced) >= CELLS_KEPT:
+            del self._priced[next(iter(self._priced))]
+        self._priced[key] = out
+        return out
+
     def _faced(self, world: int, spot: tuple[int, int], sides: tuple, up: bool) -> float | None:
         """How steep a way over these faces is, on its better side. None when nobody can go there."""
         best = None
@@ -184,7 +224,20 @@ class Ground:
             avoid: list[list[float]] | None = None, dry: bool = False
             ) -> tuple[int, list[list[float]]] | None:
         """The cheapest way to `goal` from one of `starts`, each with what it costs to be there: which one it
-        is, and the points to walk by, the goal last. None where the land lets nobody through."""
+        is, and the points to walk by, the goal last. None where the land lets nobody through.
+
+        The survey, its next look and the walk ask for the same way one after the other."""
+        key = (world, tuple((*p, spent) for p, spent in starts), tuple(goal),
+               tuple(tuple(p) for p in avoid or ()), dry)
+        if key not in self._ways:
+            if len(self._ways) >= WAYS_KEPT:
+                del self._ways[next(iter(self._ways))]
+            self._ways[key] = self._way(world, starts, goal, avoid, dry)
+        found = self._ways[key]
+        return found and (found[0], [list(p) for p in found[1]])
+
+    def _way(self, world: int, starts: list[tuple[list[float], float]], goal: list[float],
+             avoid: list[list[float]] | None, dry: bool) -> tuple[int, list[list[float]]] | None:
         gx, gy = goal[0], goal[1]
         ends = {}
         for i, j in _corners(gx, gy, 2):
@@ -208,7 +261,9 @@ class Ground:
                     heapq.heappush(heap, (g + math.hypot(at[0] - gx, at[1] - gy), g, spot))
         shut = {spot for p in avoid or () for spot in _corners(p[0], p[1], 1)
                 if math.dist((spot[0] * STEP, spot[1] * STEP), p[:2]) <= AVOID}
-        seen = 0
+        while world in self.within:
+            world = self.within[world]
+        n, seen = SIDE - 1, 0
         while heap and seen < MOST:
             _, g, spot = heapq.heappop(heap)
             if g > cost[spot]:
@@ -219,16 +274,11 @@ class Ground:
             if spot in ends and (total := g + ends[spot]) < cost.get(END, math.inf):
                 cost[END], back[END] = total, spot
                 heapq.heappush(heap, (total, total, END))
-            here = self.corner(world, *spot)
-            for (di, dj), run in MOVES:
+            prices = self._moves(world, spot[0] // n, spot[1] // n, dry)[spot[1] % n, spot[0] % n].tolist()
+            for ((di, dj), _), price in zip(MOVES, prices, strict=True):
                 there = spot[0] + di, spot[1] + dj
-                h = self.corner(world, *there)
-                if h is None or there in shut or dry and h < DEEP or not _passable(here, h, run):
-                    continue
-                if (steep := self._faced(world, spot, OVER[di, dj], h > here)) is None:
-                    continue
-                ng = g + run * (SWIM if h < DEEP else 1.0 + steep * steep)
-                if ng < cost.get(there, math.inf):
+                ng = g + price
+                if ng < cost.get(there, math.inf) and there not in shut:
                     cost[there], back[there] = ng, spot
                     x, y = there[0] * STEP, there[1] * STEP
                     heapq.heappush(heap, (ng + math.hypot(x - gx, y - gy), ng, there))
@@ -270,6 +320,8 @@ TOUCH = 140.0  # near enough to the goal to use it
 AVOID = 110.0  # round a place where a walk got stuck
 LEG = 1400.0  # the longest straight leg over open ground
 MOST = 40000  # corners looked at
+CELLS_KEPT = 128  # priced cells: 130 kB each
+WAYS_KEPT = 16
 PATHS = 0.5  # what a unit of the path network costs, where one of open ground is 1
 END = (1 << 30, 0)  # no corner of the land, but it sorts like one: two ways can cost the same (AI-754)
 MOVES = [((i, j), math.hypot(i, j) * STEP) for i in range(-2, 3) for j in range(-2, 3)

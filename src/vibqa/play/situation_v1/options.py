@@ -284,7 +284,6 @@ def generate_options(
         and exchange.recommendation == "commit"
         and state.player.hp_ratio >= 0.55
     )
-    wall_stuck_now = any(u.key == "wall_stuck" for u in state.unknowns)
     near_wall = next(
         (
             o
@@ -295,15 +294,16 @@ def generate_options(
         ),
         None,
     )
-    if (wall_stuck_now or near_wall is not None) and not in_winnable_1v1:
-        # Pick clear lateral bypass direction (flip side if right is also blocked)
-        blocked_yaw = near_wall.blocked_yaw_deg if near_wall is not None else state.player.yaw_deg
-        right_blocked = any(
-            not o.expired(state.sim_frame)
-            and math.dist(o.pos[:2], state.player.pos[:2]) <= 120.0
-            and 20.0 <= ((o.blocked_yaw_deg - blocked_yaw + 180.0) % 360.0) - 180.0 <= 110.0
+    if near_wall is not None and not in_winnable_1v1:
+        # Pick clear lateral bypass direction (flip side if right is also blocked, none if both are)
+        blocked_yaw = near_wall.blocked_yaw_deg
+        turns = [
+            ((o.blocked_yaw_deg - blocked_yaw + 180.0) % 360.0) - 180.0
             for o in state.blocked_obstacles
-        )
+            if not o.expired(state.sim_frame) and math.dist(o.pos[:2], state.player.pos[:2]) <= 120.0
+        ]
+        right_blocked = any(20.0 <= turn <= 110.0 for turn in turns)
+        left_blocked = any(-110.0 <= turn <= -20.0 for turn in turns)
         bypass_dir = "left" if right_blocked else "right"
         if not state.player.on_pathgrid:
             bypass_act: dict[str, Any] = {"type": "rejoin_path"}
@@ -317,21 +317,22 @@ def generate_options(
                 f"Wall/obstacle ahead at yaw {blocked_yaw:.0f}°: strafe {bypass_dir} around obstacle "
                 "instead of grinding forward"
             )
-        options.append(
-            OptionForecast(
-                option_id="steer_around_wall",
-                kind="rejoin_path" if bypass_act["type"] == "rejoin_path" else "move",
-                summary=bypass_desc,
-                action=bypass_act,
-                horizon_s=1.2,
-                expected_hp_delta=-exchange.expected_hp_loss_3s * 0.3 if hostiles else 0.0,
-                p_death_10s=exchange.p_death_10s if hostiles else 0.0,
-                progress_score=0.93,
-                info_gain_score=0.25,
-                survival_margin=exchange.survival_margin if hostiles else 99.0,
-                abort_if=["hp_drop"],
+        if bypass_act["type"] == "rejoin_path" or not (left_blocked and right_blocked):
+            options.append(
+                OptionForecast(
+                    option_id="steer_around_wall",
+                    kind="rejoin_path" if bypass_act["type"] == "rejoin_path" else "move",
+                    summary=bypass_desc,
+                    action=bypass_act,
+                    horizon_s=1.2,
+                    expected_hp_delta=-exchange.expected_hp_loss_3s * 0.3 if hostiles else 0.0,
+                    p_death_10s=exchange.p_death_10s if hostiles else 0.0,
+                    progress_score=0.93,
+                    info_gain_score=0.25,
+                    survival_margin=exchange.survival_margin if hostiles else 99.0,
+                    abort_if=["hp_drop"],
+                )
             )
-        )
     if not state.player.on_pathgrid and state.player.distance_to_path > 45.0 and not in_winnable_1v1:
         options.append(
             OptionForecast(

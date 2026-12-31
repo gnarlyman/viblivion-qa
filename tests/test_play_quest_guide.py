@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import struct
 from functools import cache
@@ -12,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.test_play_new_game import _session, fresh_launch  # noqa: F401
-from vibqa.play import esm_names, quest_guide, quest_spots
+from vibqa.play import esm_names, quest_guide, quest_spots, skills
 from vibqa.play import session as S
 from vibqa.play.drivers import MockDriver
 
@@ -340,3 +341,52 @@ def test_a_step_can_name_the_spot_to_stand_at():
                         cur={"active_quest": f"0x{paranoia:08X}", "active_quest_stage": 65})
     assert [(title, spot.pos) for title, spot in quest_spots.aiming(s)] == [("The Lady of Paranoia", pos)]
     assert not quest_spots.waiting(s)  # it says where to stand, not that being there is enough
+
+
+def _stakeout(yaw):
+    """At the place of "A Rat Problem", with Quill-Weave 500 units to the west and somebody else nearer."""
+    rats = int(entry_of("A Rat Problem")["form"], 16)
+    (_, cell, pos), = quest_guide.spots(rats, 70)
+    names = {"0000BC69": "Quill-Weave", "0000A2A1": "Heinrich Oaken-Hull"}
+    return SimpleNamespace(
+        quest_catalog={rats: SimpleNamespace(title="A Rat Problem")}, completed_quests=(), quest_spots={},
+        world=SimpleNamespace(same_space=lambda a, b: a == b, worldspace=lambda cell: None), seq=1,
+        name_of=lambda ref, base: names.get(ref), guide=None,
+        cur={"active_quest": f"0x{rats:08X}", "active_quest_stage": 70, "cell_id": f"{cell:08X}",
+             "rot": [0.0, 0.0], "pos": list(pos), "mode": 1, "body": {"sneaking": 1}, "nearby": [
+                 {"ref": "0x0000A2A1", "ft": 35, "pos": [pos[0] + 50, pos[1], pos[2]]},
+                 {"ref": "0x0000BC69", "ft": 35, "pos": [pos[0] - 500, pos[1], pos[2]], "yaw": yaw}]})
+
+
+def test_who_is_lain_in_wait_for_is_kept_in_sight():
+    """The rats' feeder is caught only when the player looks at them. Brienne listened at a door far from
+    where the meat is laid, and nobody turned her head (vanilla_new_good_007)."""
+    s = _stakeout(0.0)
+    pos = s.cur["pos"]
+    assert math.dist(pos, (-192834, -28288, 383)) < 700  # where the meat is laid; the script allows 2000
+    assert quest_spots.watched(s, s.cur)["ref"] == "0000BC69"  # not whoever happens to be nearer
+    turn = [line.split() for line in skills._eyes_on(s, s.cur)]
+    assert sum(int(k[2]) for k in turn if k[1] == "mouse_move") < 0  # to the left, where Quill-Weave is
+    assert quest_spots.watched(s, {**s.cur, "pos": [pos[0] + 2000, *pos[1:]]}) is None
+
+
+@pytest.mark.parametrize("yaw, seen", [(math.pi / 2, True), (-math.pi / 2, False)])
+def test_she_watches_from_behind_their_back(monkeypatch, yaw, seen):
+    """Quill-Weave does it only while they do not see the player, and stood face to face with her for three
+    hours of the game (lab_carry53)."""
+    s = _stakeout(yaw)
+    x, y, z = s.cur["nearby"][1]["pos"]
+    pts = [(x + 300, y, z), (x - 300, y, z), (x - 600, y, z), (x - 100, y, z)]
+    s.nav = SimpleNamespace(pts=pts, near=lambda a, b, reach: sorted(
+        (math.dist(p[:2], (a, b)), i) for i, p in enumerate(pts) if math.dist(p[:2], (a, b)) <= reach))
+    walks = []
+
+    def walk(session, spot):
+        walks.append(spot)
+        session.cur = {**session.cur, "pos": list(spot)}
+
+    monkeypatch.setattr(skills, "nav_for", lambda session, obs: session.nav)
+    monkeypatch.setattr(skills, "_travel", walk)
+    s.step = lambda turn, kind: {**s.cur, "frames_run": turn.frames}
+    assert skills.overhear(s)["outcome"] == "quiet"
+    assert walks == ([[x - 300, y, z]] if seen else [])  # not right behind them, and not further than needed

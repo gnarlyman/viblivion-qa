@@ -470,6 +470,22 @@ def aiming(session: Any) -> list[tuple[str, Spot]]:
             and not quest_targets.not_now(session, form, P.parse_hex_id(s.ref))]
 
 
+WATCH = 1500.0  # units round a quest's place within which the people it is about are watched
+
+
+def watched(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
+    """Whom to keep in sight from here: the nearest person that a quest speaks of whose place this is. The
+    script of "A Rat Problem" asks whether the player sees Quill-Weave, and nobody sees behind them."""
+    cell, pos = obs.get("cell_id"), obs.get("pos")
+    stages = {title: (form, stage) for form, title, stage in open_stages(session)}
+    if not cell or not pos:
+        return None
+    here = [stages[title] for title, s in aiming(session)
+            if _off(s, pos) < WATCH and session.world.same_space(cell, P.fmt_id(s.cell))]
+    return next((row for row in P.nearby_raw(obs) if row["type"] == "NPC_" and not row["dead"] and any(
+        quest_guide.speaks_of(*at, session.name_of(row["ref"], row["base"])) for at in here)), None)
+
+
 def _call(session: Any, obs: dict[str, Any]) -> None:
     """Count her visits to the places that quests point at, for each stage anew. "The Lady of Paranoia" broke
     in the game: its scene did not begin. batch1_neutral came back for it 16 times in 54 game hours, because

@@ -32,6 +32,7 @@ from vibqa.play.situation_v1.belief import (
 SIM_FPS = float(P.SHIM_FPS)
 TRACK_MISSING_TTL_FRAMES = 30 * P.SHIM_FPS  # 30s simulated time before forgetting a missing hostile
 MELEE_REACH_DEFAULT = 145.0
+_ASIDE = {"right": 90.0, "back": 180.0, "left": -90.0}  # where a step goes, from where she looks
 ACT_ATTACK = 2  # HighProcess::sAnimAction, also used by duel.py
 OPEN_STATE_NAMES: dict[int, str] = {1: "open", 2: "opening", 3: "closed", 4: "closing"}
 RANGED_KEYWORDS = ("archer", "mage", "imp", "necromancer", "conjurer", "shaman", "spriggan", "wisp", "lich")
@@ -170,19 +171,23 @@ class SituationTracker:
         ):
             moved_3d = math.dist(self.state.player.pos, player.pos)
             last_out = str(((model_obs.get("last") or {}).get("result") or {}).get("outcome") or "")
-            if last_out in ("stuck", "blocked", "no_path") or (dt_s >= 1.0 and moved_3d < 35.0):
-                act_name = str(last_action.get("type"))
+            act_name = str(last_action.get("type"))
+            # A walk says itself how it ended: one that arrived, or never set out, met no wall.
+            tells = act_name in ("move", "evade") or last_out in ("", "completed", "timeout")
+            if last_out in ("stuck", "blocked", "no_path") or (tells and dt_s >= 1.0 and moved_3d < 35.0):
+                aside = _ASIDE.get(str(last_action.get("dir")), 0.0) if act_name == "move" else 0.0
+                blocked_yaw = (player.yaw_deg + aside) % 360.0
                 # Record blocked heading in local obstacle map (dedupe within 60u & 25 deg)
                 dup = any(
                     math.dist(o.pos[:2], player.pos[:2]) < 60.0
-                    and abs(((o.blocked_yaw_deg - player.yaw_deg + 180.0) % 360.0) - 180.0) < 25.0
+                    and abs(((o.blocked_yaw_deg - blocked_yaw + 180.0) % 360.0) - 180.0) < 25.0
                     for o in obstacles
                 )
                 if not dup:
                     obstacles.append(
                         BlockedObstacle(
                             pos=player.pos,
-                            blocked_yaw_deg=player.yaw_deg,
+                            blocked_yaw_deg=blocked_yaw,
                             cell_id=cell_id,
                             sim_frame=sim_frame,
                         )
@@ -192,7 +197,7 @@ class SituationTracker:
                 unknowns.append(
                     Unknown(
                         "wall_stuck",
-                        f"Blocked/running into obstacle at yaw {player.yaw_deg:.0f}°: {act_name} moved "
+                        f"Blocked/running into obstacle at yaw {blocked_yaw:.0f}°: {act_name} moved "
                         f"only {moved_3d:.0f}u over {dt_s:.1f}s ({last_out or 'low_progress'}); "
                         "steer 75° around obstacle or rejoin_path instead of repeating.",
                         "high",
