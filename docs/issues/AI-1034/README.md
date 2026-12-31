@@ -7,3 +7,5 @@ The user asked why Urzara does not use Dusk/Dawnfang. Since `batch1_knight_172` 
 - The planner's `carried_better` compared the same numbers without the charge at all.
 
 **Fix:** one owner of the formula, `state.catalog.blow_rate` (damage x speed^0.2), and `carried_better` comes from `holdings.arms`, which counts charge, condition and skill.
+
+Seen live: batch1_knight_187 (2026-12-31 00:02-00:09) drew Duskfang by itself at the start of the first fight of the session and kept it (charge 1819 to 1549), with Mehrunes' Razor (charge 101) left in the pack. In 186, on the old code, the attack had put the Razor back after the planner drew Dawnfang.
