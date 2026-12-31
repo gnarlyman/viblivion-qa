@@ -93,6 +93,13 @@ def test_a_door_she_must_not_take_is_no_way_and_a_locked_one_the_last_choice():
     assert _refs(world.atlas.plan(here, GOAL, snapshot=seen)) == [0x10, 0x13]
     door.locked = None  # that nobody knows
     assert _refs(world.atlas.plan(here, GOAL, snapshot=seen)) == [0x20, 0x23]
+    # With the lock on the other side the game says that the door itself has none.
+    world = W.World(world._cells, world._worlds, [lock._replace(lock_beyond=True), *rest])
+    world.atlas.walk_on(nav)
+    door.locked = False
+    assert _refs(world.atlas.plan(here, GOAL, snapshot=seen)) == [0x20, 0x23]
+    been = Can(unlocked=frozenset({0x10}))  # she has seen it open
+    assert _refs(world.atlas.plan(here, GOAL, been, snapshot=seen)) == [0x10, 0x13]
 
 
 def test_no_way_names_the_door_that_leads_nearest():

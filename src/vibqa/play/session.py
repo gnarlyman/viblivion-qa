@@ -176,6 +176,7 @@ from vibqa.play.drivers import (
 from vibqa.play.esm_names import NameIndex, load_index, sandbox_plugins
 from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, judge_ready, load_goal
 from vibqa.play.nav import ask, carry, drawn, jumps, outside, rooms, traps, walks
+from vibqa.play.nav.memory import door_memory
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
 from vibqa.play.quests import DialogueOwner, QuestIndex
 from vibqa.play.quests.memory import QuestMemory
@@ -1480,6 +1481,7 @@ class PlaySession:
                     visible["locked_door"] = block
                     # AI-311: blocked_gates skips load doors, so the escape refusal keeps its own record.
                     combat_memory(self).keyed_doors.add(block)
+                    door_memory(self).seen_open.discard(block)
                     if key := skills.lock_hint(self, obs, block):
                         if not key.get("carried") and (has := locks.whereabouts(self, obs, key["id"])):
                             key["where"] = has
@@ -1490,6 +1492,7 @@ class PlaySession:
                         skills.no_lock_on(self, obs, target)):
                     self.blocked_gates.pop(target["ref"], None)
                     levers.unlocked(self, target["ref"])
+                    door_memory(self).seen_open.add(target["ref"])
                     combat_memory(self).keyed_doors.discard(target["ref"])  # it is open by now
                 if note := locks.note(self, visible.get("target")):
                     visible["target"] = {**visible["target"], "lock_note": note}

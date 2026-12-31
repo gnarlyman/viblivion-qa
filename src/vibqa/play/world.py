@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from vibqa.play.nav.outside import Island
     from vibqa.play.nav.plan import Atlas, Reach
 
-_VERSION = 43
+_VERSION = 44
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -106,6 +106,7 @@ class _Record(NamedTuple):
     leads: Sequence[int] = ()  # of a door that leads to one of these cells or lands: the game draws one
     opens_to: int | None = None  # of a door that is `later`: the one behind it
     stand: tuple[float, ...] | None = None  # where to use it, when nobody comes out there
+    lock_beyond: bool = False  # of a door whose lock is on the one behind it: the game looks there too
 
 
 # The arms of road signs (`CitySigns*` activators) carry the bare name of a city, and one is spelt "SkinGrad".
@@ -1959,7 +1960,7 @@ def _index(
     books = {}
     owners = {}
     editor_names, given = {}, set()
-    locks = set()
+    locks, door_locks = set(), set()
     lock_states, scripted_doors, door_models = {}, set(), {}
     door_owners = {}
     guilds, aims = set(), set()
@@ -2062,6 +2063,8 @@ def _index(
                     locks.add(ref)
                 if placed.link is not None:
                     lock_states[ref] = E.lock_state(subs)
+                    if subs.get(b"XLOC", b"\0")[0]:
+                        door_locks.add(ref)
                     if len(owner := subs.get(b"XOWN", b"")) == 4:
                         door_owners[ref] = struct.unpack("<I", owner)[0]
                 if len(parent := subs.get(b"XESP", b"")) >= 4:
@@ -2185,12 +2188,17 @@ def _index(
                                       **({"hours" if shuts else "maybe_hours": hours} if hours else {})}
         if kind_name == "BOOK" and (base := fmt_id(placed.base)) in skills.books and ref not in later:
             books[fmt_id(ref)] = (base, skills.books[base])
+        # Two doors that lead to each other share one lock (`TESObjectREFR::GetLock`). Between the bailey of
+        # Vitharn and its keep only the inner one has it, and batch1_good_188 went to the outer one all night.
+        beyond = kind_name == "DOOR" and ref not in door_locks and link in door_locks and bool(
+            other) and other.link == ref
         records.append(_Record(
-            ref, cell, kind_name, name, placed.pos, link, approach, kind_name == "CONT" and ref in locks,
+            ref, cell, kind_name, name, placed.pos, link, approach,
+            beyond or ref in (locks if kind_name == "CONT" else door_locks),
             fmt_id(placed.base) if kind_name in ("ALCH", "MISC") and ref not in parents.keys() | later
             else None, ref in later,
             leads.get(placed.base, ()) if kind_name == "DOOR" and link is None else (),
-            placed.link if kind_name == "DOOR" and ref in later else None,
+            placed.link if kind_name == "DOOR" and ref in later else None, lock_beyond=beyond,
         ))
 
     for cell, info in cells.items():

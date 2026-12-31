@@ -7,6 +7,7 @@ from typing import Any
 
 from vibqa.play import floorroute, levers
 from vibqa.play.nav import NoWay, Way
+from vibqa.play.nav.memory import door_memory
 from vibqa.play.nav.plan import Atlas, Can, with_locks
 from vibqa.play.protocol import fmt_id, is_interior, parse_hex_id
 from vibqa.play.state import WorldSnapshot
@@ -33,6 +34,16 @@ def came_by(session: Any) -> int | None:
     return world.came_by
 
 
+def _opens(session: Any) -> frozenset[int]:
+    """The locked doors that are none for her: she has seen them open, or carries the key."""
+    index = getattr(session, "names_index", None)
+    bag = (getattr(session, "cur", None) or {}).get("possessions") or {}
+    pack = {parse_hex_id(item.get("id")) for item in bag.get("items") or () if item.get("count")}
+    keys = {**getattr(index, "reciprocal_lock_keys", {}), **getattr(index, "lock_keys", {})}
+    return frozenset(map(parse_hex_id, door_memory(session).seen_open)) | {
+        parse_hex_id(door) for door, key in keys.items() if parse_hex_id(key) in pack}
+
+
 def atlas(session: Any, obs: dict[str, Any] | None = None) -> Atlas | None:
     """The plan, with all that is known of her now. None without the game's data."""
     world, nav = getattr(session, "world", None), getattr(session, "nav", None)
@@ -43,8 +54,9 @@ def atlas(session: Any, obs: dict[str, Any] | None = None) -> Atlas | None:
         found.walk_on(nav)
     came_by(session)
     can = Can(frozenset(map(parse_hex_id, levers.doors_off(session))), levers.stand_open(session),
-              tuple(levers.drops(session).values()))
-    found.can = with_locks(can, WorldSnapshot.from_obs(obs)) if obs else can
+              tuple(levers.drops(session).values()),
+              _opens(session))
+    found.can = with_locks(can, WorldSnapshot.from_obs(obs), found.world) if obs else can
     return found
 
 

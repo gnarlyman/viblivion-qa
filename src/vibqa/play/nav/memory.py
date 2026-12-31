@@ -12,6 +12,7 @@ class DoorMemory:
     refused: dict[str, tuple[list[float], list[float], float]] = field(default_factory=dict)
     lines: dict[str, list[float]] = field(default_factory=dict)  # from where a gate was opened
     barred: dict[str, str] = field(default_factory=dict)  # locked door to the goal behind it
+    seen_open: set[str] = field(default_factory=set)  # she looked at it, and the game named no lock
     blocked_open: dict[str, int] = field(default_factory=dict)  # stops at a gate that stood open
     sent_round: dict[str, int] = field(default_factory=dict)
     followed: dict[str, Any] = field(default_factory=dict)  # who came through how many doors in a row

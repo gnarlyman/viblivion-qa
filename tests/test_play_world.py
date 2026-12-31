@@ -182,6 +182,24 @@ def test_trade_lead_requires_matching_rank_and_respects_live_warnings(tmp_path):
     assert not vision.survey(s, "trade goods")
 
 
+def test_a_door_is_locked_when_the_one_behind_it_is(tmp_path):
+    """Between the bailey of Vitharn and its keep only the inner door has the lock."""
+    lock = _sub(b"XLOC", struct.pack("<III", 20, 0, 0))
+    path = tmp_path / "doors.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0) + _group(0, b"DOOR", _rec(b"DOOR", 13, _full("Door")))
+        + _group(0, b"CELL",
+                 _cell(1, "Bailey", _placed(21, 13, (100, 0, 0), link=22),
+                       _placed(23, 13, (500, 0, 0), link=24), _placed(25, 13, (900, 0, 0), link=22)),
+                 _cell(2, "Keep", _placed(22, 13, (0, 0, 0), link=21, extra=lock),
+                       _placed(24, 13, (400, 0, 0), link=23))))
+    for _ in range(2):  # as read, and as kept
+        doors = world.load(path, tmp_path)._by_ref
+        assert doors[21].mapped_lock and doors[21].lock_beyond
+        assert doors[22].mapped_lock and not doors[22].lock_beyond
+        assert not any(doors[n].mapped_lock or doors[n].lock_beyond for n in (23, 24, 25))
+
+
 def test_loose_supply_map_offers_only_nearby_untried_accessible_placements(tmp_path):
     from vibqa.play.progress import Progress
     from vibqa.play.supply_lists import SupplyLists

@@ -209,7 +209,7 @@ class Atlas:
         none, or hangs above every path. `snapshot` is what the game tells about the locks around her."""
         can = abilities or self.can
         if snapshot is not None:
-            can = with_locks(can, snapshot)
+            can = with_locks(can, snapshot, self.world)
         reach = self.reach(*src, can)
         there = self.place(*dst)
         up = round(dst[1][2] - src[1][2]) if dst[1] is not None and len(dst[1]) > 2 else 0
@@ -229,10 +229,13 @@ class Atlas:
         return bool(getattr(rec, "leads", ())) and rec.ref not in self.world.fallen
 
 
-def with_locks(can: Can, snapshot: Any) -> Can:
-    """The locks as the game tells them now."""
+def with_locks(can: Can, snapshot: Any, world: Any) -> Can:
+    """The locks as the game tells them now. Of a door that has its lock on the other side it tells nothing:
+    it says that the door itself has none."""
     seen = {ref: row for row in snapshot.locks if row.is_door and (ref := protocol.parse_hex_id(row.ref))}
-    free = frozenset(ref for ref, row in seen.items() if row.locked is False)
+    known = getattr(world, "_by_ref", {})
+    free = frozenset(ref for ref, row in seen.items() if row.locked is False
+                     and not getattr(known.get(ref), "lock_beyond", False))
     return can._replace(unlocked=can.unlocked | free) if free else can
 
 

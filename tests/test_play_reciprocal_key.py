@@ -145,3 +145,17 @@ def test_a_door_nobody_can_open_is_no_way(tmp_path):
     assert sealed([lock], named, data=[own, b"begin ghostdoor.unlock end"]) == set()
     (tmp_path / "Orrery.esp").write_bytes(b"TES4" + bytes(16) + b"REFR" + bytes(8) + struct.pack("<I", 1))
     assert sealed([lock]) == {2}
+
+
+def test_a_lock_is_none_for_whoever_has_the_key_or_has_seen_it_open():
+    from types import SimpleNamespace
+
+    from vibqa.play.nav import ask
+    from vibqa.play.nav.memory import door_memory
+
+    names = esm_names.NameIndex(lock_keys={_B: _KEY}, reciprocal_lock_keys={_A: _KEY})
+    session = SimpleNamespace(names_index=names, cur={"possessions": {"items": [{"id": _KEY, "count": 0}]}})
+    assert ask._opens(session) == set()
+    door_memory(session).seen_open.add("00000300")
+    session.cur["possessions"]["items"][0]["count"] = 1
+    assert ask._opens(session) == {0x101, 0x102, 0x300}

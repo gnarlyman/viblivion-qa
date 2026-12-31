@@ -54,8 +54,6 @@ def _index(world):
         # ownership vetoes to the outside entrance, where it suggests an entry restriction.
         if P.fmt_id(door.ref) in world._owners:
             continue
-        if door.mapped_lock or arrival.mapped_lock:
-            continue
         venues[source.world].append((door, arrival, dest.name, is_shop, is_civic))
     _INDEX[world] = venues
     return venues
