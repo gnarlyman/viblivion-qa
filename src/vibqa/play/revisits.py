@@ -6,6 +6,7 @@ from typing import Any
 
 from vibqa.play import errands, quest_log, quest_spots
 from vibqa.play import protocol as P
+from vibqa.play.nav import untried
 from vibqa.play.quests.visits import Now, Visits, why
 from vibqa.play.ui.memory import ledger
 
@@ -29,6 +30,8 @@ def observe(session: Any, quest: str | None, last: dict[str, Any]) -> None:
     obs = getattr(session, "cur", None) or {}
     if not obs.get("cell_id") or (indoors := P.is_interior(obs)) is None:
         return
+    if hasattr(world := getattr(session, "world", None), "behind_gate"):
+        untried.note(world, ledger(session), getattr(session, "came_by", None), world.gate_in)
     visits, result = _visits(session), last.get("result") or {}
     moves, visits.book["quest"] = getattr(getattr(session, "quest_updates", None), "moves", 0), quest
     before, visits.book["moves"] = visits.book.get("moves", moves), moves  # each session counts anew
@@ -38,6 +41,11 @@ def observe(session: Any, quest: str | None, last: dict[str, Any]) -> None:
         served=last.get("action") in SERVED and result.get("outcome") in ("done", "complete")
         or any(result.get(deal) for deal in DEALS),
         wanted=lambda: errands.short(session), held=lambda: errands._held(session)))
+
+
+def began(session: Any) -> str | None:
+    """The room she came into first on this visit indoors."""
+    return next(iter((_visits(session).book.get("visit") or {}).get("cells") or ()), None)
 
 
 def _resting(session: Any, quest: str | None) -> dict[str, tuple[int, float]]:

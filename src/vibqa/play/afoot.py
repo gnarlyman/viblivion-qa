@@ -9,9 +9,12 @@ would take her away from it waits."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
-from vibqa.play import free_gear, quest_log
+from vibqa.play import free_gear, levers, locks, quest_log, quest_spots
+from vibqa.play import protocol as P
+from vibqa.play.nav import Way, ask, untried
 from vibqa.play.state.memory import world_memory
 
 HERE = {"quests", "finish_level"}  # goals that need no trip. Repairs too, with a hammer in the pack
@@ -72,6 +75,92 @@ def quest(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
     now = quest_log.standing(getattr(session, "quest_catalog", None) or {},
                              getattr(session, "saved_journal", None), row["title"], session.quest_updates)
     return {"title": row["title"], "entry": now.get("entry") or row["entry"]}
+
+
+def expedition(session: Any, obs: dict[str, Any], quest: str | None = None) -> dict[str, Any] | None:
+    """The quest that has brought her to this place, with the kind of place and the room or gate it began at.
+    None when she is only passing through: a cave she looked into has nothing to do with the quest she is on.
+    `quest`: the one she follows. Another one counts only when she follows none."""
+    from vibqa.play import revisits
+
+    world, cell = getattr(session, "world", None), P.fmt_id(P.parse_hex_id(obs.get("cell_id")))
+    if not cell or not hasattr(world, "site") or not (site := world.site(cell)):
+        return None
+    behind, journal = world.behind_gate(cell), quest_log.current(session)
+    city = in_city(session, obs)
+    if city is None and not behind:
+        return None
+    moved = _moved(session)
+    if quest in journal:
+        title = quest if _goes_on_in(session, quest, site) is not False else None
+    else:
+        spots = (row["name"] for row in quest_spots.in_here(session))
+        title = next((name for name in (*spots, moved) if name in journal
+                      and (behind or _goes_on_in(session, name, site))), None)
+    if behind and title is None:
+        # Whatever she is after, this gate stands between it and her.
+        title = quest if quest in journal else next(iter(journal), None) if len(journal) == 1 else None
+    if title is None:
+        return None
+    gate = world.behind(P.fmt_id(world.gate_in)) if behind and world.gate_in else None
+    root = P.fmt_id(gate[0]) if gate else revisits.began(session)
+    if root is None or world.space_of(root) not in site:
+        root = cell
+    return {"quest": title, "root_cell": root,
+            "kind": "oblivion" if behind else "city_interior" if city else "dungeon"}
+
+
+def _moved(session: Any) -> str | None:
+    """The title of the quest that moved last out here."""
+    from vibqa.play import tracker
+
+    return tracker.memory(session).get("afoot")
+
+
+def _goes_on_in(session: Any, title: str, site: frozenset[Any]) -> bool | None:
+    """Whether this quest goes on in one of these rooms. None when nobody knows where it goes on."""
+    from vibqa.play import vision
+
+    rows = [row for row in vision.where_it_goes_on(session, title.casefold()) if row.get("cell")]
+    return any(session.world.space_of(row["cell"]) in site for row in rows) if rows else None
+
+
+def open_ways(session: Any, cells: Iterable[str], target: str | None = None) -> dict[str, Any] | None:
+    """What is left to try in a region. `untried`: doors she has not been through, the nearest first.
+    `way_left`: the next step to where the quest goes on. `way_back_later`: a door that does not open now, and
+    what it takes. `target`: the title of the quest, or how its entry in the journal begins."""
+    from vibqa.play import told
+    from vibqa.play.ui.memory import ledger
+
+    obs = getattr(session, "cur", None) or {}
+    cell, plan = P.parse_hex_id(obs.get("cell_id")), ask.atlas(session, obs)
+    if plan is None or not obs.get("pos") or cell not in plan.world._cells:
+        return None
+    shut = {ref: locks.still_shut(session, ref) or "it is shut, and nothing is known that opens it"
+            for ref in levers.doors_off(session)} | told.shut(session)
+    found = untried.doors(plan, (cell, obs["pos"]), cells, ledger(session), shut)
+    title = next((name for name, entry in quest_log.current(session).items() if target and (
+        name == target or " ".join(entry.split()).startswith(target))), None)
+    return {"untried": found.untried, "way_left": _way_on(session, obs, title) if title else None,
+            "way_back_later": next(iter(found.later), None)}
+
+
+def _way_on(session: Any, obs: dict[str, Any], title: str) -> str | None:
+    """The next step to where this quest goes on, when a way there is known."""
+    from vibqa.play import vision
+
+    for row in vision.where_it_goes_on(session, title.casefold()):
+        if not row.get("cell") or not row.get("pos"):
+            continue
+        way = ask.way(session, obs, P.parse_hex_id(row["cell"]), row["pos"])
+        if not isinstance(way, Way) or way.unsure:
+            continue
+        name = " ".join(filter(None, (row.get("name"), row.get("ref"))))
+        if not way.steps:
+            return f"{name}: {round(way.walk)} units on foot, no door between"
+        step = ask.steps(session, way, obs["pos"])[0]
+        return f"{step['ref']} to {step['leads_to']}: the first of {len(way.steps)} doors to {name}"
+    return None
 
 
 def _beaten(session: Any) -> bool:

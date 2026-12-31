@@ -966,7 +966,7 @@ def _nearest_first(world: Any, hits: list[dict[str, Any]], town: tuple[float, fl
         hits.insert(0, best)
 
 
-def _where_it_goes_on(session: Any, term: str) -> list[dict[str, Any]]:
+def where_it_goes_on(session: Any, term: str) -> list[dict[str, Any]]:
     """Where the quest with this title goes on, or the one that waits for a thing of this name."""
     return (quest_things.bodies(session, term) or quest_spots.rows(session, term)
             or quest_uses.rows(session, term)
@@ -1008,7 +1008,7 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         "weapon merchant", "clothing merchant", "book merchant", "general merchant",
     )
     service = term[:-1] if term.endswith("s") and term[:-1] in services else term
-    if not living and term and (spots := _where_it_goes_on(session, term)):
+    if not living and term and (spots := where_it_goes_on(session, term)):
         # AI-391, AI-495: she named a quest that waits for her to come somewhere, for a thing, or the thing.
         hits = spots
     elif not living and term == "trade goods":
@@ -1174,7 +1174,7 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         if not hits and hasattr(world, "spelled") and (other := world.spelled(term)):
             return _survey(session, f"path to {other}" if path_query else other)
         if not hits and not path_query and (title := quest_log.telling_of(session, term)):
-            hits = _where_it_goes_on(session, title.casefold())
+            hits = where_it_goes_on(session, title.casefold())
     # Real places and doors before signs, and whoever has that very name before all that is called after them.
     # What a quest has yet to bring comes last: Elara went to an inn for notes that lay in a cave.
     hits.sort(key=lambda hit: (

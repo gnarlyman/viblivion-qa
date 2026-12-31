@@ -27,6 +27,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from vibqa.play import (
+    afoot,
     alignment,
     belongings,
     breath,
@@ -105,6 +106,11 @@ MOVED = 100.0  # units from one floor to the next at the least
 BEDS = frozenset({"bed", "beds", "bedroll", "bedrolls", "a bed"})
 IN_TOWN = 15000.0  # units on foot. The next town is several times as far
 MARKER_NEAR = 5000.0  # units from its map marker she is at a place, and the marker is only a point beside it
+
+
+def open_ways(session: Any, cells: Iterable[str], target: str | None = None) -> dict[str, Any] | None:
+    """What is left to try in the region of these cells (`afoot.open_ways`)."""
+    return afoot.open_ways(session, cells, target)
 
 
 def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]:
