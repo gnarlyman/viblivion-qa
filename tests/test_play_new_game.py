@@ -399,6 +399,30 @@ def test_lock_hint_is_delivered_once_across_a_menu_and_rearms_after_leaving(
     assert views[6].get("locked_door") == ("000000A1" if form_type == 24 else None)
 
 
+def test_a_door_stays_locked_while_the_word_for_its_lock_is_not_back_yet(fresh_launch, monkeypatch):
+    """batch1_good_205 closed the lock menu, saw a door that was only closed, and opened the menu again."""
+    original, scenes = FreshGame._extra_obs, iter([["Hard"], None, [], ["Quicksaving..."], ["North Hall"]])
+
+    def scene(game):
+        sample = original(game)
+        if game.menu == 0:
+            hud = next(scenes, ["North Hall"])
+            sample.update({"mode": 2, "top_menu": 1014, "menu_tiles": []} if hud is None else {
+                "target": {"ref": "0x000000A1", "base": "0x000000B1", "form_type": 24}, "hud": hud})
+        return sample
+
+    monkeypatch.setattr(FreshGame, "_extra_obs", scene)
+    select, wait = {"type": "menu_select", "option": 0}, {"type": "wait", "ms": 100}
+    replies = _replies(select, select, {"type": "name_character", "name": "Ab"}, select, *[wait] * 5)
+    session = _session(fresh_launch, MockDriver("fixed_list", fixed_list=replies), checkpoints=False)
+    session.world = SimpleNamespace(place=lambda _: "North Hall")
+    session.names["000000A1"] = "North Hall"
+    session.run()
+    views = [t["model_obs"] for t in load_turns(session.dir) if t["actor"] == "model"][4:9]
+    assert [(v.get("locked_door"), (v.get("target") or {}).get("lock_prompt")) for v in views] == [
+        ("000000A1", "Hard"), (None, None), ("000000A1", "Hard"), ("000000A1", "Hard"), (None, None)]
+
+
 @pytest.mark.parametrize("over", [{"mode": 2, "top_menu": 1038}, {"hp": 0.0}])
 @pytest.mark.parametrize("startled", [False, True])
 def test_a_game_that_was_lost_while_a_model_thought_is_over(fresh_launch, over, startled):

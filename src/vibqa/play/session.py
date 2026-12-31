@@ -1596,9 +1596,12 @@ class PlaySession:
                     ]
                 if aids := hazards.nearby(self, obs, limit=1200, restorative=True):
                     visible["nearby_restoratives"] = [hazards.compact(h, obs) for h in aids[:2]]
+                target = visible.get("target") or {}
                 if block := skills.locked_target(obs):
                     self.__dict__.pop("_no_prompt", None)
                     visible["locked_door"] = block
+                    if target.get("lock_prompt"):
+                        door_memory(self).lock_words[block] = target["lock_prompt"]
                     # AI-311: blocked_gates skips load doors, so the escape refusal keeps its own record.
                     combat_memory(self).keyed_doors.add(block)
                     door_memory(self).seen_open.discard(block)
@@ -1608,8 +1611,13 @@ class PlaySession:
                         visible["mapped_lock_key"] = key
                     skills.remember_gate(self, obs)
                     levers.no_passage(self, block)
-                elif (target := visible.get("target")) and target["type"] == "DOOR" and (
-                        skills.no_lock_on(self, obs, target)):
+                elif target.get("type") == "DOOR" and not skills.no_lock_on(self, obs, target):
+                    # The word is not back yet. Without it the door looked closed only, and its lock was
+                    # opened and left again three times.
+                    block = visible["locked_door"] = target["ref"]
+                    if word := door_memory(self).lock_words.get(block):
+                        visible["target"] = {**target, "lock_prompt": word}
+                elif target.get("type") == "DOOR":
                     self.blocked_gates.pop(target["ref"], None)
                     levers.unlocked(self, target["ref"])
                     door_memory(self).seen_open.add(target["ref"])
