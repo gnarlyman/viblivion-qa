@@ -1242,7 +1242,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1009](issues/AI-1009/README.md)** | AI play / Navigation | IN SOAK (#310, unverified live) | Drowned twice on the bed of the Niben: crosses rivers under water, and spends the last air on a spell the character cannot cast | PR #310 |
 | **[AI-1010](issues/AI-1010/README.md)** | AI Play / Harness | IN SOAK (#312; dart ledge crossed live in batch1_neutral_184) | Led back out of the middle of a dart trap though the way out ahead was shorter (Fort Bulwark) | #312 · #312 |
 | **[AI-1011](issues/AI-1011/README.md)** | AI Play | IN SOAK (#314, #316, #317; verified live: statues solved in batch1_neutral_185, main chest reached) | Loses count of the handle pulls at the statues of Fort Bulwark | #314 · #316, #317 |
-| **[AI-1012](issues/AI-1012/README.md)** | AI Play | **OPEN** | Loot leaves the quest's thing in the chest and calls a chest that a script refills already searched | - |
+| **[AI-1012](issues/AI-1012/README.md)** | AI Play | IN SOAK (#318, unverified live) | Loot leaves the quest's thing in the chest and calls a chest that a script refills already searched | #318 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
