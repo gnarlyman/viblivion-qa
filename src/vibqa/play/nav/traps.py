@@ -107,12 +107,24 @@ def _foe_at(obs: dict[str, Any]) -> bool:
                and math.dist(row["pos"], obs["pos"]) <= BLADE for row in P.nearby_raw(obs))
 
 
+def within(session: Any) -> bool:
+    """Whether what takes her health is a trap that has such an area, and she stands in it. That ground has an
+    end on every side, so it is no barrier (see `hurting`), and to stand still is the worst she can do."""
+    memory, obs = _memory(session), getattr(session, "cur", None) or {}
+    return bool(memory.struck) and obs.get("mode") == 1 and not _foe_at(obs)
+
+
 def firing(session: Any) -> bool:
     """Whether she has to get out of here before she does anything else."""
-    memory, obs = _memory(session), getattr(session, "cur", None) or {}
-    if not memory.struck or obs.get("mode") != 1 or _foe_at(obs):
+    if not within(session):
         return False
-    return memory.left.get(memory.struck, 0) < TRIES or obs["hp"] <= SPARE * memory.cost[memory.struck]
+    memory, hp = _memory(session), session.cur["hp"]
+    return memory.left.get(memory.struck, 0) < TRIES or hp <= SPARE * memory.cost[memory.struck]
+
+
+def paying(session: Any) -> bool:
+    """Whether she walks on through it and pays the price: she has left it often enough, and can afford it."""
+    return within(session) and not firing(session)
 
 
 def _way(session: Any, areas: list[zones.Zone]) -> list[list[float]]:

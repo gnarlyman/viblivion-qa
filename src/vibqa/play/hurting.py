@@ -14,6 +14,10 @@ she turns at the edge.
 What she has crossed once is no barrier (AI-517). Two dart traps guard a landing in The Hunter's Abyss.
 onward_try_053 ran down over it for 23 health. On its way back a knee-high step held it up for a second in the
 darts, every walk was broken off there, and it was led back down four times, 40 health each.
+
+Nor is the area of a trap that `nav.traps` knows. The only way down through Fort Bulwark leads 1,700 units
+through one. batch1_neutral_183 was led back out of its middle three times, for 270 health each, when the way
+out ahead was the shorter one.
 """
 
 from __future__ import annotations
@@ -72,7 +76,7 @@ def observe(session: Any, before: dict[str, Any] | None, after: dict[str, Any]) 
     frames = int(after.get("frames_run") or 0) + int(after.get("gap_frames") or 0)
     pace = loss / max(1, frames) * P.SHIM_FPS
     if (before.get("cell_id") != after.get("cell_id") or now <= 0 or not LOSS <= loss <= max(BLOW * full, 5.0)
-            or _explained(before, after, pace)):
+            or _explained(before, after, pace) or traps.within(session)):
         if (burn := combat_memory(session).burn) and before.get("cell_id") == after.get("cell_id") and (
                 loss < LOSS and now > 0):
             _crossed(session, burn, before["pos"], after["pos"])
@@ -102,7 +106,7 @@ def passing(session: Any) -> bool:
     """Whether she is losing health to ground that she knows and may still cross. Standing still in it, which
     every end of a walk is, only costs more. The same goes for the area of a trap that fires at her."""
     burn = combat_memory(session).burn
-    return traps.firing(session) or bool(burn and _known(session, burn) and not turn_back(session))
+    return traps.within(session) or bool(burn and _known(session, burn) and not turn_back(session))
 
 
 def burning(session: Any) -> dict[str, Any] | None:
