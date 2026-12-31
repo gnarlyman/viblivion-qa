@@ -245,3 +245,25 @@ def test_what_is_in_the_chest_of_others_is_named_only_when_there_is_no_other_way
     assert shelves.put_away(s, "silver bowl", [free]) == [free]
     chests(s, monkeypatch, ("000000C1", 1876, True, False), ("000000C2", 5000, False, False))
     assert [hit["ref"] for hit in shelves.put_away(s, "silver bowl", [])] == ["000000C2"]
+
+
+def test_what_she_has_taken_out_and_given_away_is_not_looked_for_again(monkeypatch):
+    """batch1_good_183 went back four times for Din's Ashes: taken from their urn and handed over long before.
+    The search only said that nothing by that name was known here."""
+    s = looker(9, monkeypatch)
+    monkeypatch.setattr(vision, "_survey", lambda session, term: [])
+    chests(s, monkeypatch, ("000000C1", 100, False, False), ("000000C2", 200, False, False))
+    plain = s.world.holding
+    s.world.holding = lambda *a: [{**row, "name": "Wooden Chest"} for row in plain(*a)]
+    s.name_of = lambda ref, base: "Silver Bowl"
+    s.cur["possessions"] = {"items": []}
+    gone = "You have been through every container that surely had it: Wooden Chest"
+    shelves.loot.searched(s)["000000C1"] = 0.0
+    assert gone not in (shelves.note(s, "silver bowl") or "")          # the second chest is still full
+    shelves.loot.searched(s)["000000C2"] = 0.0
+    assert shelves.note(s, "silver bowl").startswith(gone)
+    s.cur["possessions"]["items"] = [{"id": "00000010", "count": 1}]
+    assert gone not in (shelves.note(s, "silver bowl") or "")          # she has it with her
+    s.cur["possessions"]["items"] = []
+    chests(s, monkeypatch, ("000000C1", 100, False, True))
+    assert gone not in (shelves.note(s, "silver bowl") or "")          # the game fills this one up again
