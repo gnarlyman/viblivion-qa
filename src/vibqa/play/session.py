@@ -2544,8 +2544,8 @@ class PlaySession:
                 self._faced = after.get("target")
             navguide.note_trail(self, after)  # AI-352: the way back to the grid for rejoin_path
             disarmed.observe(self, before, after)  # AI-807: her weapon was struck out of her hand
+            traps.observe(self, before, after)  # first: what a known trap does is no barrier
             hurting.observe(self, before, after)  # AI-501: ground that hurts, and where it did not
-            traps.observe(self, before, after)
             lava.observe(self, after)
             navguide.note_door_hop(self, before, after)  # AI-360: same-cell doors are a way back out too
             navguide.note_summons(self, after)  # AI-361: a summon's age tells when it vanishes

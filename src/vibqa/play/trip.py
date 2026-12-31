@@ -27,7 +27,7 @@ from typing import Any
 from vibqa.play import breath, companions, foes, hazards, heels, hurting, levers, lifts, reach
 from vibqa.play import protocol as P
 from vibqa.play.combat.movement import WalkResult
-from vibqa.play.nav import ask
+from vibqa.play.nav import ask, traps
 from vibqa.play.state.memory import world_memory
 
 ON = os.environ.get("VIBQA_TRIP", "1") != "0"
@@ -401,7 +401,7 @@ def heed(session: Any, obs: dict[str, Any], left: float | None = None) -> dict[s
         return {"outcome": "hostile_near", "hostile": foe, "hint": MET}
     if hurting.turn_back(session):
         return {"outcome": hurting.NAME}
-    if not trip.fit(obs, 0.0):
+    if not trip.fit(obs, 0.0) and not traps.paying(session):
         return {"outcome": "hp_drop"}
     # One who sets out like that has been told.
     if breath.ends(session, obs, left=left) and not trip.breathless:

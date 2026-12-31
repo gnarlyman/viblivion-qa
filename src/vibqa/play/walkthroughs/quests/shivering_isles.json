@@ -473,7 +473,7 @@
     50,
     55
    ],
-   "do": "Herdir must question two people, once each, and both live: first Ma'zaddha (\"I don't care. Herdir, torture him.\"), then Caldana Monrius. There is no other way: spared, nobody tells anything, and Ma'zaddha stays silent later too."
+   "do": "Herdir must question two people, once each, and both live. Order it once, then `listen` there until they speak. First Ma'zaddha (\"I don't care. Herdir, torture him.\"), then Caldana Monrius. There is no other way: spared, nobody tells anything, and Ma'zaddha stays silent later too."
   },
   "Caught listening, you must try another night."
  ],

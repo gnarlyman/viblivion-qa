@@ -1,10 +1,11 @@
 """A trap that fires for as long as somebody stands in its area is left before anything else is done there."""
 
+from itertools import pairwise
 from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import hurting, navguide, onward, skills
+from vibqa.play import hurting, navguide, onward, skills, trip
 from vibqa.play import protocol as P
 from vibqa.play.nav import traps
 
@@ -71,6 +72,32 @@ def test_what_strikes_her_in_there_is_the_trap_and_not_an_enemy_far_away():
     assert not traps.firing(stand(look(346.0, OUT), look(276.0, OUT)))
     assert not traps.firing(stand(look(346.0, foe=120.0), look(276.0, foe=120.0)))  # that one did it
     assert not traps.firing(stand(look(346.0), look(276.0), kinds=()))  # rocks fall once
+
+
+# batch1_neutral_183 on the ledge of Fort Bulwark: even losses, as in a barrier.
+LEDGE = [look(hp, [SPOT[0], SPOT[1] - 30.0 * n, SPOT[2]], foe=3000.0) for n, hp in enumerate(
+    (435.0, 411.0, 388.0, 363.0, 339.0, 316.0))]
+
+
+def test_the_area_of_a_trap_is_no_barrier(monkeypatch):
+    """It has an end on every side. She was led back from its middle, though the way ahead was shorter."""
+    s = stand(LEDGE[0])
+    monkeypatch.setattr(trip, "coming", lambda session, obs, walking: None)
+    s._trip = SimpleNamespace(fit=lambda obs, share: obs["hp"] > 330.0, rooted=lambda obs: False,
+                              breathless=False, busy=True)
+    for before, s.cur in pairwise(LEDGE):
+        traps.observe(s, before, s.cur)
+        hurting.observe(s, before, s.cur)
+        assert not hurting.burning(s) and hurting.passing(s)
+    assert traps.firing(s) and trip.heed(s, s.cur) == {"outcome": "hp_drop"}  # dear: the nearest way
+    s.trap_memory.left[AREA] = traps.TRIES
+    assert traps.paying(s) and trip.heed(s, s.cur) is None  # through, without a stop
+    s.trap_areas = frozenset()  # nobody knows what hurts there
+    s.trap_memory.struck = None
+    for before, s.cur in pairwise(LEDGE):
+        traps.observe(s, before, s.cur)
+        hurting.observe(s, before, s.cur)
+    assert hurting.burning(s) and trip.heed(s, s.cur) == {"outcome": hurting.NAME}
 
 
 @pytest.fixture
