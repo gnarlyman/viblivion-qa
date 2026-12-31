@@ -277,6 +277,18 @@ def test_a_bridge_joins_two_tower_doors_high_above_the_land():
     assert len(grid.pts) == points  # once
 
 
+def test_an_isle_that_no_path_comes_near_belongs_to_the_nearest_one():
+    """From a cave in the lava every place of the plane was "on foot", also what lies behind shut gates."""
+    nav, world, grid = _plane((ONE, (4000.0, 9000.0, 0.0)), (TWO, (3000.0, 0.0, 0.0)))
+    grid.pts += [(500.0 * i, -5000.0, 0.0) for i in range(3)]
+    grid.adj += [[10], [9, 11], [10]]
+    world.atlas.walk_on(nav)
+    isle, near, far = (world.atlas.place(LAND, p) for p in (
+        (4000.0, 9000.0, 0.0), (4000.0, 0.0, 0.0), (500.0, -5000.0, 0.0)))
+    assert isle == near != far and None not in isle
+    assert world.atlas.place(LAND, (4000.0, 100.0, 1000.0))[1] is None  # up there, over a path
+
+
 @pytest.mark.parametrize("other", [
     (TWO, (3000.0, 100.0, 2300.0)),  # not level
     (TWO, (4000.0, 100.0, 2500.0)),  # too far for one

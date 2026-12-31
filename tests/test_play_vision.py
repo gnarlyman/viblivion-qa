@@ -297,6 +297,30 @@ def test_remote_route_only_approaches_first_door(monkeypatch):
     assert vision.approach(s, hits[1])["outcome"] == "no_route"
 
 
+@pytest.mark.parametrize("aimed", [False, True])
+def test_a_door_that_was_far_away_is_faced_on_arrival(monkeypatch, aimed):
+    """Mograsha crossed a plane of Oblivion to a cave, looked at the rock beside its door, and turned back."""
+    s = _scene()
+    s.world = SimpleNamespace(same_space=lambda *a: False)
+    s.cur.update(nearby=[], target=None)
+    door = dict(name="Door", type="DOOR", ref="00000077", static=True, pos=[9000, 0, 0],
+                approach=[8960, 0, 0, 1], can_approach=True)
+
+    def walk(session, p, door):
+        row = {"ref": "0x00000077", "base": "0x1", "ft": 24, "pos": [9000, 0, 0]}
+        session.cur.update(nearby=[row], pos=[8960, 0, 0],
+                           target={"ref": "0x00000077"} if aimed else {"ref": "0x00000078"})
+        return {"outcome": "at_door", "steps": 9, "frames": 90, "door": door}
+
+    faced = []
+    monkeypatch.setattr(skills, "travel", walk)
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: faced.append(ref) or {
+        "outcome": "arrived", "steps": 1, "frames": 5})
+    out = vision.approach(s, door)
+    assert faced == ([] if aimed else ["00000077"])
+    assert (out["outcome"], out["frames"]) == (("at_door", 90) if aimed else ("arrived", 95))
+
+
 def test_loose_item_behind_a_wall_is_not_reported_as_arrived(monkeypatch):
     # AI-255: travel stops on straight-line distance. A Repair Hammer 44 units away through a wall
     # was "arrived" every time with zero steps, and the model nudged at the wall until it stalled.

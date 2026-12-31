@@ -1593,8 +1593,12 @@ def approach(session: Any, hit: dict[str, Any], *, escape: bool = False) -> dict
     result = skills.travel(session, point[:3], door=door, **kwargs)
     if leg is hit and hit["type"] == quest_spots.KIND and result["outcome"] == "arrived":
         quest_spots.again(session, hit.get("name"))
-    if used and result["outcome"] == "arrived" and any(r["ref"] == ref for r in P.nearby_raw(session.cur)):
-        last = skills.go_to(session, ref)
+    if (used or door) and any(r["ref"] == ref for r in P.nearby_raw(session.cur)) and (
+            result["outcome"] == "arrived" if used else
+            result["outcome"] == "at_door" and skills._target_ref(session.cur) != ref):
+        # It was too far away to be there when she set out, and is so by now. Mograsha crossed a plane to a
+        # door, stood beside it looking past it, and turned back.
+        last = skills.go_to(session, ref, **kwargs)
         return {**last, **{k: result[k] + last[k] for k in ("frames", "steps")}}
     if hit["static"] and leg is hit and hit.get("type") == "FURN" and result["outcome"] == "arrived":
         # A stool too: Baurus says to sit down, and shara_after_009 looked for the one beside her nine times.
