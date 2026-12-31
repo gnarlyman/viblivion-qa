@@ -1,0 +1,11 @@
+@repro G-220 TESNPC::Activate null dereference when a non-actor reference activates an unscripted NPC
+coc ICArcaneUniversitySpellmaker
+set gamehour to 12
+@wait 120f
+@screenshot g220_before_activate
+prid 00034EBF
+activate 0007CFA3 1
+activate 0001DFDC 1
+@wait 30f
+@screenshot g220_after_activate
+@expect player.GetAV Health > 0

@@ -1,0 +1,38 @@
+# G-220: Non-actor reference activating an unscripted NPC (GasparStegineRef 00034EBF <- SEObelisk18 0007CFA3 / SpellmakingStationRef 0001DFDC).
+# shot: before_activate @1315
+# shot: after_activate @1650
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+828 text coc ICArcaneUniversitySpellmaker
+960 key_down 0x1C
+964 key_up 0x1C
+974 key_down 0x29
+978 key_up 0x29
+1320 key_down 0x29
+1324 key_up 0x29
+1334 text prid 00034EBF
+1395 key_down 0x1C
+1399 key_up 0x1C
+1409 text activate 0007CFA3 1
+1485 key_down 0x1C
+1489 key_up 0x1C
+1499 text activate 0001DFDC 1
+1575 key_down 0x1C
+1579 key_up 0x1C
+1589 key_down 0x29
+1593 key_up 0x29
+1650 wait 1

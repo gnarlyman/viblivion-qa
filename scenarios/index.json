@@ -12332,6 +12332,20 @@
       "world_anchor_frame": 750,
       "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
       "source_sha256": "f77ffcff9fb3fc46972430b35c41d0e585a53bf005e7974784b418f59126ece6"
+    },
+    {
+      "name": "s_g220_tesnpc_activate_non_actor",
+      "subsystem": "AI & Combat",
+      "intent": "G-220: activate unscripted NPC GasparStegineRef (00034EBF) with non-actor refs SEObelisk18 (0007CFA3) and SpellmakingStationRef (0001DFDC).",
+      "status": "confirmed",
+      "exit_frame": 1710,
+      "shot_frames": [
+        1315,
+        1650
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "G-220 standalone non-actor TESNPC::Activate regression test (batch1_neutral_202 crash dump 0xC0000005 at Oblivion64.exe+0x1bd97e).",
+      "source_sha256": "e4a276b2a5d5557550c3f706d5660e110169ec16d7c0e55f577573d67eb27ee4"
     }
   ]
 }
