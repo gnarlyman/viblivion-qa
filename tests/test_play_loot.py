@@ -513,6 +513,32 @@ def test_a_chest_that_only_says_something_is_shut_and_no_lockpick_changes_that(m
     assert loot.loot(s, "000000D1")["took"] == {"Gold": 1} and locks.still_shut(s, "000000D1") is None
 
 
+def test_the_news_that_comes_as_a_chest_opens_is_no_refusal(monkeypatch):
+    """The Waterlogged Chest takes three keys, opens, and moves the quest on: that news is over its list."""
+    s, _ = _world(monkeypatch, {"000000D1": [GOLD]}, kinds={"000000D1": "CONT"})
+    menu_of, step, pick, shown = v3.menu_of, s.step, skills.menu_select, {"now": False}
+
+    def opening(turn, kind):
+        out = step(turn, kind)
+        shown["now"] |= kind == "loot_open"
+        return out
+
+    def click(session, i):
+        if not shown["now"]:
+            return pick(session, i)
+        shown["now"] = False
+        return {"outcome": "clicked", "steps": 1, "frames": 4}
+
+    s.step = opening
+    monkeypatch.setattr(skills, "menu_select", click)
+    monkeypatch.setattr(v3, "menu_of", lambda obs, **kw: {
+        "kind": "generic", "text": ["I opened it."], "options": [{"i": 0, "label": "Continue"}],
+    } if shown["now"] else menu_of(obs, **kw))
+    out = loot.loot(s, "000000D1")
+    assert out["outcome"] == "done" and out["took"] == {"Gold": 1}
+    assert out["notices"] == ["I opened it."] and locks.still_shut(s, "000000D1") is None
+
+
 def test_every_piece_found_is_put_on_when_the_armor_tab_is_already_open(monkeypatch):
     # nat_01_u: the open tab has no button, and the list is longer than the screen.
     pieces = {"00000032": "Steel Boots", "00000034": "Iron Boots", "00000035": "Fur Boots"}
