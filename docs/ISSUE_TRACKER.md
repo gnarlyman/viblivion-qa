@@ -1342,7 +1342,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1099](issues/AI-1099/README.md)** | AI Play Issue (rt-play architecture) | IN PROGRESS (3-team brainstorm) | Hierarchical objective commitment, interruption-repair-resume, and spatial/mechanism persistence in rt-play | #399 |
 | **[AI-1100](issues/AI-1100/README.md)** | AI play | IN SOAK (#398, lab-verified, unverified in a live career) | A shut inner door on the way over the floor was never opened (Baenlin's House) | #398 |
 | **[AI-1101](issues/AI-1101/README.md)** | AI play | IN SOAK (#402, unverified live) | A door that speaks instead of opening counts as opened, and crouching before it ends the session as stalled | #402 |
-| **[AI-1102](issues/AI-1102/README.md)** | AI play | **OPEN** | A search by a quest's name led to what the quest has yet to bring | - |
+| **[AI-1102](issues/AI-1102/README.md)** | AI play | IN SOAK (#402, unverified live) | A search by a quest's name led to what the quest has yet to bring | #402 |
 | **[AI-1103](issues/AI-1103/README.md)** | AI play | **OPEN** | A carried scroll could not be used outside of a fight | - |
 | **[AI-1104](issues/AI-1104/README.md)** | AI play | **OPEN** | follow went after a swimmer until the character drowned | - |
 
