@@ -1,6 +1,7 @@
 """One walker for every walk: what it does when she is held up, and in which order."""
 
 import math
+from types import SimpleNamespace
 
 import pytest
 
@@ -102,3 +103,15 @@ def test_straight_staircase_corridor_overshoot_passes_but_corner_turn_waits():
     assert not waypoint_passed(
         [65.0, 5.0, 0.0], detour, interior=True, rejoined=True, left_from=[-200.0, 0.0, 0.0]
     )
+
+
+@pytest.mark.parametrize("interior, rises", [(0, True), (1, False)])
+def test_a_river_is_crossed_at_the_surface_and_not_on_its_bed(interior, rises):
+    """The path leads along the bed, 420 below. vanilla_new_evil walked there until it drowned, twice."""
+    w = Walker.__new__(Walker)
+    w.session = SimpleNamespace(world=SimpleNamespace(water=lambda cell: 0.0))
+    w.depth, w.points = None, [[150.0, 0.0, -420.0]]
+    obs = {"pos": [0.0, 0.0, -200.0], "rot": [0.0, 0.0, 0.0], "cell_id": "00005E0F", "cflags": interior,
+           "body": {"swimming": 1, "underwater": 1, "submerged": 1}}
+    turn = w.pitch(obs, w.points[0], 0.0)
+    assert (turn < 0) is rises

@@ -27,6 +27,8 @@ AFLOAT = "WAWA"  # Water Walking
 PACE = 60.0  # units a second that a swimmer covers, upwards (onward_try_054: 480 in 8 s)
 SPARE = 3.0  # seconds of air to have left at the goal
 CASTS = 2
+ATTEMPT = 5.0  # seconds that a potion or a spell for it takes, if it works or not
+TOO_LOW = "skill level is too low"  # what the game says to a spell that she cannot cast yet
 ASIDE = 600.0  # units from her way to a potion for it
 SWIM = 250.0  # units a second that she swims along (rt_shara_26: 6,900 in 26 s)
 LOSS = 60.0  # health a second that drowning takes (rt_shara_26: 297 in five seconds)
@@ -224,11 +226,16 @@ def fetch(session: Any) -> bool:
             fits=lambda r: r.get("category") == "Potions" and _key(r["label"]) in names)
         if _working(session.cur):
             return True
-    for name, _ in _rows(session, "spells", "spell")[:0 if combat_magic.silenced(session.cur) else 1]:
+    tries = combat_memory(session).air_tries
+    for name, _ in _rows(session, "spells", "spell")[
+            :0 if tries.get("refused") or combat_magic.silenced(session.cur) else 1]:
         if session.cur.get("mode") != 1 or not combat_magic.select(session, name)[0]:
             return False
         for _ in range(CASTS):
             session.step(P.compile_action({"type": "press", "key": "cast"}, session.seq), "breath_cast")
+            if any(TOO_LOW in str(line).casefold() for line in session.cur.get("hud") or ()):
+                tries["refused"] = 1
+                return False
             session.step(P.TurnFile(session.seq, P.SHIM_FPS, False), "breath_cast_end")
             if session.cur.get("mode") != 1 or _working(session.cur):
                 break
@@ -236,14 +243,21 @@ def fetch(session: Any) -> bool:
 
 
 def ends(session: Any, obs: dict[str, Any], share: float | None = None, *, left: float | None = None) -> bool:
-    """Whether a walk has to end because less than `share` percent of her air is left. `left`: how far she
-    still has to go."""
+    """Whether a walk has to end because less than `share` percent of her air is left, or under the open sky
+    just enough to get up. `left`: how far she still has to go.
+
+    vanilla_new_evil_009 had 5.6 seconds of it on the bed of the Niben, 320 below the air. That takes 5.3, and
+    ten more went into a spell that she could not cast. The next session drowned there in the same way."""
     from vibqa.play import skills
 
     now = skills._breath_pct(obs)
-    if now is None or now >= (skills.LOW_BREATH_PCT if share is None else share):
-        return False
-    if getattr(session, "new_game", False) and fetch(session):
+    if now is None:
         return False
     air = (obs.get("body") or {}).get("breath") or 0.0
+    up = _rise(session, obs) if P.is_interior(obs) is False else math.inf
+    spare = math.inf if up == math.inf else air - up - SPARE
+    if spare > 0 and now >= (skills.LOW_BREATH_PCT if share is None else share):
+        return False
+    if spare > ATTEMPT and getattr(session, "new_game", False) and fetch(session):
+        return False
     return left is None or left / PACE + SPARE > air

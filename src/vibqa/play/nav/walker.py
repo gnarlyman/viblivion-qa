@@ -17,7 +17,7 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from vibqa.play import climb, footing, leaps, levers, lifts, swings, trip
+from vibqa.play import climb, footing, lava, leaps, levers, lifts, swings, trip
 from vibqa.play import protocol as P
 from vibqa.play.nav import near
 from vibqa.play.nav.motor import (
@@ -252,12 +252,22 @@ class Walker:
             self.gains.append(dist_xy(before, aim) - dist_xy(after["pos"], aim))
 
     def pitch(self, obs: dict[str, Any], aim: list[float], turn: float) -> float:
-        """How far to turn the view down: who swims goes where she looks."""
+        """How far to turn the view down: who swims goes where she looks. A path across a river leads along
+        its bed, and she goes along at the surface."""
         if self.depth is not None:
             aim = [*aim[:2], self.depth]
+        elif self.points and submerged(obs) and (top := self._open_water(obs)) is not None:
+            aim = [*aim[:2], top - lava.AFLOAT]
         elif self.points and not submerged(obs):
             aim = [*aim[:2], obs["pos"][2]]  # with her head in the air as long as nothing is in the way
         return swim_pitch(obs, aim, dist_xy(obs["pos"], aim), SWIM_EYE)
+
+    def _open_water(self, obs: dict[str, Any]) -> float | None:
+        """The height of the water she is in, with nothing but the sky over it."""
+        world = getattr(self.session, "world", None)
+        if P.is_interior(obs) is not False or not hasattr(world, "water"):
+            return None
+        return world.water(obs.get("cell_id"))
 
     def _before_the_blade(self, obs: dict[str, Any], hold: int) -> None:
         """Stand still until it has swung past."""
