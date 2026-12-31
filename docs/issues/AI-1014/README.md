@@ -7,3 +7,5 @@
 **Fix:** the guide's step has the hour and a place to stand (530 units off, clear sight checked on the solid map). Whoever listens unseen at a quest's place now faces the person that the quest's step names (`quest_spots.watched`), at each look. This holds for every quest with such a place.
 
 **Note:** Brienne saw the meat being laid by chance in `vanilla_new_good_008`, on the old code.
+
+**Correction after two labs:** the package that lays the meat has a condition of its own, `GetLOS player == 0`: Quill-Weave does it only while not seeing the player. In `lab_carry53` Brienne stood in the right place, with Quill-Weave in view for three hours of the game, face to face, and nothing happened. So `listen unseen` now goes round behind the back of whom it watches, once they stand still and look towards the player and nobody has spoken. In `lab_carry55` the journal moved on the second watch.
