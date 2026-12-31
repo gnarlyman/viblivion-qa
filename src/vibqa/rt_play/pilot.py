@@ -460,6 +460,7 @@ class RtPilot(SituationController):
         self._news_from = 0  # how much of that the planner has been told
         self._listened = 0  # up to when the planner knows what people said around her
         self._words = ""  # what the person said whom she has just talked to
+        self._chosen: Choice | None = None  # by the decision model, for the figures
         self._doing: tuple[str, str, Step | None] | None = None  # what, the kind of action, the step
         self._ends: list[ActionResult] = []
         self._origin: dict[str, Any] | None = None
@@ -523,6 +524,7 @@ class RtPilot(SituationController):
         if not self._plan_failed:
             self._plan_after = 0.0
         self._log("planner.jsonl", {"event": "invalidate", "epoch": epoch, "reason": reason})
+        self._count_plan("invalidate", epoch, reason=reason)
 
     def _poll_planner(self) -> None:
         if self._pending_reply is None:
@@ -626,13 +628,28 @@ class RtPilot(SituationController):
         self._hear(mobs)
         self._judge_visits(mobs)
         if urgent := self._preempt(mobs, model_turn, note, record=True):
-            return urgent
+            self._count_end(mobs, model_turn)
+            return self._counted(model_turn, *urgent)
         last = mobs.get("last") or {}
         if isinstance(native := last.get("result"), ActionResult):
             mobs = {**mobs, "last": {**last, "result": dict(native.detail, outcome=_label(native))}}
         reply, dec = super().decide(mobs, model_turn, note, **kw)
         self._overtaken = 0
         return reply, dec
+
+    def _counted(self, turn: int, reply: dict, dec: dict, **more: Any) -> tuple[dict, dict]:
+        plan, chosen = self.plan, self._chosen if dec["source"] in ("decision", "fallback") else None
+        self._chosen = None
+        return super()._counted(turn, reply, dec, **{
+            "goal": plan.goal if plan else "", "intent": plan.strategy if plan else "",
+            "plan_open": len(plan.open) if plan else 0, "plan_total": len(plan.steps) if plan else 0,
+            **({"model": self.minds.decision.model, "tokens_in": chosen.tokens,
+                "cost_usd": chosen.cost_usd or 0.0} if chosen else {}), **more})
+
+    def _count_plan(self, event: str, epoch: int, **figures: Any) -> None:
+        if (ds := getattr(self.session, "decision_stats", None)) is not None:
+            ds.on_planner_event(event=event, epoch=epoch, model=getattr(
+                self.minds.planner, "model", None) or "", **figures)
 
     def _judge_visits(self, mobs: dict[str, Any]) -> None:
         last = mobs.get("last") or {}
@@ -745,7 +762,7 @@ class RtPilot(SituationController):
             source: str) -> tuple[dict, dict]:
         """Her move, as `SituationController` wants it, and which step of the plan it is."""
         self._keep_state()
-        s = self.session
+        s, self._chosen = self.session, choice
         step = self._stands_for.get(move.same) or next(
             (x for x in self.plan.open if M.same(x.action) == move.same), None) if self.plan else None
         self._doing = None if move.source == "idle" else (self._what(move, seen), move.action["type"], step)
@@ -753,11 +770,8 @@ class RtPilot(SituationController):
         self._key = self._move_key(move, seen, self._stage()) if self._doing else None
         self._ends, self._spoke, self._before = [], None, self._news()
         self._sought = move.action.get("query") or self._sought
-        last = self.plan.open[self.plan.open.index(step):] if step and step.state == "open" else []
-        if last and step.action["type"] in TAKES_TIME and not self._wish and all(
-                x.action["type"] in AT_ONCE | MAY_BE_OVER for x in last[1:]):
-            self._wish, self._last = LAST_STEP, [x for x in last if x.action["type"] not in AT_ONCE]
-            self._wake_planner(seen, turn)
+        if step and step.state == "open":
+            self._order_ahead(self.plan.open[self.plan.open.index(step):], seen, turn)
         why = " ".join(move.text.split()[:P.WHY_MAX_WORDS])
         note = " ".join((step.why if step else self.plan.strategy if self.plan else note).split()[
             :P.NOTE_MAX_WORDS])
@@ -769,6 +783,26 @@ class RtPilot(SituationController):
             "sure": round(choice.sure, 3), "latency_s": round(choice.latency_s, 3),
             "calls": [{"call": 0, "error": choice.error, "latency_s": round(choice.latency_s, 3),
                        "source": source}]}
+
+    def _order_ahead(self, last: list[Step], seen: dict[str, Any], turn: int) -> None:
+        """Order the next plan while the last long step of this one goes on."""
+        if self._wish or last[0].action["type"] not in TAKES_TIME or any(
+                x.action["type"] not in AT_ONCE | MAY_BE_OVER for x in last[1:]):
+            return
+        self._wish, self._last = LAST_STEP, [x for x in last if x.action["type"] not in AT_ONCE]
+        self._wake_planner(seen, turn)
+
+    def _goes_without_saying(self, action: dict[str, Any], seen: dict[str, Any], turn: int) -> None:
+        """`onward` goes on with a step, or begins the one behind it: to ask whom she has walked to. In 146 of
+        293 plans that ran out nobody had ordered the next, and she stood for ten seconds after each."""
+        step = self._doing[2] if self._doing else None
+        if not self.plan or step not in self.plan.open:
+            return
+        rest = self.plan.open[self.plan.open.index(step):]
+        if rest[0].action["type"] != action["type"]:
+            rest = rest[1:]
+        if rest and rest[0].action["type"] == action["type"]:
+            self._order_ahead(rest, seen, turn)
 
     def _obvious(self, seen: dict[str, Any], rows: list[M.Move]) -> M.Move | None:
         """The move that needs no question: the next step of the plan, or to wait for the plan."""
@@ -896,6 +930,8 @@ class RtPilot(SituationController):
             self._patience -= (stood := time.monotonic() - began)
         self._log("overtaken.jsonl", {"why": "stood by", "stood_s": round(stood, 2),
                                       "t_ms": self.session._t_ms()})
+        if (ds := getattr(self.session, "decision_stats", None)) is not None:
+            ds.on_stand_by(stood_s=stood)
         raise P.Overtaken("she has stood by for the plan")
 
     def _live_on(self, over: Callable[[float], bool]) -> None:
@@ -2100,7 +2136,7 @@ class RtPilot(SituationController):
         # What the journal says now is worth a plan at once, unless the last call failed.
         if time.monotonic() < self._plan_after and (
                 self._plan_failed or self.plan is None or (
-                    self._wish != MOVED_ON and self.plan.journal == self._journal())):
+                    self._wish not in (MOVED_ON, LAST_STEP) and self.plan.journal == self._journal())):
             return
         if not (why := self._why_plan(seen, turn)):
             return
@@ -2139,6 +2175,7 @@ class RtPilot(SituationController):
         self.brain = replace(self.brain, refresh_pending=True)
         self._log("planner.jsonl", {"turn": turn, "epoch": self.planner.epoch, "event": "request",
                                     "reason": why, "deadline_s": PLAN_S})
+        self._count_plan("request", self.planner.epoch, reason=why)
 
     def _why_plan(self, seen: dict[str, Any], turn: int) -> str | None:
         plan = self.plan
@@ -2150,7 +2187,7 @@ class RtPilot(SituationController):
             return self._wish
         if not plan.open:
             return "every step is done or failed"
-        if self._wish and (turn - plan.turn >= AFRESH or self._wish == OFFER):
+        if self._wish and (turn - plan.turn >= AFRESH or self._wish in (OFFER, LAST_STEP)):
             return self._wish
         if turn - plan.turn < FRESH:
             return None
@@ -2230,6 +2267,11 @@ class RtPilot(SituationController):
             "epoch": self.planner.epoch, "turn": asked, "taken_over": turn, "why": why,
             "latency_s": round(d.latency_s, 2),
             "cost_usd": d.cost_usd, "error": d.error or (None if new else "not a plan"), "plan": d.reply})
+        self._count_plan(
+            "timeout" if d.error == "timeout" else "done", self.planner.epoch, reason=why,
+            latency_ms=1000.0 * d.latency_s, tokens_in=int(d.usage.get("input_tokens") or 0),
+            tokens_out=int(d.usage.get("output_tokens") or 0), cost_usd=d.cost_usd or 0.0,
+            error=d.error or ("" if new else "not a plan"))
         if new is None:
             return
         if issue := read_suspected_issue(d.reply):

@@ -120,7 +120,8 @@ def evaluate_reflex(
     """Evaluate active Commitment at a freeze boundary. Pure & deterministic.
 
     `supplies` are containers and loose things. A door or a quest's goal is worth a run past an enemy. A chest
-    is not: nobody opens it under blows (life_01_006 ran on twice, and the bandit had the first hit)."""
+    is not: nobody opens it under blows (life_01_006 ran on twice, and the bandit had the first hit).
+    `leaves_behind`: she is on her way out through a door, and somebody who goes with her is in a fight."""
     comm = curr_state.active_commitment
     if comm is None:
         return ReflexVerdict(continue_reflex=False, reason="no_commitment")
@@ -157,8 +158,6 @@ def evaluate_reflex(
         return ReflexVerdict(
             continue_reflex=False, reason="pull_contact", expect_met=False, details={"ref": pull_contact},
         )
-    if leaves_behind and act_type in ("go_to", "travel"):  # somebody who goes with her is in a fight (AI-511)
-        return ReflexVerdict(continue_reflex=False, reason="companion_fights", expect_met=False)
     is_escape_travel = act_type == "travel" and (
         comm.option_id == "escape_via_travel" or curr_state.player.hp_ratio < 0.70
     )
@@ -191,6 +190,8 @@ def evaluate_reflex(
             expect_met=met,
         )
 
+    if leaves_behind:
+        return ReflexVerdict(continue_reflex=False, reason="companion_fights", expect_met=False)
     if comm.slices_executed >= comm.max_slices:
         return ReflexVerdict(continue_reflex=False, reason="max_slices_reached", expect_met=True)
     if curr_state.sim_frame >= comm.deadline_frame:

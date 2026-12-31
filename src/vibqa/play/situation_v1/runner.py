@@ -15,7 +15,18 @@ import math
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import companions, engagement, free_gear, immunity, journal, loot, onward, preparation
+from vibqa.play import (
+    companions,
+    engagement,
+    free_gear,
+    immunity,
+    journal,
+    loot,
+    onward,
+    preparation,
+    reach,
+    skills,
+)
 from vibqa.play import protocol as P
 from vibqa.play.combat import AllyView, CharacterPace, FightAssessment, FightModel, FightWorld
 from vibqa.play.results import ActionResult
@@ -40,6 +51,10 @@ from vibqa.play.situation_v1.reflex import (
 from vibqa.play.situation_v1.tactics import TacticalField
 from vibqa.play.situation_v1.tracking import SituationTracker
 from vibqa.play.state import WorldSnapshot
+
+LAYERS = {  # who decided, by the `source` of a decision, for the figures
+    "onward": "onward", "reflex": "reflex", "arbiter": "arbiter", "obvious": "plan", "vision": "vision",
+    "decision": "decision", "fallback": "fallback"}
 
 
 def _load_default_priors() -> PriorRegistry:
@@ -159,6 +174,37 @@ class SituationController:
         return (comm is not None and comm.option_id == "escape_via_travel"
                 and comm.option_args == action and state.player.hp_ratio < HP_RESERVE_RATIO
                 and state.interior is False)
+
+    def _counted(self, turn: int, reply: dict, dec: dict, **more: Any) -> tuple[dict, dict]:
+        """Told to the figures of this session, where it keeps any (H-531)."""
+        if (ds := getattr(self.session, "decision_stats", None)) is not None:
+            ds.on_decision(**{
+                "turn": turn, "layer": LAYERS.get(dec["source"], "decision"), "model": None,
+                "action": reply["action"], "why": reply.get("why") or "",
+                "latency_ms": 1000.0 * (dec.get("latency_s") or 0.0),
+                "gap_frames": self.session.cur.get("gap_frames") or 0, "sure": dec.get("sure"),
+                "intent": reply.get("note") or "", **more})
+        return reply, dec
+
+    def _count_end(self, mobs: dict[str, Any], turn: int) -> None:
+        """How the decision before this one ended."""
+        end = (mobs.get("last") or {}).get("result")
+        if end and (ds := getattr(self.session, "decision_stats", None)) is not None:
+            end = dict(end.detail, outcome=end.detail.get("outcome") or end.status.value) if isinstance(
+                end, ActionResult) else end
+            ds.on_decision_outcome(
+                turn=turn - 1, outcome=end.get("outcome"), frames_run=end.get("frames") or 0)
+
+    def _goes_without_saying(self, action: dict[str, Any], seen: dict[str, Any], turn: int) -> None:
+        """`onward` takes this step without a question."""
+
+    def _leaves_behind(self, state: SituationState) -> bool:
+        """Whether she is on her way to a door out of here while somebody who goes with her is in a fight. To
+        walk about in the same place leaves nobody behind."""
+        comm = state.active_commitment
+        ref = comm.option_args.get("ref") if comm and comm.option_args.get("type") == "go_to" else None
+        return bool(ref) and skills.is_load_door(self.session, ref) and companions.fighting(
+            self.session, self.session.cur)
 
     def _check_tactical_feedback(self, prev: SituationState, curr: SituationState) -> None:
         """Update tactical spot hypotheses when observed motion or damage contradicts them."""
@@ -323,6 +369,7 @@ class SituationController:
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Drop-in decision hook called by PlaySession._decide when decision_mode == 'situation-v1'."""
         build_id = (self.session.build or {}).get("id")
+        self._count_end(mobs, model_turn)
         prev = self.prev_state
         last = mobs.get("last") or {}
         result = last.get("result")
@@ -342,12 +389,15 @@ class SituationController:
             self._log("decisions.jsonl", {"turn": model_turn, "revision": state.revision,
                                           "sim_frame": state.sim_frame, "source": "onward", **going[0],
                                           "latency_s": 0.0})
-            return going
+            self._goes_without_saying(going[0]["action"], compiled_obs, model_turn)
+            return self._counted(model_turn, *going)
 
         # Phase 1.5: Evaluate active Commitment via deterministic Reflex layer before calling LLM
         last_result = (mobs.get("last") or {}).get("result") or {}
         last_outcome = last_result.get("outcome")
         contact = last_result.get("hostile") if last_outcome == "hostile_near" else None
+        if contact and reach.refusal(self.session.cur, contact):
+            contact = None  # by now it has no way to her
         if contact and engagement.enabled(self.session):
             compiled_obs["pull_contact"] = {"ref": contact, "hint": engagement.CONTACT_HINT}
         verdict = evaluate_reflex(
@@ -359,7 +409,7 @@ class SituationController:
             masked_kinds=self.last_masked,
             nearby_refs=nearby_refs,
             supplies={r["ref"] for r in mobs.get("nearby") or () if r.get("type") in {"CONT", *loot.LOOSE}},
-            leaves_behind=companions.fighting(self.session, self.session.cur),
+            leaves_behind=self._leaves_behind(state),
         )
         if state.active_commitment is not None:
             self._log(
@@ -408,7 +458,7 @@ class SituationController:
                     "latency_s": 0.0,
                 },
             )
-            return reply, dec
+            return self._counted(model_turn, reply, dec)
 
         # Commitment ended or aborted: clear it and inform Tactician why it was woken up
         if state.active_commitment is not None:
@@ -465,7 +515,7 @@ class SituationController:
                 "commitment_armed": new_comm.option_id if new_comm else None,
             },
         )
-        return reply, dec
+        return self._counted(model_turn, reply, dec)
 
 
 def run_shadow(session_dir: Path, *, out_dir: Path | None = None) -> dict[str, Any]:

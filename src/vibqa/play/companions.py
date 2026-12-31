@@ -222,11 +222,17 @@ def _percent(row: dict[str, Any]) -> int | None:
 
 
 def heed(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
-    """Asked at each step of a walk: is one of them attacked? Told once for each enemy, and at half health."""
+    """Asked at each step of a walk: is one of them attacked? Told once for each enemy, and at half health.
+    Not for an enemy she has no way to: three Dremora on the floor above shot at Burd, each of them ended her
+    walk out of the tower, and the attack on them was refused."""
+    from vibqa.play import reach  # it asks this module
+
     news = []
     told = combat_memory(session).companions.told
     rows = {_ref(r): r for r in people(obs)}
     for ref, foes in attackers(session, obs).items():
+        if not (foes := [foe for foe in foes if reach.refusal(obs, foe) is None]):
+            continue
         share = _percent(rows.get(ref) or {})
         facts = {(ref, foe) for foe in foes}
         if share is not None and share < LOW:

@@ -179,7 +179,21 @@ def _measure(value: Any) -> float | None:
     return None
 
 
+_last_pack: tuple[list[dict[str, Any]], tuple[StackView, ...]] = ([], ())
+
+
 def _stacks(rows: Any) -> tuple[StackView, ...]:
+    """The same pack is read up to ten times in one look at the world, and is seldom another one at the next:
+    the last one is kept. To compare it takes a tenth of the time to read it."""
+    global _last_pack
+    known, views = _last_pack
+    if known != rows:
+        views = _read_stacks(rows)
+        _last_pack = [dict(r) for r in rows], views
+    return views
+
+
+def _read_stacks(rows: Any) -> tuple[StackView, ...]:
     out: list[StackView] = []
     seen: dict[str, int] = {}
     for r in rows:

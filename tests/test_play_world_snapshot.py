@@ -127,3 +127,13 @@ def test_invalid_equipment_metadata_is_unknown():
                gold_value=True, max_charge=-3, max_health="100", skill=[])
     stack = WorldSnapshot.from_obs({"possessions": {"items": [row]}}).stacks[0]
     assert all(getattr(stack, key) is None for key in row.keys() - {"id"})
+
+
+def test_a_pack_is_read_once_and_a_changed_one_again():
+    rows = [{"id": "0000000F", "count": 3}]
+    first = WorldSnapshot.from_obs({"possessions": {"items": rows}}).stacks
+    assert WorldSnapshot.from_obs({"possessions": {"items": rows}}).stacks is first
+    rows[0]["count"] = 4
+    assert WorldSnapshot.from_obs({"possessions": {"items": rows}}).stacks[0].count == 4
+    rows.append({"id": "0000000A", "count": 1})
+    assert len(WorldSnapshot.from_obs({"possessions": {"items": rows}}).stacks) == 2

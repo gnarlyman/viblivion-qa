@@ -88,6 +88,7 @@ class Updates:
         self.unread: set[str] = set()  # quests that moved since the page of current quests was looked at
         self._showing: set[str] = set()
         self._reached: dict[int, list[int]] = {}  # the stages done while she played, the newest last
+        self._read: tuple[tuple[Any, ...], dict[str, str]] | None = None  # see `said_now`
 
     def observe(self, obs: dict) -> None:
         if obs.get("active_quests") is not None:
@@ -131,6 +132,8 @@ class Updates:
         if not self.complete and old:
             rows = old | rows
         self.active = int(world.active_quest or "0", 16)
+        if old == rows:
+            rows = old  # the same object tells `said_now` that nothing has moved
         self.quests = self._previous = rows
         self.unread.clear()
         self._showing.clear()
@@ -140,7 +143,7 @@ class Updates:
         if popup.get("map_item_body"):
             matches = [f for f in rows if self.title(f) == popup.get("qadd_quest_name")]
             if len(matches) == 1:
-                self._variants[matches[0]] = popup["map_item_body"]
+                self._variants = {**self._variants, matches[0]: popup["map_item_body"]}
         if old == rows:
             return
         self.revision += 1
@@ -165,6 +168,16 @@ class Updates:
     def title(self, form: int) -> str:
         record = self.index.get(f"{form:08X}") if self.index else None
         return record.name if record else ""
+
+    def said_now(self, master: dict[int, Quest], saved: SavedJournal | None) -> dict[str, str]:
+        """Title to entry of all open quests, when the game has told all of them. It was read anew for every
+        lever and every door of a place, dozens of times in one look, and took a tenth of the time between
+        two decisions."""
+        of = self.quests, self._variants, self.index, master, saved
+        if self._read is None or any(a is not b for a, b in zip(self._read[0], of, strict=True)):
+            self._read = of, {name: entry for form, row in self.quests.items() if not row.completed
+                              and (name := self.title(form)) and (entry := self.entry(form, master, saved))}
+        return dict(self._read[1])
 
     def entry(self, form: int, master: dict[int, Quest], saved: SavedJournal | None) -> str | None:
         row = (self.quests or {}).get(form)
@@ -369,6 +382,8 @@ def current(session: Any, *, moved_on: bool = False) -> dict[str, str]:
     we have read is left out, unless its last known entry will do (`moved_on`)."""
     master, saved = getattr(session, "quest_catalog", None) or {}, getattr(session, "saved_journal", None)
     updates = getattr(session, "quest_updates", None)
+    if getattr(updates, "quests", None) is not None and updates.complete:
+        return updates.said_now(master, saved)
     live, moved = getattr(updates, "live", None) or {}, getattr(updates, "pending", None) or ()
     out, closed = {}, over(session)
     if getattr(updates, "quests", None) is not None:
@@ -376,8 +391,6 @@ def current(session: Any, *, moved_on: bool = False) -> dict[str, str]:
             if (form not in closed and (name := updates.title(form))
                     and (entry := updates.entry(form, master, saved))):
                 out[name] = entry
-        if updates.complete:
-            return out
     latest: dict[int, tuple[int, int]] = {}
     for form, stage, item in getattr(saved, "entries", None) or ():
         latest.setdefault(form, (stage, item))

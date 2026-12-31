@@ -1772,3 +1772,19 @@ def test_she_leaves_by_a_door_that_no_enemy_is_nearer_to(behind, ref) -> None:
     assert pull.action.get("ref") == ref if ref else pull.action["type"] == "retreat"
     assert all("nearer to it than you" in spot.label for spot in state.tactical_spots if spot.foe_first)
     assert state.tactical_spots[0].ref_id == (ref or state.tactical_spots[0].ref_id)
+
+
+@pytest.mark.parametrize("action, door, stays", [
+    ({"type": "go_to", "ref": "0000D001"}, True, True), ({"type": "go_to", "ref": "0000D001"}, False, False),
+    ({"type": "travel", "option": 0}, True, False)])
+def test_only_a_way_out_leaves_a_fighting_companion_behind(monkeypatch, action, door, stays):
+    """Within one place her walk goes on: each step of Burd's fight in the tower was a new question."""
+    from types import SimpleNamespace
+
+    from vibqa.play.situation_v1 import runner
+
+    monkeypatch.setattr(runner.skills, "is_load_door", lambda s, ref: door)
+    monkeypatch.setattr(runner.companions, "fighting", lambda s, obs: True)
+    me = SimpleNamespace(session=SimpleNamespace(cur={}))
+    state = SimpleNamespace(active_commitment=SimpleNamespace(option_args=action))
+    assert runner.SituationController._leaves_behind(me, state) is stays

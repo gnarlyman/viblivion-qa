@@ -1153,7 +1153,8 @@ def test_news_in_the_journal_brings_a_plan_at_once(flying, monkeypatch):
     """The rest between two plans held it back, and she walked across Skingrad for nothing (AI-543)."""
     planner = _Planner({"strategy": "Watch her.", "steps": []}, {"strategy": "Again.", "steps": []})
     s, p = flying(_Mind(), planner)
-    p.plan = pilot.Plan("Meet him.", [_travel("Glarthir")], turn=1, journal=p._journal())
+    steps = [_travel("Glarthir"), pilot.Step({"type": "ask", "topic": "Paranoia"}, "")]
+    p.plan = pilot.Plan("Meet him.", steps, turn=1, journal=p._journal())
     p._plan_after = time.monotonic() + 60
     p.consult({}, 2, "", nearby_refs=set())
     assert p.planning is None
@@ -1644,6 +1645,66 @@ def test_a_plan_is_asked_for_while_the_last_long_step_goes_on(flying, steps, wan
     if wanted:
         _until(lambda: p.planning.done.is_set())
     assert planner.asked == [pilot.LAST_STEP] * wanted
+
+
+def test_a_plan_of_one_long_step_orders_the_next_at_once(flying):
+    """It was too young for that, and the rest after it was not over: she stood for ten seconds behind it."""
+    planner = _Planner({"strategy": "Report.", "steps": []})
+    s, p = flying(_Mind("plan_1"), planner)
+    p.plan = pilot.Plan("Go.", [_travel("Deetsan")], turn=4, journal=p._journal())
+    p._plan_after = time.monotonic() + 60
+    p.consult({}, 4, "", nearby_refs=set())
+    _until(lambda: p.planning.done.is_set())
+    assert planner.asked == [pilot.LAST_STEP]
+
+
+@pytest.mark.parametrize("steps, does, wanted", [
+    ([{"type": "ask", "query": "Deetsan"}], "ask", True),  # it asks whom she has walked to
+    ([{"type": "ask", "query": "Deetsan"}], "travel", False),  # still on the way: the talk may change it all
+    ([{"type": "ask", "query": "Deetsan"}], "activate", False),
+    ([{"type": "ask", "query": "Deetsan"}, {"type": "sell"}], "ask", False),
+    ([{"type": "ask", "query": "Deetsan"}, {"type": "survey", "query": "Kud-Ei"}], "ask", True)])
+def test_what_goes_without_saying_orders_the_next_plan_too(flying, steps, does, wanted):
+    """Mograsha talked for 31 seconds, stood there with nothing left to do, and only then was a plan made."""
+    planner = _Planner({"strategy": "Report.", "steps": []})
+    s, p = flying(_Mind("plan_1"), planner)
+    way = _travel("Deetsan")
+    p.plan = pilot.Plan("Go.", [way, *(pilot.Step(x, "") for x in steps)], turn=1, journal=p._journal())
+    p._doing = "travel Deetsan", "travel", way
+    p._goes_without_saying({"type": does}, {}, 5)
+    if wanted:
+        _until(lambda: p.planning.done.is_set())
+        assert way not in p._last
+    assert planner.asked == [pilot.LAST_STEP] * wanted
+    p._goes_without_saying({"type": does}, {}, 6)
+    assert len(planner.asked) == wanted  # once
+
+
+class _Figures:
+    def __init__(self):
+        self.told = []
+
+    def __getattr__(self, name):
+        return lambda **figures: self.told.append((name, figures))
+
+
+def test_the_figures_hear_of_each_decision_and_each_plan(flying):
+    planner = _Planner({"strategy": "Report.", "steps": []})
+    s, p = flying(_Mind("plan_1"), planner)
+    s.decision_stats = figures = _Figures()
+    p.plan = pilot.Plan("Go.", [_travel("Deetsan")], turn=1, journal=p._journal())
+    reply, dec = p.consult({}, 4, "", nearby_refs=set())
+    p._counted(4, reply, dec)
+    p._count_end({"last": {"result": {"outcome": "arrived", "frames": 90}}}, 5)
+    _until(lambda: p.planning.done.is_set())
+    p._take_plan(5)
+    told = dict(figures.told)
+    assert [name for name, _ in figures.told] == [
+        "on_planner_event", "on_decision", "on_decision_outcome", "on_planner_event"]
+    assert told["on_decision"]["turn"] == 4 and told["on_decision"]["plan_open"] == 1
+    assert told["on_decision"]["layer"] in ("plan", "decision")
+    assert told["on_decision_outcome"] == {"turn": 4, "outcome": "arrived", "frames_run": 90}
+    assert told["on_planner_event"]["event"] == "done" and told["on_planner_event"]["cost_usd"] == 0.01
 
 
 def test_the_last_steps_stay_in_front_of_what_the_next_plan_says(flying):
