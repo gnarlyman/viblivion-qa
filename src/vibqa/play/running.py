@@ -36,7 +36,9 @@ METER_S = 60.0
 # How a session ends whose game is still good to play on with. A stop that is to end the game too leaves its
 # word in the mailbox, and the game quits on that.
 KEPT = frozenset(("dead", "load_menu", "stalled", "give_up", "loop_guard", "max_turns", "max_active_ms",
-                  "wall_limit", "complete", "exited", "done", "stopped"))
+                  "wall_limit", "complete", "exited", "done", "stopped", "hung"))
+HUNG_S = 480.0  # of computing without a step. The game gives up on a session after 900
+BUSY = 0.5  # of a core. One that waits for a model takes next to nothing
 # What a start gives the game that belongs to one session, or only matters while it starts.
 OWN_ENV = frozenset((
     "TES4_USER_DIR", "VIBQA_SHIM_LOG", "VIBQA_TURN_DIR", "VIBQA_TURN_VITALS", "VIBQA_TURN_WATCH",
@@ -240,9 +242,58 @@ class Meter(threading.Thread):
         self.sample()
 
 
+class HangWatch(threading.Thread):
+    """Ends a session that computes and computes while the game stands still: its walk to an open door began
+    again for ever, and no limit counts what takes no turn. `step` tells how far it has come, or None while
+    it does not play."""
+
+    def __init__(self, step: Callable[[], int | None], end: Callable[[], None], every_s: float = 15.0,
+                 clock: Callable[[], float] = time.monotonic,
+                 work: Callable[[], float] = time.process_time) -> None:
+        super().__init__(name="hang-watch", daemon=True)
+        self.step, self.end, self.every_s, self.clock, self.work = step, end, every_s, clock, work
+        self._over = threading.Event()
+        self._last: tuple[int | None, float, float] = (None, 0.0, 0.0)
+
+    def look(self) -> bool:
+        step, now, work = self.step(), self.clock(), self.work()
+        last, since, done = self._last
+        if step is None or step != last:
+            self._last = step, now, work
+            return False
+        if now - since < HUNG_S or work - done < BUSY * (now - since):
+            return False
+        self._last = None, now, work
+        self.end()
+        return True
+
+    def run(self) -> None:
+        while not self._over.wait(self.every_s):
+            self.look()
+
+    def finish(self) -> None:
+        self._over.set()
+
+
+def raise_in(thread: int, error: type[BaseException]) -> None:
+    """Let this error come up in another thread, at its next line of Python."""
+    import ctypes
+
+    ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(thread), ctypes.py_object(error))
+
+
 def alive(game: dict[str, Any]) -> bool:
     state, born = probe_process(int(game["pid"]))
     return state == "alive" and (game.get("born") is None or born is None or born == game["born"])
+
+
+def waits(note: Path) -> bool:
+    """Whether the game this note tells of is there and still parked."""
+    try:
+        game = json.loads(note.read_text(encoding="utf-8"))
+        return (Path(game["place"]) / "parked.json").exists() and alive(game)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def differs(game: dict[str, Any], *, build: Any, shim: str, env: dict[str, str],

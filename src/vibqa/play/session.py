@@ -17,6 +17,7 @@ import random
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import traceback
 import urllib.request
@@ -307,6 +308,13 @@ class SessionEnd(Exception):
         super().__init__(f"{reason}: {detail}" if detail else reason)
         self.reason = reason
         self.detail = detail
+
+
+class Hung(SessionEnd):
+    """It computed for minutes without a step of the game (running.HangWatch)."""
+
+    def __init__(self) -> None:
+        super().__init__("hung", f"no step in {running.HUNG_S:.0f} s of computing")
 
 
 @dataclass(slots=True)
@@ -6147,6 +6155,10 @@ class PlaySession:
         self._status(force=True)
         meter = running.Meter(self.dir / "proc_metrics.jsonl", self._game_now)
         meter.start()
+        player = threading.get_ident()
+        watch = running.HangWatch(lambda: self.seq if self.state == "playing" else None,
+                                  lambda: running.raise_in(player, Hung))
+        watch.start()
         try:
             self.preflight()
             assert self.symbols is not None
@@ -6226,6 +6238,7 @@ class PlaySession:
                                           "trace": traceback.format_exc()[-6000:]})
         finally:
             self.state = "stopping"
+            watch.finish()
             meter.finish()
             if self.running and self.proc is not None:
                 self.running["usage"] = running.usage(self.proc.pid)

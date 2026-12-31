@@ -383,6 +383,43 @@ def _open_shared(path: Path):
     return os.fdopen(fd, "rb")
 
 
+def mend(session: Path) -> Path | None:
+    """Seal the chapter that a session was writing when its process was ended. Without a seal nobody can go on
+    from its saves. A line that was not written to its end is cut off."""
+    root = Path(session) / "chapters"
+    folders = sorted((d for d in root.iterdir() if d.name.isdecimal()), key=lambda d: int(d.name)
+                     ) if root.is_dir() else []
+    if not folders or (folders[-1] / SEAL).exists():
+        return None
+    folder, streams, turns = folders[-1], {}, []
+    counters = SessionCounters(**metadata(folders[-2])["counters"]) if folders[1:] else SessionCounters()
+    for name in STREAMS:
+        path, digest, rows, size = folder / f"{name}.jsonl", hashlib.sha256(), 0, 0
+        with path.open("ab+") as fp:
+            fp.seek(0)
+            for line in fp:
+                if not line.endswith(b"\n"):
+                    fp.truncate(size)
+                    break
+                digest.update(line)
+                rows, size = rows + 1, size + len(line)
+                if name == "turns":
+                    counters.observe(row := json.loads(line))
+                    turns.append(row["turn"])
+        streams[name] = dict(rows=rows, bytes=size, sha256=digest.hexdigest())
+    began = folder.stat().st_ctime
+    meta = dict(schema=SCHEMA, chapter=folder.name, started_at=began,
+                duration_s=max(0.0, max((folder / f"{s}.jsonl").stat().st_mtime for s in STREAMS) - began),
+                streams=streams, first_turn=min(turns, default=None), last_turn=max(turns, default=None),
+                counters=asdict(counters))
+    meta["sha256"] = _seal_digest(meta)
+    tmp = folder / "seal.tmp"
+    tmp.unlink(missing_ok=True)
+    journal.write_once(tmp, meta)
+    tmp.rename(folder / SEAL)
+    return folder
+
+
 def _seal_digest(info: dict) -> str:
     data = json.dumps(info, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(data).hexdigest()

@@ -33,6 +33,7 @@ from vibqa.crash_dumps import crash_place, find_crash_dump, is_crash_exit_code, 
 from vibqa.play import alignment, checkpoints, circles, fight_settings, journal, quest_log, running
 from vibqa.play import protocol as P
 from vibqa.play.judge import load_goal
+from vibqa.play.soak import chapters
 from vibqa.procinfo import own_process_identity, probe_process
 
 PREPARE = "prepare_kvatch"
@@ -44,6 +45,7 @@ PLANNER = {"--driver": "--planner-provider", "--model": "--planner-model",
 LOST = ("dead", "load_menu", "stalled", "give_up", "loop_guard")
 SPENT = ("max_turns", "max_active_ms", "wall_limit")
 HALTED = ("stopped", "interrupted", "disk_low", "disk_full")
+NO_RESULT = "no_result"  # its process ended before it wrote one
 PLAYING = "playing.json"  # which process plays this character
 AGAIN = 2  # losses in one place, or without her gear, before she goes back further than that
 SAME_PLACE = 3  # losses in one place before a part of the story is set aside
@@ -715,6 +717,8 @@ def kept_game(home: Path, result: dict[str, Any] | None = None, cfg: Any = None)
     """The game the last session left running, written down for the next one (AI-880). One that nobody goes on
     with is told to quit: of an earlier run of this career, or after a session that did not leave its own."""
     note = home / "game.json"
+    if (result or {}).get("stop_reason") == NO_RESULT and running.waits(note):
+        return note  # that session broke before it took the game over
     left = (result or {}).get("running") or {}
     if left.get("parked"):
         note.write_text(json.dumps(left), encoding="utf-8")
@@ -864,7 +868,9 @@ def run(cfg: Any, args: Any) -> int:
         try:
             result = json.loads((root / sid / "result.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            result = {"session_id": sid, "stop_reason": "no_result", "from_node": state["node"]}
+            result = {"session_id": sid, "stop_reason": NO_RESULT, "from_node": state["node"]}
+        with contextlib.suppress(OSError, ValueError):
+            chapters.mend(root / sid)
         loss = None
         if result.get("stop_reason") in LOST:
             loss = describe(state, result, last_state(root / sid), name_of)

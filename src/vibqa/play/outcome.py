@@ -32,7 +32,7 @@ _CAUGHT = re.compile(r"^(?:You have contracted (.+?)"
 _CURED = ("afflictions are banished",)
 # The game re-announces vampirism and its gifts each time the stage advances; they are one affliction.
 _VAMPIRE_GIFTS = ("vampire", "embrace of shadows", "reign of terror")
-_STALLED = ("stalled", "give_up", "loop_guard")
+_STALLED = ("stalled", "give_up", "loop_guard", "hung")
 _BROKEN = ("error", "symbols_refused", "host_busy", "shim_missing", "boot_failed")
 
 LABELS = ("goal_met", "progressed", "died", "stalled", "no_progress", "error")
