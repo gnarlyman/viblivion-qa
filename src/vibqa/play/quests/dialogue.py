@@ -12,7 +12,7 @@ from vibqa.play.state import WorldSnapshot
 
 _DIALOGUE, _PERSUASION = 1009, 1034
 _BOXES = (1001, 1011)  # a message with its answers, and the notice of a quest or a lesson
-_PAUSE = 1013
+_PAUSE, _TITLE = 1013, 1044
 _TAB_CLOSES = (1002, 1008)  # the pack and a container: Escape would open the pause menu on top
 TAB, ESCAPE = 0x0F, 0x01
 # The game's own words: "Are you sure you want to load this game? All unsaved progress will be lost." and
@@ -130,9 +130,15 @@ class DialogueOwner:
 
     @staticmethod
     def refusal(obs: Observation, menu: Observation) -> int | None:
-        """The answer that turns a message box down, or leaves the pause menu. No key does."""
+        """The answer that turns a message box down, or the button that leaves a menu: Tab does nothing in the
+        pause menu and before a teacher of spells. On the title screen "Exit" would end the game."""
         top = obs.get("top_menu")
-        answers = ("no", "cancel") if top in _BOXES else ("return",) if top == _PAUSE else ()
+        if top in _BOXES:
+            answers = ("no", "cancel")
+        elif top == _PAUSE:
+            answers = ("return",)
+        else:
+            answers = () if top == _TITLE or _hijacked(obs) else ("exit", "close")
         for option in menu.get("options") or ():
             if str(option.get("label")).casefold() in answers:
                 return option["i"]

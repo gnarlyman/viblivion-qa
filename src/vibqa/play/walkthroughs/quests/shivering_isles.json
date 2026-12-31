@@ -461,7 +461,13 @@
   }
  ],
  "watch": [
-  "Herdir gets answers by torture.",
+  {
+   "at": [
+    30,
+    45
+   ],
+   "do": "Anya Herrick says nothing unless Herdir is with you and you answer \"I don't care. Herdir, torture her.\" There is no other way: spared, Anya tells nothing and the quest stands still. Anya lives. Then ask Anya who approached them."
+  },
   "Caught listening, you must try another night."
  ],
  "people": [

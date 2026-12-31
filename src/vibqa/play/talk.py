@@ -26,6 +26,7 @@ from vibqa.play import (
     quest_log,
     skills,
     sought,
+    v3,
     whereabouts,
 )
 from vibqa.play import protocol as P
@@ -327,6 +328,21 @@ def _settle(run: Any) -> tuple[list[str], bool]:
     return lines, False
 
 
+def _counter(run: Any) -> str | None:
+    """The menu that a service has opened, or None when they answer with words or not at all. It is what she
+    asked for and no interruption: 17 plans opened a shop by name, and each was shut again at once."""
+    s = run.s
+    for _ in range(loot.OPEN_WAITS):
+        if s.cur.get("mode") == 1 or skills.waiting_for_dialogue(s):
+            return None
+        kind = loot._menu(s).get("kind")
+        if kind not in (None, "dialogue") and s.cur.get("top_menu") not in (1001, 1011) and (
+                kind == v3.SCREENS.get(s.cur.get("top_menu"))):
+            return kind
+        run.step(None, "talk_wait", 30)
+    return None
+
+
 def _business(session: Any, menu: dict[str, Any], ref: str | None = None) -> dict[str, Any]:
     """Repairs, sales and purchases worth making with this person, while the talk is open. nat_01_zzb asked
     Sabine about everything twice, with 600 gold and a piece missing, and never opened her shop."""
@@ -574,6 +590,9 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
                 break
             continue
         quest_memory(session).asked_at[ref, label.casefold()] = loot._hours(session)
+        if label in SERVICES and _counter(run):
+            return end("opened", speaker={"ref": ref, "name": name}, asked=[], services=[label],
+                       hint=f"{label} is open before you: do there what you came for, or leave with Exit.")
         reply, listed = _settle(run)
         news = sorted(_pending(session) - had)
         asked.append({"topic": label, "reply": " ".join(reply)[:400],

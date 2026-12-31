@@ -193,6 +193,22 @@ def unseen(ref: str | None) -> bool:
     return ref in _unseen()
 
 
+def too_soon(session: Any, action: dict[str, Any], title: str | None) -> str | None:
+    """Why it is no use to lie in wait for people now: in the quest that the plan is for, they meet at a later
+    stage. batch1_knight_171 listened above an alley three times, and nobody had a reason to come yet."""
+    if action.get("type") != "listen" or not action.get("unseen") or not title:
+        return None
+    for entry in entries():
+        stage = quest_log.stages_now(session).get(int(entry["form"], 16))
+        if stage is None or entry["title"].casefold() != title.casefold():
+            continue
+        meetings = [_span(step) for step in entry["steps"] if "listen" in step["do"].casefold()]
+        if meetings and all(first > stage for first, _ in meetings):
+            now = told(entry, "open", stage)["walkthrough_entry"]["now"]
+            return f"they meet only later in this quest. First: {' '.join(now)}"
+    return None
+
+
 def _said(step: dict[str, Any]) -> str:
     return f"{step['branch']}: {step['do']}" if step.get("branch") else step["do"]
 
@@ -229,6 +245,8 @@ def told(entry: dict[str, Any], status: str, stage: int | None, journal: dict | 
         body["now"] = [_said(s) for s in now] or [entry["start"]]
     watch = [w if isinstance(w, str) else w["do"] for w in entry.get("watch", ())
              if isinstance(w, str) or stage is None or stage <= _span(w)[1]]
+    if now and later:
+        body["order"] = "What is under `then` cannot happen before `now` is done. Plan only `now`."
     for key, rows in (("watch", watch), ("then", [_said(s) for s in later])):
         for row in rows:
             body.setdefault(key, []).append(row)

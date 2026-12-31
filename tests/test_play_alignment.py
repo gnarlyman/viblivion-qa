@@ -28,6 +28,7 @@ def test_shut_in_with_only_harm_ahead_the_good_and_the_neutral_spare_the_lives()
     for key in alignment.KEYS:
         spares = "take the one in which nobody dies" in alignment.parse(key).creed()
         assert spares is not key.endswith("evil"), key
+        assert ("no other way: look for a kinder one first" in alignment.parse(key).creed()) is spares
 
 
 def test_it_is_given_once():

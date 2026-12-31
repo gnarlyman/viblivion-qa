@@ -119,6 +119,20 @@ def test_her_own_pages_are_no_hijack(flying, page, kind):
     assert p._preempt(dict(menu=menu), 0, "")
 
 
+def test_a_teacher_of_spells_is_a_known_counter_and_any_menu_is_left_by_its_own_button(flying):
+    """vanilla_new_evil_008 pressed Tab five times before Volanaro's spells, where it does nothing."""
+    s, p = flying(life._Mind("pick_0"))
+    exits = [dict(i=0, label="Bound Sword"), dict(i=10, label="Exit")]
+    s.cur.update(mode=2, top_menu=1037)
+    assert p._preempt(dict(menu=dict(kind="spell_shop", options=exits)), 0, "") is None
+    s.cur["top_menu"] = 1039
+    reply, _ = p._preempt(dict(menu=dict(kind="menu_1039", options=exits)), 0, "")
+    assert reply["action"] == {"type": "menu_select", "option": 10}
+    s.cur["top_menu"] = 1044  # there it would end the game
+    reply, _ = p._preempt(dict(menu=dict(kind="menu_1044", options=exits)), 0, "")
+    assert reply["action"] == {"type": "press", "key": "tab"}
+
+
 @pytest.mark.parametrize("text", [
     "Are you sure you want to load this game? All unsaved progress will be lost.",
     "Return to the main menu?  Unsaved data will be lost.",

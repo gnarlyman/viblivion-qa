@@ -2078,6 +2078,17 @@ def test_a_step_that_needs_a_thing_waits_until_she_carries_it(flying):
     assert p._in_vain(step, {}) is None
 
 
+def test_nobody_lies_in_wait_for_a_meeting_of_a_later_stage(flying, monkeypatch):
+    s, p = flying(_Mind())
+    step, stage = pilot.Step({"type": "listen", "unseen": True}, ""), {0x1351B: 40}
+    monkeypatch.setattr(pilot.quest_guide.quest_log, "stages_now", lambda session: stage)
+    assert p._in_vain(step, {}) is None  # no quest under way that says so
+    p.focus = SimpleNamespace(quest="The Lady of Paranoia")
+    assert "Anya Herrick" in p._in_vain(step, {})
+    stage[0x1351B] = 60
+    assert p._in_vain(step, {}) is None
+
+
 def test_only_quests_with_a_way_on_from_here_are_offered(flying, monkeypatch):
     """Those who can tell of The Antipodean Hammer live in the Shivering Isles (AI-657)."""
     s, p = flying(_Mind())

@@ -123,6 +123,28 @@ def test_one_line_of_theirs_is_asked_by_name_also_a_bed(monkeypatch):
     assert s.clicked == ["Goodbye"] and out["outcome"] == "no_topics" and out["not_offered"] == "Bed"
 
 
+@pytest.mark.parametrize("label, top, kind", [
+    ("Buy spells", 1037, "spell_shop"), ("Barter", 1008, "container"), ("Repair", 1035, "item_selection")])
+def test_a_service_asked_for_by_name_stays_open(monkeypatch, label, top, kind):
+    """17 plans asked for Barter by name, and each shop was shut again as an interruption of the talk."""
+    s = _session(monkeypatch, {"Rumors": ("Mice.", None, "list"), label: ("", None, "list")}, mode=1)
+    talks, picks = loot._menu, skills.menu_select
+
+    def pick(session, i):
+        out = picks(session, i)
+        if s.clicked[-1] == label:
+            s.cur = {"mode": 2, "top_menu": top}
+        return out
+
+    monkeypatch.setattr(skills, "waiting_for_dialogue", lambda session: False)
+    monkeypatch.setattr(skills, "menu_select", pick)
+    monkeypatch.setattr(loot, "_menu", lambda session: talks(session) if s.cur.get("top_menu") != top else {
+        "kind": kind, "options": [dict(i=3, label="Exit")]})
+    out = talk.ask(s, REF, label)
+    assert out["outcome"] == "opened" and out["services"] == [label] and s.cur["top_menu"] == top
+    assert ActionResult.from_legacy("ask", out).status is ActionStatus.DONE
+
+
 def test_a_ring_for_a_reward_goes_on_after_the_talk(monkeypatch):
     # AI-459: life_01_035 opened the inventory, its tab, the list and the ring, and closed it: five decisions.
     s, put_on = _session(monkeypatch, TOPICS, mode=1), []
