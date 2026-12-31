@@ -969,8 +969,14 @@ def test_a_thing_goes_into_the_chest_that_waits_for_it(awaited, monkeypatch):
     simulate(s, monkeypatch, [("stash_open", {**inv_button(), "possessions": pack["possessions"]}),
                               ("click", pack), ("click", menu("inventory")), ("loot_close", game())])
     s.cur["possessions"] = pack["possessions"]
-    assert stash.transfer(s, step)["outcome"] == "deposited"
+    shield, elsewhere = "01001D08", "00000AAA"
+    s.stuck_targets, s.stuck_where = {shield: 3, elsewhere: 2}, {shield: [[0.0, 0.0, 0.0]]}
+    game_row = {"ref": f"0x{shield}", "ft": 18, "pos": [0, 4000, 0]}
+    s.cur["nearby"] = [game_row]
+    out = stash.transfer(s, step)
+    assert out["outcome"] == "deposited" and out["chests_served"] == "1 of 1" and "open now" in out["hint"]
     assert stash.checkpoint(s)["containers"] == {} and stash.next_step(s, s.cur, {}) is None
+    assert stash.checkpoint(s)["given"] == [REF]
 
 
 def test_nothing_else_goes_into_a_chest_that_waits(awaited):

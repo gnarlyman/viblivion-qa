@@ -292,7 +292,7 @@
      "at": [
       40
      ],
-     "do": "Activate the main chest (01001D12) and take the one thing in it. Then `stash`: it goes into the chest with the matching statue. Do that eight times: book, gem, goblet, hammer, helm, skull, stone, sword. Then the wall opens and the fire goes out: take the shield behind it."
+     "do": "Activate the main chest (01001D12) and take the one thing in it. Then `stash`: it goes into the chest with the matching statue. Do that eight times: book, gem, goblet, hammer, helm, skull, stone, sword. When the main chest gives nothing more, all eight are in: the wall stands open and the fire is out. Then `travel Shield of the Crusader` and take it, also when that way was barred before."
     }
    ],
    "watch": [
