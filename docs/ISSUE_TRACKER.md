@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (244)
+## Open AI Play Issues (245)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1240,6 +1240,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1007](issues/AI-1007/README.md)** | AI play | IN SOAK (#309, unverified live) | Guide knows no Knights of the Nine quest, and a quest's thing cannot be put into the chest that takes it | PR #309 |
 | **[AI-1008](issues/AI-1008/README.md)** | AI play | IN SOAK (#309, #311; letter taken in trial lab_carry51, unverified in a career) | A quest's letter that belongs to somebody else is read and left behind; walk to it ends behind the wall | PR #309 · #311 |
 | **[AI-1009](issues/AI-1009/README.md)** | AI play / Navigation | IN SOAK (#310, unverified live) | Drowned twice on the bed of the Niben: crosses rivers under water, and spends the last air on a spell the character cannot cast | PR #310 |
+| **[AI-1010](issues/AI-1010/README.md)** | AI Play / Harness | **OPEN** | Led back out of the middle of a dart trap though the way out ahead was shorter (Fort Bulwark) | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
