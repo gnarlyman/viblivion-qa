@@ -194,11 +194,17 @@ def test_at_a_watched_door_she_crouches_until_nobody_looks(monkeypatch):
     for eye in (1, 3, 1, 2):  # the eye shows the time before for a moment
         assert turn(sneaking=1, detected=eye) == wait
     assert turn(sneaking=1, detected=1) == {"type": "activate"} and plan["next"] == "pick"
-    assert onward._up(s.cur, plan)["action"] == press and onward._up(s.cur, plan) is None
-    # Somebody never looks away: she gives it up, and does not stay crouched.
+    # However it ends, she stands up before the next move is hers (vanilla_new_evil_021 fought crouched).
+    monkeypatch.setattr(onward, "_step", lambda s, seen: None)
+    s.cur["mode"] = 2
+    assert onward.step(s, seen) is None  # the lock is still on the screen
+    s.cur["mode"] = 1
+    assert onward.step(s, seen)["action"] == press and onward.step(s, seen) is None
+    # Somebody never looks away: she gives it up.
     plan = {"door": DOOR, "next": "hide", "hid": 1, "unseen": 0}
-    acts = [turn(sneaking=1, detected=3) for _ in range(onward.HIDES)]
-    assert acts[-1] == press and set(map(str, acts[:-1])) == {str(wait)} and plan["next"] == "gave up"
+    assert [turn(sneaking=1, detected=3) for _ in range(onward.HIDES)] == [wait] * (onward.HIDES - 1) + [None]
+    monkeypatch.setattr(onward.vision, "shop_shut", lambda s, ref: "It opens at 9.")
+    assert not onward._only_watched(s, s.cur, seen, DOOR)  # to wait costs nothing
     # And who has no reason to go in does not crouch there.
     s = _street(monkeypatch, "lawful_good", watched=True)
     assert not onward._only_watched(s, s.cur, seen, DOOR)
