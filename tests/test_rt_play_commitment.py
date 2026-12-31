@@ -81,8 +81,7 @@ def test_expedition_keying_distinguishes_chorrol_vs_anvil_gates_and_roundtrips_l
     assert chorrol.id != anvil.id
     assert chorrol.note_cell("0x000475f0") is True
     assert chorrol.note_cell("000475F0") is False
-    assert chorrol.note_death(9) == 1
-    assert chorrol.deaths_for(9) == 1 and chorrol.deaths_at_level == {"9": 1}
+    assert "deaths_at_level" not in chorrol.to_dict()
 
     sess = SimpleNamespace(_stash={})
     commitment.store_session_expedition(sess, chorrol)
@@ -92,7 +91,8 @@ def test_expedition_keying_distinguishes_chorrol_vs_anvil_gates_and_roundtrips_l
     assert restored is not None
     assert restored.id == chorrol.id
     assert restored.region_cells == ["00014E8B", "000340A1", "000475F0"]
-    assert restored.deaths_at_level == {"9": 1}
+    legacy = commitment.Expedition.from_dict({**chorrol.to_dict(), "deaths_at_level": {"9": 1}})
+    assert legacy is not None and legacy.id == chorrol.id
 
     commitment.store_session_expedition(loaded_sess, None)
     assert "expedition" not in loaded_sess._stash
@@ -210,17 +210,20 @@ def test_lineage_restore_preserves_expedition_and_increments_deaths_even_when_at
     s, p = flying(life._Mind())
     s._stash = {"containers": {}}
     s.saved_stats = {"level": 7}
+    s.opt.career = {
+        "losses": [{"cell": "00014E8B", "place": "Chorrol Gate", "level": 7, "reason": "dead"}]
+    }
     s.dir = tmp_path / "ai_2"
     s.dir.mkdir()
     s.opt.from_node = "ai_1_t00050"
     p._go_on({"lost_before": "You died here to a Dremora."}, 0)
 
-    # Leading attack step is dropped (`p.plan is None`), YET expedition + focus + death count are restored!
+    # Leading attack step is dropped (`p.plan is None`), yet expedition + focus are restored
+    # and career losses remain visible via `commitment.deaths_at`.
     assert p.plan is None
     assert p.focus is not None and p.focus.quest == ALLIES
     assert p.expedition is not None and p.expedition.id == "allies_for_bruma:00014E8B"
-    assert p.expedition.deaths_for(7) == 1
-    assert commitment.session_expedition(s).deaths_for(7) == 1
+    assert len(commitment.deaths_at(s, cells=p.expedition.region_cells, level=7)) == 1
 
 
 # --- 3. Side jobs (`aside`) never fail a quest plan or wake PlannerMind ---
@@ -468,9 +471,19 @@ def test_verify_leave_all_six_reasons_positive_and_negative():
     assert commitment.verify_leave(
         {"reason": "too_strong", "about": "Xivilai"}, exp, combat_deficit=True
     )[0]
-    exp.note_death(5)
+    sample_loss = [{"cell": "00014E8B", "place": "The Fume Vaults", "level": 5, "reason": "dead"}]
     assert commitment.verify_leave(
-        {"reason": "too_strong", "about": "died here"}, exp, player_level=5
+        {"reason": "too_strong", "about": "died here"}, exp, player_level=5, losses=sample_loss
+    )[0]
+    assert commitment.verify_leave(
+        {"reason": "too_strong", "about": "died here"}, exp, player_level=6, losses=sample_loss
+    )[0]
+    assert not commitment.verify_leave(
+        {"reason": "too_strong", "about": "outgrown"}, exp, player_level=7, losses=sample_loss
+    )[0]
+    alive_loss = [{**sample_loss[0], "alive": True}]
+    assert not commitment.verify_leave(
+        {"reason": "too_strong", "about": "alive loss"}, exp, player_level=5, losses=alive_loss
     )[0]
 
     # 5. no_way_left
@@ -750,7 +763,9 @@ def test_dismissed_expedition_does_not_immediately_reacquire_in_same_cell_until_
             lambda sess, entry: {"you_carry": {}, "not_in_your_pack": ["Azura's Glow Dust"]},
         )
     elif exit_mode == "too_strong":
-        p.expedition.note_death(6)
+        s.opt.career = {
+            "losses": [{"cell": "00014E8B", "place": "Chorrol Gate", "level": 5, "reason": "dead"}]
+        }
 
     # Empty untried_ways so surrender happens on 2nd attempt (after 1 rejection)
     monkeypatch.setattr(
@@ -1276,3 +1291,170 @@ def test_ai1122_negative_guards_menu_open_and_later_step_do_not_fail_prematurely
     reply, _ = p.consult({"nearby": []}, 2, "", nearby_refs=set())
     assert reply["action"] == {"type": "travel", "query": "000A7ACE"}
     assert go_step.state == "open" and loot_step.state == "open"
+
+
+# --- 14. AI-1124 career `losses` backing `too_strong` & omitted-quest departure focus clear ---
+
+def test_ai1124_brienne_howling_cave_losses_allow_too_strong_from_town_and_cave_at_next_level(
+    flying, monkeypatch
+):
+    meridia = "Meridia"
+    meridia_entry = "Go to Howling Cave and kill the necromancers."
+    paranoia = "Paranoia"
+    journal_map = {meridia: meridia_entry, paranoia: "Meet Glarthir in Skingrad."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: journal_map)
+    monkeypatch.setattr(
+        "vibqa.play.vision.where_it_goes_on",
+        lambda _s, term: [{"cell": "0004609F"}] if term == "meridia" else [],
+    )
+
+    cave_losses = [
+        {
+            "cell": "00046016",
+            "place": "Howling Cave",
+            "foes": {"Dread Zombie": 2},
+            "level": 21,
+            "reason": "dead",
+        },
+        {
+            "cell": "00046016",
+            "place": "Howling Cave",
+            "foes": {"Dread Zombie": 2},
+            "level": 21,
+            "reason": "dead",
+        },
+    ]
+
+    def _space(cid):
+        c = commitment.norm_cell(cid)
+        if c in ("00046016", "0004609F"):
+            return (False, 0x46016)
+        if c == "00027D57":
+            return (False, 0x27D57)
+        return None
+
+    def _site(cid):
+        sp = _space(cid)
+        return frozenset({sp}) if sp else frozenset()
+
+    def _region(cid):
+        return "Skingrad" if commitment.norm_cell(cid) == "00027D57" else ""
+
+    omit_leave = {
+        "strategy": "Postpone Meridia; sleep in Skingrad Mages Guild.",
+        "steps": [{"action": {"type": "travel", "query": "bed"}, "why": "rest"}],
+        "leaves": {"reason": "too_strong", "about": "Dread Zombies"},
+    }
+    leave_to_paranoia = _plan_reply(
+        paranoia,
+        {"type": "travel", "query": "Glarthir"},
+        leaves={"reason": "too_strong", "about": "Dread Zombies"},
+    )
+    s, p = flying(life._Mind(), life._Planner(omit_leave, leave_to_paranoia))
+    s._stash = {"containers": {}}
+    s.saved_stats = {"level": 22}
+    s.opt.career = {"losses": list(cave_losses)}
+    s.world = SimpleNamespace(space_of=_space, site=_site, region=_region, behind_gate=lambda _c: False)
+
+    # 1. Direct verify_leave from cave, from Skingrad Mages Guild, and with expedition=None at level 22
+    exp_cave = commitment.Expedition(meridia, meridia_entry, "dungeon", "00046016")
+    exp_guild = commitment.Expedition(meridia, meridia_entry, "city_interior", "00027D57")
+    for exp in (exp_cave, exp_guild, None):
+        ok, msg = commitment.verify_leave(
+            {"reason": "too_strong", "about": "Dread Zombies"},
+            exp,
+            session=s,
+            quest=meridia,
+            journal=journal_map,
+            player_level=22,
+        )
+        assert ok and "Howling Cave" in msg and "21" in msg
+
+    # 2. Outgrown at level 23 -> refused
+    ok_23, _ = commitment.verify_leave(
+        {"reason": "too_strong", "about": "Dread Zombies"},
+        exp_guild,
+        session=s,
+        quest=meridia,
+        journal=journal_map,
+        player_level=23,
+    )
+    assert not ok_23
+
+    # 3. Broad city name ("Skingrad") never matches journal entry alone
+    skingrad_loss = [{"cell": "00099999", "place": "Skingrad", "level": 21, "reason": "dead"}]
+    assert commitment.deaths_at(
+        s,
+        quest=paranoia,
+        journal=journal_map,
+        level=21,
+        losses=skingrad_loss,
+    ) == []
+
+    # 4. Omitted-quest departure closes expedition AND clears focus instead of re-pinning from strategy
+    p.focus = focus.Focus(meridia, meridia_entry)
+    p.expedition = exp_cave
+    commitment.store_session_expedition(s, exp_cave)
+    p.plan = pilot.Plan(
+        "Cave.", [pilot.Step({"type": "go_to", "ref": "000460A0"}, "go")], turn=1, journal=p._journal()
+    )
+    _run_planner_cycle(p, 5, wish=pilot.NOT_FIT)
+    assert p.expedition is None
+    assert p.focus is None
+
+    # 5. Leaving to Paranoia from Skingrad Mages Guild is also allowed at level 22
+    p.focus = focus.Focus(meridia, meridia_entry)
+    p.expedition = exp_guild
+    commitment.store_session_expedition(s, exp_guild)
+    p.plan = pilot.Plan(
+        "Guild.", [pilot.Step({"type": "travel", "query": "bed"}, "rest")], turn=6, journal=p._journal()
+    )
+    _run_planner_cycle(p, 10, wish=pilot.NOT_FIT)
+    assert p.expedition is None
+    assert p.focus is not None and p.focus.quest == paranoia
+
+
+def test_ai1124_in_session_death_records_into_career_losses_and_deaths_at_max_above(flying):
+    s, p = flying(life._Mind())
+    s.opt.career = None
+    s.saved_stats = {"level": 21}
+    s.world = SimpleNamespace(
+        place=lambda cid: "Howling Cave" if cid == "00046016" else "",
+        region=lambda cid: "West Weald" if cid in ("00046016", "00046017") else "Colovia",
+    )
+    p._origin = {
+        "cell_id": "00046016",
+        "pos": [0.0, 0.0, 0.0],
+        "nearby": [
+            {"ref": "FF000001", "name": "Dread Zombie", "hostile": True, "dead": False, "dist": 250.0},
+            {"ref": "FF000002", "name": "Dread Zombie", "hostile": True, "dead": False, "dist": 300.0},
+        ],
+    }
+    s.cur = {"cell_id": "00046016", "pos": [0.0, 0.0, 0.0], "hp": 0.0, "dead": True, "nearby": []}
+
+    # First death recorded even with opt.career=None and expedition=None (foes pulled from _origin)
+    p.invalidate_planning("death")
+    losses = s.opt.career["losses"]
+    assert len(losses) == 1
+    assert losses[0] == {
+        "cell": "00046016",
+        "place": "Howling Cave",
+        "foes": {"Dread Zombie": 2},
+        "level": 21,
+        "reason": "dead",
+    }
+
+    # Repeated invalidation without reload does not double-count
+    p.invalidate_planning("death")
+    assert len(s.opt.career["losses"]) == 1
+
+    # Reload resets _death_noted so a second death is recorded too
+    p.invalidate_planning("reload")
+    p.invalidate_planning("death")
+    assert len(s.opt.career["losses"]) == 2
+
+    # Shared helper semantics for afoot._beaten (max_above=0, same_region=True) vs verify_leave (max_above=1)
+    assert commitment.deaths_at(s, cells=["00046017"], level=21, max_above=0, same_region=True)
+    assert commitment.deaths_at(s, cells=["00046017"], level=22, max_above=0, same_region=True) == []
+    assert commitment.deaths_at(s, cells=["00046017"], level=22, max_above=1, same_region=True)
+    assert commitment.deaths_at(s, cells=["00046017"], level=23, max_above=1, same_region=True) == []
