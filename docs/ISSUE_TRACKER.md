@@ -1300,7 +1300,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1066](issues/AI-1066/README.md)** | AI play | IN SOAK (#362, unverified live) | Under a ledge she pushes against the rock, with open water beside her | PR #362 |
 | **[AI-1067](issues/AI-1067/README.md)** | AI play | IN SOAK (#361, unverified live) | A chest that moves a quest on as it opens is closed unsearched | PR #361 |
 | **[AI-1068](issues/AI-1068/README.md)** | AI play | IN SOAK (#363, unverified live) | A prisoner within reach is not spoken to, because the cell is locked | PR #363 |
-| **[AI-1069](issues/AI-1069/README.md)** | AI play | **OPEN** | A walk to a pull rope goes straight at it, into the rock | - |
+| **[AI-1069](issues/AI-1069/README.md)** | AI play | IN SOAK (#364, unverified live) | A walk to a pull rope goes straight at it, into the rock | PR #364 |
 | **[AI-1070](issues/AI-1070/README.md)** | AI play | **OPEN** | A door is promised to be picked with too few lockpicks for it | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
