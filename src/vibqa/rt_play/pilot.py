@@ -2247,24 +2247,33 @@ class RtPilot(SituationController):
             **issue,
         }
         self._log("suspected_issues.jsonl", row)
-        quest = self.focus.quest if self.focus else ""
+        open_quests = quest_log.current(self.session) if issue["kind"] == "engine_bug" else {}
+        ref = (issue.get("ref") or "").strip()
+        matched = next((q for q in open_quests if q.casefold() == ref.casefold()), "") if ref else ""
+        quest = matched or (self.focus.quest if self.focus else "")
         about = issue.get("ref") or issue["summary"][:48]
+        quest_stage: int | None = None
         if issue["kind"] == "engine_bug" and quest:  # one fault of a scene, whomever of it she names
             # One plan can be wrong. It counts when a later one, after more tries, says so of the same stage.
-            now = quest, quest_log.current(self.session).get(quest)
+            now = quest, open_quests.get(quest)
             was, times, at = self._blamed
             if was != now or turn - at >= FRESH:
                 self._blamed = now, times + 1 if was == now else 1, turn
             if self._blamed[1] >= BLAMED:
                 quest_spots.broken(self.session, quest)
             about = quest
+            quest_stage = next((st for _, t, st in quest_spots.open_stages(self.session) if t == quest), None)
         if ops_db := self._ops_db_path():
             try:
                 from vibqa.ops.store import OpsStore
 
                 sid = getattr(getattr(self.session, "dir", None), "name", "") or ""
                 evidence = str(getattr(self.session, "dir", "") or "")
-                dk = f"planner:{issue['kind']}:{cell}:{about}"
+                if issue["kind"] == "engine_bug" and quest:
+                    st_part = "" if quest_stage is None else str(quest_stage)
+                    dk = f"planner:engine_bug:quest:{st_part}:{quest}"
+                else:
+                    dk = f"planner:{issue['kind']}:{cell}:{about}"
                 inc = OpsStore(ops_db).record_raw_incident(
                     source="planner",
                     kind=issue["kind"],

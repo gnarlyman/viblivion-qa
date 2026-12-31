@@ -603,6 +603,20 @@ class OpsStore:
                         "OR status = 'promoted' AND (? IS NULL OR build_id IS ?)) ORDER BY id DESC LIMIT 1",
                         (dk, build_id, build_id),
                     ).fetchone()
+                    if (
+                        existing is None
+                        and kind == "engine_bug"
+                        and dk.startswith("planner:engine_bug:quest:")
+                    ):
+                        _, _, quest_name = dk.removeprefix("planner:engine_bug:quest:").partition(":")
+                        if quest_name:
+                            existing = conn.execute(
+                                "SELECT * FROM raw_incidents WHERE kind = 'engine_bug' "
+                                "AND status = 'promoted' "
+                                "AND (dedupe_key LIKE 'planner:engine_bug:%:' || ?) "
+                                "AND (? IS NULL OR build_id IS ?) ORDER BY id DESC LIMIT 1",
+                                (quest_name, build_id, build_id),
+                            ).fetchone()
                     if existing is not None:
                         new_hits = int(existing["hit_count"]) + 1
                         conn.execute(
