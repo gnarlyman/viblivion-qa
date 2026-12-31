@@ -9,6 +9,7 @@ Ensures up to 12 simultaneous 60 Hz `Oblivion64.exe` sessions never:
 from __future__ import annotations
 
 import concurrent.futures
+import os
 import random
 import threading
 import time
@@ -24,6 +25,13 @@ from vibqa.rt_play.providers import (
 )
 
 
+def _default_max_cli_workers() -> int:
+    try:
+        return max(1, int(os.environ.get("VIBQA_MAX_CLI_WORKERS", "6")))
+    except ValueError:
+        return 6
+
+
 class InferenceBroker:
     """Shared async execution & rate-pacing pool across 1..12 concurrent `rt_play` sessions."""
 
@@ -32,9 +40,11 @@ class InferenceBroker:
         cfg: AppConfig,
         *,
         max_api_workers: int = 12,
-        max_cli_workers: int = 3,
+        max_cli_workers: int | None = None,
     ) -> None:
         self.cfg = cfg
+        if max_cli_workers is None:
+            max_cli_workers = _default_max_cli_workers()
         self._executor_impl = ProviderExecutor(cfg)
         self._api_pool = concurrent.futures.ThreadPoolExecutor(
             max_workers=max(2, int(max_api_workers)),

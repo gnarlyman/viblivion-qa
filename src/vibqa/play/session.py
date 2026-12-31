@@ -167,6 +167,7 @@ from vibqa.play import solid as solid_map
 from vibqa.play import v3 as V3
 from vibqa.play.brain import OnwardState, onward_state
 from vibqa.play.combat import CombatMemory, combat_memory
+from vibqa.play.decision_stats import DecisionStatsCollector
 from vibqa.play.drivers import (
     CHAT_DRIVERS,
     PLAYED_BY_MODEL,
@@ -182,7 +183,13 @@ from vibqa.play.nav.memory import door_memory
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
 from vibqa.play.quests import DialogueOwner, QuestIndex
 from vibqa.play.quests.memory import QuestMemory
-from vibqa.play.soak.chapters import ChapterWriter, SessionCounters, TurnHistory, TurnRing
+from vibqa.play.soak.chapters import (
+    ChapterWriter,
+    SessionCounters,
+    TurnHistory,
+    TurnRing,
+    publish_snapshot,
+)
 from vibqa.play.state.memory import WorldMemory
 from vibqa.play.symbols import SymbolCheckError, SymbolManifest, check_symbols
 from vibqa.play.ui import holdings
@@ -240,8 +247,12 @@ _STATIC_MANIFEST_KEYS = frozenset(
 GOALS_S = 10.0  # while the game stands still the goals on the web page are at most this old
 SPOKEN_LATELY_MS, SPOKEN_LATELY = 60_000, 6  # what people said around her: how far back, how many lines
 STATUS_MIN_S = 0.25  # status.jsonl lines without a state or turn change: at most 4 a second (live view)
+STATUS_SKILL_MIN_S = 1.0  # status throttle while a multi-step skill runs in real time
 PID_STARTED = own_process_identity()[1]  # with pid: a reused pid is not this session's owner
 FLOW_SHOT_S = 0.5  # real time: seconds between the pictures kept for the record
+FLOW_SHOT_SKILL_S = 2.0  # real time: seconds between pictures during continuous skill sub-steps
+_REAL_TRACKER_VIEW = tracker.view
+_REAL_TRACKER_STATUS = tracker.status
 RAW_FRAMES = 100  # of the last ones the shim's own files stay until the session ends: 92 MB
 HEAD_UNDER = 120.0  # units below the surface: a swimmer's feet are about 100 below it
 # Her pack, magic and map all say 1. Then message, pack, chest or shop, how many, magic, item, brewing.
@@ -977,8 +988,20 @@ class PlaySession:
         self._journals: dict[str, journal.Journal] = {}
         self._status_key: tuple[Any, ...] | None = None
         self._status_at = 0.0
+        self._status_force = False
         self._unsaved_turns: list[dict[str, Any]] = []  # turn records an append failed for: retried next
         self._video = None
+        self.decision_stats = DecisionStatsCollector(
+            session_id=self.id,
+            decision_mode=str(getattr(options, "decision_mode", "") or "classic"),
+            driver_model=f"{driver.name}/{getattr(driver, 'model', '')}".strip("/"),
+        )
+        self._pending_obs_build_ms = 0.0
+        self._can_hold_cache: dict[str, Any] = {}
+        self._wayside_spot_cache: dict[str, Any] = {}
+        self._goals_rows_key: tuple[Any, ...] | None = None
+        self._goals_rows_val: list[dict[str, Any]] | None = None
+        self._goals_fresh_key: tuple[Any, ...] | None = None
         self.frame_n = 0  # frames/tNNNN.png counter across launch attempts
         self._raw_frames: deque[tuple[Path, str]] = deque()
         self._ctl_pos = 0
@@ -1098,9 +1121,11 @@ class PlaySession:
                         self._chapter_error = str(exc)
                 if name == "status.jsonl":
                     # Keep the existing cheap discovery/current_status path across rotations.
-                    tmp = self.dir / "status.tmp"
-                    tmp.write_bytes(journal.dumps_line(obj))
-                    store.replace_retry(tmp, self.dir / "status.json")
+                    publish_snapshot(
+                        self.dir / "status.json",
+                        journal.dumps_line(obj),
+                        retry=bool(getattr(self, "_status_force", False)),
+                    )
             else:
                 self._journal(name).append(obj)
         except OSError:
@@ -1124,6 +1149,70 @@ class PlaySession:
             return TurnHistory(self._chapters, self.turns, skills.DIALOGUE_MAX_LINES)
         return self.turns
 
+    @staticmethod
+    def _status_from_tracker_rows(
+        session: Any, rows: list[dict[str, Any]], model_turn: int | None
+    ) -> dict[str, Any]:
+        focus = tracker.world_memory(session).goal_focus.get("id")
+        return {
+            "tracked": True,
+            "source_session": session.id,
+            "model_turn": model_turn,
+            "goals": [
+                {
+                    **{k: r[k] for k in ("id", "goal", "have", "target", "how", "state")},
+                    **({"why": r["why"]} if "why" in r else {}),
+                    "horizon": "now" if r["id"] == focus else r["state"],
+                }
+                for r in rows
+            ],
+        }
+
+    def _dedup_your_goals(self, obs: dict[str, Any], stored: dict[str, Any] | None) -> dict[str, Any]:
+        if tracker.view is not _REAL_TRACKER_VIEW or tracker.status is not _REAL_TRACKER_STATUS:
+            return tracker.view(self, obs, stored)
+        turn = PlaySession._counts(self).model_turns
+        cache_key = (self.seq, id(obs), id(stored))
+        cached_rows = (
+            [dict(r) for r in self._goals_rows_val]
+            if getattr(self, "_goals_rows_key", None) == cache_key and self._goals_rows_val is not None
+            else None
+        )
+        rows = cached_rows if cached_rows is not None else tracker.build(self, obs, stored)
+        resting = len(tracker.memory(self)["rest"])
+        tracker.note_progress(self, rows)
+        if len(tracker.memory(self)["rest"]) < resting:
+            rows = tracker.build(self, obs, stored)
+        focus = tracker.world_memory(self).goal_focus or {}
+        rows = tracker.ordered(self, rows)
+        self._goals_rows_key = cache_key
+        self._goals_rows_val = [dict(r) for r in rows]
+        if obs is getattr(self, "cur", None):
+            self._goals_at = time.monotonic()
+            self._goals_shown = PlaySession._status_from_tracker_rows(
+                self, rows, getattr(self, "_goal_turn", None)
+            )
+            self._goals_fresh_key = (self.seq, turn)
+
+        def brief(r: dict[str, Any]) -> dict[str, Any]:
+            return {
+                "id": r["id"],
+                "goal": r["goal"],
+                **({"progress": f"{tracker._n(r['have'])}/{r['target']}"} if r["target"] is not None else {}),
+                "how": r["how"],
+            }
+
+        out: dict[str, Any] = {}
+        if focus.get("id") and rows and rows[0]["id"] == focus["id"]:
+            out["working_on"] = brief(rows[0])
+        out["open"] = [brief(r) for r in rows if r["state"] == "open" and r["id"] != focus.get("id")]
+        if any(r["state"] == "open" and "fast_travel" in r["how"] for r in rows):
+            if hint := tracker._way_out(self, obs):
+                out["way_out"] = hint
+        out["later"] = {r["id"]: r["why"] for r in rows if r["state"] == "later"}
+        out["done"] = [r["id"] for r in rows if r["state"] == "done"]
+        return out
+
     def _status(self, *, force: bool = False, **extra: Any) -> None:
         """Publish a compact status on a change of state or
         turn, at most once a second otherwise. The observation itself goes to events.jsonl."""
@@ -1131,10 +1220,16 @@ class PlaySession:
         turn = counts.model_turns
         key = (self.state, turn, self.attempt, bool(extra))
         now = time.monotonic()
-        if not force and key == self._status_key and now - self._status_at < STATUS_MIN_S:
+        min_s = STATUS_SKILL_MIN_S if self._in_skill else STATUS_MIN_S
+        if not force and key == self._status_key and now - self._status_at < min_s:
             return
         # Working them out takes 0.3 s. In a fight or on a run nobody would be at the controls for so long.
-        if key != self._status_key or not self._running and now - self._goals_at >= GOALS_S:
+        fresh_same = (
+            tracker.status is _REAL_TRACKER_STATUS
+            and getattr(self, "_goals_fresh_key", None) == (self.seq, turn)
+        )
+        stale_goals = key != self._status_key or (not self._running and now - self._goals_at >= GOALS_S)
+        if not fresh_same and stale_goals:
             self._goals_shown = None
         self._status_key, self._status_at = key, now
         st = {
@@ -1164,13 +1259,27 @@ class PlaySession:
         if (gold := PlaySession._live_gold(self.cur)) is not None:
             st["gold"] = gold  # shown on the AI Sessions cards and session header
         if self.new_game:
-            # Worked out after every step of a walk, they were three quarters of the harness's work (AI-532).
+            # Worked out after every step of a walk, they were three quarters of the harness's work.
             if self._goals_shown is None:
-                self._goals_at, self._goals_shown = now, (
-                    tracker.status(self, getattr(self, "_goal_turn", None))
-                    if preparation.active(self.goal) and self._entered_world
-                    else self.progress.agenda.status(self))
+                if preparation.active(self.goal) and self._entered_world:
+                    if tracker.status is _REAL_TRACKER_STATUS:
+                        cur_obs = self.cur or {}
+                        stored = getattr(self, "_goal_stash", None)
+                        rows = tracker.ordered(self, tracker.build(self, cur_obs, stored))
+                        self._goals_rows_key = (self.seq, id(cur_obs), id(stored))
+                        self._goals_rows_val = [dict(r) for r in rows]
+                        self._goals_fresh_key = (self.seq, turn)
+                        shown = PlaySession._status_from_tracker_rows(
+                            self, rows, getattr(self, "_goal_turn", None)
+                        )
+                    else:
+                        shown = tracker.status(self, getattr(self, "_goal_turn", None))
+                else:
+                    shown = self.progress.agenda.status(self)
+                self._goals_at, self._goals_shown = now, shown
             st["plan"] = self._goals_shown
+        if (stats := getattr(self, "decision_stats", None)) is not None:
+            st["decision_health"] = stats.card_summary()
         if self._ctl_cmd:
             st["control"] = self._ctl_cmd
         if self.verdict:
@@ -1182,7 +1291,20 @@ class PlaySession:
         if self.guidance:
             st["guidance"] = self.guidance
         st.update(extra)
-        self._append("status.jsonl", st)
+        self._status_force = force
+        try:
+            self._append("status.jsonl", st)
+        finally:
+            self._status_force = False
+        if (
+            (stats := getattr(self, "decision_stats", None)) is not None
+            and (sdir := getattr(self, "dir", None)) is not None
+            and (sdir / "manifest.json").is_file()
+        ):
+            stats.flush_json(
+                sdir / "decision_stats.json",
+                force=bool(force and self.state == "finished"),
+            )
 
     def _remember_turn(self, rec: dict[str, Any]) -> None:
         self.turns.append(rec)
@@ -1316,7 +1438,9 @@ class PlaySession:
             if not preview:
                 visible["readiness"] = preparation.view(self, obs, stored)
         if not preview:
-            visible["your_goals"] = tracker.view(self, obs, getattr(self, "_goal_stash", None))
+            visible["your_goals"] = PlaySession._dedup_your_goals(
+                self, obs, getattr(self, "_goal_stash", None)
+            )
 
     def planner_view(self, visible: dict) -> dict:
         """Refresh expensive context only when the planner actually requests it during a fight."""
@@ -1327,6 +1451,18 @@ class PlaySession:
         return visible
 
     def _model_obs(
+        self, obs: dict[str, Any], turn: int, last: dict[str, Any] | None,
+        *, decision_turn: dict | None = None,
+    ) -> dict[str, Any]:
+        t_obs0 = time.monotonic()
+        try:
+            return self._model_obs_inner(obs, turn, last, decision_turn=decision_turn)
+        finally:
+            self._pending_obs_build_ms = (
+                getattr(self, "_pending_obs_build_ms", 0.0) + (time.monotonic() - t_obs0) * 1000.0
+            )
+
+    def _model_obs_inner(
         self, obs: dict[str, Any], turn: int, last: dict[str, Any] | None,
         *, decision_turn: dict | None = None,
     ) -> dict[str, Any]:
@@ -2093,6 +2229,8 @@ class PlaySession:
             self._progress_event = None
             self._ck_parent = node["node_id"]
             if self.new_game:
+                from vibqa.compare.ess_diff import shared_seed
+
                 earned = checkpoints.nodes_root(sessions_root(self.cfg)) / self._ck_parent / "save.ess"
                 seed = self.sandbox / "Saves" / "weye.ess"
                 if not seed.exists() and earned.is_file():
@@ -2103,41 +2241,38 @@ class PlaySession:
                         tmp.replace(seed)
                     except OSError as exc:
                         print(f"Could not seed the handover slot: {exc}", file=sys.stderr)
-                whereabouts.saved(self, earned)
-                self.saved_wear = probe_saves.worn_health(earned)
-                self.saved_whole = probe_saves.worn_whole(earned)
-                self.saved_spare = probe_saves.spare_health(earned)
-                self._blows = self._mend_goes = 0  # wear is read now
-                self.broken_items = probe_saves.broken_gear(earned)
-                self.saved_charge = recharge.saved(earned)
-                self.saved_souls = recharge.souls(earned)
-                self.progress.practice.checkpoint(earned)
-                journal = self.saved_journal
-                if self.quest_catalog:
-                    self.saved_journal = quest_log.snapshot(
-                        earned, expected_sha256=node.get("save_sha256"), ends=self.gate_ends,
-                        states=getattr(getattr(self, "levers", None), "states", None),
-                        turned=turning.refs(self))
-                    levers.learn(self)
-                    turning.learn(self)
-                self.quest_updates.saved(journal, self.saved_journal, self.quest_catalog)
-            # A player-created potion gets its effect profile from the save
-            # that defines it. Do not rely on a name or require a new session.
-            if self.new_game and self.magic and any(
-                P.FORM_TYPES.get(item.get("ft")) == "ALCH"
-                and (fid := P.fmt_id(P.parse_hex_id(item.get("id"))))
-                and fid.startswith("FF") and not self.magic.describe(fid)
-                for item in (self.cur.get("possessions") or {}).get("items", [])
-            ):
-                save = checkpoints.nodes_root(sessions_root(self.cfg)) / self._ck_parent / "save.ess"
-                self.magic = self.magic.with_saved_potions(save)
-            if self.new_game and self.magic and made_gear.unknown(self):
-                made_gear.adopt(self, made_gear.from_save(
-                    checkpoints.nodes_root(sessions_root(self.cfg)) / self._ck_parent / "save.ess",
-                    self.magic._bases))
-            if self.new_game and not self.eyes:  # a character made in this session
-                self.eyes = self._eyes(
-                    checkpoints.nodes_root(sessions_root(self.cfg)) / self._ck_parent / "save.ess")
+                with shared_seed(earned):
+                    whereabouts.saved(self, earned)
+                    self.saved_wear = probe_saves.worn_health(earned)
+                    self.saved_whole = probe_saves.worn_whole(earned)
+                    self.saved_spare = probe_saves.spare_health(earned)
+                    self._blows = self._mend_goes = 0  # wear is read now
+                    self.broken_items = probe_saves.broken_gear(earned)
+                    self.saved_charge = recharge.saved(earned)
+                    self.saved_souls = recharge.souls(earned)
+                    self.progress.practice.checkpoint(earned)
+                    journal = self.saved_journal
+                    if self.quest_catalog:
+                        self.saved_journal = quest_log.snapshot(
+                            earned, expected_sha256=node.get("save_sha256"), ends=self.gate_ends,
+                            states=getattr(getattr(self, "levers", None), "states", None),
+                            turned=turning.refs(self))
+                        levers.learn(self)
+                        turning.learn(self)
+                    self.quest_updates.saved(journal, self.saved_journal, self.quest_catalog)
+                    # A player-created potion gets its effect profile from the save
+                    # that defines it. Do not rely on a name or require a new session.
+                    if self.magic and any(
+                        P.FORM_TYPES.get(item.get("ft")) == "ALCH"
+                        and (fid := P.fmt_id(P.parse_hex_id(item.get("id"))))
+                        and fid.startswith("FF") and not self.magic.describe(fid)
+                        for item in (self.cur.get("possessions") or {}).get("items", [])
+                    ):
+                        self.magic = self.magic.with_saved_potions(earned)
+                    if self.magic and made_gear.unknown(self):
+                        made_gear.adopt(self, made_gear.from_save(earned, self.magic._bases))
+                    if not self.eyes:  # a character made in this session
+                        self.eyes = self._eyes(earned)
             self._saved_completions = len(self.completed_quests)
             self.prior_stats = self.saved_stats or self.prior_stats
             self.saved_stats = node.get("advancement", {})
@@ -2544,9 +2679,12 @@ class PlaySession:
     def _frame_later(self, seq: int) -> str | None:
         """Real time: the picture is for the record, so it is converted while the game goes on."""
         bmp, name = self.mailbox / f"frame_{seq:06d}.bmp", f"t{self.frame_n:04d}"
-        self.frame_n += 1
         if (video := getattr(self, "_video", None)) and video.tap:
-            return video.capture(name, self.frames, bmp_to_webp, self._frame_pool)
+            if link := video.capture(name, self.frames, bmp_to_webp, self._frame_pool):
+                self.frame_n += 1
+                return link
+            return None
+        self.frame_n += 1
 
         def convert() -> None:
             for _ in range(200):
@@ -2643,10 +2781,12 @@ class PlaySession:
             model_obs: dict[str, Any] | None = None,
             defer: bool = False,
         ) -> dict[str, Any]:
+            t_step0 = time.monotonic()
             before = self.cur
             tf = edges.mind(self, before, lava.mind(self, before, tf), action.get("kind"))
             tf = deadly.mind(self, before, tf, action.get("kind"))
             text = pits.mind(self, before, tf).text()
+            had_carry = "carry " in text
             delays = self.opt.hold_delays_s
             if delays:  # one value: every hold; a list: one per act file in order
                 delay = float(
@@ -2759,7 +2899,14 @@ class PlaySession:
                     )
                     if milestone and self.new_game:
                         self._ck_event = f"walkthrough:{milestone}"
+            t_shot0 = time.monotonic()
             frame = self._frame_png(self.seq) if tf.hold else self._frame_later(self.seq) if tf.shot else None
+            shot_ms = (time.monotonic() - t_shot0) * 1000.0 if (tf.hold or tf.shot) else 0.0
+            rec_before = (
+                {k: v for k, v in before.items() if k not in ("possessions", "active_quests")}
+                if isinstance(before, dict) and actor == "skill"
+                else before
+            )
             rec = {
                 "turn": self.turn_index,
                 "attempt": self.attempt,
@@ -2770,7 +2917,7 @@ class PlaySession:
                 "decision": decision,
                 "model_obs": model_obs,
                 "compiled": text,
-                "before": before,
+                "before": rec_before,
                 "after": after,
                 "result": {
                     "stop_reason": after.get("stop_reason"),
@@ -2784,16 +2931,35 @@ class PlaySession:
                 **({"because": why} if actor == "skill" and (why := getattr(self, "why", None)) else {}),
             }
             self.turn_index += 1
+            t_log0 = time.monotonic()
             PlaySession._remember_turn(self, rec)
             if not defer:
                 self._append_turn(rec)
+            log_io_ms = (time.monotonic() - t_log0) * 1000.0
+            if (stats := getattr(self, "decision_stats", None)) is not None:
+                obs_ms = getattr(self, "_pending_obs_build_ms", 0.0)
+                self._pending_obs_build_ms = 0.0
+                stats.on_step(
+                    phase=phase,
+                    actor=actor,
+                    kind=str(action.get("kind") or action.get("type") or ""),
+                    total_frames=int(after.get("frames_run") or 0),
+                    gap_frames=int(after.get("gap_frames") or 0),
+                    settle_frames=int(after.get("settle_frames") or 0),
+                    had_carry=had_carry,
+                    step_wall_ms=(time.monotonic() - t_step0) * 1000.0,
+                    obs_build_ms=obs_ms,
+                    shot_ms=shot_ms,
+                    log_io_ms=log_io_ms,
+                )
             return rec
 
         before = self.cur
         tf = P.open_book(turnfile if turnfile is not None else P.compile_action(action, self.seq), before)
         if not hold:
             now = time.monotonic()
-            if shot := tf.shot and now - self._last_shot >= FLOW_SHOT_S:
+            shot_interval = FLOW_SHOT_SKILL_S if self._in_skill else FLOW_SHOT_S
+            if shot := tf.shot and now - self._last_shot >= shot_interval:
                 self._last_shot = now
             tf = replace(tf, hold=False, shot=shot)
         self._running = not hold
@@ -5275,18 +5441,24 @@ class PlaySession:
         """Reuse the last real-time observation until another shim step or a world replacement."""
         if not preview or preview[0] != self.seq or preview[1] is not self.cur:
             return self._model_obs(self.cur, turn, last)
-        # The journal owns its copy. Skills record their composite stop reason instead of the
-        # last shim step's, and the driver annotates the next decision in place.
-        mobs = copy.deepcopy(preview[2])
-        mobs["stop_reason"] = str(self.cur.get("stop_reason", ""))
-        if "arrow_reserve" in mobs:
-            care.arrow_reserve(self, self.cur)
-        if (preparation.active(self.goal) and self._entered_world
-                and not skills._hostiles(self.cur, skills.HOSTILE_NEAR)):
-            stored = getattr(self, "_goal_stash", None)
-            mobs["readiness"] = preparation.view(self, self.cur, stored)
-            mobs["your_goals"] = tracker.view(self, self.cur, stored)
-        return mobs
+        t_obs0 = time.monotonic()
+        try:
+            # The journal owns its copy. Skills record their composite stop reason instead of the
+            # last shim step's, and the driver annotates the next decision in place.
+            mobs = copy.deepcopy(preview[2])
+            mobs["stop_reason"] = str(self.cur.get("stop_reason", ""))
+            if "arrow_reserve" in mobs:
+                care.arrow_reserve(self, self.cur)
+            if (preparation.active(self.goal) and self._entered_world
+                    and not skills._hostiles(self.cur, skills.HOSTILE_NEAR)):
+                stored = getattr(self, "_goal_stash", None)
+                mobs["readiness"] = preparation.view(self, self.cur, stored)
+                mobs["your_goals"] = PlaySession._dedup_your_goals(self, self.cur, stored)
+            return mobs
+        finally:
+            self._pending_obs_build_ms = (
+                getattr(self, "_pending_obs_build_ms", 0.0) + (time.monotonic() - t_obs0) * 1000.0
+            )
 
     def _play(self) -> str:
         """The model loop. Returns the end reason."""
@@ -5327,6 +5499,7 @@ class PlaySession:
                     self._arrival = False
             if self.guide or self.trail:
                 self._status(force=True)
+            t_dec0 = time.monotonic()
             try:
                 reply, dec = self._decide(
                     mobs,
@@ -5339,13 +5512,34 @@ class PlaySession:
                     else None,
                 )
             except P.Overtaken:
+                if (stats := getattr(self, "decision_stats", None)) is not None:
+                    stats.on_overtaken()
                 continue
+            dec_ms = (time.monotonic() - t_dec0) * 1000.0
             if over := self._game_over():
                 return over
             action = reply["action"]
             self.note = reply.get("note") or ""
             if dec.get("source") != "onward":
                 action = onward.asked(self, action, self.cur)
+            if not P.situational(self) and (stats := getattr(self, "decision_stats", None)) is not None:
+                calls = dec.get("calls") or ()
+                call_ms = sum(float(c.get("latency_s") or 0.0) * 1000.0 for c in calls if isinstance(c, dict))
+                src = str(dec.get("source") or "classic")
+                layer = src if src in ("onward", "fallback") else "classic"
+                stats.on_decision(
+                    turn=model_turn,
+                    layer=layer,
+                    model=f"{self.driver.name}/{getattr(self.driver, 'model', '')}".strip("/"),
+                    action=action,
+                    why=str(dec.get("why") or ""),
+                    latency_ms=call_ms or dec_ms,
+                    gap_frames=int(self.cur.get("gap_frames") or 0),
+                    goal=str(dec.get("goal") or ""),
+                    intent=str(self.note or dec.get("why") or ""),
+                    errand=str(dec.get("errand") or ""),
+                    t_ms=self._t_ms(),
+                )
             actor = "human" if dec.get("source") == "external" else "model"
             hasty = PlaySession._hasty_give_up(self, action) if actor == "model" else None
             if action["type"] in ("done", "give_up") and not hasty:
@@ -5367,6 +5561,8 @@ class PlaySession:
                 self.turn_index += 1
                 PlaySession._remember_turn(self, rec)
                 self._append_turn(rec)
+                if not P.situational(self) and (stats := getattr(self, "decision_stats", None)) is not None:
+                    stats.on_decision_outcome(turn=model_turn, outcome=action["type"], frames_run=0)
                 self._status()
                 self._event(rec)
                 return action["type"]
@@ -5467,6 +5663,23 @@ class PlaySession:
             # Complete now: appended once. Its dialogue sub-steps are already on disk before it
             # (store.load_turns orders by `turn`).
             self._append_turn(rec)
+            if not P.situational(self) and (stats := getattr(self, "decision_stats", None)) is not None:
+                res_dict = (last or {}).get("result")
+                out_label = (
+                    (res_dict.get("outcome") if isinstance(res_dict, dict) else None)
+                    or rec["result"].get("stop_reason")
+                    or ""
+                )
+                frames_done = int(
+                    (last or {}).get("frames")
+                    or rec["result"].get("frames_run")
+                    or 0
+                )
+                stats.on_decision_outcome(
+                    turn=model_turn,
+                    outcome=str(out_label),
+                    frames_run=frames_done,
+                )
             model_turn += 1
             # A dialogue can close on its own after the action (the harness scrolled its last
             # lines). In that case fade_lock is left set while mode is already game, so the

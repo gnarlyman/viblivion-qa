@@ -10,14 +10,35 @@ from vibqa.rt_play.shm_bridge import LiveVideoTap
 
 
 class TurnVideo:
-    """Keep only the last JPEGs and at most one outstanding WebP conversion."""
+    """Keep only the last JPEGs and non-blocking bounded WebP conversions."""
 
-    def __init__(self, capacity: int):
+    def __init__(self, capacity: int, *, max_pending: int = 8):
         self.tap = None
         self.recent = deque(maxlen=capacity)
-        self.pending = None
+        self.max_pending = max(1, int(max_pending))
+        self._inflight = deque()
+        self._manual_pending = None
         self.saved = 0
         self.misses = 0
+
+    @property
+    def pending(self):
+        if self._manual_pending is not None:
+            return self._manual_pending
+        return self._inflight[0] if self._inflight else None
+
+    @pending.setter
+    def pending(self, value):
+        self._manual_pending = value
+        if value is None:
+            self._inflight.clear()
+
+    def _reap_done(self) -> None:
+        if self._manual_pending is not None and self._manual_pending.done():
+            self.saved += bool(self._manual_pending.result())
+            self._manual_pending = None
+        while self._inflight and self._inflight[0].done():
+            self.saved += bool(self._inflight.popleft().result())
 
     def attach(self, pid: int):
         self.detach()
@@ -34,10 +55,17 @@ class TurnVideo:
             self.tap.keep_alive(seconds=3)
 
     def capture(self, name, frames, encode, pool=None):
-        """Sample now, even if the compression worker is busy. Never reuse an older picture."""
+        """Sample now without ever blocking gameplay on an in-flight WebP encode."""
+        if pool is not None:
+            self._reap_done()
+            if self._manual_pending is not None or len(self._inflight) >= self.max_pending:
+                return None
+            quality, max_h = 85, 480
+        else:
+            quality, max_h = 92, 0
         deadline = time.monotonic() + (0.08 if pool else 0.5)
         while self.tap is not None:
-            shot = self.tap.poll_jpeg(quality=92, max_model_height=0)
+            shot = self.tap.poll_jpeg(quality=quality, max_model_height=max_h)
             if shot:
                 break
             if time.monotonic() >= deadline:
@@ -48,23 +76,28 @@ class TurnVideo:
             return None
         self.misses = 0
         self.recent.append((name, shot.jpeg_bytes))
-        if self.pending:
-            self.saved += bool(self.pending.result())
-            self.pending = None
         args = (BytesIO(shot.jpeg_bytes), frames / f"{name}.webp")
-        if pool:
-            self.pending = pool.submit(encode, *args)
-        elif encode(*args):
-            self.saved += 1
+        if pool is not None:
+            self._inflight.append(pool.submit(encode, *args))
         else:
-            return None
+            if self._manual_pending is not None:
+                self.saved += bool(self._manual_pending.result())
+                self._manual_pending = None
+            while self._inflight:
+                self.saved += bool(self._inflight.popleft().result())
+            if encode(*args):
+                self.saved += 1
+            else:
+                return None
         return f"frames/{name}.png"
 
     def finish(self, frames, crashed, to_png):
         self.detach()
-        if self.pending:
-            self.saved += bool(self.pending.result())
-            self.pending = None
+        if self._manual_pending is not None:
+            self.saved += bool(self._manual_pending.result())
+            self._manual_pending = None
+        while self._inflight:
+            self.saved += bool(self._inflight.popleft().result())
         while self.recent:
             name, data = self.recent.popleft()
             if crashed and to_png(BytesIO(data), frames / f"{name}.png"):

@@ -9,6 +9,7 @@ is reported, so the player can still go back for it.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import re
 from collections.abc import Iterable
@@ -155,6 +156,30 @@ def _crusader_forms(session: Any) -> set[str]:
     return {fid for fid, _ in _crusader_items(session)}
 
 
+_CATALOG_BOOK_NAMES: dict[int, tuple[Any, frozenset[str]]] = {}
+
+
+def _catalog_book_names(catalog: Any) -> frozenset[str]:
+    names_cf = getattr(catalog, "_book_names_cf", None)
+    if isinstance(names_cf, frozenset):
+        return names_cf
+    key = id(catalog)
+    cached = _CATALOG_BOOK_NAMES.get(key)
+    if cached is not None and cached[0] is catalog:
+        return cached[1]
+    names_cf = frozenset(
+        r.name.casefold()
+        for r in catalog.records.values()
+        if r.form_type == "BOOK" and r.kind == "book"
+    )
+    with contextlib.suppress(AttributeError, TypeError):
+        object.__setattr__(catalog, "_book_names_cf", names_cf)
+    if len(_CATALOG_BOOK_NAMES) >= 16:
+        _CATALOG_BOOK_NAMES.clear()
+    _CATALOG_BOOK_NAMES[key] = (catalog, names_cf)
+    return names_cf
+
+
 def _is_book(session: Any, name: str, pack: _Pack) -> bool:
     """Recognize books even when ContainerMenu 1008 omits category == 'Books'."""
     low = name.casefold()
@@ -163,16 +188,78 @@ def _is_book(session: Any, name: str, pack: _Pack) -> bool:
     if books.called(session, name):
         return True
     known_books = getattr(session, "books", None) or {}
-    if any(getattr(b, "name", "").casefold() == low for b in known_books.values()):
-        return True
+    if known_books:
+        known_cf = getattr(session, "book_names_cf", None)
+        valid_cf = (
+            isinstance(known_cf, tuple)
+            and known_cf[0] is known_books
+            and known_cf[1] == len(known_books)
+        )
+        if not valid_cf:
+            known_cf = (
+                known_books,
+                len(known_books),
+                frozenset(getattr(b, "name", "").casefold() for b in known_books.values()),
+            )
+            with contextlib.suppress(AttributeError, TypeError):
+                session.book_names_cf = known_cf
+        if low in known_cf[2]:
+            return True
     game = getattr(getattr(pack, "held", None), "records", None)
     catalog = getattr(game, "game", None)
     if catalog is not None:
-        return any(
-            r.form_type == "BOOK" and r.kind == "book" and r.name.casefold() == low
-            for r in catalog.records.values()
-        )
+        return low in _catalog_book_names(catalog)
     return False
+
+
+def inventory_sig(session: Any, obs: dict[str, Any] | None = None) -> int:
+    """Fast hashable signature of carried possessions, weights, and gold."""
+    cur = (getattr(session, "cur", None) if obs is None else obs) or {}
+    source = cur.get("possessions") or {}
+    items = tuple(
+        (
+            i.get("id"),
+            i.get("count"),
+            bool(i.get("equipped") or i.get("worn")),
+            i.get("health"),
+        )
+        for i in (source.get("items") or ())
+        if isinstance(i, dict)
+    )
+    stacks = tuple(
+        (
+            s.get("id"),
+            s.get("count"),
+            bool(s.get("worn") or s.get("equipped")),
+            s.get("health"),
+            s.get("charge"),
+            s.get("soul"),
+        )
+        for s in (source.get("stacks") or ())
+        if isinstance(s, dict)
+    )
+    gold = (cur.get("watch") or {}).get("i0000000F")
+    return hash((
+        items,
+        stacks,
+        bool(source.get("items_complete")),
+        bool(source.get("stacks_complete")),
+        round(_num(source.get("carry_weight")), 2),
+        round(_num(source.get("carry_capacity")), 2),
+        gold,
+    ))
+
+
+def _can_hold_store(session: Any) -> dict[str, Any]:
+    cache = getattr(session, "_can_hold_cache", None)
+    if isinstance(cache, dict):
+        return cache
+    cache = getattr(session, "can_hold_cache", None)
+    if not isinstance(cache, dict):
+        cache = {}
+        with contextlib.suppress(AttributeError, TypeError):
+            session.can_hold_cache = cache
+    return cache
 
 
 def _num(value: Any) -> float:
@@ -189,9 +276,8 @@ class _Pack:
     """What the player already has, for judging what is worth taking."""
 
     def __init__(self, session: Any):
-        source = session.cur.get("possessions") or {}
+        source = (getattr(session, "cur", None) or {}).get("possessions") or {}
         self._session = session
-        self.holds: dict[Any, bool] = {}  # see can_hold
         self.complete = source.get("items_complete") is True
         self.room = _num(source.get("carry_capacity")) - _num(source.get("carry_weight"))
         self.held = holdings.Pack(session)
@@ -199,6 +285,36 @@ class _Pack:
         self.trained = {r.record.skill for r in self.held.rows if r.role == "practice"}
         self.worn = {r.record.slot: r for r in self.held.rows
                      if r.stack.worn and r.record and r.record.form_type == "ARMO"}
+        mem = ui_memory(session)
+        magic = getattr(session, "magic", None)
+        useful = tuple(sorted(preparation.useful_ingredients(session))) if magic else ()
+        raw_skills = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).items()
+        skills_sig = tuple(sorted(raw_skills))
+        wear_sig = tuple(sorted((getattr(session, "saved_wear", None) or {}).items()))
+        books_read = tuple(sorted(books.read(session))) if getattr(session, "books", None) else ()
+        quest_sig = tuple(sorted(getattr(session, "quest_names", None) or ()))
+        hold_key = (
+            inventory_sig(session),
+            bool(_pays(session)),
+            round(self.room, 1),
+            tuple(sorted(self.short.items())),
+            useful,
+            books_read,
+            quest_sig,
+            skills_sig,
+            wear_sig,
+            mem.relics_unfit,
+            tuple(sorted(mem.restricted_gear)),
+            tuple(sorted(mem.dull_weapons)),
+            tuple(sorted(getattr(session, "broken_items", None) or ())),
+        )
+        store = _can_hold_store(session)
+        if store.get("key") != hold_key:
+            store["key"] = hold_key
+            store["holds"] = {}
+            store["judged"] = {}
+        self.holds: dict[Any, bool] = store["holds"]
+        self.held._judged = store["judged"]
 
     @cached_property
     def short(self) -> dict[str, int]:
@@ -884,9 +1000,11 @@ def someone_elses(session: Any, ref: str) -> bool:
 
 
 def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = None, *,
-           reach: float = REACH) -> list[dict[str, Any]]:
+           reach: float = REACH, only_refs: set[str] | None = None) -> list[dict[str, Any]]:
     """Bodies, containers and loose supplies in reach that can hold something needed, nearest first."""
     _picks_found(session)
+    if only_refs is not None and not only_refs and not ref:
+        return []
     now, seen = _hours(session), searched(session)
     failed = unreached(session)
     skip = combat_memory(session).opened_bodies | _stores(session) | {
@@ -897,7 +1015,8 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
     if ref:  # however far: she named it. shara_after_061 was told that the body with the key was not there
         return [r for r in rows if r["ref"] == ref and ref not in _stores(session)]
     all_rows = [r for r in rows if r["dist"] <= max(reach, REACH)]
-    rows = [r for r in all_rows if r["dist"] <= reach and not deadly.holds(session, r.get("pos"))
+    rows = [r for r in all_rows if (only_refs is None or r["ref"] in only_refs)
+            and r["dist"] <= reach and not deadly.holds(session, r.get("pos"))
             and not (r["dead"] and sunken.gone(session, r["ref"]))]
     # Nobody robs a dead person who was no enemy before the eyes of others. shara_after_048 went through the
     # pockets of the victim beside his widow and a guard, and was told that the next time is a crime (AI-441).
