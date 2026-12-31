@@ -286,7 +286,7 @@
      "at": [
       30
      ],
-     "do": "In the lower level each of four Stone Guardians has a Turn Handle. All four must look at the middle. `survey \"Turn Handle\"` in that hall says of each how many `pulls_left` it has: 01001442, 0100143F, 01001441, 01001440. Go to each with some left and use it once: that one use makes all its pulls and waits in between. Do not count pulls yourself. With none left at all four a secret wall opens."
+     "do": "In the lower level each of four Stone Guardians has a Turn Handle. All four must look at the middle. `survey \"Turn Handle\"` in that hall says of each how many `pulls_left` it has: 01001442, 0100143F, 01001441, 01001440. Go to each with some left and use it once: that one use makes all its pulls and waits in between. Do not count pulls yourself. With none left at all four a secret wall in that hall stands open. Then `travel 01001D12`: the way goes through that wall and one door, to the main chest of the last hall. Other chests are not meant."
     },
     {
      "at": [
