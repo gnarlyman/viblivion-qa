@@ -37,3 +37,7 @@ Two ghosts in the basement, health 265 -> 0. What the trace shows (`duel_trace.j
 - **Leaving was cut short before that.** For 20 decisions (230–249) Veyrala walked to the door upstairs and was stopped by `hp_drop` or `hostile_near` each time, 16 to 52 m from it. Only one of those walks ran past enemies.
 
 For the fight layer plan: choose blows by damage per stamina and time, let stamina come back, and compare both health bars during the fight, not after it.
+
+**Correction to the note above (same day)**
+- Two blades were used. The first column of the table is the Debaser. From decision 228 on it was the Blade of Woe (194 blows, two fights): taps fell from 4.2 to 2.5, lunges and power blows stayed at 9–14. How much of the fall is wear and how much is stamina was not separated.
+- Of the 20 decisions 230–249, five were walks to the door upstairs (0001496E), and all five were cut short. None of the five ran past enemies. The one walk that did went to the Sealed Portal.
