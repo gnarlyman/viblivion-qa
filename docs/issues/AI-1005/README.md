@@ -32,3 +32,8 @@ batch1_good_180 got past Anya Herrick, then spared Ma'zaddha six times and left 
 From the dialogue data (all INFO, SCPT and QUST records): stage 55 is set only after Herdir has questioned Ma'zaddha, stage 60 only after Herdir has questioned Sickly Bernice (from 50), Bhisha, Caldana Monrius or Cutter (from 55). At stage 70 Ma'zaddha's line needs `MazaddhaTorture >= 1`. So the least is two: Ma'zaddha and one citizen, once each. Nelrene needs none: with the sword from Ma'zaddha's house (stage 100) they confess.
 
 The guide says that now. Not tried in a game yet.
+
+### 2026-12-30: seen live, and what is still open
+- Ma'zaddha's and Caldana Monrius' steps worked in `batch1_good_181`; the quest ran to stage 130.
+- After telling Syl, `survey "Torture Chamber"` found the quest's own spot (turn 134). The decision model then took the exit door instead (turn 135). That broke the scene (G-214). The guide says to stay since #313, not seen live yet.
+- Muurine survived and now walks free in the House of Mania. An attack there hit Syl, a friend, and brought a bounty (turn 169). Whether a good character may kill the condemned Muurine is a question for the user. Until then the quest rests for Elara.
