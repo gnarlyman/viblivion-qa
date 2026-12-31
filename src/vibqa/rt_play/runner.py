@@ -25,11 +25,12 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.config import AppConfig
-from vibqa.crash_dumps import report_crashes
+from vibqa.crash_dumps import is_tool_kill_exit_code, report_crashes
 from vibqa.db import Database
 from vibqa.play import checkpoints, esm_names, journal, review, store
 from vibqa.play.judge import GOALS_DIR, load_goal
 from vibqa.play.symbols import check_symbols
+from vibqa.procinfo import pin_own_pid_in_child
 from vibqa.rt_play import MODE_ID, SCHEMA_VERSION, lives
 from vibqa.rt_play.blackboard import StrategicBlackboard
 from vibqa.rt_play.broker import InferenceBroker
@@ -394,15 +395,20 @@ class RtSessionRunner:
         try:
             report_crashes()
             watchdog.started_epoch = time.time()
-            proc = subprocess.Popen(
-                [str(self.sandbox / exe.name)],
-                cwd=str(self.sandbox),
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=stdout_fh,
-                stderr=subprocess.STDOUT,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
+            with pin_own_pid_in_child() as pin_si:
+                popen_kw: dict[str, Any] = {}
+                if pin_si is not None and subprocess.Popen.__module__ == "subprocess":
+                    popen_kw["startupinfo"] = pin_si
+                proc = subprocess.Popen(
+                    [str(self.sandbox / exe.name)],
+                    cwd=str(self.sandbox),
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=stdout_fh,
+                    stderr=subprocess.STDOUT,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    **popen_kw,
+                )
             recorder.game_pid = proc.pid
             watchdog.attach_process(proc.pid)
             recorder.write_status("booting")
@@ -410,8 +416,8 @@ class RtSessionRunner:
             # Wait for `Local\vibqa_rt_<pid>` shared memory initialization
             boot_deadline = time.monotonic() + RT_ATTACH_S
             while time.monotonic() < boot_deadline:
-                if proc.poll() is not None:
-                    stop_reason = "game_exited_on_boot"
+                if (code := proc.poll()) is not None:
+                    stop_reason = "ended_by_tool" if is_tool_kill_exit_code(code) else "game_exited_on_boot"
                     break
                 try:
                     bridge = RtStreamBridge.connect(proc.pid)
@@ -579,7 +585,9 @@ class RtSessionRunner:
                 return "max_decisions", True, last_fast
             if _read_stop_requested(self.dir):
                 return "operator_stopped", True, last_fast
-            if proc.poll() is not None:
+            if (code := proc.poll()) is not None:
+                if is_tool_kill_exit_code(code):
+                    return "ended_by_tool", True, last_fast
                 return "game_exited", False, last_fast
 
             fast = bridge.read_fast()

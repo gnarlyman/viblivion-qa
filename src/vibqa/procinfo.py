@@ -7,8 +7,11 @@ with that pid exists, has not exited, and (when both are known) started at the s
 
 from __future__ import annotations
 
+import contextlib
 import os
+import subprocess
 import sys
+from collections.abc import Iterator
 from typing import Literal
 
 ProcState = Literal["alive", "dead"]
@@ -94,3 +97,35 @@ def own_process_identity() -> tuple[int, int | None]:
     if _own_identity is None or _own_identity[0] != pid:
         _own_identity = (pid, probe_process(pid)[1])
     return _own_identity
+
+
+@contextlib.contextmanager
+def pin_own_pid_in_child() -> Iterator[subprocess.STARTUPINFO | None]:
+    """Pass one read-only handle to this process into a child so Windows keeps our PID reserved (H-527).
+
+    After a starter session parks a game and exits, `probe_process` still reports `"dead"` via
+    `GetExitCodeProcess != STILL_ACTIVE`, yet holding one `PROCESS_QUERY_LIMITED_INFORMATION` handle inside
+    the child keeps the starter's `EPROCESS` entry in `PspCidTable` until the child exits and the kernel
+    closes its handle table. Windows therefore cannot recycle the game's `ParentProcessId` onto an unrelated
+    process while the game is still running.
+    """
+    if sys.platform != "win32":
+        yield None
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    k32.CloseHandle.restype = wintypes.BOOL
+
+    handle = k32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, True, os.getpid())
+    if not handle:
+        yield None
+        return
+    try:
+        yield subprocess.STARTUPINFO(lpAttributeList={"handle_list": [int(handle)]})
+    finally:
+        k32.CloseHandle(handle)

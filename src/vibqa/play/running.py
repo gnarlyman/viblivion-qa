@@ -64,6 +64,10 @@ class CannotTakeOver(Exception):
 class GameDied(Exception):
     """The game ended while a save was loaded in it."""
 
+    def __init__(self, message: str, *, exit_code: int | None = None) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
+
 
 class Attached:
     """A game that another process started, with what a session uses of `subprocess.Popen`."""
@@ -364,8 +368,8 @@ def adopt(place: Path, mailbox: Path, proc: Any, *, log: Path, vitals: Path | No
     _put(place / "adopt.txt", "\n".join([*lines, "end", ""]))
     end = time.monotonic() + timeout_s
     while (place / "parked.json").exists():
-        if proc.poll() is not None:
-            raise GameDied(f"exit code {proc.poll()} while parked")
+        if (code := proc.poll()) is not None:
+            raise GameDied(f"exit code {code} while parked", exit_code=code)
         if time.monotonic() > end:
             raise CannotTakeOver("the parked game does not answer")
         time.sleep(0.005)
@@ -453,8 +457,8 @@ class Hand:
                     return json.loads(path.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
                     pass
-            if self.proc.poll() is not None:
-                raise GameDied(f"exit code {self.proc.poll()} while loading a save")
+            if (code := self.proc.poll()) is not None:
+                raise GameDied(f"exit code {code} while loading a save", exit_code=code)
             if (self.box / "gate_error.json").is_file() or (self.box / "shim_exit.json").is_file():
                 raise CannotTakeOver("the shim gave up")
             if time.monotonic() > end:
@@ -589,8 +593,8 @@ def take_over(game: dict[str, Any], save: Path, folder: Path, mailbox: Path, pro
     finally:
         (folder / "loading.json").write_text(json.dumps(hand.told), encoding="utf-8")
     if not park(box, place, proc):
-        if proc.poll() is not None:
-            raise GameDied(f"exit code {proc.poll()} after the load")
+        if (code := proc.poll()) is not None:
+            raise GameDied(f"exit code {code} after the load", exit_code=code)
         raise CannotTakeOver("does not park again")
     on_box(mailbox)
     adopt(place, mailbox, proc, log=log, vitals=vitals, watch=watch, no_bmp=no_bmp)

@@ -24,6 +24,7 @@ from vibqa.play.cli import request_stop
 from vibqa.play.drivers import create_new, open_external_request, write_external_reply
 from vibqa.play.store import SESSION_ID_RE, load_turns
 from vibqa.play.v3 import LAB_COMMAND
+from vibqa.runners.common import kill_process_tree
 
 REPO = Path(__file__).resolve().parents[1]
 TESTING_HALL_CELL = "000231AD"
@@ -436,13 +437,8 @@ def stop_child(proc: subprocess.Popen, session_dir: Path) -> str:
     except subprocess.TimeoutExpired:
         if os.name == "nt" and proc.poll() is None:
             try:
-                subprocess.run(
-                    ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                    capture_output=True,
-                    timeout=10,
-                    check=False,
-                )
-            except (OSError, subprocess.TimeoutExpired) as exc:
+                kill_process_tree(proc)
+            except OSError as exc:
                 stop_error += f"Process tree cleanup failed: {exc}. "
         if proc.poll() is None:
             # The shim also exits when its session owner exits.

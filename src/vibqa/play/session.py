@@ -44,6 +44,7 @@ from vibqa.crash_dumps import (
     dump_written_since,
     find_crash_dump,
     is_crash_exit_code,
+    is_tool_kill_exit_code,
     keep_dump,
     report_crashes,
 )
@@ -187,7 +188,7 @@ from vibqa.play.symbols import SymbolCheckError, SymbolManifest, check_symbols
 from vibqa.play.ui import holdings
 from vibqa.play.viewer import bmp_to_png, bmp_to_webp, on_disk, render_timeline
 from vibqa.play.walkthrough import Walkthrough, load_plan
-from vibqa.procinfo import own_process_identity, probe_process
+from vibqa.procinfo import own_process_identity, pin_own_pid_in_child, probe_process
 from vibqa.runners import freeze_dump
 from vibqa.runners.common import kill_process_tree
 from vibqa.runners.viblivion_runner import pdb_rvas_env_value, shim_dll_identity
@@ -2248,13 +2249,18 @@ class PlaySession:
         report_crashes()
         self.launched = time.time()
         try:
-            self.proc = self._popen(
-                [str(self.sandbox / self.exe.name)],
-                cwd=str(self.sandbox),
-                env=env,
-                stdout=out,
-                stderr=subprocess.STDOUT,
-            )
+            with pin_own_pid_in_child() as pin_si:
+                popen_kw: dict[str, Any] = {}
+                if pin_si is not None and self._popen is subprocess.Popen:
+                    popen_kw["startupinfo"] = pin_si
+                self.proc = self._popen(
+                    [str(self.sandbox / self.exe.name)],
+                    cwd=str(self.sandbox),
+                    env=env,
+                    stdout=out,
+                    stderr=subprocess.STDOUT,
+                    **popen_kw,
+                )
         finally:
             out.close()
         if self._video:
@@ -2306,7 +2312,9 @@ class PlaySession:
                 log=self.dir / "shim.log", watch=self._env().get("VIBQA_TURN_WATCH", ""),
                 timeout_s=self.opt.obs_timeout_s, on_box=on_box, no_bmp=bool(self._video))
         except running.GameDied as exc:
-            raise SessionEnd("game_exited", f"{exc} (load {self.running['loads']} in this game)") from exc
+            code = exc.exit_code if exc.exit_code is not None else (self.proc.poll() if self.proc else None)
+            reason = "ended_by_tool" if is_tool_kill_exit_code(code) else "game_exited"
+            raise SessionEnd(reason, f"{exc} (load {self.running['loads']} in this game)") from exc
         except (running.CannotTakeOver, OSError) as exc:
             running.quit_parked(game)
             self.manifest["take_over"] = {"ok": False, "why": str(exc), "game": self._stop_game()}
@@ -2436,6 +2444,8 @@ class PlaySession:
             ):  # `vibqa play stop` mid-turn: the shim quit on the mailbox stop file
                 self.forced_stop = True
                 raise SessionEnd("stopped", text)
+            if self.proc is not None and is_tool_kill_exit_code(self.proc.poll()):
+                raise SessionEnd("ended_by_tool", text)
             raise SessionEnd("shim_exit", text)
 
     def _wait_obs(self, seq: int, timeout_s: float) -> dict[str, Any]:
@@ -2461,8 +2471,9 @@ class PlaySession:
             if self.new_game and (self.mailbox / "stop").exists() and self._control() == "stop":
                 self.forced_stop = True
                 raise SessionEnd("stopped", "stop requested while waiting for a frame")
-            if self.proc is not None and self.proc.poll() is not None:
-                raise SessionEnd("game_exited", f"exit code {self.proc.poll()} before obs {seq}")
+            if self.proc is not None and (code := self.proc.poll()) is not None:
+                reason = "ended_by_tool" if is_tool_kill_exit_code(code) else "game_exited"
+                raise SessionEnd(reason, f"exit code {code} before obs {seq}")
             self._check_wall()
             if time.monotonic() - t0 > timeout_s:
                 saved = self.proc is not None and freeze_dump.write(self.proc.pid, self.dir / "freeze.dmp")
