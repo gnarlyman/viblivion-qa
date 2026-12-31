@@ -510,7 +510,7 @@
 
 ---
 
-## Open AI Play Issues (337)
+## Open AI Play Issues (338)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1343,6 +1343,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1100](issues/AI-1100/README.md)** | AI play | IN SOAK (#398, lab-verified, unverified in a live career) | A shut inner door on the way over the floor was never opened (Baenlin's House) | #398 |
 | **[AI-1101](issues/AI-1101/README.md)** | AI play | **OPEN** | A door that speaks instead of opening counts as opened, and crouching before it ends the session as stalled | - |
 | **[AI-1102](issues/AI-1102/README.md)** | AI play | **OPEN** | A search by a quest's name led to what the quest has yet to bring | - |
+| **[AI-1103](issues/AI-1103/README.md)** | AI play | **OPEN** | A carried scroll could not be used outside of a fight | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
