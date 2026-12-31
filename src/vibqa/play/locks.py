@@ -49,6 +49,12 @@ def worth_it(level: Any, skill: Any, picks: Any, *, door: bool) -> bool:
         1.0 / p <= WORTH and opens(level, skill, picks - 1) >= LIKELY)
 
 
+def enough(level: Any, skill: Any) -> int | None:
+    """The fewest picks with which a door's lock is worth a try."""
+    p = chance(level, skill)
+    return math.ceil(math.log(1.0 - LIKELY) / math.log(1.0 - p)) if p else None
+
+
 def says(level: Any, skill: Any, picks: int) -> str:
     p = chance(level, skill) or 0.0
     each = f"one try in {round(1.0 / p)}" if p >= 0.005 else "hardly any try"
@@ -263,6 +269,10 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
     if door and level and target.get("crime_warning"):
         if not (reason := alignment.may_enter_or_pick(session, target.get("ref"))):
             return "To pick this lock is a crime. Look for its key, or for another way."
+        if (n := enough(level, skill)) and not worth_it(level, skill, picks, door=True):
+            # Elara was told to travel there and pick it, came back six times, and had too few picks for it.
+            return (f"{says(level, skill, picks)}. That is too few to try. Come back with {n} or more, "
+                    f"or with its key: {reason}.")
         if who := alignment.watcher(session):
             return f"To pick this lock is a crime, and {who} would see it. travel to this door " \
                    f"crouches there and picks it when nobody looks: {reason}."

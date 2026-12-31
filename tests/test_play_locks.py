@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import locks, preparation, quest_things, skills
+from vibqa.play import alignment, locks, preparation, quest_things, skills
 
 DOOR, CHEST = {"form_type": 24}, {"form_type": 23}
 PICK = {"type": "menu_select", "option": 0}
@@ -123,6 +123,17 @@ def test_a_lock_she_gave_up_on_is_left_until_something_changes(monkeypatch):
 def test_a_lock_without_a_key_or_a_chance(monkeypatch):
     s = _session(CHEST)
     assert locks.leave(s, "00000001", "needs a key") == "It is locked and stays shut."
+
+
+@pytest.mark.parametrize("picks, told", [(5, "too few to try. Come back with 6 or more"), (6, "Legion")])
+def test_a_door_that_she_has_too_few_picks_for_is_not_promised_to_open(monkeypatch, picks, told):
+    """batch1_good_194 to 197 went to the house of Agarmir again and again, with five picks: "travel to this
+    door crouches there and picks it when nobody looks"."""
+    monkeypatch.setattr(alignment, "may_enter_or_pick", lambda s, ref: "a quest goes on behind it")
+    monkeypatch.setattr(alignment, "watcher", lambda s: "Legion")
+    door = {"type": "DOOR", "ref": "0001CE2F", "lock_prompt": "Average", "crime_warning": True}
+    note = locks.note(_session(security=29, picks=picks), door)
+    assert told in note and note.endswith("a quest goes on behind it.")
 
 
 def test_the_note_at_a_locked_door_says_who_has_its_key():
