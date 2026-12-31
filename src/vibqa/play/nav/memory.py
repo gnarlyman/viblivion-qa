@@ -13,6 +13,7 @@ class DoorMemory:
     lines: dict[str, list[float]] = field(default_factory=dict)  # from where a gate was opened
     barred: dict[str, str] = field(default_factory=dict)  # locked door to the goal behind it
     seen_open: set[str] = field(default_factory=set)  # she looked at it, and the game named no lock
+    lock_words: dict[str, str] = field(default_factory=dict)  # what the game last called the lock of a door
     blocked_open: dict[str, int] = field(default_factory=dict)  # stops at a gate that stood open
     sent_round: dict[str, int] = field(default_factory=dict)
     followed: dict[str, Any] = field(default_factory=dict)  # who came through how many doors in a row
