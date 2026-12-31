@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (275)
+## Open AI Play Issues (276)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1271,6 +1271,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1038](issues/AI-1038/README.md)** | AI play | IN SOAK (#339, unverified live) | Nothing says that a foe comes back to life, so she kills it again and again | #339 |
 | **[AI-1039](issues/AI-1039/README.md)** | AI Play / Reload & Continuity | **OPEN** | Death and load_menu reloads stall 115-173s idle and 5 paths unnecessarily kill Oblivion64.exe | - |
 | **[AI-1040](issues/AI-1040/README.md)** | AI Play / Gear & Inventory | **OPEN** | Restricted Crusader relics loop ready_armor, strip fallback armor, dump relics, and fake 0% break | - |
+| **[AI-1041](issues/AI-1041/README.md)** | AI Play / Weapons & Combat | **OPEN** | Weapon rating ignores ENCH strike cost and magnitude; hits_ghosts and recharge split-brain when depleted | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
