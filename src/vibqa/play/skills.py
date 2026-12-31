@@ -1880,6 +1880,10 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             faded = 0
             if _entered_other_space(obs, start_cell, w.indoors):
                 return done("cell_changed")
+            if breath.ends(session, obs):  # Urzara followed a swimmer down and drowned
+                w.spent(surface(session))
+                return done("low_breath", hint=breath.CAME_UP)
+            obs = session.cur  # she may have cast something to breathe there
             leader = _find(obs, ref)
             if not leader:
                 return done("lost")

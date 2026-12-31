@@ -625,6 +625,25 @@ def test_follow_steps_up_to_a_guide_who_waits_for_her():
     assert skills.follow(there, "00000234")["outcome"] == "stationary"
 
 
+def test_follow_comes_up_for_air_and_does_not_drown_behind_a_swimmer(monkeypatch):
+    """batch1_knight_200 followed Tooth-in-the-Sea to the bed of the bay with 465 health, and drowned."""
+    game = _Escort()
+    game.cur["body"] = {"underwater": 1, "breath": 12.0, "breath_max": 37.0}
+    swim, risen = game.step, []
+
+    def step(tf, kind):
+        obs = swim(tf, kind)
+        obs["body"] = {**obs["body"], "breath": obs["body"]["breath"] - tf.frames / P.SHIM_FPS}
+        return obs
+
+    game.step = step
+    monkeypatch.setattr(skills, "surface", lambda s: risen.append(s.cur["body"]["breath"]) or {
+        "outcome": "surfaced", "steps": 7, "frames": 300})
+    result = skills.follow(game, "00000234")
+    assert result["outcome"] == "low_breath" and "breathe" in result["hint"] and result["frames"] >= 300
+    assert len(risen) == 1 and risen[0] > 10.0  # 30 percent of it: time enough
+
+
 def test_follow_waits_out_a_fade_instead_of_returning_an_unusable_sample():
     # L5_terra_68, turns 82 to 105: eight follows in a row ended without a frame, because nothing ran.
     game = _Escort()

@@ -35,6 +35,8 @@ LOSS = 60.0  # health a second that drowning takes (rt_shara_26: 297 in five sec
 DOOR_TRIES = 3
 GASP = 8.0  # seconds of air: with less she does what saves her life, before anything else
 UP = 100.0  # her feet are this far below the surface when her head is in the air
+CAME_UP = ("Your air ran out under water, and you came up for it. What lets you breathe there has to work "
+           "before you go down again, and for as long as you stay.")
 DROWNED = ("You drowned in this fight: your air ran out, and that killed you, not the enemy. "
            "Fight it from the shore or at the surface, or go up for air in time.")
 
@@ -247,7 +249,10 @@ def ends(session: Any, obs: dict[str, Any], share: float | None = None, *, left:
     just enough to get up. `left`: how far she still has to go.
 
     vanilla_new_evil_009 had 5.6 seconds of it on the bed of the Niben, 320 below the air. That takes 5.3, and
-    ten more went into a spell that she could not cast. The next session drowned there in the same way."""
+    ten more went into a spell that she could not cast. The next session drowned there in the same way.
+
+    What helps her is used while there is still time to get up without it: a spell of thirty seconds can then
+    be cast again and again on one long dive."""
     from vibqa.play import skills
 
     now = skills._breath_pct(obs)
@@ -256,8 +261,12 @@ def ends(session: Any, obs: dict[str, Any], share: float | None = None, *, left:
     air = (obs.get("body") or {}).get("breath") or 0.0
     up = _rise(session, obs) if P.is_interior(obs) is False else math.inf
     spare = math.inf if up == math.inf else air - up - SPARE
+    there = left is not None and left / PACE + SPARE <= air
+    early = ATTEMPT < spare <= 2 * ATTEMPT and not there
+    if early and getattr(session, "new_game", False) and fetch(session):
+        return False
     if spare > 0 and now >= (skills.LOW_BREATH_PCT if share is None else share):
         return False
     if spare > ATTEMPT and getattr(session, "new_game", False) and fetch(session):
         return False
-    return left is None or left / PACE + SPARE > air
+    return not there
