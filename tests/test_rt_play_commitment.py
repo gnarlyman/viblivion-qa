@@ -906,3 +906,15 @@ def test_judge_converts_arrived_with_it_said_into_refused_until_later_and_keeps_
     p._judge(3, seen)
     assert step.state == "failed" and step.until is Until.LATER
     assert p._on_quest() is True
+
+
+def test_expedition_here_trusts_none_from_afoot_expedition_when_world_has_site(flying, monkeypatch):
+    s, p = flying(life._Mind())
+    s.world = SimpleNamespace(
+        site=lambda cid: frozenset({cid}),
+        behind_gate=lambda cid: True,
+    )
+    s.cur["cell_id"] = "00014D5E"
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: {"Allies for Bruma": "Close the gate."})
+    monkeypatch.setattr(pilot.afoot, "expedition", lambda _s, _obs, _q=None: None)
+    assert p._expedition_here(s.cur, "Allies for Bruma") is None

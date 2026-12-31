@@ -570,8 +570,12 @@ class RtPilot(SituationController):
     ) -> dict[str, str] | None:
         cur = obs if isinstance(obs, dict) else self.session.cur
         target_q = quest or (self.focus.quest if self.focus else None)
-        if callable(probe := getattr(afoot, "expedition", None)):
-            found = probe(self.session, cur, target_q)
+        s = self.session
+        world = getattr(s, "world", None)
+        if callable(probe := getattr(afoot, "expedition", None)) and hasattr(world, "site"):
+            found = probe(s, cur, target_q)
+            if found is None:
+                return None
             if (
                 isinstance(found, dict)
                 and found.get("quest")
@@ -586,8 +590,6 @@ class RtPilot(SituationController):
         cell_id = commitment.norm_cell(cur.get("cell_id"))
         if not cell_id:
             return None
-        s = self.session
-        world = getattr(s, "world", None)
         journal_now = quest_log.current(s)
         active_q = target_q if target_q and target_q in journal_now else None
         if hasattr(world, "behind_gate") and world.behind_gate(cur.get("cell_id")):
