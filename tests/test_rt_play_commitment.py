@@ -562,9 +562,15 @@ def test_moves_chores_suppresses_town_chores_in_expedition_while_keeping_safety_
     suppressed = {"practice_now", "spar_now", "brew_now", "gather_now", "repair_now", "lighten"}
     assert not (keys_no_hammers & suppressed)
 
-    # In expedition WITH hammers & safe: in-place `repair_now` IS allowed!
+    # In expedition WITH hammers & safe: in-place `repair_now` IS allowed (including lowercase hex id)!
     with_hammers = M.listed({**base_seen, "expedition_active": True, "hammers_carried": True})
     assert "repair_now" in {m.key for m in with_hammers}
+    with_lower_hex = M.listed({
+        **base_seen,
+        "expedition_active": True,
+        "possessions": {"items": [{"id": "0x0000000c", "count": 2}]},
+    })
+    assert "repair_now" in {m.key for m in with_lower_hex}
 
     # Over-encumbered in expedition: mandatory `lighten` (`drop`) + `open_pack` ARE allowed!
     heavy = M.listed({
@@ -690,3 +696,135 @@ def test_on_commitment_change_emits_acquire_advance_pause_resume_and_close(flyin
     s.cur["cell_id"] = "00009777"
     p._sync_expedition({}, 5)
     assert events[-1]["event"] == "close" and p.expedition is None
+
+
+@pytest.mark.parametrize("exit_mode", ["surrender", "needs_thing", "too_strong"])
+def test_dismissed_expedition_does_not_immediately_reacquire_in_same_cell_until_new_site_or_journal_move(
+    flying, monkeypatch, exit_mode
+):
+    journal_map = {ALLIES: ALLIES_ENTRY, PARANOIA: "Meet Glarthir."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: journal_map)
+    events: list[dict] = []
+
+    leave_leaves = (
+        None
+        if exit_mode == "surrender"
+        else {"reason": "needs_thing", "about": "Azura's Glow Dust"}
+        if exit_mode == "needs_thing"
+        else {"reason": "too_strong", "about": "Xivilai pack"}
+    )
+    depart_plan = _plan_reply(
+        PARANOIA,
+        {"type": "fast_travel", "query": "Skingrad"},
+        leaves=leave_leaves,
+    )
+    plans = [depart_plan, depart_plan] if exit_mode == "surrender" else [depart_plan]
+    s, p = flying(life._Mind(), life._Planner(*plans))
+    s._stash = {"containers": {}}
+    s.saved_stats = {"level": 6}
+    s.decision_stats = SimpleNamespace(
+        on_planner_event=lambda **kw: None,
+        on_commitment_change=lambda **kw: events.append(kw),
+    )
+    s.world = SimpleNamespace(behind_gate=lambda cid: cid in ("00014E8B", "000340A1", "00027442"))
+    s.cur.update(cell_id="00014E8B", cflags=1)
+    p.focus = focus.Focus(ALLIES, ALLIES_ENTRY)
+    p._sync_expedition({}, 1)
+    assert p.expedition is not None and p.expedition.id == "allies_for_bruma:00014E8B"
+    p.expedition.note_cell("000340A1")
+    p.plan = pilot.Plan(
+        "Climb gate.", [pilot.Step({"type": "travel", "query": "Sigil Stone"}, "go")], turn=1,
+        journal=p._journal(),
+    )
+
+    if exit_mode == "needs_thing":
+        monkeypatch.setattr("vibqa.play.belongings.lacks", lambda sess, item: True)
+        monkeypatch.setattr(
+            "vibqa.play.errands.in_the_pack",
+            lambda sess, entry: {"you_carry": {}, "not_in_your_pack": ["Azura's Glow Dust"]},
+        )
+    elif exit_mode == "too_strong":
+        p.expedition.note_death(6)
+
+    # Empty untried_ways so surrender happens on 2nd attempt (after 1 rejection)
+    monkeypatch.setattr(
+        p, "_open_ways", lambda cells, target=None: {"untried": [], "way_left": None, "way_back_later": None}
+    )
+
+    if exit_mode == "surrender":
+        _run_planner_cycle(p, 5, wish=pilot.NOT_FIT)
+        assert p.expedition is not None and events[-1]["event"] == "reject_leave"
+        _run_planner_cycle(p, 6)
+        assert p.expedition is None and events[-1]["event"] == "surrender"
+    else:
+        _run_planner_cycle(p, 5, wish=pilot.NOT_FIT)
+        assert p.expedition is None and events[-1]["event"] == "close"
+
+    count_after_leave = len(events)
+    # Next consult/_sync_expedition in the SAME cell (and other cell of same region) with SAME journal entry:
+    # MUST NOT re-acquire the dismissed expedition!
+    p.focus = focus.Focus(ALLIES, ALLIES_ENTRY)
+    p._sync_expedition({}, 7)
+    assert p.expedition is None and len(events) == count_after_leave
+    s.cur["cell_id"] = "000340A1"
+    p._sync_expedition({}, 8)
+    assert p.expedition is None and len(events) == count_after_leave
+
+    # Entering a DIFFERENT gate/cell (`00027442`) DOES re-enable acquisition!
+    s.cur["cell_id"] = "00027442"
+    p._sync_expedition({}, 9)
+    assert p.expedition is not None and p.expedition.id == "allies_for_bruma:00027442"
+    assert events[-1]["event"] == "acquire"
+
+    # Dismiss `00027442`, stay in `00027442`, then advance journal entry -> re-enables acquisition in place!
+    p._dismissed_expedition = commitment.dismiss_expedition(s, p.expedition)
+    p.expedition = None
+    commitment.store_session_expedition(s, None)
+    p._sync_expedition({}, 10)
+    assert p.expedition is None  # still suppressed while entry unchanged
+    journal_map[ALLIES] = "Find the Great Sigil Stone inside the Anvil Gate."
+    p._sync_expedition({}, 11)
+    assert p.expedition is not None and p.expedition.id == "allies_for_bruma:00027442"
+
+
+def test_lookup_only_reply_with_empty_steps_does_not_emit_reject_leave(flying, monkeypatch):
+    journal_map = {ALLIES: ALLIES_ENTRY, PARANOIA: "Meet Glarthir."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: journal_map)
+    events: list[dict] = []
+
+    lookup_reply = {
+        "strategy": "check",
+        "steps": [],
+        "look_up": [{"topic": "guide", "query": ALLIES}],
+    }
+    bad_other_quest_lookup = {
+        "strategy": "switch",
+        "quest": PARANOIA,
+        "steps": [],
+        "look_up": [{"topic": "guide", "query": PARANOIA}],
+    }
+    s, p = flying(life._Mind(), life._Planner(lookup_reply, bad_other_quest_lookup))
+    s._stash = {"containers": {}}
+    s._skill_for = lambda action: (lambda: {"guide": "Climb Tsunami."})
+    s.decision_stats = SimpleNamespace(
+        on_planner_event=lambda **kw: None,
+        on_commitment_change=lambda **kw: events.append(kw),
+    )
+    p.focus = focus.Focus(ALLIES, ALLIES_ENTRY)
+    p.expedition = commitment.Expedition(
+        quest=ALLIES, entry=ALLIES_ENTRY, kind="oblivion", root_cell="00014E8B"
+    )
+    commitment.store_session_expedition(s, p.expedition)
+    orig_step = pilot.Step({"type": "travel", "query": "Sigil Stone"}, "close gate")
+    p.plan = pilot.Plan("Stay in gate.", [orig_step], turn=1, journal=p._journal())
+
+    # 1. Pure read-only look_up with omitted quest -> NO reject_leave, plan & expedition preserved!
+    _run_planner_cycle(p, 5, wish=pilot.NOT_FIT)
+    assert not any(e["event"] == "reject_leave" for e in events)
+    assert p.expedition is not None and p.expedition.id == "allies_for_bruma:00014E8B"
+    assert p.plan.strategy == "Stay in gate."
+    assert len(p.looked_up) == 1 and "Climb Tsunami." in p.looked_up[0]["answer"]
+
+    # 2. look_up reply explicitly naming a DIFFERENT quest -> STILL caught by _strays (`reject_leave`)!
+    _run_planner_cycle(p, 6)
+    assert any(e["event"] == "reject_leave" for e in events)

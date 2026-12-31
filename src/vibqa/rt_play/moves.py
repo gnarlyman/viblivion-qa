@@ -331,7 +331,7 @@ def _hammers_carried(seen: Mapping[str, Any]) -> bool:
     items = (seen.get("possessions") or {}).get("items") or ()
     return any(
         isinstance(i, Mapping)
-        and str(i.get("id") or "").lstrip("0xX") == "C"
+        and str(i.get("id") or "").lstrip("0xX").upper() == "C"
         and (i.get("count") or 0) > 0
         for i in items
     )

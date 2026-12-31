@@ -253,6 +253,39 @@ def store_session_expedition(session: Any, expedition: Expedition | None) -> Non
     save_ledger_expedition(ui_memory.ledger(session), expedition)
 
 
+def dismiss_expedition(session: Any, expedition: Expedition) -> dict[str, Any]:
+    """Record a surrendered or verified-left expedition so `_sync_expedition` does not re-acquire in place."""
+    record = {
+        "id": expedition.id,
+        "quest": expedition.quest,
+        "entry": expedition.entry,
+        "kind": expedition.kind,
+        "root_cell": expedition.root_cell,
+        "region_cells": list(expedition.region_cells),
+    }
+    ui_memory.ledger(session)["dismissed_expedition"] = record
+    return dict(record)
+
+
+def load_dismissed_expedition(session: Any) -> dict[str, Any] | None:
+    raw = ui_memory.ledger(session).get("dismissed_expedition")
+    if not isinstance(raw, Mapping) or not raw.get("id") or not raw.get("quest"):
+        return None
+    cells = raw.get("region_cells")
+    return {
+        "id": str(raw["id"]),
+        "quest": str(raw["quest"]),
+        "entry": str(raw.get("entry") or ""),
+        "kind": str(raw.get("kind") or ""),
+        "root_cell": norm_cell(raw.get("root_cell")),
+        "region_cells": [norm_cell(c) for c in (cells if isinstance(cells, list | tuple | set) else ()) if c],
+    }
+
+
+def clear_dismissed_expedition(session: Any) -> None:
+    ui_memory.ledger(session).pop("dismissed_expedition", None)
+
+
 def build_plan_state_row(
     *,
     strategy: str,

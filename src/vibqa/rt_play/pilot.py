@@ -505,6 +505,7 @@ class RtPilot(SituationController):
         self._plan_after, self._plan_failed = 0.0, False
         self.focus: focus.Focus | None = None
         self.expedition: commitment.Expedition | None = None
+        self._dismissed_expedition: dict[str, Any] | None = None
         self._last_commitment_event: str | None = None
         self._wish: str | None = None  # why Decision 2 or the harness wants a new plan
         self._doubts = 0  # how often in a row Decision 2 said that the plan no longer fits
@@ -802,12 +803,42 @@ class RtPilot(SituationController):
             return
 
         here = self._expedition_here(obs, self.focus.quest if self.focus else None)
+        dismissed = getattr(self, "_dismissed_expedition", None) or commitment.load_dismissed_expedition(s)
         if here is None:
+            if dismissed is not None:
+                self._dismissed_expedition = None
+                commitment.clear_dismissed_expedition(s)
             return
         q_name = here["quest"]
         entry = journal_now.get(q_name, self.focus.entry if self.focus and self.focus.quest == q_name else "")
         if journal_now and q_name not in journal_now:
             return
+        if dismissed is not None:
+            same_quest_entry = (
+                q_name.casefold() == str(dismissed.get("quest") or "").casefold()
+                and entry == str(dismissed.get("entry") or "")
+            )
+            known_cells = {
+                commitment.norm_cell(c) for c in (dismissed.get("region_cells") or ()) if c
+            } | {commitment.norm_cell(dismissed.get("root_cell"))}
+            here_root = commitment.norm_cell(here["root_cell"])
+            prev_cell = commitment.norm_cell((self._origin or {}).get("cell_id"))
+            linked_exit = bool(
+                prev_cell
+                and prev_cell in known_cells
+                and hasattr(world, "doors_between")
+                and world.doors_between(prev_cell, here_root)
+            )
+            if same_quest_entry and (
+                here_root in known_cells or (cur_cell and cur_cell in known_cells) or linked_exit
+            ):
+                if linked_exit and here_root and here_root not in known_cells:
+                    dismissed["region_cells"] = sorted({*known_cells, here_root} - {""})
+                    commitment.ui_memory.ledger(s)["dismissed_expedition"] = dict(dismissed)
+                self._dismissed_expedition = dismissed
+                return
+            self._dismissed_expedition = None
+            commitment.clear_dismissed_expedition(s)
         hour_clock = self._clock()
         origin = commitment.norm_cell((self._origin or {}).get("cell_id"))
         if origin == here["root_cell"]:
@@ -848,6 +879,7 @@ class RtPilot(SituationController):
                 self._keep_state(last_event="handover")
             self.plan = self.focus = self._doing = self._key = self._origin = None
             self.expedition = None
+            self._dismissed_expedition = None
             if reason == "reload":
                 self._began = False
             self._ends.clear()
@@ -2854,6 +2886,7 @@ class RtPilot(SituationController):
                 event = "surrender" if verdict.surrender else "close"
                 old_exp = exp
                 if exp is not None:
+                    self._dismissed_expedition = commitment.dismiss_expedition(self.session, exp)
                     self.expedition = None
                     commitment.store_session_expedition(self.session, None)
                     errands.protect_expedition(self.session, active=False)
@@ -2871,6 +2904,21 @@ class RtPilot(SituationController):
         if resolved and (self.focus is None or self.focus.quest != resolved or not self.focus.holds(journal)):
             self.focus = focus.Focus(resolved, journal[resolved])
         return False
+
+    def _should_check_strays(self, reply: Any, plan: Plan, wants: list[dict[str, Any]]) -> bool:
+        if plan.steps:
+            return True
+        if not isinstance(reply, dict):
+            return False
+        has_leaves = reply.get("leaves") is not None
+        raw_q = str(reply.get("quest") or "").strip()
+        exp = getattr(self, "expedition", None)
+        foc = getattr(self, "focus", None)
+        active_q = exp.quest if exp is not None else (foc.quest if foc is not None else "")
+        explicit_other_quest = bool(raw_q and active_q and raw_q.casefold() != active_q.casefold())
+        if wants:
+            return has_leaves or explicit_other_quest
+        return exp is not None or has_leaves or explicit_other_quest
 
     def _news(self) -> Any:
         """Which quests she has, and how often one moved on. The text of what a talk itself brought is read a
@@ -2965,7 +3013,7 @@ class RtPilot(SituationController):
             self._emit_commitment("stale_premise_dropped", turn, reason=cleared, blocker=why)
             self._keep_state()
             return
-        if (plan.steps or self.expedition is not None) and self._strays(d.reply, why, turn=turn):
+        if self._should_check_strays(d.reply, plan, wants) and self._strays(d.reply, why, turn=turn):
             return
         self._doubts, self._last_doubt_sig = 0, None
         plan.clock = self._asked_at
