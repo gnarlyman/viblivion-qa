@@ -1244,7 +1244,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1011](issues/AI-1011/README.md)** | AI Play | IN SOAK (#314, #316, #317; verified live: statues solved in batch1_neutral_185, shield recovered in batch1_neutral_186) | Loses count of the handle pulls at the statues of Fort Bulwark | #314 · #316, #317 |
 | **[AI-1012](issues/AI-1012/README.md)** | AI Play | IN SOAK (#318, unverified live) | Loot leaves the quest's thing in the chest and calls a chest that a script refills already searched | #318 |
 | **[AI-1013](issues/AI-1013/README.md)** | AI Play | IN SOAK (#319, unverified live) | Does not see that a puzzle is solved: old failed walks still count and nothing says that the last chest is served | #319 |
-| **[AI-1014](issues/AI-1014/README.md)** | AI play | **OPEN** | Lies in wait in the wrong place and does not look at whom it waits for (A Rat Problem) | - |
+| **[AI-1014](issues/AI-1014/README.md)** | AI play | IN SOAK (#320, unverified live) | Lies in wait in the wrong place and does not look at whom it waits for (A Rat Problem) | #320 |
 | **[AI-1015](issues/AI-1015/README.md)** | AI play | **OPEN** | Steps aside against the same wall again and again, also after a walk that arrived | - |
 | **[AI-1016](issues/AI-1016/README.md)** | AI play | **OPEN** | Dies standing still at full health while the harness works out a way over open land | - |
 
