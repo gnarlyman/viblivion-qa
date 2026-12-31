@@ -57,3 +57,29 @@ def test_the_first_look_does_not_stop_at_what_lies_on_the_way():
     s.step = step
     out = skills._aim(s, "00000B01", s.cur, 0, 0, lambda outcome, **extra: {"outcome": outcome, **extra})
     assert out["outcome"] == "arrived" and turns == [("aim", False)]
+
+
+def test_a_look_that_ran_past_a_thin_thing_comes_back_to_it():
+    """The game says a frame late what is under the crosshair. Urzara stood before the last handle of Fort
+    Bulwark four times, and her view had always gone on to the stone behind it."""
+    pose, sent, HANDLE, STONE = [0.0], [], "0x00000B01", "0x00000C01"
+    s = SimpleNamespace(seq=1, new_game=True, cur=obs(thing("00000B01", 60, 60)))
+    look = P.TurnFile(1, 3, True, ["0 mouse_move -44 52", "1 mouse_move -43 52"])
+
+    def step(turn, kind):
+        sent.append(turn.lines)
+        pose[0] += sum(int(line.split()[2]) for line in turn.lines)
+        s.cur = {**s.cur, "stop_reason": "completed", "frames_run": turn.frames,
+                 "target": {"ref": HANDLE if pose[0] == -44 else STONE}}
+        return s.cur
+
+    s.step = step
+    pose[0] = -87.0  # where the look has ended, a frame after it crossed the handle
+    crossed = {**s.cur, "stop_reason": "target_changed", "frames_run": 3, "target": {"ref": HANDLE}}
+    now, steps, frames = skills._hold_on(s, "00000B01", crossed, look)
+    assert skills._target_ref(now) == "00000B01" and (steps, frames) == (2, 8)
+    assert sent == [[], ["0 mouse_move 43 -52"]]
+    pose[0], sent[:] = -44.0, []
+    assert skills._hold_on(s, "00000B01", crossed, look)[1] == 1 and sent == [[]]  # it holds: nothing to undo
+    done = {**crossed, "stop_reason": "completed"}
+    assert skills._hold_on(s, "00000B01", done, look) == (done, 0, 0)

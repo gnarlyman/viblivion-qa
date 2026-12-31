@@ -458,6 +458,32 @@ def _fine_aim(obs: dict, ent: dict, side: int) -> tuple[float, float]:
     return yaw, pitch - (P.pitch_deg_of(obs) or 0.0)
 
 
+HELD_FRAMES = 4  # after a look that stopped: by then the crosshair says what the view is on now
+BACK_MOST = 3  # frames of the look to take back
+
+
+def _hold_on(session: Any, ref: str, obs: dict[str, Any],
+             turn: P.TurnFile) -> tuple[dict[str, Any], int, int]:
+    """The search stopped as the crosshair crossed the thing. Is the view still on it?
+
+    The game picks what is under the crosshair a frame late, so a look that stops there has already turned one
+    frame further. That lost the thing again in 16 of 33 arrivals, against 3 of 40 after a look that ran to
+    its end. What moved last is taken back, one frame at a time, until it is there and stays."""
+    steps = frames = 0
+    if _target_ref(obs) != ref or not str(obs.get("stop_reason", "")).startswith("target_changed"):
+        return obs, steps, frames
+    ran = int(obs.get("frames_run") or 0)
+    moved = [line.split() for line in turn.lines if " mouse_move " in line]
+    played = [(int(dx), int(dy)) for at, _, dx, dy in moved if int(at) < ran]
+    for back in [None, *played[::-1][:BACK_MOST]]:
+        lines = [f"0 mouse_move {-back[0]} {-back[1]}"] if back else []
+        obs = session.step(P.TurnFile(session.seq, HELD_FRAMES, False, lines), "aim")
+        steps, frames = steps + 1, frames + int(obs.get("frames_run", 0))
+        if _target_ref(obs) == ref or obs.get("mode", 1) != 1 or trip.met(session, obs):
+            break
+    return obs, steps, frames
+
+
 COMB_STEP = 2.0  # degrees between two looks at a thing that is mostly hidden. A long look turns 5 a frame
 
 
@@ -681,7 +707,12 @@ def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, d
                 return done("locked_door", blocked_by=block, steps=steps, frames=frames, _obs=obs)
             barred = block
         if _target_ref(obs) == ref:
-            break
+            obs, more, spent = _hold_on(session, ref, obs, tf)
+            steps, frames = steps + more, frames + spent
+            if _target_ref(obs) == ref or obs.get("mode", 1) != 1:
+                break
+            i += 1
+            continue
         if not str(obs.get("stop_reason", "")).startswith("target_changed"):
             i += 1  # reached this aim point without the ref: next point
     if barred and _target_ref(obs) != ref:
@@ -722,8 +753,9 @@ def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, d
                 session.seq,
             )
             obs = session.step(tf, "sweep")
-            steps += 1
             frames += int(obs.get("frames_run", 0))
+            obs, more, spent = _hold_on(session, ref, obs, tf)
+            steps, frames = steps + 1 + more, frames + spent
             if _target_ref(obs) == ref:
                 break
     # A tent's exit door can have its reference point at the peak above the centre pole while the
@@ -744,8 +776,9 @@ def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, d
                 session.seq,
             )
             obs = session.step(tf, "ring")
-            steps += 1
             frames += int(obs.get("frames_run", 0))
+            obs, more, spent = _hold_on(session, ref, obs, tf)
+            steps, frames = steps + 1 + more, frames + spent
             if _target_ref(obs) == ref:
                 break
     ent = _find(obs, ref)
