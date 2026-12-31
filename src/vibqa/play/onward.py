@@ -888,20 +888,27 @@ def _drawn(session: Any, plan: dict[str, Any], door: str) -> None:
 def _free(session: Any, obs: dict[str, Any], ref: str) -> bool:
     """It is at the crosshair, neither a lock nor a law keeps her from it, and nobody would stay behind."""
     return skills._target_ref(obs) == ref and not (
-        obs.get("crime_warning") or skills.locked_target(obs) == ref
-        or ref in vision.access_warnings(session, obs)
+        skills.locked_target(obs) == ref or _forbidden(session, obs, ref)
         or skills.is_load_door(session, ref) and companions.fighting(session, obs) and not (
             ((onward_state(session).plan or {}).get("foot") or {}).get("past_enemies")))
 
 
+def _forbidden(session: Any, obs: dict[str, Any], ref: str) -> bool:
+    """Whether the law keeps her from it: she has no reason to break it that suits her, or somebody looks on.
+    Only a door can be worth it here. What to steal is for `loot` to say."""
+    if not (obs.get("crime_warning") or ref in vision.access_warnings(session, obs)):
+        return False
+    kind = P.FORM_TYPES.get((obs.get("target") or {}).get("form_type"))
+    return kind != "DOOR" or not alignment.may_enter_or_pick(session, ref) or bool(alignment.watcher(session))
+
+
 def _may_pick(session: Any, obs: dict[str, Any], seen: dict[str, Any], ref: str) -> bool:
-    """Only a lock keeps her out: no law, and enough picks for it. Burd had allowed the search of Jearl's
-    house. rt_life_11 came to its door three times, with 72 picks, and went to report that there was nothing
-    to report (AI-609)."""
+    """Only a lock keeps her out: no law that counts for her, and enough picks for it. Burd had allowed
+    the search of Jearl's house. rt_life_11 came to its door three times, with 72 picks, and went to
+    report that there was nothing to report (AI-609)."""
     if skills.locked_target(obs) != ref:
         return False
-    forbidden = obs.get("crime_warning") or ref in vision.access_warnings(session, obs)
-    if forbidden or companions.fighting(session, obs):
+    if _forbidden(session, obs, ref) or companions.fighting(session, obs):
         return False
     level = (seen.get("target") or {}).get("lock_prompt")
     return locks.worth_it(level, locks.security(session), locks.picks_carried(session), door=True)

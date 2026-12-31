@@ -1200,13 +1200,14 @@ def test_where_the_journal_sends_her_comes_before_the_rest_of_the_fight(flying, 
     assert first(gate) == gate.action
 
 
-def test_the_place_that_the_new_entry_names_comes_first_when_the_plan_has_no_step_for_it(flying, monkeypatch):
+def test_where_the_quest_points_now_comes_first_when_the_plan_has_no_step_for_it(flying, monkeypatch):
     """Four plans before Bruma knew only foes and Martin. He died while the next one was written."""
     s, p = flying(_Mind())
     log = {"Defense of Bruma": "I must protect Martin until the Great Gate opens."}
+    aims = {0x1E745: "Defense of Bruma"}  # Martin, who is at her side
+    monkeypatch.setattr(pilot.quest_spots, "aimed_at", lambda s: aims)
+    s.cur["nearby"] = [{"ref": "0x0001E745", "ft": 35, "pos": [90, 0, 0]}]
     monkeypatch.setattr(pilot.quest_log, "current", lambda s: dict(log))
-    s.world = SimpleNamespace(place=lambda cell: "Bruma", places_in=lambda text: [
-        x for x in ("Great Gate", "Bruma") if x in text])
     foes = [True]
     p._foes = lambda: bool(foes)
     fight = pilot.Step({"type": "attack", "ref": "FF003684", "style": "tactical"}, "Near Martin.")
@@ -1218,8 +1219,10 @@ def test_the_place_that_the_new_entry_names_comes_first_when_the_plan_has_no_ste
     p.plan = pilot.Plan("Protect Martin.", [fight, stay], journal=p._journal())
     assert first().action == fight.action
     log["Allies for Bruma"] = "Bruma has all the help it can get."
-    assert first().action == fight.action  # she is there
+    log["Defense of Bruma"] = "I must keep Martin alive until the Great Gate of Oblivion has opened."
+    assert first().action == fight.action  # it names a place, but is about him, and he is here
     log["Great Gate"] = "The Great Gate has opened! I must enter it at once."
+    aims[0x31B02] = "Great Gate"
     run = first()
     assert run.action == {"type": "travel", "query": "Great Gate", "past_enemies": True}
     assert "I must enter it at once" in run.text and fight.state == stay.state == "open"
@@ -2655,3 +2658,138 @@ def test_a_quest_that_stays_silent_is_not_offered_and_does_not_bind_her(flying, 
     quiet[0] = "nothing came of it"
     assert p._leads_on() == [] and not p._on_quest() and p._in_vain(step, {}) == "nothing came of it"
     assert p._in_vain(_travel("Bruma"), {}) is None
+
+
+@pytest.mark.parametrize("cur, over, why", [
+    ({}, "you died", "game over"), ({"mode": 2, "menu": 1001}, None, pilot.MENU)])
+def test_nothing_is_thought_out_over_her_body_or_behind_a_box(flying, cur, over, why):
+    """"Martin has been slain" stood on the screen, and the answer about the fight was waited for."""
+    gate = threading.Event()
+    s, p = flying(_Mind(wait=gate))
+    p._overtaken = pilot.OVERTAKEN  # however often she was startled before
+    s._game_over = lambda: over if s.held else None
+
+    def end():
+        s.cur = {**s.cur, **cur}
+
+    s.on_think = end
+    with pytest.raises(P.Overtaken, match=why):
+        p.consult({"nearby": [DOOR]}, 1, "", nearby_refs={DOOR["ref"]})
+    assert len(s.held) == 1
+    gate.set()
+
+
+def _before(tmp_path, *rows):
+    folder = tmp_path / "ai_1" / "situation"
+    folder.mkdir(parents=True)
+    (folder / pilot.STATE).write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf8")
+
+
+def test_after_a_death_she_goes_on_with_the_plan_of_the_save(flying, tmp_path):
+    """She stood for eleven seconds after each load, until the planner had said again what she knew."""
+    def row(t, *steps):
+        return {"t": t, "strategy": "Fetch the ring.", "steps": [
+            {"action": {"type": kind, "query": what}, "state": state} for kind, what, state in steps]}
+
+    _before(tmp_path, row(10, ("travel", "Borba", "open")),
+            row(40, ("travel", "Borba", "done"), ("travel", "Jensine", "open")),
+            row(60, ("travel", "the way out", "open")))
+    gate = threading.Event()
+    s, p = flying(_Mind("plan_1"), _Planner({"strategy": "Rest.", "steps": []}))
+    s.dir = tmp_path / "ai_2"
+    s.dir.mkdir()
+    s.opt.from_node = "ai_1_t00050"
+    seen = {"nearby": [DOOR], "lost_before": "You died here to a Troll."}
+    reply, _ = p.consult(seen, 0, "", nearby_refs={DOOR["ref"]})
+    assert reply["action"] == {"type": "travel", "query": "Jensine"}
+    assert p.plan.strategy == "You died here to a Troll. Fetch the ring." and len(p.plan.steps) == 1
+    _until(lambda: s.driver.planner.asked)  # beside the game
+    assert "earlier save" in s.driver.planner.asked[0]
+    gate.set()
+
+
+@pytest.mark.parametrize("rows, node", [
+    ([], "ai_1_t00050"), ([{"t": 60}], "ai_1_t00050"), ([{"t": 1}], None),
+    ([{"t": 1, "kind": "attack"}], "ai_1_t00050")])
+def test_no_plan_is_taken_up_that_was_not_there_or_begins_with_a_fight(flying, tmp_path, rows, node):
+    _before(tmp_path, *({"t": r["t"], "strategy": "x", "steps": [
+        {"action": {"type": r.get("kind", "travel"), "query": "Borba"}, "state": "open"}]} for r in rows))
+    s, p = flying(_Mind())
+    s.dir, s.opt.from_node = tmp_path / "ai_2", node
+    p._go_on({}, 0)
+    assert p.plan is None and p._began
+
+
+def test_how_the_plan_stands_is_kept_once_for_each_change(flying):
+    s, p = flying(_Mind("plan_1", "plan_1", "plan_1"))
+    p.plan = pilot.Plan("Shop.", [_travel("Borba"), _travel("Jensine")], journal=p._journal())
+    p._keep_state()
+    p._keep_state()
+    p.plan.steps[0].state, s.turn_index = "done", 7
+    p._keep_state()
+    text = (s.dir / "situation" / pilot.STATE).read_text(encoding="utf8")
+    rows = [json.loads(x) for x in text.splitlines()]
+    assert [(r["t"], [x["state"] for x in r["steps"]]) for r in rows] == [
+        (0, ["open", "open"]), (7, ["done", "open"])]
+
+
+def test_one_plan_does_not_give_up_a_quest_for_a_fault_of_the_game(flying, monkeypatch):
+    log, gave_up = {"The Ring": "Find it."}, []
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: dict(log))
+    monkeypatch.setattr(pilot.quest_spots, "broken", lambda s, quest: gave_up.append(quest))
+    s, p = flying(_Mind())
+    p._ops_db_path = lambda: None
+    p.focus = pilot.focus.Focus("The Ring", "Find it.")
+    issue = {"kind": "engine_bug", "summary": "The ring cannot be reached."}
+
+    def blame(turn):
+        p._record_planner_issue(issue, turn=turn, seen={})
+        return bool(gave_up)
+
+    assert not blame(10) and not blame(11)  # the same plan, or the next one right after it
+    log["The Ring"] = "Bring it back."
+    assert not blame(30)  # the quest has moved on since
+    assert blame(30 + pilot.FRESH)
+
+
+@pytest.mark.parametrize("until, known, kept", [
+    (pilot.Until.LATER, False, True), (pilot.Until.SUPPLIED, False, True), (pilot.Until.KEY, True, True),
+    (pilot.Until.KEY, False, False), (None, False, False)])
+def test_a_quest_that_only_waits_is_not_given_up(flying, monkeypatch, until, known, kept):
+    """Two tries at a shop that was shut for the night, and the next plan went elsewhere."""
+    log = {"The Ring": "See Borba.", "Another": "Go north."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: dict(log))
+    monkeypatch.setattr(pilot.quest_spots, "silent", lambda s, quest: False)
+    monkeypatch.setattr(pilot.quest_news, "stuck", lambda s, quest: False)
+    monkeypatch.setattr(pilot.skills, "locked_target", lambda obs: DOOR["ref"])
+    monkeypatch.setattr(pilot.skills, "lock_hint", lambda s, obs, ref: {} if not known else {
+        "key": "Borba's Key"})
+    monkeypatch.setattr(pilot.vision, "shop_shut", lambda s, ref: False)
+    s, p = flying(_Mind())
+    step = _travel("Borba")
+    p.plan, p.focus = pilot.Plan("x", [step]), pilot.focus.Focus("The Ring", "See Borba.")
+    step.state = "failed"
+    step.until = p._only_waits(SimpleNamespace(until=until))
+    assert bool(step.until) is kept and p._on_quest() is kept
+    kept_on = kept and p.focus.strays("Another", log)
+    p.focus.turned_down = None
+    other = {"strategy": "Go north.", "quest": "Another", "steps": []}
+    assert p._strays(other, pilot.FAILED + "travel Borba") is kept_on is kept
+    assert ("only waits" in (p._wish or "")) is kept
+
+
+def test_an_attack_can_name_somebody_and_needs_a_reason(flying, monkeypatch):
+    """"attack Rufio" had no reference, and struck at the air."""
+    s, p = flying(_Mind())
+    rufio = {"ref": "000000B1", "type": "NPC_", "name": "Rufio", "dist": 90.0}
+    monkeypatch.setattr(pilot.talk, "people", lambda s: [{"ref": "000000B1", "name": "Rufio"}])
+    why = {}
+    monkeypatch.setattr(pilot.alignment, "may_attack_person", lambda s, ref: why.get(ref))
+    s.name_of = lambda ref, base: "Rufio"
+    step = pilot.Step({"type": "attack", "query": "Rufio", "style": "tactical"}, "The contract.")
+    p.plan = pilot.Plan("x", [step], journal=p._journal())
+    seen = {"nearby": [rufio]}
+    assert p._meant(step, seen)[0] == {"type": "attack", "ref": "000000B1", "style": "tactical"}
+    assert not p._may_strike("000000B1", seen) and p._in_vain(step, seen)
+    why["000000B1"] = '"A Contract" is about them'
+    assert p._may_strike("000000B1", seen) and not p._in_vain(step, seen)

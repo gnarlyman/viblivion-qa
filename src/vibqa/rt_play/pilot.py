@@ -50,6 +50,7 @@ from vibqa.play import (
     field_repair,
     hearsay,
     heels,
+    journal,
     lava,
     leveling,
     levers,
@@ -91,7 +92,7 @@ from vibqa.play.brain import (
 from vibqa.play.drivers import Decision
 from vibqa.play.nav import traps
 from vibqa.play.quests import DialogueOwner
-from vibqa.play.results import ActionCause, ActionResult, ActionStatus, StateDelta
+from vibqa.play.results import ActionCause, ActionResult, ActionStatus, StateDelta, Until
 from vibqa.play.situation_v1.runner import SituationController
 from vibqa.play.soak import ChurnDetector, QuarantineLedger, StuckLoopAlert, notify_play_incident
 from vibqa.play.state import WorldSnapshot
@@ -135,7 +136,6 @@ LEAVES = frozenset({"go_to", "travel", "fast_travel", "ask", "rejoin_path", "wai
 FOLLOWED = frozenset({"travel", "fast_travel", "ask", "gather"})
 GOES = frozenset({"travel", "fast_travel"})
 RUNS = frozenset({"travel", "go_to"})  # and can run past enemies
-NEWS = "The journal has just moved on:"
 IN_A_FIGHT = frozenset({"attack", "heal", "follow", "spar", "practice", "recover_magicka"})
 # While one of these is under way the next plan can be written, and those of the second kind are over at once.
 # rt_shara_41 stood still for 200 of 3,143 seconds, mostly behind a plan that ended with a search (AI-664).
@@ -149,6 +149,12 @@ ON_THE_SPOT = frozenset({  # a step for the place the step before it went to
     "loot", "gather", "ask", "sell", "buy", "sit", "listen", "charm", "follow", "attack", "go_to", "drop",
     "carry"})
 PERSONAL = frozenset({"ask", "follow", "charm"})  # a step with somebody
+BY_NAME = PERSONAL | {"attack"}  # and what else can name them
+WAITS = frozenset({Until.KEY, Until.LATER, Until.SUPPLIED})  # a step that failed only for want of this
+FOR = {Until.KEY: "the key", Until.LATER: "a later hour", Until.SUPPLIED: "a thing she can get"}
+STATE = "plan_state.jsonl"
+MENU = "a menu opened or closed"
+BLAMED = 2  # plans that have to say so before the game counts as at fault for a quest
 OF_THE_PLACE = frozenset({"loot", "gather", "listen", "go_to", "attack", "activate", "carry"})  # for here
 ANYWHERE = frozenset({"brew", "repair", "survey", "heal", "drink", "wait_hour", "wear", "cast"})
 # What may be worth more than the next step of the plan. Barrels, guards and her own pack are not
@@ -253,10 +259,13 @@ class Step:
     place: tuple[Any, bool, list[float]] | None = None  # where it led: cell, indoors, position
     back: int = 0  # how often she had left there with something still to do
     needs: str = ""  # what she must carry for it
+    sent: bool = False  # the game moved a quest on, and this goes to where that one points now
+    until: Until | None = None  # what it waits for, when it failed only for want of that
 
     def told(self) -> dict[str, Any]:
         return {"action": self.action, "why": self.why, "state": self.state, **(
-            {"tries": self.tries} if self.tries else {}), **({"needs": self.needs} if self.needs else {})}
+            {"tries": self.tries} if self.tries else {}), **({"needs": self.needs} if self.needs else {}), **(
+                {"waits_for": self.until.value} if self.until else {})}
 
 
 @dataclass(slots=True)
@@ -488,6 +497,10 @@ class RtPilot(SituationController):
         self._kept_from = ""  # the one she could not talk to for an enemy
         self._told: dict[str, tuple[Any, Any]] = {}  # who told her all they had: the journal and hour then
         self._talk: tuple[str, Any] | None = None  # who waits for her answer, and the journal before it
+        # The quest and its entry, how many plans blamed the game for it, and the decision of the last one.
+        self._blamed: tuple[Any, int, int] = (None, 0, 0)
+        self._began = False  # whether `_go_on` has looked for the plan of the save she started from
+        self._kept: dict[str, Any] | None = None  # the last row of STATE
         self.errors = 0
 
     def invalidate_planning(self, reason: str) -> None:
@@ -617,6 +630,36 @@ class RtPilot(SituationController):
         self._overtaken = 0
         return reply, dec
 
+    def _keep_state(self) -> None:
+        """How the plan stands, for the session that begins at a save of this one."""
+        if self.plan is None or getattr(self.session, "turn_index", None) is None:
+            return
+        row = {"strategy": self.plan.strategy, "goal": self.plan.goal, "who": self._who,
+               "steps": [{**x.told(), "sent": x.sent} for x in self.plan.steps]}
+        if row != self._kept:
+            self._kept = row
+            self._log(STATE, {"t": self.session.turn_index, **row})
+
+    def _go_on(self, seen: dict[str, Any], turn: int) -> None:
+        """Take up the plan that stood when this save was made, until the first new one is there. After a
+        death she stood for eleven seconds, the usual time of an answer, where she had known what to do."""
+        s, self._began = self.session, True
+        before, _, at = str(getattr(s.opt, "from_node", None) or "").rpartition("_t")
+        if self.plan is not None or not before or not at.isdigit():
+            return
+        rows = [row for row in journal.read_lines(s.dir.parent / before / "situation" / STATE)
+                if isinstance(row, dict) and row.get("t", math.inf) <= int(at)]
+        old = read_plan({**rows[-1], "steps": [x for x in rows[-1]["steps"] if x["state"] == "open"]}) if (
+            rows) else None
+        if not old or not old[0].steps or old[0].steps[0].action["type"] == "attack":
+            return  # whom she fought then may not be there, or was too much for her
+        lost = str(seen.get("lost_before") or "")
+        self.plan, self._who = old[0], self._who or str(rows[-1].get("who") or "")
+        self.plan.strategy = " ".join(f"{lost} {self.plan.strategy}".split())
+        self.plan.journal, self.plan.turn, self._wish = self._journal(), turn - FRESH, (
+            f"she goes on from an earlier save. {lost}".strip())
+        self.since_plan.append("she is back at an earlier save, with the plan of then")
+
     def consult(self, seen: dict[str, Any], turn: int, note: str, *, nearby_refs: set[str] | None = None,
                 n_markers: int | None = None, n_options: int | None = None) -> tuple[dict, dict]:
         """In place of the question to Sonnet, with the game running."""
@@ -625,6 +668,8 @@ class RtPilot(SituationController):
             return urgent
         self._judge(turn)
         self._take_vision()
+        if not self._began:
+            self._go_on(seen, turn)
         # Only between two moves: a walk that is under way belongs to the plan before.
         self._take_plan(turn, seen)
         self._keep_place()
@@ -688,6 +733,7 @@ class RtPilot(SituationController):
     def _go(self, seen: dict[str, Any], turn: int, note: str, move: M.Move, choice: Choice,
             source: str) -> tuple[dict, dict]:
         """Her move, as `SituationController` wants it, and which step of the plan it is."""
+        self._keep_state()
         s = self.session
         step = self._stands_for.get(move.same) or next(
             (x for x in self.plan.open if M.same(x.action) == move.same), None) if self.plan else None
@@ -847,6 +893,12 @@ class RtPilot(SituationController):
         while not over(0.01):
             s._honour_control()
             s._check_wall()
+            if over_now := s._game_over() if hasattr(s, "_game_over") else None:
+                self._log("overtaken.jsonl", {"why": over_now, "t_ms": s._t_ms()})
+                raise P.Overtaken("game over")
+            if start.get("mode") == 1 and s.cur.get("mode") != 1:  # "Martin has been slain": a box came up
+                self._log("overtaken.jsonl", {"why": MENU, "t_ms": s._t_ms()})
+                raise P.Overtaken(MENU)
             if s.cur.get("mode") != 1 or not s.flows():
                 s._check_shim_end()
                 over(0.05)
@@ -972,7 +1024,7 @@ class RtPilot(SituationController):
         face, before = M.face(seen), self._left
         self._left = face
         rows = M.listed(seen, plan=steps, quests=quests, unasked=unasked, allowed=allowed, wanted=wanted,
-                        lost=self._pages > PAGES, emptied=loot.emptied(s),
+                        lost=self._pages > PAGES, emptied=loot.emptied(s), victims=self._victims(seen),
                         in_vain=self.last_action if face and face == before else None)
         if kind == "dialogue" and seen["menu"].get("options") and not talk.more(
                 s, seen["menu"], getattr(talk._memory(s), "_speaker", None)):
@@ -1031,6 +1083,17 @@ class RtPilot(SituationController):
 
         return M.available(rows, blocked)
 
+    def _victims(self, seen: dict[str, Any]) -> dict[str, str]:
+        """Whom she may attack though they mean her no harm, and why."""
+        s = self.session
+        return {} if seen.get("menu") or alignment.of(s).moral != "evil" else {
+            row["ref"]: why for row in seen.get("nearby") or () if row.get("type") == "NPC_"
+            and not row.get("dead") and (why := alignment.may_attack_person(s, row.get("ref")))}
+
+    def _may_strike(self, ref: str, seen: dict[str, Any]) -> bool:
+        row = next((row for row in seen.get("nearby") or () if row.get("ref") == ref), {})
+        return bool(row.get("hostile") or row.get("enemy") or alignment.may_attack_person(self.session, ref))
+
     def _news_to_come(self, seen: dict[str, Any]) -> bool:
         """Whether the quest has just moved on and the plan for that is seconds away, with health to wait for
         it. batch1_neutral_103 read that the Great Gate was open and must be entered at once, and broke
@@ -1081,24 +1144,31 @@ class RtPilot(SituationController):
         return self._sent_past(plan)
 
     def _sent_past(self, plan: Plan) -> Step | None:
-        """The same when no step of the plan leads there: the first place that the new entry names, for
-        Decision 2 to weigh against the fight. Four plans of batch1_knight for the battle for Bruma had only
-        foes in them and "stay with Martin". The Great Gate opened, the next plan was ten seconds away, and
-        he was dead after 4, 9, 20 and 45. Once she is there the old plan is over: in the fifth try she got
-        in, and turned back at once to follow him."""
+        """The same when no step of the plan leads there: to what the quest that has moved on is about now, by
+        the game data, for Decision 2 to weigh against the fight. Four plans of batch1_knight for the battle
+        for Bruma had only foes in them and "stay with Martin". The Great Gate opened, the next plan was ten
+        seconds away, and he was dead after 4, 9, 20 and 45. Once she is there the old plan is over: in the
+        fifth try she got in, and turned back at once to follow him.
+
+        A place that the entry only names sends her nowhere. While a quest is about somebody at her side, she
+        stays with them."""
         s, before = self.session, dict(plan.journal or ())
-        if went := next((x for x in plan.steps if x.why.startswith(NEWS)), None):
+        if went := next((x for x in plan.steps if x.sent), None):
             for y in plan.open if went.state == "done" else ():
                 y.state = "done"
                 self.since_plan.append(f"{said(y.action)} -> not done: the journal sent her on")
             return went if went.state == "open" else None
-        new = [str(text) for title, text in self._journal() if before.get(title) != text]
-        if not new or not self._foes() or not hasattr(getattr(s, "world", None), "places_in"):
+        new = {title: str(text) for title, text in self._journal() if before.get(title) != text}
+        if not new or not self._foes():
             return None
-        here = s.world.place(s.cur.get("cell_id")).casefold()
-        for text in new:
-            if place := next((x for x in s.world.places_in(text) if x.casefold() not in here), None):
-                step = Step({"type": "travel", "query": place}, f"{NEWS} {' '.join(text.split()[:30])}")
+        about: dict[str, set[int]] = {}
+        for ref, title in quest_spots.aimed_at(s).items():
+            about.setdefault(title, set()).add(ref)
+        here = {P.parse_hex_id(row["ref"]) for row in P.nearby_raw(s.cur)}
+        for title, text in new.items():
+            if (refs := about.get(title)) and refs.isdisjoint(here):
+                step = Step({"type": "travel", "query": title}, f"The journal has just moved on: "
+                            f"{' '.join(text.split()[:30])}", sent=True)
                 plan.steps.insert(0, step)
                 return step
         return None
@@ -1159,7 +1229,7 @@ class RtPilot(SituationController):
         if action["type"] in GOES and (name := self._to_come(seen, str(action.get("query") or ""))):
             return {"type": "listen"}, (f": {name} is not there yet, and the quest brings it. Wait for it, "
                                         "and leave those alone who see to it")
-        if action["type"] not in PERSONAL or action.get("ref"):
+        if action["type"] not in BY_NAME or action.get("ref"):
             return action, ""
         steps = self.plan.steps
         before = steps[:next(n for n, y in enumerate(steps) if y is x)]
@@ -1263,6 +1333,9 @@ class RtPilot(SituationController):
                 seen.get("hp") or 0) >= (seen.get("max_hp") or math.inf) and leveling.plan(
                 leveling.current(self.session)).get("state") == "building":
             return "no level is waiting: she has slept"  # the plan was written before she did (AI-566)
+        if kind == "attack" and x.action.get("query") and (
+                ref := self._meant(x, seen)[0].get("ref")) and not self._may_strike(ref, seen):
+            return "they mean her no harm, and it does not suit her to attack them, or somebody looks on"
         if kind == "wait_hour" and self._just_past(x.action.get("until")):
             return "it is that time already"
         if why := quest_guide.too_soon(self.session, x.action, self.focus.quest if self.focus else None):
@@ -1945,8 +2018,20 @@ class RtPilot(SituationController):
             # wayshrine that she had picked from two, and the next plan dropped the trip.
             step.tries, step.looked = step.tries - step.looked, 0
         if step.tries >= TRIES or step.cut >= CUT_SHORT:
-            step.state = "failed"
+            step.state, step.until = "failed", self._only_waits(receipt)
             self._wish = f"{FAILED}{said(step.action)} ({end})"
+
+    def _only_waits(self, receipt: ActionResult) -> Until | None:
+        """What would make this step work, when that is known: the hour at which they open or come, the thing
+        that is asked for, or the key to the lock before her. A lock without a known key is simply shut."""
+        if receipt.until not in WAITS:
+            return None
+        if receipt.until is not Until.KEY:
+            return receipt.until
+        s, door = self.session, skills.locked_target(self.session.cur)
+        if door and vision.shop_shut(s, door):
+            return Until.LATER
+        return Until.KEY if door and skills.lock_hint(s, s.cur, door) else None
 
     def _at_the_mark(self, step: Step) -> bool:
         """The map took her to the very place that the step names. For batch1_neutral_118 "travel Strange
@@ -2043,15 +2128,17 @@ class RtPilot(SituationController):
                 quest_spots.silent(self.session, self.focus.quest)) or quest_news.stuck(
                     self.session, self.focus.quest):
             return False
-        return not any(x.state == "failed" for x in (self.plan.steps if self.plan else ()))
+        return not any(x.state == "failed" and not x.until for x in (self.plan.steps if self.plan else ()))
 
     def _strays(self, reply: Any, why: str) -> bool:
         """The new plan leaves the quest, and nothing shows why. The old one stands until the next."""
         journal = quest_log.current(self.session)
         quest = focus.serves(reply, journal)
-        if why != MOVED_ON and not why.startswith(FAILED) and self._on_quest() and self.focus.strays(
-                quest, journal):
-            self._wish, self._plan_after = f"{focus.STAY}{self.focus.quest}", 0.0
+        waits = next((x.until for x in (self.plan.steps if self.plan else ()) if x.until), None)
+        if why != MOVED_ON and (waits or not why.startswith(FAILED)) and self._on_quest() and (
+                self.focus.strays(quest, journal)):
+            self._wish, self._plan_after = f"{focus.STAY}{self.focus.quest}" + (
+                f". It only waits for this: {FOR[waits]}" if waits else ""), 0.0
             return True
         if quest and (self.focus is None or self.focus.quest != quest or not self.focus.holds(journal)):
             self.focus = focus.Focus(quest, journal[quest])
@@ -2160,7 +2247,13 @@ class RtPilot(SituationController):
         quest = self.focus.quest if self.focus else ""
         about = issue.get("ref") or issue["summary"][:48]
         if issue["kind"] == "engine_bug" and quest:  # one fault of a scene, whomever of it she names
-            quest_spots.broken(self.session, quest)
+            # One plan can be wrong. It counts when a later one, after more tries, says so of the same stage.
+            now = quest, quest_log.current(self.session).get(quest)
+            was, times, at = self._blamed
+            if was != now or turn - at >= FRESH:
+                self._blamed = now, times + 1 if was == now else 1, turn
+            if self._blamed[1] >= BLAMED:
+                quest_spots.broken(self.session, quest)
             about = quest
         if ops_db := self._ops_db_path():
             try:
@@ -2416,7 +2509,7 @@ def startled(before: dict[str, Any], now: dict[str, Any]) -> str | None:
     fifth of a second away, and to ask again takes a second or more: batch1_good_147 was hit three times over
     each of two questions, stood still for four seconds each time, and lost 374 health of 479."""
     if now.get("mode") != before.get("mode") or now.get("top_menu") != before.get("top_menu"):
-        return "a menu opened or closed"
+        return MENU
     if now.get("cell_id") != before.get("cell_id") and P.is_interior(now) != P.is_interior(before):
         return "she is somewhere else"
     foes = [r for r in P.nearby_raw(before) if r.get("hostile")]

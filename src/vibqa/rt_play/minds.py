@@ -210,8 +210,10 @@ Actions for `steps`:
 - `ask {"query"}` goes to a person by name and asks about everything. With `ref` instead it is somebody
   listed in `nearby`. Always say whom. With `"topic"` she says only that line of their list. `follow {"ref"}`,
   `charm {"ref"}`, `sit {"ref"}`, `attack {"ref", "style": "tactical"}`, `go_to {"ref"}` also take a ref
-  from there. `carry {"ref"}` takes hold of a thing whose row says `carry_it` and holds it into every place
-  around it that waits for it, one after the other.
+  from there. `attack {"query", "style": "tactical"}` goes to a person by name and attacks them, though they
+  mean her no harm: only for an evil character, and only when a quest is about their death or to draw the Dark
+  Brotherhood, with nobody looking on. `carry {"ref"}` takes hold of a thing whose row says `carry_it` and
+  holds it into every place around it that waits for it, one after the other.
 - `wait_hour {"until"}` waits until that hour of the day, 0 to 23. `listen` hears a scene out.
   `listen {"unseen": true}` does it crouched, for people who must not notice her: she waits up to an hour of
   the game for them to speak. They are often late: listen again before you give the night up. First a step to
@@ -323,6 +325,7 @@ SHAPES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("query", "outside"), ("travel",)),
     (("ref",), ("ask", "follow", "charm", "sit", "go_to", "loot", "carry")),
     (("ref", "style"), ("attack",)),
+    (("query", "style"), ("attack",)),
     (("item", "count"), ("buy",)),
     (("item",), ("drop", "wear", "cast")),
     (("until",), ("wait_hour",)),

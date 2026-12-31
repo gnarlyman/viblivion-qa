@@ -12,8 +12,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from vibqa.play import alignment, leveling, skills
 from vibqa.play import esm_names as E
-from vibqa.play import leveling, skills
 from vibqa.play import protocol as P
 from vibqa.play.state.memory import world_memory
 
@@ -23,6 +23,7 @@ WORTH = 10.0  # tries on average that the inside of a chest is worth
 LIKELY = 0.5  # the chance to get through with what she carries, below which it is only a waste of picks
 MOST_TRIES = 40  # in one go. The lock is judged anew after each, with the picks and the skill she has then
 DOOR = 24
+UNSEEN = "It is a crime, and nobody would see it"  # so begins the note on a lock she may still pick
 
 
 def chance(level: Any, skill: Any) -> float | None:
@@ -258,15 +259,20 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
         return None
     level, skill, picks = target.get("lock_prompt"), security(session), picks_carried(session)
     p, door = chance(level, skill), target["type"] == "DOOR"
+    why = ""
     if door and level and target.get("crime_warning"):
-        return "To pick this lock is a crime. Look for its key, or for another way."
+        if not (reason := alignment.may_enter_or_pick(session, target.get("ref"))):
+            return "To pick this lock is a crime. Look for its key, or for another way."
+        if who := alignment.watcher(session):
+            return f"To pick this lock is a crime, and {who} would see it. Come back unseen: {reason}."
+        why = f"{UNSEEN}: {reason}. "
     if p is None or p >= 0.2 and picks > 3:
-        return None
+        return why.strip() or None
     if not worth_it(level, skill, picks, door=door):
         return f"{says(level, skill, picks)}. Not worth it: find the key, or leave it."
     odds = round(100 * opens(level, skill, picks))
-    return (f"{says(level, skill, picks)}, enough for a chance of {odds} in 100. Auto Attempt goes on until "
-            "it opens.") if door else None
+    return (f"{why}{says(level, skill, picks)}, enough for a chance of {odds} in 100. Auto Attempt goes on "
+            "until it opens.") if door else None
 
 
 def pick(session: Any, option: int, menu_now: Any) -> dict[str, Any]:

@@ -6,17 +6,21 @@ never to steal, and the Cheydinhal Recommendation lay in Shara's log for good: i
 that belongs to somebody else.
 
 Which side a quest is on is in the game data: it raises the player's fame, or infamy, or either by its end.
+Where the game takes no side, as with the Daedric princes, `ASKED_FOR` says what is asked for.
 """
 
 from __future__ import annotations
 
 import random
 import re
+import struct
+from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from vibqa.play import esm_names as E
+from vibqa.play import protocol as P
 from vibqa.play import quest_spots
 
 LAWS, MORALS = ("lawful", "neutral", "chaotic"), ("good", "neutral", "evil")
@@ -25,7 +29,23 @@ KEYS = tuple("true_neutral" if law == moral else f"{law}_{moral}" for moral in M
 BEFORE = "lawful_good"
 ANY = "random"
 
-GOOD, EVIL, EITHER, THIEVES = "good", "evil", "either", "thieves"  # what a quest serves
+# What a quest serves. MURDER: it goes on only when somebody dies who has done no wrong.
+GOOD, EVIL, EITHER, THIEVES, MURDER = "good", "evil", "either", "thieves", "murder"
+# Quests that change neither fame nor infamy, or fame for whatever is asked, by what is asked.
+ASKED_FOR = {
+    "DAAzura": GOOD,  # to release five who are vampires against their will
+    "DAMalacath": GOOD,  # to free slaves
+    "DAMeridia": GOOD,  # to clear a cave of necromancers
+    "DABoethia": EITHER, "DAClavicusVile": EITHER, "DAHircine": EITHER, "DANocturnal": EITHER,
+    "DAPeryite": EITHER, "DASanguine": EITHER, "DAVaermina": EITHER,
+    "DAHermaeusMora": EVIL,  # the souls of ten people
+    "DAMolagBal": EVIL,  # to turn a man of peace into a killer
+    "DASheogorath": EVIL,  # to bring a plague on a village
+    "DAMephala": MURDER, "DANamira": MURDER,
+    "SE36": MURDER, "SE46": MURDER,
+}
+_WITNESS = 1500.0  # units
+_BROTHERHOOD = "0002F872"
 _FAME = re.compile(r"\bmodpc(fame|infamy)\s+(\d+)")
 _OLD_RULE = re.compile(r"\s*\b(?:Never steal|No theft)\.|, theft(?= or )|(?<=\bnot )steal, ", re.IGNORECASE)
 
@@ -69,7 +89,9 @@ class Alignment(NamedTuple):
 
     def refuses(self, side: str | None) -> str | None:
         """Why a quest of this side is not for her, or None."""
-        if side == EVIL and self.moral != "evil":
+        if side == MURDER and self.moral != "evil":
+            return "It is murder, and you do no murder. Leave this quest in the log."
+        if side == EVIL and (self.moral == "good" or self.moral == "neutral" and self.law == "lawful"):
             return "It serves evil, and you do not. Leave this quest in the log."
         if side == THIEVES and self.law == "lawful":
             return "It is work for the Thieves Guild, and you keep to the law. Leave this quest in the log."
@@ -77,14 +99,15 @@ class Alignment(NamedTuple):
 
     def prefers(self, side: str | None) -> int:
         """The place of a quest of this side among the others: the smaller, the sooner."""
-        own = {"good": GOOD, "evil": EVIL}.get(self.moral)
+        side, own = EVIL if side == MURDER else side, {"good": GOOD, "evil": EVIL}.get(self.moral)
         return 0 if own is None or side == own else 2 if side in (GOOD, EVIL) else 1
 
     def may_steal_for(self, side: str | None, other_way: bool) -> bool:
-        """Whether a quest is worth a theft: to the good one that serves good, and to the lawful only when no
-        other way is left."""
-        return self.refuses(side) is None and (self.moral != "good" or side in (GOOD, EITHER)) and not (
-            self.law == "lawful" and other_way)
+        """Whether a quest is worth a theft: any that she would take on. To the lawful only when no other way
+        is left, and so to the good for a quest that serves nobody. What she has begun she can finish: one of
+        no side let the good in, and then asked for a thing that they would not take."""
+        careful = self.law == "lawful" or self.moral == "good" and side is None
+        return self.refuses(side) is None and not (careful and other_way)
 
     def theft(self) -> str:
         if self.for_gain:
@@ -137,29 +160,58 @@ def load(master: Path, plugins: E.Plugins = None) -> dict[int, str]:
     return _load(*E.active(master, plugins))
 
 
-def side(editor_id: str, scripts: list[str]) -> str | None:
-    """By its guild, else by the name it makes for the player. The Dark Brotherhood's first ten contracts are
-    murders and change neither fame nor infamy. The Daedric princes give fame for whatever they ask, so what
-    one asks for is hers to judge."""
+def _name_made(script: str) -> set[str]:
+    return {match[1] for line in quest_spots._lines(script) for match in _FAME.finditer(line)}
+
+
+def side(editor_id: str, scripts: list[str], clean_end: bool = False) -> str | None:
+    """By its guild, by what it asks for, or by the name it makes for the player. The Dark Brotherhood's first
+    ten contracts are murders and change neither fame nor infamy. `clean_end`: it can be brought to an end
+    without a bad name, so the infamy is for whoever fails it."""
     if editor_id.startswith("Dark"):
-        return EVIL
+        return MURDER
     if editor_id.startswith("TG"):
         return THIEVES
-    lines = (line for text in scripts for line in quest_spots._lines(text))
-    kinds = {match[1] for line in lines for match in _FAME.finditer(line)}
-    if editor_id.startswith("DA") or not kinds:
+    if editor_id in ASKED_FOR or editor_id.startswith("DA"):
+        return ASKED_FOR.get(editor_id)
+    kinds = set().union(*map(_name_made, scripts))
+    if not kinds:
         return None
-    return EITHER if len(kinds) == 2 else GOOD if "fame" in kinds else EVIL
+    return GOOD if kinds == {"fame"} else EVIL if kinds == {"infamy"} and not clean_end else EITHER
+
+
+def _answers(paths: E.Files) -> dict[int, list[str]]:
+    """What the lines of dialogue do that make her a name, by the quest they belong to. Mazoga's is one."""
+    out = defaultdict(list)
+    for kind, _, _, record in E.talk(paths):
+        if kind == b"INFO" and b"modpc" in record.lower():
+            row = dict(E._subrecords(record))
+            if len(row.get(b"QSTI", b"")) == 4:
+                out[struct.unpack("<I", row[b"QSTI"])[0]].append(E._zstr(row.get(b"SCTX", b"")))
+    return out
+
+
+def _clean_end(rows: list[tuple[bytes, bytes]]) -> bool:
+    """Whether a stage that completes the quest gives no infamy."""
+    over, ends = False, []
+    for kind, data in rows:
+        if kind == b"QSDT":
+            if over := bool(data[:1] and data[0] & 1):
+                ends.append(set())
+        elif kind == b"SCTX" and over:
+            ends[-1] |= _name_made(E._zstr(data))
+    return any("infamy" not in end for end in ends)
 
 
 @lru_cache(maxsize=2)
 def _load(paths: E.Files, signature: str) -> dict[int, str]:
-    out = {}
+    out, said = {}, _answers(paths)
     for _, form, record in E.records(paths, {b"QUST"}):
         rows = list(E._subrecords(record))
         names = dict(rows)
         if names.get(b"FULL") and (serves := side(E._zstr(names.get(b"EDID", b"")), [
-                E._zstr(data) for kind, data in rows if kind == b"SCTX"])):
+                *(E._zstr(data) for kind, data in rows if kind == b"SCTX"), *said.get(form, ())],
+                _clean_end(rows))):
             out[form] = serves
     return out
 
@@ -176,3 +228,64 @@ def quest_side(session: Any, title: str) -> str | None:
 
 def refuses(session: Any, title: str) -> str | None:
     return of(session).refuses(quest_side(session, title))
+
+
+# --- What the law forbids ---
+
+def watcher(session: Any, but: str | None = None) -> str | None:
+    """Somebody near who would see a crime: their name, or "somebody"."""
+    from vibqa.play.combat.memory import combat_memory
+
+    with_her = combat_memory(session).companions.known
+    seen = next((r for r in P.nearby_raw(session.cur) if r["type"] == "NPC_" and not r["dead"]
+                 and r["dist"] <= _WITNESS and r["ref"] != but and P.parse_hex_id(r["ref"]) not in with_her),
+                None)
+    return (session.name_of(seen["ref"], seen["base"]) or "somebody") if seen else None
+
+
+def may_enter_or_pick(session: Any, door: str | None) -> str | None:
+    """Why she may open this door against the law, or None. For gain, or for a quest that is worth a theft to
+    her and goes on behind it. Whether somebody looks on is another question: see `watcher`."""
+    if door is None:
+        return None
+    if of(session).for_gain:
+        return "you take what is of use to you"
+    return f'"{title}" goes on behind it' if (title := _behind(session, door)) else None
+
+
+def _behind(session: Any, door: str) -> str | None:
+    """The quest that goes on in the room behind this door and is worth a crime to her."""
+    from vibqa.play import quest_things, quest_uses
+
+    world = getattr(session, "world", None)
+    if not hasattr(world, "door_destination") or not (cell := world.door_destination(door)):
+        return None
+    for _, title, _ in quest_spots.open_stages(session):
+        if quest_things.steals(session, title) and any(row.get("cell") == cell for row in (
+                *quest_spots.rows(session, title), *quest_spots.rows(session, title, quest_spots.aiming),
+                *quest_uses.rows(session, title), *quest_things.rows(session, title))):
+            return title
+    return None
+
+
+def may_attack_person(session: Any, target: str | None) -> str | None:
+    """Why she may attack this one, who means her no harm, or None. Only the evil do. Either a quest of hers
+    is about them as it stands, or the Dark Brotherhood has yet to hear of her, and nobody looks on."""
+    if target is None or of(session).moral != "evil":
+        return None
+    row = next((r for r in P.nearby_raw(session.cur) if r["ref"] == target), None)
+    if row is None or row["type"] != "NPC_" or row["dead"]:
+        return None
+    if title := quest_spots.aimed_at(session).get(P.parse_hex_id(target)):
+        return f'"{title}" is about them'
+    return None if _known_to_the_brotherhood(session) or watcher(session, target) else (
+        "a murder that nobody sees brings the Dark Brotherhood to your bed")
+
+
+def _known_to_the_brotherhood(session: Any) -> bool:
+    from vibqa.play import quest_log
+
+    ranks = (getattr(session, "saved_stats", None) or {}).get("faction_ranks") or {}
+    contracts = {form for form, serves in (getattr(session, "quest_sides", None) or {}).items()
+                 if serves == MURDER}
+    return _BROTHERHOOD in ranks or not contracts.isdisjoint(quest_log.stages_now(session))

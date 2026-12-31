@@ -14,8 +14,9 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Callable, Container, Iterable
+from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 from vibqa.play import locks, onward, potions, vision
@@ -102,16 +103,18 @@ def listed(
     wanted: str = "",
     lost: bool = False,
     emptied: Container[str] = (),
+    victims: Mapping[str, str] = MappingProxyType({}),
     in_vain: dict[str, Any] | None = None,
     most: int = MOST,
 ) -> list[Move]:
     """Each action once, the plan's first. `plan` holds (key, text, action), `quests` the titles that `travel`
     finds the way for, `unasked` the people she has not asked everything yet, `wanted` the words of the plan.
     `lost`: she has turned pages for a while and nothing came of it. `emptied`: what she has searched.
+    `victims`: whom she may attack though they mean her no harm, and why.
     `in_vain`: what she did last, when the menu looks as it did before."""
     rows = [Move(key, text, action, "plan") for key, text, action in plan]
     rows += _menu(seen, wanted.casefold(), lost, in_vain) if seen.get("menu") else _world(
-        seen, quests, unasked, wanted.casefold(), emptied)
+        seen, quests, unasked, wanted.casefold(), emptied, victims)
     if question(seen.get("menu") or {}):
         rows = [r for r in rows if r.action["type"] == "menu_select"]
     if seen.get("over_encumbered") and not seen.get("menu"):  # she cannot take a step
@@ -236,7 +239,7 @@ def _more(row: dict[str, Any], but: Iterable[str]) -> str:
 # --- in the world ---
 
 def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None, wanted: str,
-           emptied: Container[str]) -> list[Move]:
+           emptied: Container[str], victims: Mapping[str, str] = MappingProxyType({})) -> list[Move]:
     # `heal` drinks by itself when a spell is too slow, where v1's card opens the pack for it.
     pick = _lock(seen)
     bleak = {r["ref"]: r["outlook"] for r in seen.get("nearby") or () if r.get("outlook")}
@@ -263,7 +266,8 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
     at_hand = "" if pick is not None or (seen.get("target") or {}).get("crime_warning") else (
         seen.get("target") or {}).get("ref") or ""
     out += _one_leave(out, [
-        row for thing in seen.get("nearby") or () for row in _thing(thing, unasked, wanted, at_hand, health)
+        row for thing in seen.get("nearby") or () for row in _thing(
+            thing, unasked, wanted, at_hand, health, victims.get(thing.get("ref")))
         if row.action["type"] != "loot" or thing["ref"] not in emptied])
     if seen.get("locked_door") or (seen.get("target") or {}).get("lock_note"):
         out.append(Move("wait_until_9", "This is locked. If it is a shop, wait until it opens at 9",
@@ -339,15 +343,15 @@ TURNS = ": its statue does not face the right way yet"  # see `turning.note`
 
 
 def _lock(seen: dict[str, Any]) -> str | None:
-    """What it means to open the locked door before her, "" when it would be burglary, None when it is not
-    locked or she has the key. "" too for a gate, which only its switch moves, and for a switch that has
-    done its work (AI-571)."""
+    """What it means to open the locked door before her, "" when it would be burglary that does not suit her
+    or that somebody would see (`locks.note`), None when it is not locked or she has the key. "" too for a
+    gate, which only its switch moves, and for a switch that has done its work (AI-571)."""
     if any((seen.get("target") or {}).get(k) for k in ("used", "inert", *GATE)):
         return ""
     door, note = seen.get("target") or {}, str((seen.get("target") or {}).get("lock_note") or "")
     if not door.get("lock_prompt") or note.startswith(KEY_NOTE.split("(")[0]):
         return None
-    if door.get("crime_warning"):
+    if door.get("crime_warning") and not note.startswith(locks.UNSEEN):
         return ""
     return f"Pick the lock of {door.get('name') or 'this'}, only if the way leads through it. {note}".rstrip()
 
@@ -397,8 +401,9 @@ def _one_leave(cards: list[Move], rows: list[Move]) -> list[Move]:
 
 
 def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_hand: str = "",
-           healths: dict[Any, Any] | None = None) -> list[Move]:
-    """`at_hand`: what one press would use or take now. `healths`: how much each enemy has left."""
+           healths: dict[Any, Any] | None = None, victim: str | None = None) -> list[Move]:
+    """`at_hand`: what one press would use or take now. `healths`: how much each enemy has left. `victim`: why
+    she may attack this one, who means her no harm."""
     ref, kind, name = row.get("ref"), row.get("type"), row.get("name")
     if not ref or any(row.get(k) for k in (
             "destroyed", "unreachable", "signpost", "locked", "no_way", "inert")):
@@ -418,6 +423,9 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_h
             return [Move(f"fight_{key}", f"Fight {called}{health}, {_far(row)}{note}",
                          {"type": "attack", "ref": ref, "style": "tactical"}, "here"),
                     Move(f"leave_{key}", f"Get away from {called}", {"type": "retreat", "ref": ref}, "here")]
+        if victim and any(w in wanted for w in called.casefold().split() if len(w) > 3):
+            return [Move(f"fight_{key}", f"Attack {called}, {_far(row)}, who means you no harm: {victim}",
+                         {"type": "attack", "ref": ref, "style": "tactical"}, "here")]
         if kind == "NPC_" and (row.get("dist") or 0) <= FAR:
             new = unasked is None or ref in unasked
             if not new and wanted and not any(w in wanted for w in called.casefold().split() if len(w) > 3):
