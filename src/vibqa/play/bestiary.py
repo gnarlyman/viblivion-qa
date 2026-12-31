@@ -15,6 +15,7 @@ Will-o-the-Wisp 22 and 22, and the touch of Gable the Traitor 8 and 9.
 
 from __future__ import annotations
 
+import re
 import struct
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -37,6 +38,10 @@ NOTHING, LITTLE, MUCH = 100, 50, 20  # percent withstood, and percent more taken
 MAGIC_WAYS = (3, 4)  # CombatController::MELEE_MAGIC, RANGED_MAGIC
 NAMED = 3  # creatures it summons that are named
 AGAIN = 10  # seconds from one cast of a spell to the next, about
+# The script of an actor that dies, waits and then brings back itself, not somebody else.
+_FALLS = re.compile(r"^\s*begin\s+ondeath\b", re.I | re.M)
+_WAITS = re.compile(r"^[^;\n]*[-+]\s*getsecondspassed\b", re.I | re.M)
+_RISES = re.compile(r"^\s*resurrect(?:\s+[01])?\s*(?:;.*)?$", re.I | re.M)
 
 
 @dataclass(frozen=True)
@@ -55,6 +60,7 @@ class Kind:
     regrows: float = 0.0  # health a second that it gets back by itself
     gives_back: int = 0  # percent of a blow
     drains: float = 0.0  # health a second that its touch or spell takes from her and gives to it
+    rises: bool = False  # it can stand up again soon after it falls
 
     @property
     def takes_back(self) -> float:
@@ -82,6 +88,7 @@ class Book:
     arms: frozenset[int] = frozenset()  # weapons, and lists that hold one
     conjured: dict[str, str] = field(default_factory=dict)  # effect code: the base it summons
     lasting: dict[str, float] = field(default_factory=dict)  # summoned base: seconds it stays at most
+    rising: frozenset[int] = frozenset()  # actors whose script brings them back to life
 
     def known(self, fid: int, level: int | None, seen: tuple[int, ...] = ()) -> set[int]:
         """The spells behind this entry of a spell list. `level`: hers, None for whatever there is."""
@@ -122,7 +129,9 @@ def _load(paths: E.Files, _: str) -> Book:
     items: dict[int, tuple[int, ...]] = {}
     weapons: set[int] = set()
     conjured: dict[str, str] = {}
-    kinds = {b"MGEF", b"SPEL", b"LVSP", b"LVLI", b"WEAP", b"RACE", b"CREA", b"NPC_"}
+    scripts: dict[int, int] = {}
+    revive: set[int] = set()
+    kinds = {b"SCPT", b"MGEF", b"SPEL", b"LVSP", b"LVLI", b"WEAP", b"RACE", b"CREA", b"NPC_"}
 
     def links(pairs: list, want: bytes) -> tuple[int, ...]:
         return tuple(struct.unpack_from("<I", raw)[0] for tag, raw in pairs if tag == want and len(raw) >= 4)
@@ -133,6 +142,9 @@ def _load(paths: E.Files, _: str) -> Book:
         raw = subs.get(b"DATA", b"")
         if kind == b"WEAP":
             weapons.add(fid)
+        elif kind == b"SCPT":
+            if rises(E._zstr(subs.get(b"SCTX", b""))):
+                revive.add(fid)
         elif kind == b"MGEF":
             code = subs.get(b"EDID", b"")[:4].decode("latin-1")
             if code.startswith("Z") and len(raw) >= 12:
@@ -153,6 +165,7 @@ def _load(paths: E.Files, _: str) -> Book:
             races[fid] = links(pairs, b"SPLO")
         else:
             person, own = kind == b"NPC_", links(pairs, b"SPLO")
+            scripts.update((fid, script) for script in links(pairs, b"SCRI"))
             blow = struct.unpack_from("<H", raw, 10)[0] if not person and len(raw) >= 12 else 0
             actors[fid] = (E._zstr(subs.get(b"FULL", b"")), person, float(blow), own,
                            links(pairs, b"CNTO"), links(pairs, b"RNAM") if person else ())
@@ -166,7 +179,14 @@ def _load(paths: E.Files, _: str) -> Book:
         for code, _, seconds, _ in effects:
             if (base := conjured.get(code)) and seconds:
                 lasting[base] = max(lasting.get(base, 0.0), float(seconds))
-    return Book(actors, spells, lists, frozenset(arms), conjured, lasting)
+    return Book(actors, spells, lists, frozenset(arms), conjured, lasting,
+                frozenset(fid for fid, script in scripts.items() if script in revive))
+
+
+def rises(script: str) -> bool:
+    """Whether an actor with this script comes back to life by itself a while after its death. Raven and Ruma
+    Camoran do 22 s later, as long as their father lives. Urzara killed them again and again beside him."""
+    return all(part.search(script) for part in (_FALLS, _WAITS, _RISES))
 
 
 def _fid(value: Any) -> int:
@@ -216,7 +236,7 @@ def _kind(fid: int, level: int | None) -> Kind:
                 elif (ill := ILLS.get(code)) and ill not in ills:
                     ills.append(ill)
     return Kind(name, person, blow, bool(BOOK.arms.intersection(pack)), touch, far, tuple(ills), stands,
-                _summons(fid), regrows, gives_back, drains)
+                _summons(fid), regrows, gives_back, drains, fid in BOOK.rising)
 
 
 @lru_cache(maxsize=64)
@@ -295,6 +315,8 @@ def tells(base: Any, level: int | None = None) -> str:
         out.append(f"Heals {it.regrows:g} health a second by itself: stay on it until it falls, or leave it.")
     if it.gives_back:
         out.append(f"{it.gives_back}% of each blow comes back to you.")
+    if it.rises:
+        out.append("Can stand up again some seconds after it falls: go first for those who stay down.")
     return " ".join(out)
 
 
