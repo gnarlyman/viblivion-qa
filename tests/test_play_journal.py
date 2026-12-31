@@ -175,9 +175,10 @@ _ALLOWED = {
     # old.unlink(), bmp.unlink(): the shim's raw mailbox frame once its picture is written (no viewer reads
     # the mailbox; keeping both filled 418 GB). webp.unlink: after a crash the PNG of the same picture is
     # there (H-520). found.replace(target): a WER dump moved in under a fresh name (G-154).
+    # old_bundle.unlink(): stored catalogs of older code, in _cache only (H-533).
     "session.py": [
         "store.replace_retry(tmp, act)", "sdl.replace(", "shutil.rmtree(dst)", "bmp.unlink()",
-        "found.replace(target)", "old.unlink()", "webp.unlink(missing_ok=True)",
+        "found.replace(target)", "old.unlink()", "webp.unlink(missing_ok=True)", "old_bundle.unlink()",
     ],
     "viewer.py": ["os.rename(tmp, out)"],
     # Only sessions that have ended, and only what has a checked copy (test_play_packing).

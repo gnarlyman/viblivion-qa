@@ -558,6 +558,9 @@ def _catalogs(esm: Path, plugins: list[Path], cache: Path) -> SimpleNamespace:
     return data
 
 
+BUNDLES = 8  # stored catalogs that are kept, the last used ones: sessions and labs run on several versions
+
+
 def _preflight_bundle(esm: Path, plugins: list[Path], cache: Path) -> SimpleNamespace:
     """Only the local, private sessions cache is trusted to hold Python objects."""
     from vibqa.play import esm_names
@@ -575,7 +578,10 @@ def _preflight_bundle(esm: Path, plugins: list[Path], cache: Path) -> SimpleName
     try:
         gc.disable()
         with target.open("rb") as stream:
-            return pickle.load(stream)
+            data = pickle.load(stream)
+        with contextlib.suppress(OSError):
+            os.utime(target)  # the last use, for `_drop_old_bundles`
+        return data
     except (OSError, pickle.PickleError, EOFError, ImportError, AttributeError, ValueError, TypeError):
         pass
     finally:
@@ -589,9 +595,23 @@ def _preflight_bundle(esm: Path, plugins: list[Path], cache: Path) -> SimpleName
             with tmp.open("wb") as stream:
                 pickle.dump(data, stream, protocol=pickle.HIGHEST_PROTOCOL)
             tmp.replace(target)
+        _drop_old_bundles(cache)
     except (OSError, pickle.PickleError, AttributeError, TypeError) as exc:
         print(f"Preflight cache unavailable: {exc}", file=sys.stderr)
     return data
+
+
+def _drop_old_bundles(cache: Path) -> None:
+    """Each change of the code leaves a bundle of 200 MB that nobody reads again: 93 of them within a day."""
+    def used(path: Path) -> float:
+        try:
+            return path.stat().st_mtime
+        except OSError:  # another session was quicker
+            return 0.0
+
+    for old_bundle in sorted(cache.glob("preflight_bundle_v1_*.pkl"), key=used, reverse=True)[BUNDLES:]:
+        with contextlib.suppress(OSError):
+            old_bundle.unlink()
 
 
 def sessions_root(cfg: AppConfig) -> Path:
