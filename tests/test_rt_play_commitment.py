@@ -1458,3 +1458,9 @@ def test_ai1124_in_session_death_records_into_career_losses_and_deaths_at_max_ab
     assert commitment.deaths_at(s, cells=["00046017"], level=22, max_above=0, same_region=True) == []
     assert commitment.deaths_at(s, cells=["00046017"], level=22, max_above=1, same_region=True)
     assert commitment.deaths_at(s, cells=["00046017"], level=23, max_above=1, same_region=True) == []
+
+    # Bare session without `opt` stores fallback losses inside `UiMemory.unsaved` (no private attr)
+    bare = SimpleNamespace(cur={"cell_id": "00046016"}, saved_stats={"level": 10})
+    commitment.record_death(bare)
+    assert len(commitment.career_losses(bare)) == 1
+    assert "_career_losses" not in bare.__dict__
