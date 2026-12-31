@@ -283,7 +283,16 @@ class _Session:
         self.rows.append((name, row))
 
     def _menu_kind_for(self, reply, seen):
-        return (seen.get("menu") or {}).get("kind")
+        kind = (seen.get("menu") or {}).get("kind")
+        action = reply.get("action") if isinstance(reply, dict) else None
+        if (
+            kind is None
+            and self.new_game
+            and isinstance(action, dict)
+            and action.get("type") == "fast_travel"
+        ):
+            return "map"
+        return kind
 
 
 class _Mind:
@@ -1109,14 +1118,17 @@ def test_an_hour_over_before_the_plan_was_written_is_the_next_one(flying, writte
 def test_the_map_took_her_there(flying):
     """"Travelled" passed for a failure, and each journey brought a new plan (AI-543)."""
     s, p = flying(_Mind("plan_1", "plan_1"))
-    s._menu_kind_for = lambda reply, seen: "map"
     steps = [pilot.Step({"type": "fast_travel", "query": "Skingrad"}, ""), _travel("Cursed Mine")]
     p.plan = pilot.Plan("Go.", steps, journal=p._journal())
     for turn in (1, 2):
         p.consult({}, turn, "", nearby_refs=set())
         p._hear({"last": {"result": {"outcome": "travelled"}}})
     p._judge()
-    assert [x.state for x in steps] == ["done", "open"] and not steps[1].tries and not p._wish
+    assert (
+        [x.state for x in steps] == ["done", "open"]
+        and not steps[1].tries
+        and p._wish == pilot.LAST_STEP
+    )
 
 
 @pytest.mark.parametrize("place, state", [("A Strange Door", "done"), ("Pell's Gate", "open")])
