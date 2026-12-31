@@ -1200,6 +1200,36 @@ def test_where_the_journal_sends_her_comes_before_the_rest_of_the_fight(flying, 
     assert first(gate) == gate.action
 
 
+def test_the_place_that_the_new_entry_names_comes_first_when_the_plan_has_no_step_for_it(flying, monkeypatch):
+    """Four plans before Bruma knew only foes and Martin. He died while the next one was written."""
+    s, p = flying(_Mind())
+    log = {"Defense of Bruma": "I must protect Martin until the Great Gate opens."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: dict(log))
+    s.world = SimpleNamespace(place=lambda cell: "Bruma", places_in=lambda text: [
+        x for x in ("Great Gate", "Bruma") if x in text])
+    foes = [True]
+    p._foes = lambda: bool(foes)
+    fight = pilot.Step({"type": "attack", "ref": "FF003684", "style": "tactical"}, "Near Martin.")
+    stay = pilot.Step({"type": "follow", "ref": "0001E745"}, "Guard him.")
+
+    def first():
+        return next((m for m in p._moves({}, lambda a: a) if m.key == "plan_1"), None)
+
+    p.plan = pilot.Plan("Protect Martin.", [fight, stay], journal=p._journal())
+    assert first().action == fight.action
+    log["Allies for Bruma"] = "Bruma has all the help it can get."
+    assert first().action == fight.action  # she is there
+    log["Great Gate"] = "The Great Gate has opened! I must enter it at once."
+    run = first()
+    assert run.action == {"type": "travel", "query": "Great Gate", "past_enemies": True}
+    assert "I must enter it at once" in run.text and fight.state == stay.state == "open"
+    assert first().action == run.action and len(p.plan.steps) == 3
+    foes.clear()
+    p.plan.steps[0].state = "done"
+    assert not first() and fight.state == stay.state == "done"  # she is in, and nothing calls her back
+    assert len(p.plan.steps) == 3
+
+
 def test_a_step_with_a_person_who_is_not_near_begins_with_the_way_to_them(flying):
     """"Ask 0002D743" fell off the list once Erthor was two rooms away, and she left without him (AI-545)."""
     s, p = flying(_Mind("plan_1", "plan_1"))
