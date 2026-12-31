@@ -1,5 +1,6 @@
 """AI-639: what the game itself knows of a kind of enemy, every character knows. The kinds are in conftest."""
 
+from dataclasses import replace
 from types import SimpleNamespace as NS
 
 import pytest
@@ -57,3 +58,39 @@ def test_the_list_of_what_is_near_says_it_once_a_kind():
     assert said[:4] == [True, False, True, False] and said[5]
     assert "Dremora Caitiff" in visible["nearby"][4]["summoned"]
     assert "strike that one first" in visible["nearby"][4]["summoned"]
+
+
+RAVEN = """ScriptName RavenCamoranScript
+Begin Gamemode
+if dead > 0 && getstage MQ15 < 89
+	if resurrectTimer > 0
+		set resurrectTimer to resurrectTimer - getsecondsPassed
+	else
+		set dead to 0
+		resurrect
+	endif
+endif
+end
+begin OnDeath
+	set resurrectTimer to 20
+	set dead to 1
+end"""
+
+
+def test_who_stands_up_again_is_read_from_its_script_and_told():
+    """batch1_knight_186 killed Raven and Ruma Camoran over and over beside their father, who stayed down."""
+    assert bestiary.rises(RAVEN)
+    assert bestiary.rises(RAVEN.replace("\tresurrect\n", "\tResurrect 1 ; again\n").replace(
+        "resurrectTimer - getsecondsPassed", "( timer + GetSecondsPassed )"))
+    # One who brings back somebody else, one who waits until she has left, and one with the line switched off.
+    assert not bestiary.rises(RAVEN.replace("\tresurrect\n", "\tHorseRef.Resurrect\n"))
+    assert not bestiary.rises("begin gamemode\nif GetDead && getdistance player > 9\nresurrect\nendif\nend")
+    assert not bestiary.rises(RAVEN.replace("\tresurrect\n", "\t;resurrect\n"))
+    wolf = next(iter(bestiary.BOOK.actors))
+    before = bestiary.BOOK
+    try:
+        assert "stand up again" not in bestiary.tells(wolf)
+        bestiary.use(replace(before, rising=frozenset({wolf})))
+        assert "go first for those who stay down" in bestiary.tells(wolf)
+    finally:
+        bestiary.use(before)
