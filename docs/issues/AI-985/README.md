@@ -34,3 +34,13 @@ To see live: Veyra lights the braziers and takes the amulet from the crux in Mil
 The first two goes (turns 261 and 263, about 150 s each) failed for a fault of our own: at the second brazier the torch lay against something, 50 units from its place. She waited for it to come nearer before she turned, and it could only come free by a turn. She stood still for 500 steps (about two minutes) in each. Fix: what did not come nearer while she waited is turned off its obstacle.
 
 Veyra (`batch1_neutral_189`, old DLL) still loses hold of the torch (`slipped` three times, `too_late` once).
+
+## 2026-12-30, 21:45: the wait with a thing that lies against something (#329)
+
+`batch1_knight_180` lit all three braziers live with the new play DLL, on the third carry. The first carries lost about five minutes: before a turn of more than 40 degrees the carrier waited for the torch to come back to its place, and it lay against a post. #329 turns such a thing free after one step of waiting.
+
+- Unit test for the stuck spot: fails on the old code, passes on the new.
+- Labs in real time: `lab_carry60` (77 steps) and `lab_carry61` (75 steps) with the change, `lab_carry62` (109 steps) without it. All lit three braziers at the first go; none met the stuck spot.
+- `lab_carry59` slipped, but it ran without `--real-time`: the key goes up between two steps there. A carry lab needs `--real-time`.
+
+Still needs the new play DLL, which a career gets only with a new game process.
