@@ -109,3 +109,46 @@ def test_each_decision_is_seen_and_another_quest_may_go_there(monkeypatch):
     assert "2 times" in revisits.in_vain(s, row) and revisits.holds_back(s, QUEST)
     revisits.observe(s, "The Fugitives", {})
     assert revisits.in_vain(s, row) is None and not revisits.holds_back(s, "The Fugitives")
+
+
+def test_a_quest_that_leads_nowhere_rests():
+    """"Taxonomy of Obsession": 1,523 decisions, no marker on the map, and never the same place twice."""
+    walk = Walk()
+    worn = lambda: Visits(walk.book, None).worn(QUEST, walk.hour)  # noqa: E731
+    walk(*[LAND] * 159, hours=0.01)
+    assert worn() is None
+    walk(LAND, hours=0.01)
+    assert worn() == (160, 24.0)
+    walk(*[LAND] * 60, hours=0.01)  # what she does meanwhile is not held against it
+    assert worn()[0] == 160
+    walk.hour += 24.0
+    assert worn() is None  # another look
+    walk(*[LAND] * 50, hours=0.01)
+    assert worn() == (210, pytest.approx(48.0))
+    walk.journal = {QUEST: "The trolls are dead."}
+    walk(LAND)
+    assert worn() is None
+
+
+@pytest.mark.parametrize("more, rests", [
+    ({"bound": True}, False), ({"quest": None}, False), ({"news": True, "moved": QUEST.casefold()}, False),
+    ({"news": True, "moved": "Another"}, True)])
+def test_what_is_counted_for_a_quest(more, rests):
+    walk = Walk()
+    for _ in range(200):
+        walk(LAND, hours=0.01, **more)
+    assert bool(Visits(walk.book, None).worn(QUEST, walk.hour)) is rests
+
+
+def test_a_worn_quest_is_silent_and_never_behind_a_gate(monkeypatch):
+    from vibqa.play import quest_spots
+
+    walk = Walk()
+    her, behind = _session(monkeypatch, walk), []
+    her.world.behind_gate = lambda cell: bool(behind)
+    monkeypatch.setattr(quest_spots, "_hours", lambda s: walk.hour)
+    revisits._visits(her).book["spent"] = {QUEST: {"entry": LINE, "steps": 160, "rests": 1, "at": 0.0}}
+    why = quest_spots.silent(her, QUEST)
+    assert "for 160 decisions" in why and "24 hours" in why
+    behind.append(1)
+    assert quest_spots.silent(her, QUEST) is None

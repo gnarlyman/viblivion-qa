@@ -34,14 +34,30 @@ def observe(session: Any, quest: str | None, last: dict[str, Any]) -> None:
     if hasattr(world := getattr(session, "world", None), "behind_gate"):
         untried.note(world, ledger(session), getattr(session, "came_by", None), world.gate_in)
     visits, result = _visits(session), last.get("result") or {}
-    moves, visits.book["quest"] = getattr(getattr(session, "quest_updates", None), "moves", 0), quest
+    updates = getattr(session, "quest_updates", None)
+    moves, visits.book["quest"] = getattr(updates, "moves", 0), quest
     before, visits.book["moves"] = visits.book.get("moves", moves), moves  # each session counts anew
     visits.observe(Now(
         cell=_cell(obs["cell_id"]), indoors=indoors, hour=quest_spots._hours(session), quest=quest,
         journal=quest_log.current(session), news=moves > before,
+        moved=getattr(updates, "moved", None), bound=_behind_gate(session),
         served=last.get("action") in SERVED and result.get("outcome") in ("done", "complete")
         or any(result.get(deal) for deal in DEALS),
         wanted=lambda: errands.short(session), held=lambda: errands._held(session)))
+
+
+def _behind_gate(session: Any) -> bool:
+    """Whether she is in the Deadlands, where the only way on is to the Sigil Stone or back."""
+    world, cell = getattr(session, "world", None), (getattr(session, "cur", None) or {}).get("cell_id")
+    return bool(cell and hasattr(world, "behind_gate") and world.behind_gate(cell))
+
+
+def worn(session: Any, quest: str) -> str | None:
+    """Why she turns to another quest: a great many decisions for this one, and it did not move."""
+    if _behind_gate(session) or not (spent := _visits(session).worn(quest, quest_spots._hours(session))):
+        return None
+    return (f"you have worked at it for {spent[0]} decisions, and it did not move. Leave it alone, do "
+            f"another quest, and come back to it in {max(1, round(spent[1]))} hours with a new idea")
 
 
 def began(session: Any) -> str | None:

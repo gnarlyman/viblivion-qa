@@ -4,6 +4,10 @@ Each new plan knew nothing of the visits that the plans before it had led to. Ur
 cave eight times for one line of the journal, and Elara called on Sir Ralvas fifteen times. Six characters
 spent 91 hours indoors, ten of them on the third or a later such visit. One in thirty of those had news.
 
+Some quests lead to no one place. Veyra looked for a creature to bring to somebody, all over the land and for
+1,500 decisions, and each plan began anew. So her decisions are counted too. Of 318 steps of quests that went
+on, 96 in a hundred did so within 160 decisions, and a third of all decisions came later than that.
+
 The book is kept with the save. It holds, for each quest and as long as its journal says the same, the
 hours of the visits to each room that brought nothing. A room she has not been in is always worth a visit.
 """
@@ -18,6 +22,7 @@ TWICE = 2  # visits without a result, after which she leaves a place alone
 REST, LONGEST = 24.0, 720.0  # game hours: the first rest, and what it grows to when nothing comes of it again
 KEEPS = 3.0  # hours of the day within which somebody is where they were
 DAYLONG = 5  # visits after which it is not the hour that is wrong
+ENOUGH, MORE = 160, 50  # decisions for a quest that does not move until she leaves it alone, and after a rest
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +35,8 @@ class Now:
     quest: str | None = None  # the one she is on
     journal: Mapping[str, str] = field(default_factory=dict)  # title to its latest entry
     news: bool = False  # a quest went on since the last decision
+    moved: str | None = None  # the quest that went on last
+    bound: bool = False  # there is nothing else that she could do here
     served: bool = False  # she just traded, or put something by
     wanted: Callable[[], Mapping[str, int]] = dict  # what she still has to get, by name
     held: Callable[[], Mapping[str, int]] = dict  # what she carries
@@ -45,6 +52,7 @@ class Visits:
 
     def observe(self, now: Now) -> None:
         """Called with every decision. A visit begins as she goes in, and is judged as she comes out."""
+        self._count(now)
         visit = self.book.get("visit")
         for title in [t for t, row in self._vain.items() if now.journal.get(t) != row["entry"]]:
             del self._vain[title]
@@ -69,6 +77,28 @@ class Visits:
                 visit["result"] = True
         if now.quest in now.journal:
             visit["quests"].setdefault(now.quest, now.journal[now.quest])
+
+    def _count(self, now: Now) -> None:
+        spent = self.book.setdefault("spent", {})
+        for title in [t for t, row in spent.items() if now.journal.get(t) != row["entry"]
+                      or now.news and t.casefold() == (now.moved or "").casefold()]:
+            del spent[title]
+        if now.quest not in now.journal or now.bound or self.worn(now.quest, now.hour):
+            return
+        row = spent.setdefault(now.quest, {
+            "entry": now.journal[now.quest], "steps": 0, "rests": 0, "at": 0.0})
+        row["steps"] += 1
+        if row["steps"] >= ENOUGH + MORE * row["rests"]:
+            row.update(rests=row["rests"] + 1, at=round(now.hour, 2))
+
+    def worn(self, quest: str, hour: float) -> tuple[int, float] | None:
+        """The decisions that brought this quest no further, and the hours it is left alone yet. None while
+        it is worth going on with."""
+        row = self.book.get("spent", {}).get(quest)
+        if not row or not row["rests"]:
+            return None
+        left = row["at"] + min(LONGEST, REST * 2 ** min(row["rests"] - 1, 10)) - hour
+        return (row["steps"], left) if left > 0 else None
 
     def _judge(self, visit: dict[str, Any], now: Now) -> None:
         held = now.held() if visit["wanted"] else {}

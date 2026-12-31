@@ -554,7 +554,7 @@ def broken(session: Any, title: str) -> None:
     """She stands where this quest points, and the planner says that the game is at fault. Veyra had said so
     of a scene, wanted to go on to another quest, and was held back three times (batch1_neutral_161)."""
     call = (ui_memory.ledger(session).get("quest_calls") or {}).get(title)
-    if call and call["here"] and not silent(session, title):
+    if call and call["here"] and not _unanswered(session, title):
         call.update(times=max(CALLS, call["times"] + 1), at=_hours(session), broken=True)
 
 
@@ -564,7 +564,15 @@ def _hours(session: Any) -> float:
 
 
 def silent(session: Any, title: str) -> str | None:
-    """Why this quest is left alone for now: she was where it points time and again, and it did not move."""
+    """Why this quest is left alone for now: she was where it points time and again, or has worked at it for
+    long, and it did not move."""
+    from vibqa.play import revisits
+
+    return _unanswered(session, title) or revisits.worn(session, title)
+
+
+def _unanswered(session: Any, title: str) -> str | None:
+    """Why there is no use in going to where it points."""
     call = (ui_memory.ledger(session).get("quest_calls") or {}).get(title)
     if not call or call["times"] < CALLS:
         return None
@@ -728,7 +736,7 @@ def aim(session: Any, title: str) -> str | None:
     """The place without a name that this quest points at now, or None."""
     if not (hits := rows(session, title, aiming)):
         return None
-    if why := silent(session, title):
+    if why := _unanswered(session, title):
         return f"Nothing happens there now: {why}."
     where = session.world.location_label(hits[0]["cell"], hits[0]["pos"])
     scene = watch_scene(session, title)
