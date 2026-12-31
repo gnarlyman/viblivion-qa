@@ -1035,6 +1035,18 @@ def test_a_shut_door_across_the_way_is_known_from_where_it_is_drawn(door, goal, 
     assert skills.shut_door_between(s, s.cur, goal) == (DOOR if barred else None)
 
 
+@pytest.mark.parametrize("change, goal, barred", [
+    ({}, [-4216, -2423, 128], True),
+    ({"target": None}, [-4216, -2423, 128], False),
+    ({}, [-4447, -2650, 128], False),  # she looks at the door, and the goal is at her side
+    ({}, [-4431, -2424, 128], False)])  # on this side of it
+def test_a_tall_door_she_stands_at_is_between_by_the_crosshair(change, goal, barred):
+    # A door of Milchar, where batch1_knight_180 stood in five attacks on the Elytra Matron behind it.
+    door = {"pos": [-4416.0, -2432.0, 128.0], "mid": [-4472.8, -2423.0, 410.3], "rad": 403.0}
+    s = _barred(door, pos=[-4447.0, -2423.3, 129.6], rot=[0.0, 1.5708, 0.0], **change)
+    assert skills.shut_door_between(s, s.cur, goal, 200.0) == (DOOR if barred else None)
+
+
 @pytest.mark.parametrize("change,outcome,pressed", [
     ({}, "killed", 1), ({"crime_warning": True}, "closed_door", 0),
     ({"target": {"ref": f"0x{DOOR}", "form_type": 24, "locked": 1}}, "closed_door", 0)])

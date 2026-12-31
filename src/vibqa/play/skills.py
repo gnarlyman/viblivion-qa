@@ -2317,10 +2317,14 @@ def shut_door_between(
 ) -> str | None:
     """The shut swing door that stands across the straight line to `goal`, within `reach` of us, or None.
 
-    From where the door is drawn: its reference sits on the hinge or above the frame, 200 units off."""
+    From where the door is drawn: its reference sits on the hinge or above the frame, 200 units off. A tall
+    one in a deep frame has its middle behind her once she stands at it, and there the crosshair says it.
+    batch1_knight_180 stood like that before a door of Milchar, in five attacks on the Elytra behind it."""
     pos, found = obs.get("pos"), []
     if not pos or not goal:
         return None
+    before = _target_ref(obs) if abs(
+        P.bearing_deg(pos, P.yaw_deg_of(obs) or 0.0, goal)) <= WALK_MAX_BEARING else None
     dx, dy = goal[0] - pos[0], goal[1] - pos[1]
     length = math.hypot(dx, dy)
     for row in obs.get("nearby") or ():
@@ -2330,7 +2334,9 @@ def shut_door_between(
             continue
         ox, oy = mid[0] - pos[0], mid[1] - pos[1]
         along, off = (ox * dx + oy * dy) / length, abs(ox * dy - oy * dx) / length
-        if 0.0 < along < min(length, reach) and off <= DOOR_HALF_WIDTH * rad and abs(mid[2] - pos[2]) <= rad:
+        ahead = along > 0.0 or ref == before and row.get("pos") and _dist_xy(pos, row["pos"]) < length
+        across = off <= DOOR_HALF_WIDTH * rad and abs(mid[2] - pos[2]) <= rad
+        if ahead and across and along < min(length, reach):
             found.append((along, ref))
     return min(found)[1] if found else None
 
@@ -2345,8 +2351,9 @@ def shut_door_on_the_way(session: Any, obs: dict[str, Any], goal: list[float]) -
                 session, row["ref"]) and near.leads_through(obs["pos"], between, goal, row["pos"]):
             return row["ref"]
     points = [obs["pos"], *between, goal]
+    unseen = {**obs, "target": None}  # the crosshair speaks for where she stands, not for the way ahead
     return next((door for a, b in zip(points, points[1:], strict=False)
-                 if (door := shut_door_between(session, {**obs, "pos": a}, b, math.inf))), None)
+                 if (door := shut_door_between(session, {**unseen, "pos": a}, b, math.inf))), None)
 
 
 LEAF_NEAR, LEAF_FRAME = 90.0, 40.0  # units to an open leaf she is stopped at, and of frame at its hinge
