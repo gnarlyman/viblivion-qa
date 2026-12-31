@@ -756,6 +756,26 @@ class RtPilot(SituationController):
                 )
                 self._keep_state()
                 exp = None
+            elif exp.kind != "oblivion" and (silent_why := quest_spots.silent(s, exp.quest)):
+                old_id, old_q, old_cell = exp.id, exp.quest, exp.root_cell
+                self.expedition = None
+                commitment.store_session_expedition(s, None)
+                errands.protect_expedition(s, active=False)
+                why_stop = (
+                    f"standstill:{silent_why}"
+                    if isinstance(silent_why, str) and silent_why
+                    else "standstill"
+                )
+                self._emit_commitment(
+                    "close",
+                    turn,
+                    quest=old_q,
+                    expedition_id=old_id,
+                    site=old_cell,
+                    reason=why_stop,
+                )
+                self._keep_state()
+                exp = None
             elif journal_now and journal_now.get(exp.quest) != exp.entry:
                 here_now = self._expedition_here(obs, exp.quest)
                 if here_now and here_now["quest"] == exp.quest:
@@ -778,12 +798,54 @@ class RtPilot(SituationController):
                     self._keep_state()
                     exp = None
 
-        if exp is not None:
-            same_site = (
-                (exp.kind == "oblivion" and (not hasattr(world, "behind_gate")
-                                             or world.behind_gate(obs.get("cell_id"))))
-                or (exp.kind != "oblivion" and P.is_interior(obs))
+        exp_site = (
+            world.site(exp.root_cell)
+            if exp is not None and hasattr(world, "site") and hasattr(world, "space_of")
+            else frozenset()
+        )
+        has_real_site = bool(exp_site)
+        cur_space = world.space_of(cur_cell) if exp is not None and has_real_site and cur_cell else None
+        in_exp_site = cur_space is not None and cur_space in exp_site
+        if exp is not None and exp.kind != "oblivion" and has_real_site and cur_cell and not in_exp_site:
+            cur_other_site = bool(world.site(cur_cell))
+            at_doorstep = bool(
+                not cur_other_site
+                and (
+                    cur_cell == exp.origin_cell
+                    or (
+                        hasattr(world, "doors_between")
+                        and any(world.doors_between(cur_cell, rc) for rc in exp.region_cells)
+                    )
+                )
             )
+            other_focus = bool(self.focus is not None and self.focus.quest != exp.quest)
+            if cur_other_site or other_focus or not at_doorstep:
+                old_id, old_q, old_cell = exp.id, exp.quest, exp.root_cell
+                self.expedition = None
+                commitment.store_session_expedition(s, None)
+                errands.protect_expedition(s, active=False)
+                self._emit_commitment(
+                    "close", turn, quest=old_q, expedition_id=old_id, site=old_cell, reason="left_site"
+                )
+                self._keep_state()
+                exp = None
+
+        if exp is not None:
+            if has_real_site:
+                same_site = in_exp_site
+            else:
+                same_site = (
+                    (exp.kind == "oblivion" and (not hasattr(world, "behind_gate")
+                                                 or world.behind_gate(obs.get("cell_id"))))
+                    or (
+                        exp.kind != "oblivion"
+                        and P.is_interior(obs)
+                        and (
+                            not hasattr(world, "same_space")
+                            or any(world.same_space(cur_cell, rc) for rc in exp.region_cells)
+                        )
+                    )
+                )
             if cur_cell and same_site and exp.note_cell(cur_cell):
                 commitment.store_session_expedition(s, exp)
                 self._emit_commitment("advance", turn, reason=f"entered:{cur_cell}")
@@ -1855,6 +1917,7 @@ class RtPilot(SituationController):
         if kind == "cast" and not quest_uses.castable(self.session, str(x.action.get("item") or "")):
             return (
                 "no open quest gave her a spell of that name to cast, "
+                "she knows no self-spell of that name, "
                 "and she carries no scroll of that name for herself"
             )
         if kind == "wear":
@@ -2075,15 +2138,19 @@ class RtPilot(SituationController):
                 self._words = str(why)[:SAID]
             if last.get("action") == "ask" and isinstance(said_so := result.get("greeting"), list):
                 self._words = " ".join(map(str, said_so))[:SAID]
-            if last.get("action") == "ask" and result.get("outcome") in ("done", "greeting_only") and (
-                    ref := (result.get("speaker") or {}).get("ref")):
-                self._spoke = ref  # only a greeting: Arielle said it all with it, and was asked four times
-                if self._before and self._before[1] - self._news()[1]:
-                    # A quest ended with it. As long as that ran, Kud-Ei spoke of nothing else, and
-                    # rt_shara_21 left without the amulet for the other one (AI-630).
-                    self._told.pop(ref, None)
-                else:
-                    self._told[ref] = self._news(), self._clock()
+            if (
+                last.get("action") == "ask"
+                and result.get("outcome") in ("done", "greeting_only", "choice")
+                and (ref := (result.get("speaker") or {}).get("ref"))
+            ):
+                self._spoke = ref  # only a greeting or a question: she reached and spoke to them (AI-1117)
+                if result.get("outcome") != "choice":
+                    if self._before and self._before[1] - self._news()[1]:
+                        # A quest ended with it. As long as that ran, Kud-Ei spoke of nothing else, and
+                        # rt_shara_21 left without the amulet for the other one (AI-630).
+                        self._told.pop(ref, None)
+                    else:
+                        self._told[ref] = self._news(), self._clock()
             if result.get("better_than_yours"):
                 self._wish = OFFER
             self._on_the_way(result)
@@ -2568,15 +2635,23 @@ class RtPilot(SituationController):
             step.cut += 1  # through a door or two on the way there, and stopped behind it (AI-731)
         elif step.action["type"] == "ask" and self._spoke not in (None, step.action.get("ref", self._spoke)):
             step.cut += 1  # she has asked somebody else on the way there (AI-839)
-        elif success or end == "choice" and step.action.get("topic"):  # she has asked: the answer is next
+        elif success or end == "choice" and (
+            step.action.get("topic") or step.action["type"] in GOES and self._spoke
+        ):  # she has asked: the answer is next
             step.state = "done"
             self.plan.went_on = turn
             self._doubts, self._last_doubt_sig = 0, None
             if self._wish in (NOT_FIT, NO_MOVE):
                 self._wish = None  # that was about the way to this step, and here she is
             follows = next(iter(self.plan.open), None) if self.plan else None
-            if self._spoke and kind in {*GOES, "sit"} and follows and follows.action["type"] == "ask" and (
-                    follows.action.get("ref") in (None, self._spoke)):
+            if (
+                self._spoke
+                and end != "choice"
+                and kind in {*GOES, "sit"}
+                and follows
+                and follows.action["type"] == "ask"
+                and follows.action.get("ref") in (None, self._spoke)
+            ):
                 follows.state = "done"  # `onward` asked them on arrival
         elif receipt.status is ActionStatus.INTERRUPTED:
             step.cut += 1
@@ -3037,6 +3112,29 @@ class RtPilot(SituationController):
             self._emit_commitment("stale_premise_dropped", turn, reason=cleared, blocker=why)
             self._keep_state()
             return
+        raw_quest = str(d.reply.get("quest") or "").strip() if isinstance(d.reply, dict) else ""
+        if raw_quest:
+            journal_now = quest_log.current(s)
+            matched_quest = next((t for t in journal_now if t.casefold() == raw_quest.casefold()), None)
+            if matched_quest and (silent_why := quest_spots.silent(s, matched_quest)):
+                if self.focus is not None and self.focus.quest == matched_quest:
+                    self.focus = None
+                self._wish = (
+                    f'quest "{matched_quest}" is at a standstill ({silent_why}): '
+                    'set "quest" to another open quest or omit "quest" to look for new work'
+                )
+                self._plan_after = 0.0
+                self._log("plans.jsonl", {
+                    "epoch": self.planner.epoch,
+                    "turn": asked,
+                    "taken_over": turn,
+                    "why": why,
+                    "event": "silent_quest_refused",
+                    "quest": matched_quest,
+                    "reason": silent_why,
+                })
+                self._keep_state()
+                return
         if self._should_check_strays(d.reply, plan, wants) and self._strays(d.reply, why, turn=turn):
             return
         self._doubts, self._last_doubt_sig = 0, None
