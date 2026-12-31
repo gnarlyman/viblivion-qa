@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.play import esm_names as E
+from vibqa.play.state.catalog import blow_rate
 
 _SLOTS = (
     "head",
@@ -68,8 +69,7 @@ class Weapon:
 
     @property
     def rating(self) -> float:
-        """Base damage per swing times swing speed: a rough damage-per-second for comparing."""
-        return round(self.damage * self.speed, 1)
+        return blow_rate(self.damage, self.speed)
 
 
 def _weapon(subs: dict, label: str) -> Weapon | None:
@@ -168,21 +168,13 @@ class Catalog:
         worn = self.worn(source)
         if worn is None:
             return None
-        held, spare = self.wielded(source)
+        held, _ = self.wielded(source)
         out: dict[str, Any] = {}
         weapon: dict[str, Any] = {}
         if held:
             weapon["wielding"] = f"{held.name} ({held.skill}, base damage {held.damage}, speed {held.speed})"
         else:
             weapon["wielding"] = "nothing: you fight bare-handed"
-        better = sorted(
-            (w for w in spare if w.rating > (held.rating if held else 0)),
-            key=lambda w: w.rating, reverse=True,
-        )
-        if better:
-            weapon["carried_better"] = [
-                {"name": w.name, **self.weapon_compare(w, held, ranks)} for w in better[:2]
-            ]
         out["1_weapon"] = weapon
         shield = next((p for p in worn if "shield" in p.slots()), None)
         if shield:
@@ -204,7 +196,7 @@ class Catalog:
                 armor.pop("bare_armor_slots")
         out["3_armor"] = armor or "every armor slot is covered"
         no_shield = not shield and not (held and held.two_handed)
-        if better or no_shield or armor:
+        if no_shield or armor:
             out["check"] = (
                 "Better gear wins fights that skill alone cannot. Seek a stronger weapon first "
                 "(higher rating, in a skill you are good at), then a shield (blocking without one "

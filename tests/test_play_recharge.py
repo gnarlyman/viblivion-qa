@@ -347,3 +347,20 @@ def test_the_game_data_gives_what_a_gem_is_worth():
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(recharge.E, "records", lambda paths, kinds: iter(rows))
         assert recharge._values.__wrapped__((), "") == {"grand soul gem": {200: 0, 500: 1600}}
+
+
+def test_a_sword_with_its_magic_comes_before_a_quicker_dagger_without():
+    """Urzara fought with an empty Mehrunes' Razor, and the user asked why not with Dawnfang."""
+    razor, dawn = (apparel.Weapon("Mehrunes Razor", "Blade", False, 19, 1.4, 1200, 9, True, 0.8, True, 8000),
+                   apparel.Weapon("Dawnfang", "Blade", False, 21, 0.9, 588, 39, True, 1.0, True, 2200))
+    s = _her(0.0)
+    s.apparel.weapons.update({DAGGER: razor, PLAIN: dawn})
+    assert [a.name for a in holdings.arms(s)] == ["Dawnfang", "Mehrunes Razor"]
+    view = {"gear_priorities": {"1_weapon": {}}}
+    holdings.annotate(s, view)
+    better, = view["gear_priorities"]["1_weapon"]["carried_better"]
+    assert better["name"] == "Dawnfang" and better["strikes_harder_by"] == "52%"
+    s.saved_charge = {DAGGER: 8000.0, PLAIN: 0.0}  # and the other way round
+    view = {"gear_priorities": {"1_weapon": {}}}
+    holdings.annotate(s, view)
+    assert view == {"gear_priorities": {"1_weapon": {}}}

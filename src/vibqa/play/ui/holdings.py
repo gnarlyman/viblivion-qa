@@ -400,6 +400,21 @@ def arms(session: Any, broken: bool = False) -> list[Arm]:
     return sorted(out, key=lambda a: (-a.value, not a.held, a.name))
 
 
+def annotate(session: Any, view: dict[str, Any]) -> None:
+    """Which of her weapons would strike harder than the one she holds, with its magic, its edge and her skill
+    as they are now."""
+    weapon = (view.get("gear_priorities") or {}).get("1_weapon")
+    if not isinstance(weapon, dict):
+        return
+    rows = arms(session)
+    held = next((a.value for a in rows if a.held), 0.0)
+    if not held and any(s.worn and s.form in session.apparel.weapons for s in stacks(session)):
+        return  # a weapon for two hands
+    if better := [a for a in rows if a.value > held][:2]:
+        weapon["carried_better"] = [{"name": a.name, "skill": a.record.skill, **(
+            {"strikes_harder_by": f"{100 * (a.value / held - 1):.0f}%"} if held else {})} for a in better]
+
+
 def main_arm(session: Any) -> Arm | None:
     """The one she fights with."""
     return next((a for a in arms(session) if a.record.skill == kit.weapon(session)), None)

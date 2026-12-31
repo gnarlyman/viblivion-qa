@@ -454,7 +454,7 @@ unarmed_carrying means you have weapons but none equipped. When safe, open inven
 equip a suitable melee weapon and verify the change before proceeding.
 Seek better gear, in this order: a good weapon, then a shield, then armor for every slot.
 gear_priorities shows what you wield and wear in that order and what to look for next. A
-weapon row's compare gives its rating (base damage x speed) and rating_change against your
+weapon row's compare gives its rating (base damage, and a little for speed) and rating_change against your
 weapon. Prefer a weapon in a skill you are good at (weaker_skill warns otherwise). A
 two_handed weapon rules out a shield. A broken item (0% condition) will not equip: pay a
 smith to repair it (Repair in their dialogue). Smiths also sell weapons, shields and armor

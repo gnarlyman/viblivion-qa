@@ -13,6 +13,16 @@ from types import MappingProxyType
 
 from .snapshot import StackView
 
+SPEED_COUNTS = 0.2  # how much of a weapon's speed shows in a fight, as a power of it
+
+
+def blow_rate(damage: float, speed: float) -> float:
+    """How much harm a weapon does over a fight, for comparing. A dagger swings half as fast again as a sword,
+    but whoever fights with a guard waits for an opening: over 4 hours of blows in the six careers the damage
+    a second went with the 0.2th power of the speed. It counted in full, so batch1_knight held a Mehrunes'
+    Razor without charge (13.6 a second) for days, with Duskfang (17.5) in the pack."""
+    return round(damage * speed ** SPEED_COUNTS, 1)
+
 
 @dataclass(frozen=True, slots=True)
 class ItemRecord:
@@ -255,7 +265,7 @@ def _decode(tag, fid, flags, fields):
         skill = _WEAPONS[subtype] if subtype < len(_WEAPONS) else ""
         slot = "melee" if subtype < 4 else skill
         bypass = bool(bits & 1)
-        rating = round(speed * damage, 2)
+        rating = blow_rate(damage, speed)
     elif tag == b"ARMO" and len(raw) >= 14:
         armor, value, health, weight = struct.unpack_from("<HIIf", raw)
         rating = armor / 100

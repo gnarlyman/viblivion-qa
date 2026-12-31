@@ -177,6 +177,7 @@ from vibqa.play.quests.memory import QuestMemory
 from vibqa.play.soak.chapters import ChapterWriter, SessionCounters, TurnHistory, TurnRing
 from vibqa.play.state.memory import WorldMemory
 from vibqa.play.symbols import SymbolCheckError, SymbolManifest, check_symbols
+from vibqa.play.ui import holdings
 from vibqa.play.viewer import bmp_to_png, bmp_to_webp, on_disk, render_timeline
 from vibqa.play.walkthrough import Walkthrough, load_plan
 from vibqa.procinfo import own_process_identity, probe_process
@@ -1304,6 +1305,7 @@ class PlaySession:
                     visible, obs.get("possessions") or {},
                     (self.saved_stats or {}).get("skills") or {},
                 )
+                holdings.annotate(self, visible)
                 staffs.annotate(self, visible)
                 recharge.annotate(self, visible, obs)
                 disarmed.annotate(self, visible)
