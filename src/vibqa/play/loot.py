@@ -984,8 +984,9 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         if walk.get("outcome") != "arrived" or skills._target_ref(obs) != row["ref"]:
             why = "out of reach"
             unseen.append({"ref": row["ref"], "walk": walk.get("outcome")})
-            if ref and walk.get("outcome") == "out_of_reach":
-                stopped = {"hint": walk["hint"]}
+            if ref:
+                stopped = {k: walk[k] for k in ("via_ref", "via_leads_to", "door_chain", "blocked_by", "hint")
+                           if walk.get(k)}
         elif book := _only_look(session, row, obs, bool(ref)):
             if run.pick_up(keep=False) is None:
                 why = "did not open"
@@ -1071,6 +1072,11 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         # three tries were used up. What comes up on the way says little about the way.
         tries = ui_memory(session).arm_tries
         tries[ref] = tries.get(ref, 0) + (1 if outcome == "done" else 0.25)
+    if ref and outcome == "done" and skipped.get("out of reach"):
+        # The walk to the one thing she wanted says why, and which door leads there. Brienne stood behind the
+        # wall of the room with the Suspicious Letter six times, and each time heard "done".
+        end = unseen[-1]["walk"] if unseen else None
+        outcome = "not_reached" if end in (None, "arrived") else end
     took: dict[str, int] = {}
     for s in found:
         for k, n in s["took"].items():

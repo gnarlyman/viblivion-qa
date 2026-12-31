@@ -1432,3 +1432,27 @@ def test_a_door_that_a_key_has_just_opened_gets_a_moment():
     assert onward.decide(s, notice, "")[0]["action"] == {"type": "wait", "ms": 1500}
     s.cur = world(pos=[400, 0, 0])
     assert onward.decide(s, seen("completed"), "")[0]["action"] == want
+
+
+@pytest.mark.parametrize("asked_for", [True, False])
+def test_what_lies_behind_the_wall_is_fetched_through_the_door(asked_for):
+    """vanilla_new_good_006 went through that door and straight out again: nobody went on to the letter
+    (AI-1008)."""
+    letter, door = "0003C37F", "00000F95"
+    near = world(nearby=[{"ref": f"0x{letter}", "ft": 21, "pos": [90, 0, 80], "dist": 120}])
+    s, take = player(obs=near), {"type": "loot", "ref": letter}
+    onward.asked(s, take, s.cur)
+    if not asked_for:  # the last step of a journey to it
+        s._onward.update(next="take", to={"query": "Suspicious Letter", "ref": letter, "take": "letter"})
+    behind = seen("wrong_floor")
+    behind["last"]["result"]["via_ref"] = door
+    assert onward.decide(s, behind, "")[0]["action"] == {"type": "go_to", "ref": door}
+    s.cur = world(target=door)
+    assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+    s.cur = world(pos=[400, 0, 0])
+    assert onward.decide(s, seen("completed"), "")[0]["action"] == (
+        take if asked_for else {"type": "survey", "query": "Suspicious Letter"})
+    if asked_for:
+        done = seen("done")
+        done["last"]["result"]["took"] = {"Suspicious Letter": 1}
+        assert onward.decide(s, done, "") is None

@@ -378,7 +378,7 @@
    "at": [
     20
    ],
-   "do": "Find Herdir in the torture chamber of the House of Dementia and take Herdir with you."
+   "do": "Take Herdir with you from the torture chamber of the House of Dementia."
   },
   {
    "at": [
@@ -397,13 +397,13 @@
    "at": [
     50
    ],
-   "do": "Question Ma'zaddha."
+   "do": "Question Ma'zaddha about the conspiracy, with Herdir beside you."
   },
   {
    "at": [
     55
    ],
-   "do": "Ask citizens of Crucible about Ma'zaddha."
+   "do": "Ask Caldana Monrius in Crucible about the conspiracy, with Herdir beside you."
   },
   {
    "at": [
@@ -426,7 +426,7 @@
     70,
     90
    ],
-   "do": "Confront Ma'zaddha, meet at Ma'zaddha's house a day later, and press Nelrene."
+   "do": "Confront Ma'zaddha, and meet at Ma'zaddha's house a day later. Do not torture Nelrene: proof from there is enough."
   },
   {
    "at": [
@@ -468,6 +468,13 @@
    ],
    "do": "Anya Herrick says nothing unless Herdir is with you and you answer \"I don't care. Herdir, torture her.\" There is no other way: spared, Anya tells nothing and the quest stands still. Anya lives. Then ask Anya who approached them."
   },
+  {
+   "at": [
+    50,
+    55
+   ],
+   "do": "Herdir must question two people, once each, and both live: first Ma'zaddha (\"I don't care. Herdir, torture him.\"), then Caldana Monrius. There is no other way: spared, nobody tells anything, and Ma'zaddha stays silent later too."
+  },
   "Caught listening, you must try another night."
  ],
  "people": [
@@ -476,6 +483,7 @@
   "Herdir",
   "Anya Herrick",
   "Ma'zaddha",
+  "Caldana Monrius",
   "Nelrene",
   "Muurine"
  ],
