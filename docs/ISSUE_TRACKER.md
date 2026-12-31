@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (243)
+## Open AI Play Issues (244)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1239,6 +1239,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1006](issues/AI-1006/README.md)** | AI play: talks and menus | IN SOAK (#308, unverified live) | A shop opened by asking for it by name is shut at once, and the spell shop cannot be left (session stalled) | #308 |
 | **[AI-1007](issues/AI-1007/README.md)** | AI play | IN SOAK (#309, unverified live) | Guide knows no Knights of the Nine quest, and a quest's thing cannot be put into the chest that takes it | PR #309 |
 | **[AI-1008](issues/AI-1008/README.md)** | AI play | IN SOAK (#309, unverified live); wall part open | A quest's letter that belongs to somebody else is read and left behind; walk to it ends behind the wall | PR #309 |
+| **[AI-1009](issues/AI-1009/README.md)** | AI play / Navigation | **OPEN** | Drowned twice on the bed of the Niben: crosses rivers under water, and spends the last air on a spell the character cannot cast | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
