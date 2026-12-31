@@ -35,3 +35,20 @@ From any save, in the console: `player.moveto 0000BA89`. The skeleton placed dea
 ### Records
 - Saves: `E:\ViblivionQA\ai_sessions\_nodes\vanilla_new_evil_024_t21282` (before the first visit with the dead Gable), `vanilla_new_evil_024_t21610` (after it).
 - Raw records: `E:\ViblivionQA\ai_sessions\vanilla_new_evil_024\chapters`, turns 21495 onwards; `vanilla_new_evil_020`, turns 60 to 7701.
+
+## Retail `1.2.0416` vs `viblivion` Build `#409` (`origin/main`) vs Build `#410` (`qa-live`) A/B/C Verification (2026-12-31)
+
+**Verdict: Confirmed 1:1 Vanilla Oblivion `1.2.0416` parity (Original Oblivion `1.2.0416` Havok / NIF bug — NOT a `viblivion` regression).** No `viblivion` C++ physics changes are warranted; AI-play bypass for unreachable sunken bodies is handled in `AI-1064` (`PR #359`).
+
+| Case | Setup | Retail `1.2.0416` | `viblivion` Build `#409` (`origin/main+g217`) | `viblivion` Build `#410` (`integration/qa-live`) | Result |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **1 (`s_g218_live_t21282`)** | Load `vanilla_new_evil_024_t21282\save.ess` (`ref = (114423.29, -63229.66, 685.91)`, cell `(27, -16)`, `terrain_z = 686.44`; inactive `0x1F` `HavokData` at `(115156.33, -62041.69, 236.63)`, cell `(28, -16)`, `+80.45` u above `terrain_z = 156.18`), run `player.moveto 000366BB`, wait ~47 s | Wakes (`0x37`, `cFlags=0x01`), sinks `236.63 -> 97.25 (t0) -> -703.41 (qa_end)` (`Δz = -800.66`), **`lv = (0.0, 0.0, -17.165)`** | Wakes (`0x37`, `cFlags=0x01`), sinks `236.63 -> 97.81 (t0) -> -723.41 (qa_end)` (`Δz = -821.22`), **`lv = (0.0, 0.0, -17.165)`** | Byte-identical to `#409`: `97.81 -> -723.41`, **`lv = (0.0, 0.0, -17.165)`** | **Match (1:1 Vanilla)** |
+| **2 (`s_g218_wraith_gable`)** | Kill `000366BB` inside `Emma May`, unload via `coc AnvilMagesGuild`, reload | Settles on ship deck (`z = 6514.27`, inactive `cFlags=0x00`) | Settles on ship deck (`z = 6511.42`, inactive `cFlags=0x00`) | Byte-identical to `#409` (`z = 6511.42`, inactive `cFlags=0x00`) | **Match (no sink)** |
+| **3 (`s_g218_skeleton_ba89_v2`)** | `coc SmokeHoleCaveExterior` (`44078`, `(-41, -9)`) then `player.moveto 0000BA89`, wait 45 s | Motionless on grass (`ref.z = 3889.98`, `terrain_z = 3881.65`) | Motionless on grass (`ref.z = 3889.98`, `terrain_z = 3881.65`) | Motionless on grass (`ref.z = 3889.98`, `terrain_z = 3881.65`) | **Match (no sink)** |
+
+*(Standalone repro note: `player.moveto 0000BA89` alone from another cell fails with `Item '0000BA89' not found` on both engines because `0000BA89` is non-persistent; `coc SmokeHoleCaveExterior` must be run first to load cell `44078`.)*
+
+### Root Cause (Original Oblivion `1.2.0416` NIF / Havok)
+- `meshes\creatures\wraith\skeleton_lord.nif` (and `wraith\skeleton.nif`) contains 0 ragdoll `bhkBlendCollisionObject`s and 1 `bhkCollisionObject` (`block 389`) wrapping `bhkRigidBody` (`block 388`) with `filter = 0x00000000` (`L_UNIDENTIFIED`, non-ragdoll hitbox) and **`m_linearDamping = 20.0f`** (`+0xB4` in `bhkRigidBodyCinfo`).
+- When an ethereal creature dies while unloaded / before `HighProcess::FinishDying` detaches Havok and persists `EXTRA_SAVEDMOVEMENTDATA`, `TESObjectREFR::LoadHavokData` (`src/TESShared/TESObjectREFR.cpp:7449`) unconditionally calls `if (IsActor()) bhkWorld::SetMotion(pNode, hkMotion::MOTION_DYNAMIC, true, false);` on cell attach. That converts the normally-keyframed hitbox into a dynamic body whose terminal velocity under gravity and `linearDamping = 20.0` is `-(49.05 / 20.0) * 6.999125 = -17.1653 u/s` (`0.286 u/frame` at 60 Hz), while the actor's root `NiNode` stays at `ref.pos` (producing `mid.z + rad == ref.z`).
+- Exterior skeletons (`0000BA89`) only sink once an active ragdoll bone slips below the one-sided `bhkTriSampledHeightFieldBvTreeShape` terrain heightfield (`bhkBackfaceCollisionListener::CheckBackface` rejects upward-facing backface hits from underneath).
