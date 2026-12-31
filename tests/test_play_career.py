@@ -365,3 +365,61 @@ def test_a_save_tells_whether_she_was_losing_a_fight(tmp_path, trigger, lost_one
 def test_a_save_with_an_enemy_in_view_says_so(row, hunts):
     ogre = {"ref": "0xFF0030EE", "ft": 36, "hostile": 1, "dead": 0, "pos": [2400.0, 0.0, 0.0], **row}
     assert checkpoints.hunted({"pos": [0.0, 0.0, 0.0], "nearby": [ogre]}) is hunts
+
+
+def test_resolve_target_build_id_defers_while_game_waiting():
+    cert = {"build_id": 408, "on_game_stop_build_id": 410, "defer_while_game_running": True}
+    assert career.resolve_target_build_id(cert, game_waiting=True) is None
+    assert career.resolve_target_build_id(cert, game_waiting=False) == 410
+    assert career.resolve_target_build_id({"build_id": 409}, game_waiting=True) == 409
+
+
+def test_resolve_on_stop_career_build_id(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from vibqa.play import running
+
+    ops = tmp_path / "ops"
+    ops.mkdir()
+    (ops / "certified_build.json").write_text(
+        json.dumps({"build_id": 408, "on_game_stop_build_id": 410, "defer_while_game_running": True}),
+        encoding="utf-8",
+    )
+    cfg = SimpleNamespace(artifacts_root=tmp_path)
+    home = tmp_path / "ai_sessions" / "_careers" / "batch1_good"
+    ctx = home / "context" / "batch1_good_184.json"
+    ctx.parent.mkdir(parents=True)
+    ctx.write_text("{}", encoding="utf-8")
+    career.save(home, career.fresh("batch1_good", "good", 408))
+    game = home / "game.json"
+
+    # Case 1: parked game alive on 408 -> keep 408
+    game.write_text(json.dumps({"build": 408}), encoding="utf-8")
+    monkeypatch.setattr(running, "waits", lambda path: True)
+    args = SimpleNamespace(build_id=408, career=ctx, take_over=game)
+    assert cli.resolve_on_stop_career_build_id(args, cfg) == 408
+
+    # Case 2: parked game stopped/missing -> switch to 410
+    monkeypatch.setattr(running, "waits", lambda path: False)
+    assert cli.resolve_on_stop_career_build_id(args, cfg) == 410
+    no_takeover = SimpleNamespace(build_id=408, career=ctx, take_over=None)
+    assert cli.resolve_on_stop_career_build_id(no_takeover, cfg) == 410
+
+    # Case 3: parked game already running on 410 -> keep 410 for handover
+    game.write_text(json.dumps({"build": 410}), encoding="utf-8")
+    monkeypatch.setattr(running, "waits", lambda path: True)
+    assert cli.resolve_on_stop_career_build_id(args, cfg) == 410
+
+    # Case 4: opted out / rolled back -> keep 408
+    monkeypatch.setattr(running, "waits", lambda path: False)
+    st = career.load(home)
+    assert st is not None
+    st["auto_upgrade_build"] = False
+    career.save(home, st)
+    assert cli.resolve_on_stop_career_build_id(args, cfg) == 408
+
+    st["auto_upgrade_build"] = True
+    st["build_rollbacks"] = [{"failed_build": 410, "reverted_to": 408}]
+    career.save(home, st)
+    assert cli.resolve_on_stop_career_build_id(args, cfg) == 408
+

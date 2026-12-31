@@ -162,6 +162,26 @@ def fork_career(
     return forked
 
 
+def resolve_target_build_id(cert: dict[str, Any], *, game_waiting: bool) -> int | None:
+    """Pick the build to roll a career onto from `certified_build.json`.
+
+    When `defer_while_game_running` is true and a parked `Oblivion64.exe` is still alive,
+    leave the running build untouched; once the game stops, switch to `on_game_stop_build_id`
+    (falling back to `build_id`).
+    """
+    if cert.get("defer_while_game_running") and game_waiting:
+        return None
+    raw = cert.get("on_game_stop_build_id")
+    if raw is None:
+        raw = cert.get("build_id")
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
 def apply_certified_build_rollover(
     state: dict[str, Any],
     *,
@@ -838,9 +858,10 @@ def run(cfg: Any, args: Any) -> int:
         if cert_file is not None and cert_file.is_file():
             try:
                 cert = json.loads(cert_file.read_text(encoding="utf-8"))
+                game_waiting = game is not None and running.waits(game)
                 apply_certified_build_rollover(
                     state,
-                    target_build_id=cert.get("build_id"),
+                    target_build_id=resolve_target_build_id(cert, game_waiting=game_waiting),
                     build_capabilities=cert.get("capabilities") or (),
                 )
             except (OSError, ValueError, TypeError):
