@@ -506,7 +506,7 @@
 
 ---
 
-## Open AI Play Issues (328)
+## Open AI Play Issues (329)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1330,6 +1330,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1091](issues/AI-1091/README.md)** | AI play | IN SOAK (#386, seen in the game lab, unverified live) | Fort Bulwark: Elara turns back shortly before the handle in the dart area and is led out over the raised drawbridge | PR #386 |
 | **[AI-1092](issues/AI-1092/README.md)** | AI play | IN SOAK (#387, door seen in the game lab, unverified live) | Lava cave: Brienne reaches the exit door twice and is led back to the shore, then goes on jumping under the lava | PR #387 |
 | **[AI-1093](issues/AI-1093/README.md)** | AI play | **OPEN** | Arrest menu: the answers carry no consequences, and Veyrala resists two guards who kill them | - |
+| **[AI-1094](issues/AI-1094/README.md)** | AI play | **OPEN** | The same place is visited again and again for a quest that does not move | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
