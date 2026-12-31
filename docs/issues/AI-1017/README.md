@@ -7,3 +7,5 @@
 2. The guide told her at stages 39 and 40 to activate the orb in Carac Abaran. The orb stands in Ceysel, and stage 40 comes only after it is destroyed.
 
 **Fix:** a zone in the same room whose script activates a gate by name as soon as the player steps in counts as its plate. In the whole game data that adds three gates: these stairs and the two in the waiting room of Xedilian. The guide's two steps are corrected.
+
+**Verified live (2026-12-30, `batch1_neutral_187`, turns 2 to 5):** the search for Umaril gave a way through the pit, the stairs rose, and Veyra killed Umaril's physical form about a minute after the session started.

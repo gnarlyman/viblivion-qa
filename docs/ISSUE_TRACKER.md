@@ -1247,7 +1247,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1014](issues/AI-1014/README.md)** | AI play | IN SOAK (#320, unverified live) | Lies in wait in the wrong place and does not look at whom it waits for (A Rat Problem) | #320 |
 | **[AI-1015](issues/AI-1015/README.md)** | AI play | IN SOAK (#320, unverified live) | Steps aside against the same wall again and again, also after a walk that arrived | #320 |
 | **[AI-1016](issues/AI-1016/README.md)** | AI play | IN SOAK (#320, unverified live) | Dies standing still at full health while the harness works out a way over open land | #320 |
-| **[AI-1017](issues/AI-1017/README.md)** | AI play | IN SOAK (#321, unverified live) | Holds the stairs before Umaril for shut for good: a zone that calls its gate by name is not known | #321 |
+| **[AI-1017](issues/AI-1017/README.md)** | AI play | IN SOAK (#321, verified live) | Holds the stairs before Umaril for shut for good: a zone that calls its gate by name is not known | #321 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
