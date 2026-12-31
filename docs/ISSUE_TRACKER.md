@@ -501,7 +501,7 @@
 
 ---
 
-## Open AI Play Issues (302)
+## Open AI Play Issues (303)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1299,6 +1299,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1065](issues/AI-1065/README.md)** | AI play | IN SOAK (#358, unverified live) | A ware whose name is a little off is asked for until the run stalls | PR #358 |
 | **[AI-1066](issues/AI-1066/README.md)** | AI play | IN SOAK (#362, unverified live) | Under a ledge she pushes against the rock, with open water beside her | PR #362 |
 | **[AI-1067](issues/AI-1067/README.md)** | AI play | IN SOAK (#361, unverified live) | A chest that moves a quest on as it opens is closed unsearched | PR #361 |
+| **[AI-1068](issues/AI-1068/README.md)** | AI play | **OPEN** | A prisoner within reach is not spoken to, because the cell is locked | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
