@@ -110,13 +110,25 @@ def brews(session: Any, obs: dict[str, Any]) -> tuple[int, int]:
     return sum(p["count"] for p in made), round(sum(p["count"] * p["total"] for p in made))
 
 
+def _live_skills(session: Any) -> dict[str, Any]:
+    """Saved skill ranks plus live unsaved gains announced since the last save."""
+    saved = getattr(session, "saved_stats", None) or {}
+    if leveling.readable(saved):
+        return (leveling.current(session) or {}).get("skills") or {}
+    ranks = dict(saved.get("skills") or {})
+    for skill in getattr(session, "_unsaved_gains", None) or ():
+        if isinstance(ranks.get(skill), (int, float)):
+            ranks[skill] = min(leveling.CAP, ranks[skill] + 1)
+    return ranks
+
+
 def _spells(session: Any, obs: dict[str, Any]) -> tuple[float, bool] | None:
     """The most health one known self heal restores, and whether a shield spell is known. None when unread.
-    A spell above the saved school rank does not count."""
+    A spell above the current school rank (including unsaved gains) does not count."""
     source, magic = obs.get("possessions") or {}, getattr(session, "magic", None)
     if source.get("spells_complete") is not True or magic is None:
         return None
-    ranks = (getattr(session, "saved_stats", None) or {}).get("skills") or {}
+    ranks = _live_skills(session)
     needs = getattr(getattr(session, "training", None), "spell_min_skill", None) or {}
     schools = getattr(getattr(session, "training", None), "schools", None) or {}
     heal, shield = 0.0, False

@@ -6,11 +6,12 @@ Menu actions may only narrow these decisions: where to sell, how much has to go 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
 from vibqa.play.state import ItemCatalog, ItemRecord, StackView, WorldSnapshot
+from vibqa.play.state.catalog import blow_rate, strikes_left
 
 Skills = Mapping[str, float]
 _UNKNOWN: Skills = MappingProxyType({})
@@ -34,6 +35,7 @@ class Wants:
     trains: frozenset[str] | None = None  # weapon skills worth a weak weapon, None: all below 100
     armor: str = ""  # the skill of the armor it wears
     clumsy: frozenset[str] = frozenset()  # weapons that leave no hand for a shield
+    restricted: frozenset[str] = frozenset()  # form IDs the game refuses to equip right now
     bonus: Mapping[str, float] | None = None  # what an enchantment is worth on her, in points of armor
     staffs: frozenset[str] | None = None  # those with enough shots left, None: the best one with a charge
     to_fill: frozenset[str] = frozenset()  # empty ones that a soul is worth
@@ -59,18 +61,38 @@ def value_for_me(
     skills: Skills,
     *,
     bonus: float | None = None,
+    dull_weapons: Collection[str] = (),
 ) -> float:
     """Relative gear utility. Missing rank is neutral, missing extras assume base condition.
 
     `bonus`: what the enchantment of a thing to wear does, in points of armor."""
     rank = min(100, max(0, skills.get(record.skill, 50)))
+    skill_mult = 0.5 + rank / 100
     condition = _fraction(stack.health, record.max_health)
     if bonus is not None:  # a cracked helmet still protects from magic
-        return (record.rating * condition + bonus * (condition > 0)) * (0.5 + rank / 100)
-    power = _fraction(stack.charge, record.max_charge) if record.enchanted else 0.0
+        return (record.rating * condition + bonus * (condition > 0)) * skill_mult
+    dull = stack.form in dull_weapons
+    cur_charge = 0.0 if dull else (record.max_charge if stack.charge is None else max(0.0, stack.charge))
+    if record.enchanted and record.form_type == "WEAP":
+        left = strikes_left(stack, record, dull_weapons)
+        physical = record.damage if record.damage > 0 else record.rating
+        if cur_charge <= 0 or left <= 0:
+            if physical <= 0:
+                return 0.0
+            return blow_rate(physical, record.speed) * skill_mult * condition
+        if record.enchant_cost > 0:
+            taper = min(1.0, left / 8.0)
+            if record.enchant_damage > 0:
+                magic = record.enchant_damage * taper
+            elif record.enchant_utility:
+                magic = max(2.0, 0.2 * physical) * taper if physical > 0 else taper
+            else:
+                magic = 0.0
+            return blow_rate(physical + magic, record.speed) * skill_mult * condition
+    power = 0.0 if dull else (_fraction(stack.charge, record.max_charge) if record.enchanted else 0.0)
     # Pure enchantments (staves, clothing) have no physical base rating.
     base = record.rating or float(bool(power))
-    return base * (0.5 + rank / 100) * condition * (1 + 0.5 * power)
+    return base * skill_mult * condition * (1 + 0.5 * power)
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,10 +159,16 @@ class EvaluatedStack:
         )
 
 
-def hits_ghosts(stack: StackView, record: ItemRecord) -> bool:
-    return record.ghost_capable and (
-        record.ignores_resistance or not record.enchanted or stack.charge is None or stack.charge > 0
-    )
+def hits_ghosts(stack: StackView, record: ItemRecord, dull_weapons: Collection[str] = ()) -> bool:
+    if not record.ghost_capable:
+        return False
+    if record.ignores_resistance or not record.enchanted:
+        return True
+    if stack.form in dull_weapons:
+        return False
+    if record.enchant_cost > 0:
+        return strikes_left(stack, record, dull_weapons) >= 1
+    return stack.charge is None or stack.charge > 0
 
 
 def _resolve(stack: StackView, catalog: ItemCatalog) -> ItemRecord | None:
@@ -251,7 +279,10 @@ class _Pack:
     def compete(self, values, label) -> None:
         """The best of everything that takes the same place."""
         order = self._order(values)
-        rows = [i for i, r in enumerate(self.records) if r and r.slot and values[i] > 0]
+        rows = [
+            i for i, r in enumerate(self.records)
+            if r and r.slot and values[i] > 0 and self.stacks[i].form not in self.wants.restricted
+        ]
         arms = sorted((i for i in rows if self.records[i].form_type == "WEAP"), key=order)
         fists = [i for i in arms if self.records[i].slot == "melee"]
         if fists:
@@ -270,6 +301,7 @@ class _Pack:
 
     def dress(self, rows, order, label) -> None:
         mine = self.wants.armor
+        rows = [i for i in rows if self.stacks[i].form not in self.wants.restricted]
 
         def kind(i):  # her kind of armor first, any other where she has none of it, a robe last
             r = self.records[i]
@@ -294,7 +326,9 @@ class _Pack:
         wants, order = self.wants, self._order(self.now)
         arms = [
             i for i, r in enumerate(self.records)
-            if r and r.form_type == "WEAP" and self.now[i] > 0 and self.stacks[i].form not in wants.clumsy
+            if r and r.form_type == "WEAP" and self.now[i] > 0
+            and self.stacks[i].form not in wants.clumsy
+            and self.stacks[i].form not in wants.restricted
             and (not wants.arm or r.skill in MELEE)
         ]
         for i, s in enumerate(self.stacks):

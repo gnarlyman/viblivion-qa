@@ -611,20 +611,35 @@ def enchanted(session: Any) -> set[str]:
 def broken_arm(session: Any) -> str | None:
     """The ID of a weapon in pieces that beats every whole one of its skill. The game takes it out of her
     hand, so nothing worn shows that it is gone."""
+    from dataclasses import replace as dc_replace
+
+    from vibqa.play.ui import holdings, value_for_me
+
     known = getattr(getattr(session, "apparel", None), "weapons", None) or {}
+    if not known:
+        return None
     gone = getattr(session, "broken_items", None) or ()
-    best: dict[str, Any] = {}
+    records, ranks = holdings.Records(session), holdings._skills(session)
+    dull = ui_memory(session).dull_weapons
+    best: dict[str, tuple[float, str]] = {}
     whole: dict[str, float] = {}
-    for item in ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ():
-        fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
-        if (arm := known.get(fid)) is None:
+    for stack in holdings.stacks(session):
+        arm = known.get(stack.form)
+        if arm is None or holdings.is_restricted(session, stack.form, arm.name):
             continue
-        if fid not in gone:
-            whole[arm.skill] = max(arm.rating, whole.get(arm.skill, 0.0))
-        elif arm.skill not in best or arm.rating > best[arm.skill][0]:
-            best[arm.skill] = arm.rating, fid
-    return next((fid for skill, (rating, fid) in best.items() if skill == kit.weapon(session)
-                 and rating > whole.get(skill, 0.0)), None)
+        record = records.resolve(stack)
+        if record is None:
+            continue
+        if stack.form not in gone and stack.health != 0:
+            score = value_for_me(stack, record, ranks, dull_weapons=dull)
+            whole[arm.skill] = max(score, whole.get(arm.skill, 0.0))
+        else:
+            repaired = dc_replace(stack, health=None)
+            score = value_for_me(repaired, record, ranks, dull_weapons=dull)
+            if arm.skill not in best or score > best[arm.skill][0]:
+                best[arm.skill] = (score, stack.form)
+    return next((fid for skill, (score, fid) in best.items() if skill == kit.weapon(session)
+                 and score > whole.get(skill, 0.0)), None)
 
 
 def smith_most(session: Any, gold: float | None, magic: bool = False) -> float:
@@ -988,12 +1003,28 @@ def _level_card(level: dict[str, Any], quests: bool = False, arm: str | None = N
 
 
 def _arms(session: Any, obs: dict[str, Any]) -> list[str]:
-    """One-handed weapons carried that are not broken at the last save."""
+    """One-handed weapons carried that are not broken at the last save, strongest charged first."""
+    from vibqa.play.ui import MELEE, hits_ghosts, holdings, value_for_me
+
     gear, gone = getattr(session, "apparel", None), getattr(session, "broken_items", None) or ()
-    held = [P.fmt_id(P.parse_hex_id(i.get("id"))) for i in (obs.get("possessions") or {}).get("items") or ()]
-    found = [gear.weapons[f] for f in held if f in gear.weapons and f not in gone] if gear else []
-    return [f"{w.name} ({w.skill}{', hurts ghosts and wisps too' if w.gets_through else ''})"
-            for w in found if not w.two_handed]
+    if not gear:
+        return []
+    records, ranks = holdings.Records(session), holdings._skills(session)
+    dull = ui_memory(session).dull_weapons
+    rows = []
+    for stack in holdings.stacks(session, obs):
+        w = gear.weapons.get(stack.form)
+        if w is None or w.two_handed or w.skill not in MELEE or stack.form in gone or stack.health == 0:
+            continue
+        if holdings.is_restricted(session, stack.form, w.name):
+            continue
+        record = records.resolve(stack)
+        if record is None:
+            continue
+        rows.append((value_for_me(stack, record, ranks, dull_weapons=dull), w, stack, record))
+    rows.sort(key=lambda item: (-item[0], item[1].name))
+    return [f"{w.name} ({w.skill}{', hurts ghosts and wisps too' if hits_ghosts(stack, rec, dull) else ''})"
+            for _, w, stack, rec in rows]
 
 
 BUY_HAMMERS = ("You have the gold: buy them from {}, when the skills "

@@ -807,6 +807,23 @@ def _transfer_open(run, ref, action):
     if direction == "deposit" and "item" not in action:
         from vibqa.play import market
 
+        if (waits := [w for w in quest_uses.to_put_in(session) if w[0].ref != ref]) and (
+                ref not in own(session) or not market.to_store(session)):
+            expected = "; ".join(
+                f"{item_name} ({item_form}) -> {chest.name} {chest.ref}"
+                for chest, item_form, item_name in waits
+            )
+            chest, item_form, _ = waits[0]
+            return dict(
+                outcome="wrong_container",
+                expected_ref=chest.ref,
+                expected_item=item_form,
+                hint=(
+                    f"Wrong container ({ref}). Expected: {expected}. "
+                    f"Use go_to {chest.ref} and stash deposit."
+                ),
+            )
+
         listed = (session.cur.get("possessions") or {}).get("items_complete") is True
         if not market.to_store(session) and not (
                 market.to_pack(session) or market.packing(session) and not listed):

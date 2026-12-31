@@ -10,11 +10,13 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from vibqa.play import books, kit, leveling, made_gear
 from vibqa.play import protocol as P
-from vibqa.play.state import ItemRecord, StackView, WorldSnapshot
+from vibqa.play.state import ItemCatalog, ItemRecord, StackView, WorldSnapshot
 from vibqa.play.ui import (
     MELEE,
     SCRIPTED,
@@ -91,13 +93,58 @@ def _gear_called(gear: Any, low: str) -> list[tuple[Any, str]]:
     return cached[2].get(low, [])
 
 
+_CRUSADER_RE = re.compile(r"of the crusader|crusader['\u2019]s", re.IGNORECASE)
+
+
+def is_restricted(session: Any, form_id: str = "", name: str = "") -> bool:
+    """Whether the game refused to let her equip this item (infamy/Crusader or equip rejection)."""
+    mem = ui_memory(session)
+    fid = form_id.upper() if form_id else ""
+    low = name.casefold().strip()
+    if (fid and fid in mem.restricted_gear) or (low and low in mem.restricted_gear):
+        return True
+    return mem.relics_unfit and bool(_CRUSADER_RE.search(low))
+
+
+@lru_cache(maxsize=4)
+def _load_with_plugins(data_dir: Path, stamp: int, plugins: tuple[str, ...]) -> ItemCatalog:
+    return ItemCatalog.load_data_dir(data_dir, plugins)
+
+
+@lru_cache(maxsize=4)
+def _kinds_with_plugins(
+    data_dir: Path, stamp: int, plugins: tuple[str, ...]
+) -> dict[str, tuple[ItemRecord, ...]]:
+    out: dict[str, dict[Any, ItemRecord]] = {}
+    for r in _load_with_plugins(data_dir, stamp, plugins).records.values():
+        if r.slot:
+            alike = r.rating, r.slot, r.skill, r.enchanted, r.weight
+            out.setdefault(r.name.casefold(), {}).setdefault(alike, r)
+    return {name: tuple(kinds.values()) for name, kinds in out.items()}
+
+
+def _official_for(
+    game_dir: Path | None, plugins: Any
+) -> tuple[ItemCatalog | None, dict[str, tuple[ItemRecord, ...]] | None]:
+    if plugins is None:
+        return official(game_dir), None
+    data = Path(game_dir) / "Data" if game_dir else None
+    master = data / "Oblivion.esm" if data else None
+    if not (master and master.is_file()):
+        return None, None
+    key = tuple(Path(p).name for p in plugins)
+    stamp = master.stat().st_mtime_ns
+    return _load_with_plugins(data, stamp, key), _kinds_with_plugins(data, stamp, key)
+
+
 class Records:
     """What each thing is: by the game's own list, and by what this session knows on top of it."""
 
     def __init__(self, session: Any):
         self.s = session
         self.folder = getattr(getattr(session, "cfg", None), "game_dir", None)
-        self.game = official(self.folder)
+        plugins = getattr(session, "plugins", None)
+        self.game, self._by_name = _official_for(self.folder, plugins)
         self.gear = getattr(session, "apparel", None)
         self.prices = getattr(session, "commerce", None) or {}
         self.shown: dict[str, ItemRecord] = {}  # tools known by their name alone
@@ -128,7 +175,8 @@ class Records:
     def called(self, name: str) -> list[ItemRecord]:
         """Every kind of gear that a menu shows by this name."""
         low = name.casefold()
-        if self.game and (found := by_name(self.folder).get(low)):
+        table = self._by_name if self._by_name is not None else (by_name(self.folder) if self.game else {})
+        if self.game and (found := table.get(low)):
             return list(found)
         if kind := tool(name):
             tag = f"shown:{low}"
@@ -314,9 +362,13 @@ class Pack:
         self.names = {s.form: self._name(s) for s in self.stacks}
         weapons = gear.weapons if gear else {}
         shoot, dry = _staffs(session)
+        restricted = frozenset(
+            s.form for s in self.stacks if is_restricted(session, s.form, self.names[s.form])
+        )
         self.wants = Wants(
             arm=kit.weapon(session), trains=leveling.trainable(session), armor=kit.armor(session),
             clumsy=frozenset(f for f, w in weapons.items() if w.two_handed),
+            restricted=restricted,
             bonus=_Bonus(session), staffs=shoot, to_fill=dry,
             useless=_useless(session, self.stacks, self.names),
             stays=_stays(session, self.stacks, self.names, self.records), mends=_mends(session))
@@ -358,7 +410,21 @@ class Pack:
             known = condition is not None and record.max_health
             health = condition / 100 * record.max_health if known else None
             new = StackView(record.form_id, 99, None, 1, False, health)
-            row = self._view((*self.stacks, new), len(self.stacks))[-1]
+            extra_res = (
+                {record.form_id}
+                if is_restricted(self.s, record.form_id, record.name or name)
+                else frozenset()
+            )
+            restricted = self.wants.restricted | extra_res
+            wants = (
+                replace(self.wants, restricted=restricted)
+                if restricted != self.wants.restricted
+                else self.wants
+            )
+            seen = replace(_EMPTY, stacks=(*self.stacks, new))
+            row = InventoryModel.view(
+                seen, catalog=self.records, skills=self.skills, wants=wants, incoming=len(self.stacks)
+            )[-1]
             if out is None or row.value < out.value:
                 out = row
         self._judged[asked] = out
@@ -390,12 +456,13 @@ def arms(session: Any, broken: bool = False) -> list[Arm]:
     if gear is None:
         return []
     records, ranks, out = Records(session), _skills(session), []
+    dull = ui_memory(session).dull_weapons
     for s in stacks(session):
         w = gear.weapons.get(s.form)
-        if w is None or w.two_handed or w.skill not in MELEE or s.health == 0 and not broken or not (
-                record := records.resolve(s)):
+        if w is None or w.two_handed or w.skill not in MELEE or s.health == 0 and not broken or is_restricted(
+                session, s.form, w.name) or not (record := records.resolve(s)):
             continue
-        out.append(Arm(s.form, w.name, value_for_me(s, record, ranks),
+        out.append(Arm(s.form, w.name, value_for_me(s, record, ranks, dull_weapons=dull),
                        s.worn, record, s))
     return sorted(out, key=lambda a: (-a.value, not a.held, a.name))
 

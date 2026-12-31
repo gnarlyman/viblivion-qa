@@ -90,6 +90,87 @@ BLOW_WAITS = 20  # tenths of a second
 GOLD, GOLD_ENOUGH = "0000000F", 1000  # until then a place in the wild is worth opening for money alone
 
 _SUPPLY = re.compile(r"^(gold$|lockpick|repair hammer)|\bkey$", re.IGNORECASE)
+_UNFIT_RE = re.compile(
+    r"unfit to wield the crusader['\u2019]?s? relics|unable to equip the holy",
+    re.IGNORECASE,
+)
+_UNEQUIPPED_RE = re.compile(r"(.+?)\s+was unequipped on you", re.IGNORECASE)
+_REPENT_RE = re.compile(
+    r"\bforgiven\b|pilgrimage (?:is )?complete|walked the pilgrim['\u2019]?s way|\bredeemed\b",
+    re.IGNORECASE,
+)
+_CRUSADER_RE = re.compile(r"of the crusader|crusader['\u2019]s", re.IGNORECASE)
+_TRANSIENT_EQUIP_RE = re.compile(
+    r"while attacking|cannot change weapons while|cannot equip while", re.IGNORECASE
+)
+
+
+def observe_restriction(session: Any, text: str) -> None:
+    """Update Crusader relic quarantine from a modal notice or HUD line."""
+    if not text:
+        return
+    mem = ui_memory(session)
+    if _REPENT_RE.search(text) and not re.search(r"\bnot forgiven\b", text, re.IGNORECASE):
+        mem.relics_unfit = False
+        crusader_fids = _crusader_forms(session)
+        mem.restricted_gear.difference_update(
+            {entry for entry in mem.restricted_gear if entry in crusader_fids or _CRUSADER_RE.search(entry)}
+        )
+        return
+    unequipped = _UNEQUIPPED_RE.search(text)
+    if _UNFIT_RE.search(text) or (unequipped and _CRUSADER_RE.search(text)):
+        mem.relics_unfit = True
+        for fid, name in _crusader_items(session):
+            mem.restricted_gear.add(fid)
+            mem.restricted_gear.add(name.casefold())
+        if unequipped and _CRUSADER_RE.search(unequipped.group(1)):
+            raw = unequipped.group(1).strip().casefold()
+            mem.restricted_gear.add(raw.removeprefix("the ").strip())
+
+
+def _crusader_items(session: Any) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    items = ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ()
+    for item in items:
+        fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
+        name = (getattr(session, "name_of", lambda *_: None)(None, fid) or "").strip()
+        if fid and name and _CRUSADER_RE.search(name) and fid not in seen:
+            out.append((fid.upper(), name))
+            seen.add(fid)
+    gear = getattr(session, "apparel", None)
+    if gear is not None:
+        for table in (getattr(gear, "by_id", {}), getattr(gear, "weapons", {})):
+            for fid, rec in table.items():
+                name = getattr(rec, "name", "")
+                if fid and name and _CRUSADER_RE.search(name) and fid.upper() not in seen:
+                    out.append((fid.upper(), name))
+                    seen.add(fid.upper())
+    return out
+
+
+def _crusader_forms(session: Any) -> set[str]:
+    return {fid for fid, _ in _crusader_items(session)}
+
+
+def _is_book(session: Any, name: str, pack: _Pack) -> bool:
+    """Recognize books even when ContainerMenu 1008 omits category == 'Books'."""
+    low = name.casefold()
+    if not low:
+        return False
+    if books.called(session, name):
+        return True
+    known_books = getattr(session, "books", None) or {}
+    if any(getattr(b, "name", "").casefold() == low for b in known_books.values()):
+        return True
+    game = getattr(getattr(pack, "held", None), "records", None)
+    catalog = getattr(game, "game", None)
+    if catalog is not None:
+        return any(
+            r.form_type == "BOOK" and r.kind == "book" and r.name.casefold() == low
+            for r in catalog.records.values()
+        )
+    return False
 
 
 def _num(value: Any) -> float:
@@ -167,9 +248,10 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
     piece = pack.held.judge(name, stats.get("condition")) if stats.get("condition") != 0 else None
     if not pack.fits(weight):
         return "better armor" if pack.swaps(piece) else None
-    if body and row.get("category") == "Books":
+    is_book = row.get("category") == "Books" or _is_book(session, name, pack)
+    if body and is_book:
         return "papers"
-    if row.get("category") == "Books" and books.called(session, name):
+    if is_book and books.called(session, name):
         return "book"
     if magic := session.magic:
         if any(name.casefold() == i[0].casefold() for i in magic.ingredients.values()):
@@ -402,9 +484,14 @@ class _Search(menus.Clicks):
         in hand, whatever it is."""
         catalog, put_on = self.s.apparel, []
         other = {"Blade": "Blunt", "Blunt": "Blade"}[kit.weapon(self.s)]
-        names = [n for n in dict.fromkeys(gear) if blunt or not any(
-            w.skill == other for w in catalog.weapons_by_name.get(n.casefold(), ()))]
-        if arm and not any(n.casefold() in catalog.weapons_by_name for n in names):
+        names = [
+            n for n in dict.fromkeys(gear)
+            if not holdings.is_restricted(self.s, name=n) and (
+                blunt or not any(w.skill == other for w in catalog.weapons_by_name.get(n.casefold(), ()))
+            )
+        ]
+        if arm and not holdings.is_restricted(self.s, name=arm) and not any(
+                n.casefold() in catalog.weapons_by_name for n in names):
             names.append(arm)
         if not names or self.s.cur.get("mode") != 1:
             return put_on
@@ -418,15 +505,44 @@ class _Search(menus.Clicks):
             if row is None:
                 ui_memory(self.s).not_listed[name] = _hours(self.s)
             else:
+                heard_at = len(self.notices)
+                picked = None
                 if changed := not row.get("equipped"):
-                    self.pick(row["i"])
+                    picked = self.pick(row["i"])
                 self.read_message()
                 if _equipped(self.s, name) and (changed or name not in field_repair.better_copies(self.s)):
                     put_on.append(name)
                     field_repair.swapped(self.s, name)
+                elif (
+                    changed
+                    and picked == "clicked"
+                    and (row.get("stats") or {}).get("condition") != 0
+                    and not _equipped(self.s, name)
+                ):
+                    new_hud = [str(line) for line in (self.s.cur.get("hud_since") or ())]
+                    recent = " ".join([*self.notices[heard_at:], *new_hud])
+                    broken = getattr(self.s, "broken_items", None) or ()
+                    matched_fids = [
+                        fid for item in ((self.s.cur.get("possessions") or {}).get("items") or ())
+                        if (fid := P.fmt_id(P.parse_hex_id(item.get("id"))))
+                        and self.s.name_of(None, fid) == name
+                        and item.get("equipped") is not True
+                    ]
+                    if (
+                        not _TRANSIENT_EQUIP_RE.search(recent)
+                        and not any(fid in broken for fid in matched_fids)
+                    ):
+                        mem = ui_memory(self.s)
+                        mem.restricted_gear.add(name.casefold())
+                        for fid in matched_fids:
+                            mem.restricted_gear.add(fid.upper())
         if not self.close() and self.read_message():
             self.close()
         return put_on
+
+    def _observe_hud_restrictions(self) -> None:
+        for line in self.s.cur.get("hud_since") or ():
+            observe_restriction(self.s, str(line))
 
     def open_pack(self) -> bool:
         """Open the inventory. A lesson can come up over it, the first time in a new game. start_03_001 took
@@ -441,8 +557,17 @@ class _Search(menus.Clicks):
         your wrists." The pack stayed open behind it."""
         from vibqa.play import care  # it imports this module
 
+        self._observe_hud_restrictions()
+        if self.s.cur.get("mode") == 2:
+            view = v3.menu_of(self.s.cur, width=self.s.opt.width, height=self.s.opt.height, clean=True)
+            if view and (view.get("kind") == "message" or self.s.cur.get("top_menu") == care.LESSON):
+                text = " ".join(map(str, view.get("text") or ())).strip()
+                if text:
+                    self.notices.append(text)
+                    observe_restriction(self.s, text)
         steps = care._close_message(self.s)
         self.steps += steps
+        self._observe_hud_restrictions()
         return bool(steps)
 
     def finish_blow(self) -> None:
@@ -746,8 +871,9 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
     now, seen = _hours(session), searched(session)
     failed = unreached(session)
     skip = combat_memory(session).opened_bodies | _stores(session) | {
-        r for r, hour in seen.items() if now - hour < REFILL_HOURS} | {
-        r for r, hour in failed.items() if now - hour < TRY_AGAIN_HOURS}
+        r for r, hour in seen.items()
+        if now - hour < REFILL_HOURS and not quest_things.kept_in(session, r)
+    } | {r for r, hour in failed.items() if now - hour < TRY_AGAIN_HOURS}
     rows = P.nearby_raw(session.cur if obs is None else obs)
     if ref:  # however far: she named it. shara_after_061 was told that the body with the key was not there
         return [r for r in rows if r["ref"] == ref and ref not in _stores(session)]
@@ -842,7 +968,7 @@ def _at_her_feet(session: Any, ref: str) -> bool:
 
 
 def _walk_to(session: Any, ref: str, risky: bool) -> dict[str, Any]:
-    if skills._target_ref(session.cur) == ref and risky:
+    if skills._target_ref(session.cur) == ref:
         return {"outcome": "arrived", "steps": 0, "frames": 0}
     if not risky:
         return skills.go_to(session, ref)
@@ -920,9 +1046,13 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         unreached(session)[place] = _hours(session)
 
     hour = searched(session).get(ref) if ref else None
-    if hour is not None and _hours(session) - hour < REFILL_HOURS and not quest_uses.refills(
-            session, ref) and not any(
-            r["type"] in NAMED for r in places(session, ref)):  # what still lies there was not taken
+    if (
+        hour is not None
+        and _hours(session) - hour < REFILL_HOURS
+        and not run.needed
+        and not quest_uses.refills(session, ref)
+        and not any(r["type"] in NAMED for r in places(session, ref))  # what still lies there was not taken
+    ):
         return {"outcome": "already_searched", "steps": 0, "frames": 0, "took": {}, "searched": [],
                 "hint": "You searched this one and took what was useful. It refills after three days. Go "
                         "through a door you have not used yet, or leave for another place."}

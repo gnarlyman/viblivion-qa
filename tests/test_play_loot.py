@@ -814,3 +814,35 @@ def test_the_letter_that_a_quest_waits_for_is_not_only_read(monkeypatch, asked, 
     monkeypatch.setattr(loot.alignment, "of", lambda s: SimpleNamespace(for_gain=False))
     row = {"type": "BOOK", "ref": "0003C37F", "base": "0003C37E"}
     assert (loot._only_look(_session(), row, {"crime_warning": True}, asked) is letter) == reads
+
+
+def test_walk_to_short_circuits_when_already_targeted_even_not_risky(monkeypatch):
+    s = _session()
+    s.cur["target"] = {"ref": "0000ABCD"}
+    monkeypatch.setattr(skills, "go_to", lambda *a, **kw: pytest.fail("should not walk when targeted"))
+    assert loot._walk_to(s, "0000ABCD", risky=False) == {"outcome": "arrived", "steps": 0, "frames": 0}
+
+
+def test_wanted_recognizes_books_in_container_menu_without_books_category():
+    book = SimpleNamespace(form="00011111", name="Rislav The Righteous", quest=False)
+    s = _session(books={book.form: book})
+    pack = loot._Pack(s)
+    # ContainerMenu 1008 can omit category == "Books"
+    assert loot.wanted(s, _row("Rislav The Righteous", 1.0, 20, "Misc"), pack) == "book"
+    assert loot.wanted(s, _row("Rislav The Righteous", 1.0, 0, ""), pack, body=True) == "papers"
+
+
+def test_refill_hours_bypassed_when_active_quest_wants_item_inside(monkeypatch):
+    s = _session()
+    s._stash = {"hours": 10.0, "containers": {}, "searched": {"00000B01": 9.0}}
+    s.cur["nearby"] = [
+        dict(ft=23, ref="00000B01", base="000000C2", pos=[0.0, 100.0, 0.0], dead=0, hostile=0)
+    ]
+    monkeypatch.setattr(loot.quest_things, "kept_in", lambda session, ref: (
+        ("Lost Book", "Quest") if ref == "00000B01" else None))
+    assert any(r["ref"] == "00000B01" for r in loot.places(s))
+    walks = []
+    monkeypatch.setattr(loot, "_walk_to", lambda session, ref, risky: walks.append(ref) or {
+        "outcome": "blocked", "steps": 1, "frames": 1})
+    assert loot.loot(s, "00000B01")["outcome"] != "already_searched"
+    assert walks == ["00000B01"]
