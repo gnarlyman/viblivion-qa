@@ -526,7 +526,8 @@ def resolve_on_stop_career_build_id(args: Any, cfg: AppConfig) -> int:
 
     Keeps in-flight older `Oblivion64.exe` processes running across handovers from pre-update
     `play career` supervisors, switches to `on_game_stop_build_id` once the game stops, and
-    preserves handover once a parked game is already running on `on_game_stop_build_id`.
+    preserves handover of a parked game that runs on any newer build. A game on 411 was replaced by one on
+    408, which its supervisor still named, when 413 had become the newest.
     """
     build_id = int(args.build_id)
     career_path = getattr(args, "career", None)
@@ -568,8 +569,8 @@ def resolve_on_stop_career_build_id(args: Any, cfg: AppConfig) -> int:
         if running.waits(take_over_path):
             try:
                 parked_build = json.loads(take_over_path.read_text(encoding="utf-8")).get("build")
-                if int(parked_build) == target:
-                    return target
+                if int(parked_build) > build_id:
+                    return int(parked_build)
             except (OSError, ValueError, TypeError):
                 pass
             return build_id
