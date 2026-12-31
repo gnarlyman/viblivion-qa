@@ -1249,7 +1249,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1016](issues/AI-1016/README.md)** | AI play | IN SOAK (#320, unverified live) | Dies standing still at full health while the harness works out a way over open land | #320 |
 | **[AI-1017](issues/AI-1017/README.md)** | AI play | IN SOAK (#321, verified live) | Holds the stairs before Umaril for shut for good: a zone that calls its gate by name is not known | #321 |
 | **[AI-1018](issues/AI-1018/README.md)** | AI play | IN SOAK (#322, unverified live) | A walk to a door that somebody opens never ends: the session hangs while the game stands still | #322 |
-| **[AI-1019](issues/AI-1019/README.md)** | AI play | IN SOAK (#323, unverified live) | The Blessing of Talos is refused after Umaril's body has fallen | #323 |
+| **[AI-1019](issues/AI-1019/README.md)** | AI play | IN SOAK (#323, verified live) | The Blessing of Talos is refused after Umaril's body has fallen | #323 |
 | **[AI-1020](issues/AI-1020/README.md)** | AI play | **OPEN** | In a big window every small button is missed: the game shrinks its window and the harness does not notice | - |
 | **[AI-1021](issues/AI-1021/README.md)** | AI play | **OPEN** | A session that hangs, or is ended from outside, costs the career its running game | - |
 

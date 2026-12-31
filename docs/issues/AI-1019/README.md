@@ -7,3 +7,5 @@
 **Cause:** the harness knows a quest's spell only from a script that gives it and sets a stage at once, and only when the spell does nothing but run a script. The Prophet gives this one in a conversation that sets no stage, and it also strengthens the one who casts it.
 
 **Fix:** a spell that somebody gives the character, that is cast on oneself, and whose own script asks for exactly one stage of a quest is wanted at that stage. Over the base game and all plugins that adds one spell: the Blessing of Talos at stage 50.
+
+**Verified live (2026-12-30, `batch1_neutral_189`, turns 0 to 31):** the first action cast the Blessing of Talos, the scene took Veyra to the sky, Veyra killed Umaril's spirit within a minute and reported to the Prophet ("I have severed his very soul").
