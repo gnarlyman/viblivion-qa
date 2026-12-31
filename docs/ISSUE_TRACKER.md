@@ -1348,7 +1348,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1105](issues/AI-1105/README.md)** | AI play | IN SOAK (#404, unverified live) | After the lock menu closes, a locked door looked like an ordinary closed one | #404 |
 | **[AI-1106](issues/AI-1106/README.md)** | AI play | **OPEN** | Wedged in a rock crevice after a wait on a slope, 30 decisions without a step | - |
 | **[AI-1107](issues/AI-1107/README.md)** | AI play | **OPEN** | travel to somebody already at hand counts as success and is chosen again and again | - |
-| **[AI-1108](issues/AI-1108/README.md)** | AI Play / Loot & Menus (Harness) | **OPEN** | loot.pick_up and loot.close hammer Tab 5x on loose-stack QuantityMenu (1016) instead of clicking Ok/Cancel | - |
+| ~~**[AI-1108](issues/AI-1108/README.md)**~~ | AI Play / Loot & Menus (Harness) | FIXED in PR #406 (9b8e650b) — awaiting next career handover | loot.pick_up and loot.close hammer Tab 5x on loose-stack QuantityMenu (1016) instead of clicking Ok/Cancel | gnarlyman/viblivion-qa#406 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
