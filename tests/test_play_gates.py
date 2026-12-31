@@ -3,6 +3,7 @@ off a ledge to get to that side."""
 
 import itertools
 import json
+import math
 from types import SimpleNamespace
 
 import pytest
@@ -440,3 +441,34 @@ def test_the_search_is_made_once(tmp_path, monkeypatch):
     assert looked == [1] and list(first) == list(again) == [1]
     ledges.add(nav, again)
     assert len(grid.drops) == 1
+
+
+@pytest.mark.parametrize("change, speaks", [
+    ({}, True),
+    ({"pos": POINTS[8]}, False),  # far behind it
+    ({"dead": 1}, False),
+    ({"hostile": 1}, False),
+    ({"ft": 23}, False),  # a chest needs a hand
+])
+def test_somebody_right_behind_a_locked_door_is_spoken_to_over_it(monkeypatch, change, speaks):
+    """Jorundr sits in a cell. No way leads there, and the talk goes through the bars."""
+    from vibqa.play import reach, trip
+
+    hall, _ = _locked_hall(monkeypatch)
+    hall.cur["hud"] = ["Gate", "Very Hard"]
+    levers.lock(hall, DOOR)
+    behind = [a + (b - a) * 60 / math.dist(DOOR["pos"], POINTS[5]) for a, b in zip(
+        DOOR["pos"], POINTS[5], strict=True)]
+    hall.cur["nearby"] = [{"ref": "0x00052229", "base": "0x00036244", "ft": 35, "pos": behind, "dead": 0,
+                           "hostile": 0, **change}]
+    hall.new_game = True
+    walked = []
+
+    def leg():
+        walked.append(1)
+        return {"outcome": "arrived", "steps": 1, "frames": 1}
+
+    assert reach.over_the_bars(hall, "00052229") is speaks
+    out = trip.run(hall, leg, lambda: hall.cur["nearby"][0]["pos"], goal="00052229")
+    assert (out["outcome"] == "arrived") is bool(walked)
+    assert bool(walked) is speaks, out

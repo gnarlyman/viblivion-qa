@@ -231,6 +231,25 @@ def _barred(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) 
     return now - row["landed"] >= PROVEN
 
 
+def over_the_bars(session: Any, ref: Any) -> bool:
+    """Whether she can speak to this person from before the locked door that keeps the two apart: they stand
+    within her reach of it, or of her. Jorundr of Bruma talks through the bars of the cell. Brienne stood 87
+    units away, and heard five times that the only way there is locked."""
+    from vibqa.play import skills
+
+    obs = session.cur
+    who = next((r for r in P.nearby_raw(obs) if r["ref"] == ref), None) if obs.get("pos") else None
+    if not who or who["type"] not in ("NPC_", "CREA") or who.get("dead") or who.get("hostile") == 1:
+        return False
+    gate = levers.known_shut(session, who["pos"])
+    if gate is None or not gate.locked:
+        return False
+    door = (levers._known(session).get(gate.ref) or {}).get("pos")
+    near = skills.PICK_DIST
+    return any(math.dist(at[:2], who["pos"][:2]) <= near and abs(at[2] - who["pos"][2]) <= up
+               for at, up in ((obs["pos"], near / 2), (door, near)) if at)
+
+
 def _over_an_edge(session: Any, ref: str, actor: dict[str, Any], no_way: bool) -> bool:
     """Whether this enemy without a way stands where the ground ended before her, and still does. A blow that
     lands shows that the two can fight after all."""
