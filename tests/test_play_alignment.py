@@ -177,6 +177,18 @@ def test_who_opens_a_door_against_the_law(monkeypatch, key, quest, side, opens):
     assert moves._lock({"target": {**target, "lock_note": note}}) == ""
 
 
+@pytest.mark.parametrize("stage, opens", [(10, True), (90, False)])
+def test_a_thing_asked_for_later_is_no_other_way_in(monkeypatch, stage, opens):
+    """batch1_knight_193, lawful good with 57 lockpicks, stalled at the house of Agarmir: his quest asks for a
+    shovel at its end, and what sets the next stage counted as a way on without it."""
+    s = _street(monkeypatch, "lawful_good", quest=True, side="either")
+    monkeypatch.setattr(quest_spots, "open_stages", lambda s: [(1, "A Quest", stage)])
+    shovel = quest_things.Thing("0001D0AF", "Shovel", 1, 100, ((">=", 90),), ())
+    s.quest_things = {1: quest_things.Needs((shovel,), ways=(
+        quest_things.Way(60, (("<", 60),), ""), quest_things.Way(150, ((">=", 90),), "")))}
+    assert bool(alignment.may_enter_or_pick(s, DOOR)) is opens
+
+
 def test_at_a_watched_door_she_crouches_until_nobody_looks(monkeypatch):
     """The Watch walks the street of Roland Jenseric day and night: nobody near was never true there."""
     s = _street(monkeypatch, "lawful_good", quest=True, side="good", watched=True)
