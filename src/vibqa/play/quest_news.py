@@ -30,23 +30,25 @@ def _dead(session: Any, text: str) -> list[str]:
     return [name for name in named(text) if whereabouts.all_dead(session, name)] if named else []
 
 
-def _foes(session: Any, title: str, text: str) -> dict[str, str]:
+def _foes(session: Any, title: str, text: str, outheals: dict[str, tuple[str, float]],
+          unbeaten: dict[str, str]) -> dict[str, str]:
     """Base to name of the kinds that this quest speaks of or points at and that there is news of. By the
     game's data alone only of who has what it waits for: the journal speaks of the Gatekeeper while she
     gathers the cure for its healing."""
     said = f" {' '.join(_WORDS.findall(text.casefold()))} "
     at = {name.casefold() for name, _ in quest_targets.people(session, title)}
     has = quest_things.holders(session, title)
-    ahead = {base: name for base, (name, _) in prospects.outheals(session).items() if name in has}
+    ahead = {base: name for base, (name, _) in outheals.items() if name in has}
     return {**ahead, **{
-        base: name for base, name in {**prospects.unbeaten(session), **poisons.meant(session)}.items()
+        base: name for base, name in {**unbeaten, **poisons.meant(session)}.items()
         if name and (name.casefold() in at or f" {' '.join(_WORDS.findall(name.casefold()))} " in said)}}
 
 
 def barred(session: Any, title: str, text: str) -> list[str]:
     """The foes in the way of this quest that she cannot beat with what she has."""
-    hopeless = prospects.hopeless(session)
-    return sorted({name for base, name in _foes(session, title, text).items() if base in hopeless})
+    outheals, unbeaten = prospects.outheals(session), prospects.unbeaten(session)
+    return sorted({name for base, name in _foes(session, title, text, outheals, unbeaten).items()
+                   if base in outheals or base in unbeaten})
 
 
 def stuck(session: Any, title: str) -> bool:
@@ -60,15 +62,16 @@ def how(session: Any, title: str, text: str) -> str:
     parts = [f"{name} is dead, whatever the journal says: nobody can ask them or fight beside them."
              for name in _dead(session, text)]
     parts.append(quest_things.lost(session, title) or "")
-    foes = _foes(session, title, text)
+    outheals, unbeaten = prospects.outheals(session), prospects.unbeaten(session)
+    foes = _foes(session, title, text, outheals, unbeaten)
     cures = {name: vial for base, name in foes.items()
              if (vial := poisons.stopper(session, session.cur, base))}
     for name, (_, bottle, count) in cures.items():
         parts.append(f"You carry {count} {bottle}. One of them on your weapon ends the healing of the "
                      f"{name} for good. In a fight with it that is done by itself: go and fight it.")
-    fought = prospects.unbeaten(session).values()
-    heals = {name: grows for name, grows in prospects.outheals(session).values()}
-    for name in barred(session, title, text):
+    fought = unbeaten.values()
+    heals = {name: grows for name, grows in outheals.values()}
+    for name in sorted({name for base, name in foes.items() if base in outheals or base in unbeaten}):
         why = (f"The {name} healed as fast as you hurt it with the weapon in your hand, and will do so again."
                if name in fought else
                f"{name} has what this quest waits for, heals {heals[name]:g} health a second and comes after "

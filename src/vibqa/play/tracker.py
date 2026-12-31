@@ -8,6 +8,7 @@ first."""
 
 from __future__ import annotations
 
+from functools import cache, partial
 from typing import Any
 
 from vibqa.play import afoot, belongings, keeper, kit, leveling, partner, potions, quest_log, readiness
@@ -74,8 +75,7 @@ def lair(session: Any) -> dict[str, Any] | None:
     if not _armored(session, obs):
         recent |= {room for room, kinds in rooms.items() if sum(kinds.values()) >= CROWD}
     starts = [at for at, _ in outings._wilderness_landings(world, cell, pos, set())]
-    found = [row for at in starts for row in foes.nearest(world, rooms, list(at), skip=recent, limit=1)]
-    return min(found, key=lambda r: r["distance"], default=None)
+    return next(iter(foes.nearest(world, rooms, starts, skip=recent, limit=1)), None)
 
 
 def _armored(session: Any, obs: dict[str, Any]) -> bool:
@@ -478,6 +478,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     building = level.get("state") == "building"
     raising = level.get("raise") or []
     short = level.get("need") or {}
+    site, gift = cache(partial(_site, session)), cache(partial(_free, session))  # several goals ask for them
     rows: list[dict[str, Any]] = []
 
     def add(gid: str, goal: str, have: Any, target: Any, how: str, *, done: bool = False,
@@ -527,10 +528,10 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             sparring + "Any single weak enemy (rat, crab, wolf) serves too: spar with its ref. " if sparring
             and not any("shield" in b.casefold() for b in missed) else
             "Find a single weak enemy (rat, crab, wolf) and use spar on it before you kill it. "
-            + _site(session) + (" Your shield is broken: mend or replace it before you spar."
+            + site() + (" Your shield is broken: mend or replace it before you spar."
                                 if any("shield" in b.casefold() for b in missed) else ""),
             "Strength": (sparring or leveling.strength_training(level) + " "
-                         + _practice_arm(session, items, level) + _site(session)),
+                         + _practice_arm(session, items, level) + site()),
             "Willpower": (f"Use practice anywhere without enemies: it casts {change[0]}, which raises "
                           f"{change[1]} fast." if (change := leveling.will_spell(session)) else
                           "Use practice in a guild hall."),
@@ -564,8 +565,8 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         + f"Buy {count} hammers, about {HAMMER_PRICE} gold each, from {market.hammer_shop_text(session)}. "
         "Travel with their name as the query, open Barter, Miscellaneous tab. Then use repair: "
         + (", ".join(n for _, n in to_hammers) or "what is worn most") + "." if buy else
-        _free(session, "hammers")
-        or "Search bodies, barrels and crates in caves, mines and ruins, not only in town. " + _site(session),
+        gift("hammers")
+        or "Search bodies, barrels and crates in caves, mines and ruins, not only in town. " + site(),
         done=needs["hammers"]["met"],
         # With a broken shield, a new one first: nat_01_zh stood at an armorer and only asked for hammers.
         # Four sessions crossed the province for single hammers, with a level to fight for (nat_01_zb to ze).
@@ -591,7 +592,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
                   "\"Rasheda\", open Barter, use buy to see the whole "
                   "stock. Searching has found none, and blocking is half of this build. "
                   if shieldless else "")
-        + (_free(session, "armor") or shop or _site(session)),
+        + (gift("armor") or shop or site()),
         done=gear["met"])
     worst = needs["condition"]["have"]
     paid = [(c, n) for c, n in to_smith if c <= (gold or 0) - KEEP_GOLD]
@@ -702,7 +703,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         add("practice_weapon", "Fetch a weak weapon to practice with", None, None, fetch
             + f"Fast_travel to that town, go to the storage and use stash withdraw. It saves {MORE_BLOWS}.")
         rows.sort(key=lambda r: {"level_up": 0, "practice_weapon": 1}.get(r["id"], 2))
-    if free := [g for g in ("armor", "hammers") if _free(session, g)]:
+    if free := [g for g in ("armor", "hammers") if gift(g)]:
         # Gear for the taking in a town costs one fast travel and no risk. nat_01_t went into a fort with a
         # broken shield first, and had to leave after one fight.
         # A ninth hammer from across the province can wait for the weapon that saves dozens of fights.

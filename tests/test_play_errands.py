@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from vibqa.play import errands, preparation, tracker
+from vibqa.play import errands, goal_board, preparation, tracker
 from vibqa.play.drivers import Decision
 from vibqa.play.session import PlaySession
 from vibqa.play.situation_v1.context import PREPARATION_PROMPT
@@ -125,6 +125,7 @@ def test_the_reply_carries_it_beside_the_action(tmp_path, monkeypatch, said, kep
     s.new_game, s.rules, s.dir, s._stash, s.cur = True, "rules", tmp_path, {}, {}
     s.driver, s.opt = SimpleNamespace(name="codex-cli"), SimpleNamespace(senses=3, driver_images=False)
     s.goal, s.turns, s._onward = {"goal_text": "Live"}, [], None
+    s._goal_board = goal_board.Board()
     s.progress, s._append = SimpleNamespace(alert=None), MagicMock()
     reply = {"action": {"type": "listen"}, "why": "Listen.", "note": "Wait.", "goal": "quests"}
     s._call_driver = MagicMock(return_value=Decision(
