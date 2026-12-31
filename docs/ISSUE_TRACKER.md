@@ -412,7 +412,7 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (77)
+## Open Harness / QA / Oracle Issues (78)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -498,6 +498,7 @@
 | **[H-524](issues/H-524/README.md)** | Harness / Ops chat | Merged, rollout pending | ops_events keeps the whole message text for every streamed chat_delta | QA #176 (6221fd18) |
 | ~~**[H-525](issues/H-525/README.md)**~~ | Harness / QA Issue (crash tools) | FIXED by gnarlyman/viblivion-qa#231 (437948a3) | symbolize_dmp.py names no function: SYMBOL_INFOW.Value declared 4 bytes instead of 8 | #231 |
 | ~~**[H-526](issues/H-526/README.md)**~~ | Harness / QA Issue (WebUI Live Video) | FIXED (PR #286, 2b18bc99; :8770 reloaded onto web-2b18bc99 and verified listening/200 OK with ?v= cache-buster) | Windows ProactorEventLoop WinError 64 closes :8770 listening socket (killing all Live video WebSockets) and immutable frame URLs collide across restarted session IDs | PR #286 (2b18bc99) |
+| **[H-527](issues/H-527/README.md)** | Harness | **OPEN** | Git Bash's timeout can end a running game | - |
 
 ---
 
