@@ -129,6 +129,10 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
         return {"type": "survey", "query": action["query"]}  # where it begins is hers to read first
     if action["type"] == "follow":
         state.led_by.add(action.get("ref"))
+        # Savlian said "Let's move out!" and was through the door before the plan to follow him was there.
+        if obs.get("mode") == 1 and all(r["ref"] != action.get("ref") for r in P.nearby_raw(obs)) and (
+                name := session.name_of(action.get("ref"), None)):
+            action = {"type": "travel", "query": name}
     if action["type"] == "travel" and "query" in action:
         to, beyond, following = {"query": action["query"]}, True, "look"
         action = {"type": "survey", "query": action["query"]}

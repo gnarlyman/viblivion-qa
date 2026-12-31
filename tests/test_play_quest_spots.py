@@ -538,3 +538,63 @@ def test_other_quests_advancing_do_not_clear_silent_or_broken_and_broken_backs_o
     quest_spots.reset_calls(s, "Legacy Lost")
     assert s._stash["quest_calls"]["Legacy Lost"]["times"] == 0
     assert s._stash["quest_calls"]["Other"]["times"] == quest_spots.CALLS
+
+
+def _gate_talk(path, *more, people=((0x28A7A, 0x28007),), last=0x28007):
+    """Savlian Matius before Castle Kvatch: at a mark he says that the gates are locked, then what to do."""
+    def when(function, about, value=1.0, op=0):
+        return _sub(b"CTDA", struct.pack("<IfIIII", op << 5, value, function, about, 0, 0))
+
+    def topic(form, *lines):
+        return _rec(b"DIAL", form) + _group(struct.pack("<I", form), 7, *lines)
+
+    quest, him = 0x28C72, when(72, 0x28007)
+    here = _sub(b"DATA", struct.pack("<6f", *AT, 0, 0, 0))
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(b"SCPT", 0, _rec(b"SCPT", 0x10, _sub(b"SCTX", b"begin gamemode\nend\n\0")))
+        + _group(b"QUST", 0, _rec(b"QUST", quest, _sub(b"EDID", b"MS49\0"), _sub(b"SCRI", b"\x10\0\0\0"),
+                                  _sub(b"FULL", b"The Battle for Castle Kvatch\0")))
+        + _group(struct.pack("<I", HOUSE), 6, b"".join((
+            _rec(b"REFR", 0x26153, _sub(b"EDID", b"MS49Savlian1stMark\0"), here),
+            *(_rec(b"ACHR", ref, _sub(b"NAME", struct.pack("<I", base)), here)
+              for ref, base in people))))
+        + _group(b"DIAL", 0,
+                 topic(0xC8, _rec(b"INFO", 0x2AD77, him, when(1, 0x26153, 200.0, 4), when(58, quest, 20.0),
+                                  *more, _sub(b"NAME", struct.pack("<I", 0x31D20))),
+                       _rec(b"INFO", 0x2AD78, him, when(58, quest, 20.0))),
+                 topic(0x31D20, _rec(b"INFO", 0x31D28, when(72, last), when(58, quest, 20.0),
+                                     _sub(b"SCTX", b"SetStage MS49 30\0")))))
+    return quest_spots.load(path).get(quest, ())
+
+
+def test_a_spot_where_somebody_has_to_stand_to_speak_is_read_from_the_dialogue(tmp_path):
+    """Mograsha asked Savlian for his orders eight times, everywhere but before the gates of the castle."""
+    path = tmp_path / "Oblivion.esm"
+    spot, = _gate_talk(path)
+    assert spot == Spot("00026153", AT, HOUSE, 200.0, 30, (("==", 20),), who="00028A7A", speaks=True)
+    # At another hour nobody may be there. Two with one name: which of them is not known.
+    assert not _gate_talk(path, _sub(b"CTDA", struct.pack("<IfIIII", 0, 18.0, 74, 0x38, 0, 0)))
+    assert not _gate_talk(path, people=((0x28A7A, 0x28007), (0x28A7B, 0x28007)))
+    assert not _gate_talk(path, last=0x28035)  # what somebody else says does not come after it
+
+
+def test_who_speaks_only_at_a_spot_is_met_there():
+    title = "Legacy Lost"
+    session = _session(20, pos=(AT[0], AT[1] + 1500.0, AT[2]), spots=(
+        Spot("00026153", AT, PERSISTENT, 200.0, 30, (("==", 20),), who="00028A7A", speaks=True),))
+    session.name_of = lambda ref, form: {"00028A7A": "Savlian Matius"}.get(ref)
+    assert "Savlian Matius says what comes next only while standing" in quest_spots.how(session, title)
+    assert "close by" in quest_spots.told(session, session.cur)
+    him = dict(ref="0x00028A7A", ft=35, pos=[AT[0], AT[1] + 150.0, AT[2]], dead=0, hostile=0)
+    session.cur["nearby"] = [him]
+    assert "ask them now" in quest_spots.told(session, session.cur)
+    him["pos"] = [AT[0], AT[1] + 700.0, AT[2]]
+    assert "Let them go there first" in quest_spots.told(session, session.cur)
+    him.update(after="0x000CD4D8", can_reach=0)
+    assert "a house is not far enough" in quest_spots.told(session, session.cur)
+    # To have stood there without him, or beside him before he spoke, settles nothing.
+    for session.cur["nearby"] in ([], [{**him, "pos": list(AT)}]):
+        session.cur["pos"] = list(AT)
+        assert quest_spots.told(session, session.cur)
+        assert quest_spots.waiting(session)

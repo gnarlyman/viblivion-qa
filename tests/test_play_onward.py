@@ -1537,3 +1537,16 @@ def test_only_a_warning_that_is_new_ends_the_way():
     assert way(None, None) == way("In circles.", None) == "activate"
     assert way("In circles: 54.", "In circles: 55.") == "activate"
     assert way(None, "In circles.") is None
+
+
+def test_to_follow_somebody_who_has_left_is_to_go_after_them():
+    """"Let's move out!" Savlian was through the door before Mograsha set out to follow, and that ended at
+    once, twice. The next door was a guess, and so were the two after it."""
+    s = player([])
+    s.cur = world(nearby=[], mode=1)
+    s.name_of = lambda ref, base: "Savlian Matius" if ref == SMITH else None
+    assert onward.asked(s, {"type": "follow", "ref": SMITH}, s.cur) == {
+        "type": "survey", "query": "Savlian Matius"}
+    assert onward.onward_state(s).plan["to"] == {"query": "Savlian Matius"}
+    s.name_of = lambda ref, base: None
+    assert onward.asked(s, {"type": "follow", "ref": SMITH}, s.cur)["type"] == "follow"

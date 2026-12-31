@@ -22,6 +22,7 @@ from typing import Any, NamedTuple
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play import quest_guide, quest_targets
+from vibqa.play.quests import spoken
 from vibqa.play.quests.memory import quest_memory
 from vibqa.play.ui import memory as ui_memory
 
@@ -81,6 +82,7 @@ class Spot(NamedTuple):
     aim: bool = False  # the quest only points at it. Being there sets nothing, and `stage` is of no use
     leave: str = ""  # a thing that has to be out of her pack there
     who: str = ""  # somebody who has to be there with her
+    speaks: bool = False  # and who has something to say there, and nowhere else
 
     def waits(self, stage: int | None) -> bool:
         """Whether the quest stands where only her coming moves it."""
@@ -92,6 +94,7 @@ class Records(E.IndexRecords):
 
     def __init__(self, files: tuple[Path, ...], groups: set[bytes]):
         super().__init__(files, groups)
+        self.paths = files
         self.slots = [(0,)]
         self.owner: dict[int, int] = {}
         order = {p.name.casefold(): i for i, p in enumerate(files)}
@@ -335,6 +338,11 @@ def _load(source: Records, targets: Targets) -> dict[int, tuple[Spot, ...]]:
             rows.append((place, radius, stage + later, asks, scene, False, False, "", who))
         if rows:
             wanted[form] = rows
+    lines_of = spoken.spots(E.talk(source.paths), {form: name for form, (name, _) in quests.items()})
+    for form, lines in lines_of.items():
+        wanted.setdefault(form, []).extend(
+            (place, radius, stage, asks, False, False, False, "", who, True)
+            for place, radius, stage, asks, who in lines)
     boxes = {form: box for form, box in boxes.items()
              if _TREAD.search("\n".join(_lines(scripts.get(box[1], ""))))}
     # A zone counts for a quest while the quest points at it, at one stage.
@@ -349,8 +357,10 @@ def _load(source: Records, targets: Targets) -> dict[int, tuple[Spot, ...]]:
     out = {}
     for form, rows in wanted.items():
         spots = [Spot(P.fmt_id(places[place][0]), places[place][1], places[place][2], radius, *rest)
-                 for place, radius, *rest in ((*r[:8], people.get(r[8], "")) if len(r) > 8 else r
-                                              for r in rows) if place in places]
+                 for place, radius, *rest in (
+                     (*r[:8], people.get(r[8], ""), *r[9:]) if len(r) > 8 else r for r in rows)
+                 if place in places]
+        spots = [s for s in spots if s.who or not s.speaks]
         if spots:
             out[form] = tuple(spots)
     for ref, (pos, cell, radius) in zones.items():
@@ -363,17 +373,19 @@ def _load(source: Records, targets: Targets) -> dict[int, tuple[Spot, ...]]:
     return out
 
 
-def _places(source: Records, names: set[str], refs: set[int], boxes: dict[int, tuple[float, int]],
-            aims: set[int], plain: set[int], company: set[str]) -> tuple[
-        dict[str, tuple[int, tuple[float, float, float], int]],
+def _places(source: Records, names: set[str | int], refs: set[int],
+            boxes: dict[int, tuple[float, int]], aims: set[int], plain: set[int],
+            company: set[str | int]) -> tuple[
+        dict[str | int, tuple[int, tuple[float, float, float], int]],
         dict[int, tuple[tuple[float, float, float], int, float]],
-        dict[int, tuple[tuple[float, float, float], int]], dict[str, str]]:
+        dict[int, tuple[tuple[float, float, float], int]], dict[str | int, str]]:
     """Where the things with these names stand. People and beasts walk about, and are left out. And the zones
     among `refs`, as (place on the floor, cell, half the shorter side). And those of `aims` that are among the
-    `plain` things, which have no name. And the references of the people called as in `company`."""
-    people: dict[str, str] = {}
+    `plain` things, which have no name. And the references of the people called as in `company`. A number in
+    `names` is the thing itself, and one in `company` what somebody is one of: two of them are nobody."""
+    people: dict[str | int, str] = {}
     bare: dict[int, tuple[tuple[float, float, float], int]] = {}
-    out: dict[str, tuple[int, tuple[float, float, float], int]] = {}
+    out: dict[str | int, tuple[int, tuple[float, float, float], int]] = {}
     zones: dict[int, tuple[tuple[float, float, float], int, float]] = {}
     paths: dict[int, bytes] = {}
     for tag, _, fid, cell, record in source.placed():
@@ -383,6 +395,8 @@ def _places(source: Records, names: set[str], refs: set[int], boxes: dict[int, t
             row = dict(E._subrecords(record))
             if (name := E._zstr(row.get(b"EDID", b"")).lower()) in company:
                 people[name] = P.fmt_id(fid)
+            if len(row.get(b"NAME", b"")) == 4 and (base := struct.unpack("<I", row[b"NAME"])[0]) in company:
+                people[base] = "" if base in people else P.fmt_id(fid)
         if tag != b"REFR":
             continue
         row = dict(E._subrecords(record))
@@ -390,8 +404,9 @@ def _places(source: Records, names: set[str], refs: set[int], boxes: dict[int, t
         if fid in aims and len(row.get(b"NAME", b"")) == 4 and len(row.get(b"DATA", b"")) >= 12 and (
                 struct.unpack("<I", row[b"NAME"])[0] in plain):
             bare[fid] = struct.unpack_from("<3f", row[b"DATA"]), cell
-        if name in names and len(row.get(b"DATA", b"")) >= 12:
-            out[name] = fid, struct.unpack_from("<3f", row[b"DATA"]), cell
+        for key in (name, fid):
+            if key in names and len(row.get(b"DATA", b"")) >= 12:
+                out[key] = fid, struct.unpack_from("<3f", row[b"DATA"]), cell
         if fid in refs and len(row.get(b"NAME", b"")) == 4 and len(row.get(b"DATA", b"")) >= 12 and (
                 box := boxes.get(struct.unpack("<I", row[b"NAME"])[0])):
             size = struct.unpack("<f", row[b"XSCL"])[0] if len(row.get(b"XSCL", b"")) == 4 else 1.0
@@ -707,6 +722,10 @@ def how(session: Any, title: str) -> str | None:
     if not (hits := rows(session, title)):
         return None
     where = session.world.location_label(hits[0]["cell"], hits[0]["pos"])
+    if spot := next((s for name, s in waiting(session) if name == title and s.ref == hits[0]["ref"]
+                     and s.speaks), None):
+        return (f"{_whose(session, spot)} says what comes next only while standing at a spot ({where}). "
+                f"travel with query \"{title}\" goes to that spot. Speak to them there.")
     if who := next((s.who for name, s in waiting(session) if name == title and s.ref == hits[0]["ref"]), ""):
         return (f"It goes on once you and {session.name_of(who, None) or 'your companion'} get to a spot "
                 f"({where}). travel with query \"{title}\" goes to that spot.")
@@ -716,6 +735,32 @@ def how(session: Any, title: str) -> str | None:
         return (f"It goes on once you leave {thing} at a spot ({where}). travel with query \"{title}\" "
                 f"goes to that spot. There use drop with item \"{thing}\".")
     return f"It goes on once you get to a spot ({where}). travel with query \"{title}\" goes to that spot."
+
+
+def _whose(session: Any, spot: Spot) -> str:
+    return session.name_of(spot.who, None) or "Somebody"
+
+
+def _speaker(session: Any, obs: dict[str, Any], title: str, spot: Spot) -> str | None:
+    """What to do about somebody who speaks only at this spot, when she sees them or stands there herself.
+
+    Whoever fights an enemy out of their reach never comes back to it by themselves. Savlian went for the
+    archers on the wall, who rise again. In a lab he stood there again, and spoke, once she had been in
+    another land and come back. A stay in the chapel had changed nothing."""
+    row = next((r for r in obs.get("nearby") or () if P.fmt_id(P.parse_hex_id(r.get("ref"))) == spot.who
+                and r.get("pos") and not r.get("dead")), None)
+    name = _whose(session, spot)
+    if row is None:
+        return (f"{title}: {name} says what comes next only right here. Wait for them, or fetch them."
+                if _off(spot, obs["pos"]) < spot.radius else None)
+    if math.dist(spot.pos, row["pos"][:3]) < spot.radius:
+        return f"{title}: {name} is where they say what comes next. Go to them and ask them now."
+    away = f"{title}: {name} says what comes next only at a spot, and is not there now."
+    if row.get("after") and row.get("can_reach") == 0:
+        return (f"{away} They fight somebody whom they cannot reach, and that has no end. Go to another land "
+                "for a moment, through a gate or by fast travel, and come back: a house is not far enough. "
+                f"Then travel with query \"{title}\", straight to the spot.")
+    return f"{away} Let them go there first. travel with query \"{title}\" goes to it."
 
 
 def _called(session: Any, spot: Spot) -> str:
@@ -764,11 +809,17 @@ def told(session: Any, obs: dict[str, Any]) -> str | None:
     _call(session, obs)
     near = []
     ahead = {(title, spot.ref): spot for title, spot in waiting(session)}
+    for (title, _), spot in ahead.items():
+        if spot.speaks and session.world.same_space(cell, P.fmt_id(spot.cell)) and (
+                says := _speaker(session, obs, title, spot)):
+            return says
     for hit in rows(session) if ahead else ():
         spot = ahead.get((hit["name"], hit["ref"]))
         if spot is None or hit.get("getting_there") or not session.world.same_space(cell, hit["cell"]):
             continue
         left = _off(spot, pos) - spot.radius
+        if left < 0 and spot.speaks:
+            continue  # only the talk takes it on
         if left < 0:
             if spot.leave:
                 thing = _called(session, spot)
