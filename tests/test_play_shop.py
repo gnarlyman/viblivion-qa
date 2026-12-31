@@ -111,6 +111,21 @@ def test_a_name_that_is_a_little_off_is_told_the_right_one(monkeypatch):
     assert not market._like("shield", {"Iron Shield"}) and not market._like("steel shield", {"Iron Shield"})
 
 
+def test_the_one_ware_that_a_name_can_stand_for_is_bought(monkeypatch):
+    """Veyra asked five times for the "Deepscorn Bedroom", which is sold as "Deepscorn Bedroom Area"."""
+    s = _session((IRON, True))
+    s.names_index = SimpleNamespace(names={STEEL: "Steel Shield", "00000001": "Steel Shield of Mirrors"})
+    _shop(monkeypatch, s, [["Fur Shield"], ["Steel Shield"]])
+    out = market.buy(s, asked := "Steel Shield Receipt")
+    assert (out["outcome"], out["item"], out["asked_for"]) == ("bought", "Steel Shield", asked)
+    # A thing of that name exists, or two wares could be meant: she is asked back.
+    s.cur["mode"] = 2
+    out = market.buy(s, "Steel Shield of Mirrors")
+    assert out["outcome"] == "not_for_sale" and out["they_have"] == ["Steel Shield"]
+    _shop(monkeypatch, s, [["Deepscorn Bedroom Area", "Deepscorn Bedroom Receipt"]])
+    assert market.buy(s, "Deepscorn Bedroom")["outcome"] == "not_for_sale"
+
+
 def test_nothing_better_is_said_plainly(monkeypatch):
     s = _session((FUR, True), (IRON, False))  # the better one in the pack counts
     _shop(monkeypatch, s, [["Fur Shield", "Iron Shield"]])
