@@ -786,3 +786,15 @@ def test_of_two_with_one_name_the_worse_is_let_go_and_the_better_put_on(monkeypa
     worse = StackView("00000001", 1, 20, 1, False, health=58.0)
     record = ItemRecord("00000001", "Ebony Cuirass", "ARMO", max_health=100)
     assert menus.which(rows, "drop", worse, record)["i"] == 1
+
+
+@pytest.mark.parametrize("asked, steals, reads", [
+    (True, True, False), (False, True, True), (True, False, True)])
+def test_the_letter_that_a_quest_waits_for_is_not_only_read(monkeypatch, asked, steals, reads):
+    """vanilla_new_good_005 read Ulrich's letter three times, and left without it."""
+    letter = SimpleNamespace(on_taking=False)
+    monkeypatch.setattr(loot.books, "worth", lambda s, base: letter)
+    monkeypatch.setattr(loot.quest_things, "to_take", lambda s, ref: ("Letter", "Title") if steals else None)
+    monkeypatch.setattr(loot.alignment, "of", lambda s: SimpleNamespace(for_gain=False))
+    row = {"type": "BOOK", "ref": "0003C37F", "base": "0003C37E"}
+    assert (loot._only_look(_session(), row, {"crime_warning": True}, asked) is letter) == reads

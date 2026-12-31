@@ -198,7 +198,10 @@ def test_what_a_quest_puts_there_for_her_is_no_theft(tmp_path):
     # The Imperial Dragon Armor is switched off in the Legion's armory until her quest has it ready.
     session = _session(quest_things.load(_master(tmp_path / "a.esm", flags=0x800)))
     assert quest_things.theft(session, TITLE) is None
-    assert quest_things.rows(session, TITLE)[0]["there"] == "only once its quest has got that far"
+    row = quest_things.rows(session, TITLE)[0]
+    assert row["there"] == "only once its quest has got that far"
+    session.cur["nearby"] = [{"ref": row["ref"], "ft": 21, "pos": row["pos"]}]
+    assert "there" not in quest_things.rows(session, TITLE)[0]  # it has come: she sees it
 
 
 def test_what_somebody_carries_is_named_and_is_no_place(tmp_path):

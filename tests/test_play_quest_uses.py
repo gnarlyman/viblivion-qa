@@ -397,3 +397,29 @@ def test_she_faces_the_thing_that_her_quest_wants_used(monkeypatch, listed):
     out = vision.approach(s, hit)
     assert went == (["000952F4"] if listed else ["travel", "000952F4"])
     assert out["outcome"] == "arrived" and out["steps"] == (1 if listed else 3)
+
+
+def _chest(condition, line):
+    return f"begin gamemode\nif {condition}\n{line}\nremoveitem RodBook 1\nset clear to 1\nendif\nend\n"
+
+
+@pytest.mark.parametrize("script, things", [
+    (_chest("( GetItemCount RodBook > 0 )", "Set MainRef.BookDone to 1"), {"rodbook"}),
+    (_chest("GetItemCount RodBook == 1", "SetStage MQ 40"), {"rodbook"}),
+    (_chest("GetItemCount RodBook > 0", "set done to 1"), set()),  # it only gives it back
+    (_chest("GetItemCount RodBook == 0", "SetStage MQ 40"), set()),  # waits until it is taken out
+    (_chest("player.GetItemCount RodBook > 0", "SetStage MQ 40"), set()),  # her pack, and not the chest
+])
+def test_a_chest_says_in_its_script_what_it_waits_for(script, things):
+    assert quest_uses.takes(script) == things
+
+
+def test_what_she_carries_goes_into_the_chest_of_this_place_that_waits_for_it():
+    s = _player()
+    book = ("01000F07", "Rodgar's Book")
+    here = quest_uses.Taker("01001D17", "01000EEC", f"{ROOM:08X}", "Chest", (book,))
+    s.quest_uses = Uses({}, frozenset(), takers=(here, here._replace(ref="0008696E", cell="00000901")))
+    s.cur["cell_id"] = f"0x{ROOM:08X}"
+    assert quest_uses.to_put_in(s) == []
+    s.cur["possessions"] = {"items": [{"id": "0x01000F07", "count": 1}]}
+    assert quest_uses.to_put_in(s) == [(here, *book)]

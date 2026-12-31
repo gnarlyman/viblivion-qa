@@ -945,3 +945,37 @@ def test_a_staff_that_stays_is_kept_and_the_rest_may_go(s, monkeypatch):
     stash.check_action(s, row, {}, SELECT)
     with pytest.raises(P.ActionError, match="Keep Greater Staff of Fire"):
         stash.check_action(s, menu("inventory", "Greater Staff of Fire", [(staff, 1)], price=100), {}, SELECT)
+
+
+@pytest.fixture
+def awaited(s):
+    """A chest of a quest waits for the apple. It is no storage: its script empties it."""
+    from vibqa.play import quest_uses
+
+    s._stash_places = {}
+    s.quest_uses = quest_uses.Uses({}, frozenset(), takers=(
+        quest_uses.Taker(REF, BASE, CELL, "Chest", ((PROBE, "Apple"),)),))
+    s.cur["possessions"] = apple()["possessions"]
+    return s
+
+
+def test_a_thing_goes_into_the_chest_that_waits_for_it(awaited, monkeypatch):
+    s, step = awaited, {"type": "stash", "direction": "deposit", "item": PROBE}
+    away = {**s.cur, "target": {}}
+    assert stash.next_step(s, away, {"nearby": [{"ref": REF}]}) == {"type": "go_to", "ref": REF}
+    assert stash.next_step(s, s.cur, {}) == step
+    assert stash.brief(s) == {"first": [f"Apple goes into the Chest {REF} here, which waits for it"]}
+    pack = apple()
+    simulate(s, monkeypatch, [("stash_open", {**inv_button(), "possessions": pack["possessions"]}),
+                              ("click", pack), ("click", menu("inventory")), ("loot_close", game())])
+    s.cur["possessions"] = pack["possessions"]
+    assert stash.transfer(s, step)["outcome"] == "deposited"
+    assert stash.checkpoint(s)["containers"] == {} and stash.next_step(s, s.cur, {}) is None
+
+
+def test_nothing_else_goes_into_a_chest_that_waits(awaited):
+    s = awaited
+    open_sack(s, before={**game(), "possessions": s.cur["possessions"]})
+    stash.check_action(s, apple(), {}, SELECT)
+    with pytest.raises(P.ActionError, match="Only Apple belongs"):
+        stash.check_action(s, menu("inventory", "Iron War Axe", [(BLADE, 1)]), {}, SELECT)

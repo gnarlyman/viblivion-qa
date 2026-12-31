@@ -38,7 +38,7 @@ LINES = (
     ("Dark", "Dark Brotherhood"), ("Arena", "Arena"), ("House", "Houses"), ("Training", "Training"),
     ("MQ", "Main Quest"), ("MG", "Mages Guild"), ("Mg", "Mages Guild"), ("FG", "Fighters Guild"),
     ("TG", "Thieves Guild"), ("SE", "Shivering Isles"), ("SQ", "Freeform"), ("DA", "Daedric"),
-    ("MS", "Side Quests"),
+    ("MS", "Side Quests"), ("ND", "Knights of the Nine"),
 )
 # Quests with a name that are no quest to play. Those whose journal has no text are not counted at all.
 EXCLUDED = {

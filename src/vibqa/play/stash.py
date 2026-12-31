@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import belongings, bonuses, v3
+from vibqa.play import belongings, bonuses, quest_spots, quest_uses, v3
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play.ui import menus
@@ -107,6 +107,13 @@ def allowed(session: Any, ref: str) -> bool:
     ranks = (getattr(session, "saved_stats", None) or {}).get("faction_ranks") or {}
     rank = ranks.get(place.owner)
     return place.owner in GUILDS and type(rank) is int and rank >= place.rank
+
+
+def _awaits(session, ref) -> tuple[quest_uses.Taker | None, dict[str, str]]:
+    """The chest itself when it waits for something she carries, and {form: name} of that. It is no storage:
+    nothing of it goes into the ledger."""
+    hits = [hit for hit in quest_uses.to_put_in(session) if hit[0].ref == _id(ref)]
+    return (hits[0][0] if hits else None), {form: name for _, form, name in hits}
 
 
 def keeps(session) -> bool:
@@ -337,6 +344,7 @@ def observe(session, before, after, action=None):
         session._stash_open = session._stash_pending = None
         target = before.get("target") or {}
         ref = _id(target.get("ref"))
+        chest, given = _awaits(session, ref)
         if (
             top != MENU
             or before.get("mode") != 1
@@ -351,10 +359,10 @@ def observe(session, before, after, action=None):
             or not (before.get("valid") or {}).get("target")
             or target.get("form_type") != 23
             or before.get("crime_warning") is not False
-            or not allowed(session, ref)
+            or not (chest or allowed(session, ref))
         ):
             return
-        place = _place(session, ref)
+        place = chest or _place(session, ref)
         if place.base != _id(target.get("base")) or place.cell != cell:
             return
         where = getattr(session, "world", None)
@@ -365,6 +373,7 @@ def observe(session, before, after, action=None):
             cell=cell,
             pos=pos,
             place=where.location_label(cell, pos) if where else None,
+            **({"takes": given} if chest else {}),
         )
     # Track the direction of every stack dialog, even over a corpse or an unsafe container.
     if top == QUANTITY:
@@ -375,7 +384,7 @@ def observe(session, before, after, action=None):
     pending = session._stash_pending
     session._stash_pending = None
     opened = session._stash_open
-    if not opened or opened["cell"] != cell:
+    if not opened or opened["cell"] != cell or opened.get("takes"):
         return
     menu = _menu(session, after)
     if menu.get("barter") or not allowed(session, opened["ref"]):
@@ -439,6 +448,11 @@ def check_action(session, obs, visible, parsed):
     ):
         return
     opened = session._stash_open
+    if opened and opened["cell"] == _id(obs.get("cell_id")) and (takes := opened.get("takes")):
+        item = session._stash_pending["row"] if top == QUANTITY else row
+        if item.get("label") not in takes.values():
+            raise P.ActionError(f"Only {' or '.join(takes.values())} belongs in here.")
+        return
     if not opened or opened["cell"] != _id(obs.get("cell_id")) or not allowed(session, opened["ref"]):
         raise P.ActionError("No verified non-respawning container with permission. Do not deposit here.")
     entry = state["containers"].get(opened["ref"]) or {}
@@ -558,11 +572,17 @@ def next_step(session, obs, visible) -> dict[str, Any] | None:
     that, and left again: neither model could say it (AI-593)."""
     from vibqa.play import market
 
+    aimed = _id((obs.get("target") or {}).get("ref")) if obs.get("crime_warning") is False else None
+    near = v3.nearby_refs(visible)
+    for chest, form, _ in quest_uses.to_put_in(session):
+        if chest.ref == aimed:
+            return {"type": "stash", "direction": "deposit", "item": form}
+        if chest.ref in near:
+            return {"type": "go_to", "ref": chest.ref}
     if not (kept := own(session)) or not (market.to_store(session) or market.to_pack(session)):
         return None
-    if _id((obs.get("target") or {}).get("ref")) in kept and obs.get("crime_warning") is False:
+    if aimed in kept:
         return {"type": "stash", "direction": "deposit"}
-    near = v3.nearby_refs(visible)
     if ref := next((ref for ref in kept if ref in near), None):
         return {"type": "go_to", "ref": ref}
     cell = _id(obs.get("cell_id"))
@@ -573,9 +593,13 @@ def next_step(session, obs, visible) -> dict[str, Any] | None:
 
 
 def brief(session) -> dict[str, Any] | None:
-    """Her storage for a planner: where it is, what is in it, and what of her things would go there."""
+    """Her storage for a planner: where it is, what is in it, and what of her things would go there. What a
+    chest in this place waits for comes first."""
     from vibqa.play import market
 
+    if waits := quest_uses.to_put_in(session):
+        return {"first": [f"{name} goes into the {chest.name} {chest.ref} here, which waits for it"
+                          for chest, _, name in waits]}
     if not (kept := own(session)):
         return None
     spare = [f"{name} ({weight:g})" for weight, name, *_ in market.to_store(session)[:8]]
@@ -731,10 +755,31 @@ def _pack(run, ref):
                 stored=stored, spare_weight=round(room))
 
 
+def _to_her_side(run) -> bool:
+    menu = run.menu()
+    button = next((o for o in menu.get("options", []) if _control(run.s.cur, o) == "cont_icon_inv_off"), None)
+    return menu.get("showing") == "container" and bool(button) and run.pick(button["i"]) in menus.MOVED
+
+
+def _put_in(run, takes, fid):
+    """One thing into the chest that waits for it. The chest may swallow it at once: only her pack tells."""
+    if fid not in takes:
+        return dict(outcome="refused", hint=f"Only {' or '.join(takes.values())} belongs in here.")
+    if not _to_her_side(run) or not (rows := _find_rows(run, "inventory", takes[fid])):
+        return dict(outcome="unconfirmed")
+    run.pick(rows[0]["i"])
+    pack = run.s.cur.get("possessions") or {}
+    gone = pack.get("items_complete") is True and not quest_spots.carries(run.s, fid)
+    return dict(outcome="deposited" if gone else "unconfirmed", item=fid, name=takes[fid], count=int(gone))
+
+
 def _transfer_open(run, ref, action):
     session = run.s
-    if (session._stash_open or {}).get("ref") != ref:
+    opened = session._stash_open or {}
+    if opened.get("ref") != ref:
         return dict(outcome="unconfirmed")
+    if (takes := opened.get("takes")) and action.get("direction") == "deposit":
+        return _put_in(run, takes, _id(action.get("item")) or next(iter(takes)))
     entry = _state(session)["containers"].get(ref, {})
     direction = action.get("direction")
     if entry.get("state") == "lost":
@@ -753,13 +798,7 @@ def _transfer_open(run, ref, action):
             # "unconfirmed" sent shara_after_018 back to the sack twice, from Anvil too.
             return dict(outcome="nothing_to_store", hint="Nothing that belongs here is left in your pack. "
                         + (market.advice(session) or "What you never use is for a merchant."))
-        menu = _menu(session, session.cur)
-        button = next(
-            (o for o in menu.get("options", []) if _control(session.cur, o) == "cont_icon_inv_off"), None
-        )
-        if menu.get("showing") != "container" or not button or run.pick(button["i"]) not in menus.MOVED:
-            return dict(outcome="unconfirmed")
-        return _pack(run, ref)
+        return _pack(run, ref) if _to_her_side(run) else dict(outcome="unconfirmed")
     if not name:
         return dict(outcome="refused", hint="Choose a known inventory or stash item.")
     if direction == "deposit":
@@ -776,18 +815,14 @@ def _transfer_open(run, ref, action):
         if stored.get("count", 0) < count or stored.get("name") != name:
             return dict(outcome="refused", hint="Withdraw only recorded deposits.")
     else:
-        menu = _menu(session, session.cur)
         if direction == "deposit":
             # A later withdrawal must match the recorded stack exactly. Avoid mixing it with
             # untracked stock or a different item of the same name in the container.
             recorded = entry.get("items", {}).get(fid, {}).get("count", 0)
-            matching = [r for r in _rows(menu) if r["label"] == name]
+            matching = [r for r in _rows(run.menu()) if r["label"] == name]
             if len(matching) > 1 or (matching and matching[0]["stats"].get("count", 1) != recorded):
                 return dict(outcome="refused", hint="An unrelated stack with that name is here.")
-        button = next(
-            (o for o in menu.get("options", []) if _control(session.cur, o) == "cont_icon_inv_off"), None
-        )
-        if menu.get("showing") != "container" or not button or run.pick(button["i"]) not in menus.MOVED:
+        if not _to_her_side(run):
             return dict(outcome="unconfirmed")
     return _move_stack(run, ref, fid, name, count, direction != "withdraw")
 
@@ -803,6 +838,7 @@ def transfer(session, action):
     obs = session.cur
     target = obs.get("target") or {}
     ref = skills._target_ref(obs)
+    chest, _ = _awaits(session, ref) if ref else (None, None)
     if (
         obs.get("mode") != 1
         or action.get("direction") not in ("deposit", "withdraw")
@@ -812,10 +848,10 @@ def transfer(session, action):
         or obs.get("crime_warning") is not False
         or obs.get("fade_lock")
         or any(str(line).strip().casefold() in P.LOCK_PROMPTS for line in obs.get("hud") or [])
-        or not allowed(session, ref)
+        or not (chest or allowed(session, ref))
     ):
         return {**refused, "hint": "Target an unlocked non-respawning container with permission."}
-    place = _place(session, ref)
+    place = chest or _place(session, ref)
     if place.cell != _id(obs.get("cell_id")) or place.base != _id(target.get("base")):
         return refused
     if skills._hostiles(obs, skills.HOSTILE_NEAR):

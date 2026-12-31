@@ -11,7 +11,10 @@ for somebody else: Elara was given Lay Hands to lift the curse from Kellen.
 
 And a quest can want something that she carries used on a thing. batch1_neutral_165 had the doll of
 Desideratus Annius. The brazier in the bailey asks "Do you want to put the doll in the fire?", and it looked
-for a furnace in another ruin, for a fire, and for ghosts to give the doll to."""
+for a furnace in another ruin, for a fire, and for ghosts to give the doll to.
+
+And a chest can wait for a thing to be put into it. Eight of them stand in Fort Bulwark, and each gives back
+what belongs in another."""
 
 from __future__ import annotations
 
@@ -44,6 +47,8 @@ _IS_BUTTON = re.compile(r"(\w+)\s*==\s*(\d+)")
 _IS_ONE = re.compile(r"(\w+)\s*==\s*(\w+)")
 _MARK = re.compile(r"set\s+(\w+)\s+to\s+[1-9]\d*\s*$")
 _CARRIES = re.compile(r"player\s*\.\s*getitemcount\s+\"?(\w+)\"?\s*(==|>=|>)\s*(\d+)")
+_IN_IT = re.compile(r"(?<![.\w])getitemcount\s+\"?(\w+)\"?\s*(==|>=|>)\s*(\d+)")
+_ELSEWHERE = re.compile(r"set\s+\w+\.\w+\s+to\b")
 _PRESSED = re.compile(r"set\s+(\w+)\s+to\s+getbuttonpressed\b")
 _DID, _DID_NOT = "done", "not done"  # conditions on the stages behind her, and not on where the quest stands
 
@@ -69,11 +74,21 @@ class Gift(NamedTuple):
     to: str = ""  # the one it is for. Empty when she casts it on herself
 
 
+class Taker(NamedTuple):
+    """A chest that something goes on with once a certain thing lies in it."""
+    ref: str
+    base: str
+    cell: str
+    name: str
+    things: tuple[tuple[str, str], ...]  # (form, name)
+
+
 class Uses(NamedTuple):
     by_quest: dict[int, tuple[Use, ...]]
     react: frozenset[str]  # base IDs of the things with a name that do something when they are used
     reacting: frozenset[str] = frozenset()  # and the placed ones, for those that a plugin gives another base
     gifts: dict[int, tuple[Gift, ...]] = {}  # noqa: RUF012 - nobody writes to it
+    takers: tuple[Taker, ...] = ()
 
 
 def load(master: Path, plugins: E.Plugins = None) -> Uses:
@@ -135,6 +150,16 @@ def read(script: str) -> list[tuple[str, float, tuple[tuple[str, int], ...], str
     return list(dict.fromkeys(found))
 
 
+def takes(script: str) -> set[str]:
+    """The things that this container counts in itself to move a quest, or something else, on. One that it
+    only gives back moves nothing but a variable of its own."""
+    return {match[1] for stack, line in quest_spots._under(script)
+            if quest_spots._SET.search(line) or _ELSEWHERE.match(line)
+            for part in " && ".join(stack).split("&&")
+            if (match := _IN_IT.fullmatch(part.strip().strip("()").strip()))
+            and int(match[3]) + (match[2] == ">") > 0}
+
+
 Offer = tuple[str, int, tuple[tuple[str, int], ...], tuple[tuple[str, int], ...], str]
 
 
@@ -191,13 +216,16 @@ def _load(paths: E.Files, signature: str) -> Uses:
     offered = {form: rows for form, (_, _, script) in things.items()
                if (rows := [r for r in offers(scripts.get(script, ""))
                             if r[0] in quests and all(name in goods for name, _ in r[3])])}
+    taking = {form: held for form, (kind, _, script) in things.items() if kind == "CONT" and (
+        held := tuple(goods[name] for name in sorted(takes(scripts.get(script, ""))) if name in goods))}
+    takers = []
     looks = {name: "\n".join(quest_spots._lines(scripts.get(script, ""))) for name, (_, script) in
              quests.items()}
     out: dict[int, tuple[Use, ...]] = {}
     react = {form for form, (kind, _, script) in things.items() if kind == "ACTI" and any(
         line not in ("activate", "return") for _, line in _on_use(scripts.get(script, "")))}
     reacting = set()
-    for base, ref, cell, record in E.standing(paths, react | set(wanted) | set(offered)):
+    for base, ref, cell, record in E.standing(paths, react | set(wanted) | set(offered) | set(taking)):
         row = dict(E._subrecords(record))
         if len(row.get(b"DATA", b"")) < 12:
             continue
@@ -205,6 +233,8 @@ def _load(paths: E.Files, signature: str) -> Uses:
         kind, label, _ = things[base]
         if base in react:
             reacting.add(P.fmt_id(ref))
+        if base in taking:
+            takers.append(Taker(P.fmt_id(ref), P.fmt_id(base), P.fmt_id(cell or 0), label, taking[base]))
         for quest, stage, asks, mark in wanted.get(base, ()):
             # A variable of the thing's own counts when the script of the quest looks at it.
             if mark and not (name and re.search(rf"\b{name}\.{mark}\b", looks[quest])):
@@ -216,7 +246,8 @@ def _load(paths: E.Files, signature: str) -> Uses:
             out[form] = (*out.get(form, ()), Use(
                 P.fmt_id(ref), kind, label, cell or 0, pos, stage, asks,
                 tuple((goods[thing][0], count, goods[thing][1]) for thing, count in carried), answer))
-    return Uses(out, frozenset(map(P.fmt_id, react)), frozenset(reacting), _gifts(paths, quests, scripts))
+    return Uses(out, frozenset(map(P.fmt_id, react)), frozenset(reacting), _gifts(paths, quests, scripts),
+                tuple(takers))
 
 
 def _meant_for(script: str) -> str:
@@ -338,6 +369,15 @@ def _count(session: Any, form: str) -> int:
     book = (getattr(session, "cur", None) or {}).get("possessions") or {}
     return sum(row.get("count") or 0 for row in book.get("items") or ()
                if P.fmt_id(P.parse_hex_id(row.get("id"))) == form)
+
+
+def to_put_in(session: Any) -> list[tuple[Taker, str, str]]:
+    """(chest, form, name) of what she carries and a chest in this place waits for."""
+    if not (known := _known(session)):
+        return []
+    cell = P.fmt_id(P.parse_hex_id((getattr(session, "cur", None) or {}).get("cell_id")))
+    return [(taker, form, name) for taker in known.takers if taker.cell == cell
+            for form, name in taker.things if _count(session, form)]
 
 
 def due(session: Any, ref: str | None) -> Use | None:
