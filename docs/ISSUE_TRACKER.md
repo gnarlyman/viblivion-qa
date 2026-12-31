@@ -502,7 +502,7 @@
 
 ---
 
-## Open AI Play Issues (315)
+## Open AI Play Issues (316)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1313,6 +1313,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1078](issues/AI-1078/README.md)** | AI play | **OPEN** | A character wedged on a rock in mid-fall is not recognised as hanging | - |
 | **[AI-1079](issues/AI-1079/README.md)** | AI play | IN SOAK (#371, note seen in lab_agar1, unverified live) | A lawful character is kept from the house a quest leads into, for a thing it asks for later | PR #371 |
 | **[AI-1080](issues/AI-1080/README.md)** | AI play | IN SOAK (#372, unverified live) | In a fight she runs past the enemies to a far door, not through the one beside her | PR #372 |
+| **[AI-1081](issues/AI-1081/README.md)** | AI play | **OPEN** | With a detour in hand and an enemy near, no plan is asked for and she stands still | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
