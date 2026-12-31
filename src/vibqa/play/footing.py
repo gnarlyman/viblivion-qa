@@ -417,6 +417,8 @@ def _over_it(session: Any, ground: Any, stop: list[float], look: int, out: dict[
         if _over(session, session.cur, begin):
             out["over"] = True
             break
+        if motor.swims(session.cur):
+            break
         now = session.cur["pos"]
         if got := (now[0] - pos[0]) * ux + (now[1] - pos[1]) * uy >= GOT_ON:
             break

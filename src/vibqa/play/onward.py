@@ -268,7 +268,7 @@ def _off_it(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if getattr(session, "cur", None) and lava.inside(session, session.cur) and (
             tries := state.lava_tries) < lava.TRIES:
         state.plan, state.lava_tries = None, tries + 1
-        return {"action": {"type": "rejoin_path"}, "why": "she is in lava: up, and to a shore"}
+        return {"action": lava.way_off(session, session.cur, ended), "why": "she is in lava: out of it"}
     if traps.firing(session):
         return {"action": {"type": "rejoin_path"}, "why": traps.WHY}
     if smashers.on(session) and state.off_plate < smashers.TRIES and not (

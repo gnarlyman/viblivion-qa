@@ -599,7 +599,9 @@ class RtPilot(SituationController):
             if state.lava_tries >= lava.TRIES:
                 return None
             state.lava_tries += 1
-            action = {"type": "rejoin_path"}
+            ended = (seen.get("last") or {}).get("result") or {}
+            action = lava.way_off(
+                s, obs, _label(ended) if isinstance(ended, ActionResult) else ended.get("outcome"))
         elif choice.action == "leave_trap":
             action = {"type": "rejoin_path"}
         elif choice.action == "surface":

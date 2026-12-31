@@ -10,6 +10,7 @@ from tests.test_rt_play_pilot_cutover import attempt, setup_vision
 from vibqa.play import onward
 from vibqa.play.brain import AsyncPlanner, OnwardState, Tier
 from vibqa.play.quests.memory import QuestMemory, quest_memory
+from vibqa.play.results import ActionResult
 from vibqa.play.session import PlaySession
 from vibqa.play.state import CharState
 from vibqa.rt_play import moves, pilot
@@ -32,6 +33,15 @@ def test_safety_precedes_continuation_and_model(flying, raw, expected):
     assert reply["action"] == expected
     assert dec["tier"] is Tier.SAFETY
     assert not s.driver.decision.asked and not s.driver.planner.asked
+
+
+def test_the_door_she_swam_to_through_lava_is_opened(flying):
+    s, p = flying(life._Mind(), life._Planner())
+    s.cur.update(in_lava=True, target=dict(ref="0x00026C41", form_type=24))
+    arrived = {"action": "go_to", "result": ActionResult.from_legacy("go_to", dict(outcome="arrived"))}
+    assert p.decide({"last": arrived}, 0, "")[0]["action"] == {"type": "activate"}
+    used = {"action": "activate", "result": {"outcome": "completed"}}  # and she is still in there
+    assert p.decide({"last": used}, 1, "")[0]["action"] == {"type": "rejoin_path"}
 
 
 def test_she_braces_as_long_as_she_falls_and_no_longer(flying):

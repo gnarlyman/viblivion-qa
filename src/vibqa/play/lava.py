@@ -54,6 +54,7 @@ CLOSE, STILL, SPARE = 24.0, 6.0, 3
 UP_STEPS = 8
 TRIES = 3  # then somebody has to think
 STEEP, STEEP_MORE = 1.5, 10.0  # she fell when she came down more than so much a unit, and so much besides
+DOOR = 24  # the game's number for that kind of thing
 NAME = "in_lava"
 HINT = "You are in lava. It burns only who has the head under. Swim to a shore, and look level."
 SUNK = "it lies in the lava, and nobody gets it out again"
@@ -91,6 +92,17 @@ def sunk(session: Any, obs: dict[str, Any], pos: Any) -> bool:
 def under(session: Any, obs: dict[str, Any]) -> bool:
     """Whether it is burning her."""
     return inside(session, obs) and obs["pos"][2] < level(session, obs) - UNDER
+
+
+def way_off(session: Any, obs: dict[str, Any], outcome: Any) -> dict[str, Any]:
+    """The next step of whoever swims in it. The door that her walk just ended at is a way out too.
+
+    vanilla_new_good_031 swam twice to the door out of a cave, had it under the crosshair, and was led 800
+    units back to a shore each time."""
+    target = obs.get("target") or {}
+    if outcome == "arrived" and target.get("form_type") == DOOR and not under(session, obs):
+        return {"type": "activate"}
+    return {"type": "rejoin_path"}
 
 
 def observe(session: Any, obs: dict[str, Any]) -> None:

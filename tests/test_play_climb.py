@@ -301,3 +301,18 @@ def test_who_hangs_beside_the_edge_is_not_up(monkeypatch):
 
     s.step = step
     assert climb.onto(s, LIP, SILL)["outcome"] == "no_hold"
+
+
+def test_who_falls_into_the_water_does_not_go_on_jumping(monkeypatch):
+    """vanilla_new_good_031 slid off a rock into lava and jumped on in there, with the head under."""
+    s, swims = _session(monkeypatch, lands=9), {"in_water": 1, "swimming": 1, "underwater": 0}
+    on = s.step
+
+    def step(turn, kind):
+        s.cur = {**on(turn, kind), "body": swims}
+        return s.cur
+
+    s.step = step
+    assert climb.up(s)["outcome"] == "no_hold" and len(s.jumps) == 1
+    s.cur = _obs(500.0, 200.0, 588.0)
+    assert climb.onto(s, [500.0, 0.0, 666.0])["outcome"] == "no_hold" and len(s.jumps) == 2
