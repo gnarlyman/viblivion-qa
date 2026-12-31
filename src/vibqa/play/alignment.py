@@ -45,6 +45,7 @@ ASKED_FOR = {
     "SE36": MURDER, "SE46": MURDER,
 }
 _WITNESS = 1500.0  # units
+_SEEN = 3  # what the sneak eye of the game shows while somebody sees her. Less is no witness (AI-829)
 _BROTHERHOOD = "0002F872"
 _FAME = re.compile(r"\bmodpc(fame|infamy)\s+(\d+)")
 _OLD_RULE = re.compile(r"\s*\b(?:Never steal|No theft)\.|, theft(?= or )|(?<=\bnot )steal, ", re.IGNORECASE)
@@ -233,9 +234,13 @@ def refuses(session: Any, title: str) -> str | None:
 # --- What the law forbids ---
 
 def watcher(session: Any, but: str | None = None) -> str | None:
-    """Somebody near who would see a crime: their name, or "somebody"."""
+    """Somebody near who would see a crime: their name, or "somebody". While she crouches the game says it
+    with its sneak eye. In a city street the Watch is never far, and seldom looks."""
     from vibqa.play.combat.memory import combat_memory
 
+    body = session.cur.get("body") or {}
+    if body.get("sneaking") == 1 and body.get("detected") in range(_SEEN):
+        return None
     with_her = combat_memory(session).companions.known
     seen = next((r for r in P.nearby_raw(session.cur) if r["type"] == "NPC_" and not r["dead"]
                  and r["dist"] <= _WITNESS and r["ref"] != but and P.parse_hex_id(r["ref"]) not in with_her),
@@ -260,8 +265,12 @@ def _behind(session: Any, door: str) -> str | None:
     world = getattr(session, "world", None)
     if not hasattr(world, "door_destination") or not (cell := world.door_destination(door)):
         return None
-    for _, title, _ in quest_spots.open_stages(session):
-        if quest_things.steals(session, title) and any(row.get("cell") == cell for row in (
+    needs = getattr(session, "quest_things", None) or {}
+    for form, title, _ in quest_spots.open_stages(session):
+        # Only of a quest that asks for a thing is it known whether there is another way.
+        worth = quest_things.steals(session, title) if form in needs else of(session).may_steal_for(
+            quest_side(session, title), other_way=False)
+        if worth and any(row.get("cell") == cell for row in (
                 *quest_spots.rows(session, title), *quest_spots.rows(session, title, quest_spots.aiming),
                 *quest_uses.rows(session, title), *quest_things.rows(session, title))):
             return title
