@@ -19,7 +19,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple
 
-from vibqa.play import alignment, commerce, quest_spots
+from vibqa.play import alignment, commerce, quest_spots, sunken
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play.quests.memory import quest_memory
@@ -589,8 +589,20 @@ def _shut(session: Any, row: dict[str, Any]) -> str | None:
     return locks.still_shut(session, row["ref"])
 
 
+def lost(session: Any, title: str) -> str | None:
+    """What it says when all that is known to have what this quest waits for are bodies nobody gets at."""
+    known = _known(session, title) if _ready(session) else []
+    if not known or not all(place.person and sunken.gone(session, place.ref) for _, place in known):
+        return None
+    thing, place = known[0]
+    return (f"It waits for the {thing.name}, which {place.holder or 'somebody'} had: {sunken.WHY}. No other "
+            "way on is known: leave this quest in the log, and do another.")
+
+
 def locked_away(session: Any, title: str) -> str | None:
-    """What it says when all she could take for this quest lies behind locks she has given up on."""
+    """What it says when all she could take for this quest is lost, or behind locks she gave up on."""
+    if gone := lost(session, title):
+        return gone
     if not world_memory(session).left_locked:
         return None
     shut = [_shut(session, row) for row in rows(session, title)]
@@ -643,7 +655,7 @@ def named(session: Any, name: str) -> str:
 
 def how(session: Any, title: str) -> str | None:
     """What this quest waits for, and where that is, or None."""
-    if no := theft(session, title):
+    if no := theft(session, title) or lost(session, title):
         return no
     if hits := rows(session, title):
         hits.sort(key=lambda row: bool(_shut(session, row)))

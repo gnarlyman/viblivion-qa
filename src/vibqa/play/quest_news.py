@@ -50,14 +50,16 @@ def barred(session: Any, title: str, text: str) -> list[str]:
 
 
 def stuck(session: Any, title: str) -> bool:
-    """Whether such a foe stands in the way of the quest as it is now."""
-    return bool(barred(session, title, quest_log.current(session).get(title) or ""))
+    """Whether such a foe stands in the way of the quest as it is now, or what it needs is lost."""
+    text = quest_log.current(session).get(title) or ""
+    return bool(quest_things.lost(session, title) or barred(session, title, text))
 
 
 def how(session: Any, title: str, text: str) -> str:
     """For the planner, next to the words of the journal. Empty when there is nothing to add."""
     parts = [f"{name} is dead, whatever the journal says: nobody can ask them or fight beside them."
              for name in _dead(session, text)]
+    parts.append(quest_things.lost(session, title) or "")
     foes = _foes(session, title, text)
     cures = {name: vial for base, name in foes.items()
              if (vial := poisons.stopper(session, session.cur, base))}

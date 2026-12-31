@@ -19,6 +19,7 @@ from vibqa.play import (
     quest_uses,
     shelves,
     skills,
+    sunken,
     told,
     turning,
     whereabouts,
@@ -1215,6 +1216,8 @@ def laid_out(session: Any, hits: list[dict[str, Any]], path_query: bool = False)
             row.update(can_approach=False, shut_off=seal)
         elif row["can_approach"] and lava.sunk(session, obs, point):
             row.update(can_approach=False, no_way=lava.SUNK)
+        elif row["can_approach"] and sunken.gone(session, leg.get("ref")):
+            row.update(can_approach=False, no_way=sunken.WHY)
         elif row["can_approach"] and ask.cut_off(session, obs, point):
             row["no_way"] = NO_WAY
         if leg["type"] == "DOOR":
