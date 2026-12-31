@@ -512,7 +512,7 @@
 
 ---
 
-## Open AI Play Issues (351)
+## Open AI Play Issues (352)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1359,6 +1359,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1114](issues/AI-1114/README.md)** | AI play | **OPEN** | A quest at a standstill is known, but still told first and followed | - |
 | **[AI-1115](issues/AI-1115/README.md)** | AI play | **OPEN** | Backing off in a fight goes over a ledge, and the crack below has no way out | - |
 | **[AI-1116](issues/AI-1116/README.md)** | AI play | **OPEN** | An expedition in a house or cave never ends when the character has left the place | - |
+| **[AI-1117](issues/AI-1117/README.md)** | AI play | **OPEN** | A trip to a person who answers with a question never counts as done | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
