@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (258)
+## Open AI Play Issues (259)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1254,6 +1254,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1021](issues/AI-1021/README.md)** | AI play | IN SOAK (#325, unverified live) | A session that hangs, or is ended from outside, costs the career its running game | #325 |
 | **[AI-1022](issues/AI-1022/README.md)** | AI play | IN SOAK (#326, unverified live) | A long journey that begins beside an enemy is walked to its end, the map is never tried | #326 |
 | **[AI-1023](issues/AI-1023/README.md)** | AI play | IN SOAK (#327, unverified live) | In a fight a tall shut door is not seen once she stands against it, and is never opened | #327 |
+| **[AI-1024](issues/AI-1024/README.md)** | AI play | **OPEN** | loot misses a tiny thing in a glass case that go_to had just under the crosshair | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
