@@ -300,6 +300,8 @@ class _Search(menus.Clicks):
         return _menu(self.s)
 
     def open(self) -> bool:
+        """Whether its list is there. What the game says first is clicked away: to open it can move a quest
+        on. vanilla_new_good_020 took that news for a refusal, and left the Mundane Amulet in the chest."""
         self.tries = 0
         self.step({"type": "activate"}, "loot_open")
         for _ in range(OPEN_WAITS + LOCK_TRIES):
@@ -312,6 +314,8 @@ class _Search(menus.Clicks):
                     self.pick(leave)
                 self.locked = True
                 return False
+            if menu and self.past(menu):
+                continue
             if menu:
                 return menu.get("kind") == "container" and not menu.get("barter")
             self.step(None, "loot_wait")
@@ -1085,7 +1089,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         if not here:
             everything = True
             break
-        row, before = here[0], run.frames
+        row, before, heard = here[0], run.frames, len(run.notices)
         if ref and (vanish := quest_guide.unseen(ref)) and (no := _vanish(run, row)):
             return {"steps": run.steps, "frames": run.frames, "took": {}, "searched": [], **no}
         done.add(row["ref"])
@@ -1174,7 +1178,6 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
                 _behind(session).setdefault(walk["blocked_by"], []).append(row["ref"])
             skipped[why] = skipped.get(why, 0) + 1
             if why == "did not open":
-                heard = len(run.notices)
                 run.close()
                 if row["type"] == "CONT" and (said := run.notices[heard:]):
                     says_no = locks.refused(session, row["ref"], said[-1])
