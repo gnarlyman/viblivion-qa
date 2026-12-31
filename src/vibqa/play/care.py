@@ -1409,7 +1409,9 @@ def charm(session: Any, ref: str) -> dict:
         now = session.step(turn, "charm_aim")
         worker.steps += 1
         worker.frames += int(now.get("frames_run", 0))
-        if not willing(now) or now.get("fade_lock") or not now.get("frames_run"):
+        # A screen fade may begin some frames after the menu closed. It says nothing about the person, and is
+        # over by the next sample.
+        if not willing(now) or not now.get("frames_run"):
             return finish("target_changed")
         # Schedules resume after the menu closes. A moving speaker can cross
         # the reticle during the cast animation even after a correct initial turn.
