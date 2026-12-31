@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import danger, skills
+from vibqa.play.nav.memory import fall_place
 from vibqa.play.session import PlaySession
 
 
@@ -301,6 +302,15 @@ def test_a_ledge_walked_off_once_stays_out_of_later_routes(monkeypatch):
     zs = iter([0.0] * 400)
     skills.travel(s, [500.0, 0.0, 0.0])
     assert plans[1] == s.fall_spots["0x00014986"]
+
+
+def test_outdoors_a_fall_is_remembered_in_the_whole_land():
+    # batch1_neutral_189 fell down one hillside twice: the second walk there began in another cell.
+    lands = {"0x0000D34F": "00009F18", "0x0000D31A": "00009F18", "0x00014986": None}
+    s = SimpleNamespace(world=SimpleNamespace(worldspace=lands.get))
+    assert fall_place(s, "0x0000D34F") == fall_place(s, "0x0000D31A") == "00009F18"
+    assert fall_place(s, "0x00014986") == "0x00014986"
+    assert fall_place(SimpleNamespace(), "0x1") == "0x1" and fall_place(s, None) is None
 
 
 def test_a_drop_the_way_leads_over_is_no_fall(monkeypatch):

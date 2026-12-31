@@ -1,4 +1,4 @@
-"""How gates and doors have answered her in this session."""
+"""How gates, doors and drops have answered her in this session."""
 
 from dataclasses import dataclass, field
 from typing import Any
@@ -22,3 +22,10 @@ def door_memory(session: Any) -> DoorMemory:
     if not isinstance(memory, DoorMemory):
         memory = session.door_memory = DoorMemory()
     return memory
+
+
+def fall_place(session: Any, cell: Any) -> Any:
+    """Where a fall is remembered: outdoors in the whole land. A walk there seldom begins in the same cell
+    twice, and Veyra fell down one hillside two times."""
+    land = getattr(getattr(session, "world", None), "worldspace", None)
+    return (land(cell) if land and cell else None) or cell

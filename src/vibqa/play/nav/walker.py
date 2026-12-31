@@ -17,7 +17,7 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from vibqa.play import climb, footing, lava, leaps, levers, lifts, swings, trip
+from vibqa.play import climb, footing, lava, leaps, levers, lifts, solid, swings, trip
 from vibqa.play import protocol as P
 from vibqa.play.nav import dive, near
 from vibqa.play.nav.motor import (
@@ -48,6 +48,8 @@ ROUND_MAX = 900.0  # so far she goes to come at a point from another side
 LOCK_NEAR = 700.0  # a locked door met this near to where she is stuck may be the reason
 BOUNCE_TURN, BOUNCES = 120.0, 4  # turns right round, this many of them in one spot
 BOUNCE_STEPS, BOUNCE_AREA = 16, 80.0
+DEEP = solid.FALL / 3  # below the highest point of a flight. On a steep path she drops 240 more from here
+SETTLE, SETTLES = 6, 10  # frames of a step without a key, and so many of them until she stands
 WORD = "walk"  # the kind of an ordinary step
 
 
@@ -96,6 +98,9 @@ class Walker:
         self._turned: set[tuple[float, ...]] = set()
         self._bounce = Bounce()
         self._swam_round = False
+        self.high = self.top = -math.inf  # where she is, and the highest point since she left the ground
+        self.aloft, self.drop = False, 0.0
+        self._feel(session.cur)
 
     # The path
 
@@ -177,6 +182,7 @@ class Walker:
         obs = self.session.step(turn, kind)
         self.steps += 1
         self.frames += int(obs.get("frames_run") or 0)
+        self._feel(obs)
         return obs
 
     def go_on(self, obs: dict[str, Any], aim: list[float], goal: list[float]) -> ActionResult | None:
@@ -221,6 +227,8 @@ class Walker:
 
     def _pace(self, obs: dict[str, Any], aim: list[float], turn: float) -> None:
         before = obs["pos"]
+        if self._lets_go(obs):
+            return
         if hold := swings.pause(self.session, obs, [aim, *self.points]):
             self._before_the_blade(obs, hold)
             return
@@ -251,6 +259,42 @@ class Walker:
             self.gains.clear()  # turning is no failed step, and going down is getting on
         else:
             self.gains.append(dist_xy(before, aim) - dist_xy(after["pos"], aim))
+
+    def _feel(self, obs: dict[str, Any]) -> None:
+        """How far she is below the highest point of this flight, or came down from it. That decides whether
+        it hurts, after a hop as well: in 948 recorded flights landings did from 477 on."""
+        if not obs.get("pos"):
+            return
+        body, high = body_of(obs), obs["pos"][2]
+        stands = body.get("support") != 0 or bool(body.get("in_water")) or not body.get("fall_time")
+        if self.aloft:
+            self.top = max(self.top, high)
+        else:
+            self.top = high if stands else max(self.high, high)
+        self.drop, self.aloft, self.high = self.top - high, not stands, high
+
+    def _lets_go(self, obs: dict[str, Any]) -> bool:
+        """Running down a steep path she leaves the ground and comes down ever further below. Without a key
+        she drops straight down, so she lets go early and runs on once she stands."""
+        self._feel(obs)
+        if not self.aloft or self.drop < DEEP or self.points and (
+                hasattr(self.grid, "drops_here") and self.grid.drops_here(obs["pos"], self.points[0])):
+            return False
+        trip.because(self.session, "in the air over a steep path: lets go until she stands", self.ref)
+        for _ in range(SETTLES):
+            after = self.step(P.TurnFile(self.session.seq, SETTLE, False), "let_go")
+            if after.get("mode") != 1 or not after.get("pos") or not self.aloft:
+                break
+        self.gains.clear()
+        return True
+
+    def no_fall(self, obs: dict[str, Any]) -> bool:
+        """However fast she came down: it was not deep, and she is in the air yet or on her way again."""
+        if self.drop >= solid.FALL or self.aloft:
+            return self.drop < solid.FALL  # in the air she lets go first
+        way = [p for p in (self.left_from, *self.points[:3]) if p]
+        spots = [edge_aim(obs["pos"], a, b, 0.0) for a, b in zip(way, way[1:], strict=False)]
+        return any(max(dist_xy(obs["pos"], s), abs(obs["pos"][2] - s[2])) <= trip.ON_PATH for s in spots)
 
     def pitch(self, obs: dict[str, Any], aim: list[float], turn: float) -> float:
         """How far to turn the view down: who swims goes where she looks. A path across a river leads along

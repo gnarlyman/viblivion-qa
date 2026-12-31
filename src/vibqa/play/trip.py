@@ -28,6 +28,7 @@ from vibqa.play import breath, companions, foes, hazards, heels, hurting, levers
 from vibqa.play import protocol as P
 from vibqa.play.combat.movement import WalkResult
 from vibqa.play.nav import ask, traps
+from vibqa.play.nav.memory import fall_place
 from vibqa.play.state.memory import world_memory
 
 ON = os.environ.get("VIBQA_TRIP", "1") != "0"
@@ -117,6 +118,7 @@ class _Trip:
         self.goals = [(self.fresh, list(goal), obs.get("pos"))] if (goal := where()) else []
         self.traps_at = obs.get("pos")  # where she last looked for traps
         self.breathless = _short_of_air(obs)
+        self.falls = len(self.fallen())  # noted before this trip
         self.over = False  # she gets nowhere
         self.blocked: list[list[float]] = []  # where she ran into something
         self.spot: tuple[int, list[float], int] | None = None  # she walks about here: since when, until when
@@ -136,6 +138,11 @@ class _Trip:
         self.beside: dict[str, Any] = {}
         self.took: dict[str, int] = {}
         self.tried: set[str] = world_memory(session).wayside_tried
+
+    def fallen(self) -> list[Any]:
+        """The spots in this place at which she fell."""
+        spots = getattr(self.session, "fall_spots", None) or {}
+        return spots.get(fall_place(self.session, self.session.cur.get("cell_id")), [])
 
     def square(self) -> tuple | None:
         pos = self.session.cur.get("pos")
@@ -314,7 +321,7 @@ class _Trip:
                 or coming(session, obs, walking=True)):
             return {**down, "outcome": "fell"}
         # What was noted as a ledge to keep away from is a flight of steps.
-        (getattr(session, "fall_spots", None) or {}).pop(obs["cell_id"], None)
+        del self.fallen()[self.falls:]
         self.another_way()
         return {**down, "outcome": "landed"}
 

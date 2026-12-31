@@ -903,17 +903,26 @@ def test_steep_steps_are_no_fall(change, falls, outcome):
     # shara_after_047 in Bruma: 11 units from the path and unhurt, and the walk was over.
     legs = [("fell", _at(1000 + 300 * k)) for k in range(falls)]
     game = _Game(*legs, ("arrived", _at(3000)))
+    ledge, leg = (0.0, 9000.0, 0.0), game.leg
     path = navgrid.NavGrid(pts=[(0.0, y, 0.0) for y in (0.0, 1500.0, 3000.0)], adj=[[1], [0, 2], [1]])
     game.nav, game.world = SimpleNamespace(for_cell=lambda cell: path), None
-    game.cur["cflags"], game.fall_spots = 1, {"0x1": [(0.0, 1000.0, 0.0)]}
+    game.cur["cflags"], game.fall_spots = 1, {"0x1": [ledge]}
+
+    def noted():
+        out = leg()
+        if out["outcome"] == "fell":
+            game.fall_spots["0x1"].append(game.cur["pos"])
+        return out
 
     def step(tf, kind):
         game.cur = {**game.cur, "frames_run": tf.frames, **change}
         return game.cur
 
-    game.step = step
+    game.step, game.leg = step, noted
     out = game.run()
-    assert out["outcome"] == outcome and ("0x1" in game.fall_spots) is (outcome == "fell" and falls == 1)
+    # What she knew before the trip stays, and of its falls only the one that ended it.
+    spots = game.fall_spots["0x1"]
+    assert out["outcome"] == outcome and spots[0] == ledge and len(spots) == 1 + (outcome == "fell")
 
 
 def test_no_trap_but_a_pit_ends_a_flight():

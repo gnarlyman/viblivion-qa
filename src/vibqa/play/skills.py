@@ -37,7 +37,7 @@ from vibqa.play import (
 from vibqa.play import protocol as P
 from vibqa.play.combat import combat_memory
 from vibqa.play.nav import ask, dive, near
-from vibqa.play.nav.memory import door_memory
+from vibqa.play.nav.memory import door_memory, fall_place
 from vibqa.play.nav.motor import (
     CLOSE as CLOSE,
 )
@@ -2660,7 +2660,7 @@ def go_to_marker(session: Any, marker: int) -> dict[str, Any]:
 def _remember_fall(session: Any, cell: Any, *points: Any) -> None:
     """AI-345: DeepSeek `20261219_213635_4b59` (Grayrock Cave, t45-t54) walked one route to a bedroll five
     times; each time it climbed a loop and walked off the same ledge back down beside its start. Keep the
-    waypoint the walk left from and the spot the fall began out of later plans in this cell."""
+    waypoint the walk left from and the spot the fall began out of later plans in this place."""
     if not getattr(session, "new_game", False):
         return
     spots = getattr(session, "fall_spots", None)
@@ -2670,7 +2670,7 @@ def _remember_fall(session: Any, cell: Any, *points: Any) -> None:
             session.fall_spots = spots
         except AttributeError:
             return
-    row = spots.setdefault(cell, [])
+    row = spots.setdefault(fall_place(session, cell), [])
     for q in points:
         if isinstance(q, (list, tuple)) and len(q) >= 3 and list(q[:3]) not in row:
             row.append(list(q[:3]))
@@ -2751,8 +2751,8 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
     hazards.prepare(session, obs, grid)
     levers.shut_off(session, goal)
     gates = _GateWalk(session, door)
-    # AI-345: the edges a walk here fell off before stay out of every plan in this cell.
-    falls = (getattr(session, "fall_spots", None) or {}).get(start_cell, ())
+    # AI-345: the edges a walk here fell off before stay out of every plan in this place.
+    falls = (getattr(session, "fall_spots", None) or {}).get(fall_place(session, start_cell), ())
     w = Walker(session, grid, gates, door, [list(q) for q in falls])
     w.light = ui_memory(session).light_walk
     w.spent(put or {})
@@ -2800,7 +2800,7 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
             return done("menu_opened")
         if w.steps and getattr(session, "new_game", False):
             if (hazard := danger.travel_hazard(previous, obs)) and not (
-                    hazard == "fell" and _off_ledge(grid, previous, obs)):
+                    hazard == "fell" and (_off_ledge(grid, previous, obs) or w.no_fall(obs))):
                 if hazard == "fell":
                     _remember_fall(session, start_cell, w.left_from, previous.get("pos"))
                 return done(hazard, **({"hint": FELL_HINT} if hazard == "fell" else {}))
