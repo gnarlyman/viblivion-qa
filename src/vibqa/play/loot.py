@@ -285,6 +285,7 @@ class _Search(menus.Clicks):
         self.needed = False  # what a quest waits for lies in here: worth every pick she has
         self.heavy: dict[str, dict[str, int]] = {}  # quest things left for their weight
         self.enchanted: list[dict[str, Any]] = []
+        self.dashed = False  # in plain sight to what is only surely had invisible
 
     def step(self, action: dict[str, Any] | None, kind: str, frames: int = 6) -> None:
         turn = P.compile_action(action, self.s.seq) if action else P.TurnFile(self.s.seq, frames, False)
@@ -981,6 +982,9 @@ def _walk_to(session: Any, ref: str, risky: bool) -> dict[str, Any]:
 
 
 INVISIBLE = "INVI"
+DASHED = ("Somebody guards this and throws out whoever he notices near it. You had no potion of invisibility "
+          "and nothing to brew one from, so you ran for it in plain sight, and it did not work. That cost "
+          "nothing. Open the door again and loot this at once, or come back invisible.")
 
 
 def _vanish(run: _Search, row: dict[str, Any]) -> dict[str, Any] | None:
@@ -996,10 +1000,15 @@ def _vanish(run: _Search, row: dict[str, Any]) -> dict[str, Any] | None:
         out = potions.drink(s, potions.UNSEEN)
         run.steps, run.frames = run.steps + out["steps"], run.frames + out["frames"]
         if out["outcome"] != "drunk":
-            return {"outcome": out["outcome"], "hint": (
-                "You get this only while invisible: whoever is seen near it is thrown out. You have no "
-                "potion of invisibility ready. Buy or brew one, or ask the guide of the quest for another "
-                "way.")}
+            from vibqa.play import chores
+
+            if chores.recipes(s, potions.UNSEEN):
+                return {"outcome": out["outcome"], "hint": (
+                    "Whoever is seen near this is thrown out. You have no potion of invisibility, and what "
+                    f"you carry makes one: brew with query \"{potions.UNSEEN}\", then loot this again.")}
+            # To be thrown out costs nothing. Of two quick runs for the arrows of Althel, one got them.
+            run.dashed = True
+            return None
     if not _sneaking(s.cur):
         run.step({"type": "press", "key": "sneak"}, "hide")
     return None
@@ -1210,6 +1219,8 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         # wall of the room with the Suspicious Letter six times, and each time heard "done".
         end = unseen[-1]["walk"] if unseen else None
         outcome = "not_reached" if end in (None, "arrived") else end
+    if run.dashed and not found and outcome == "done":
+        outcome, hint = "not_taken", {"hint": DASHED}
     took: dict[str, int] = {}
     for s in found:
         for k, n in s["took"].items():

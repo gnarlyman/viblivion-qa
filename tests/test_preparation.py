@@ -492,6 +492,25 @@ def test_a_batch_is_found_however_many_pairs_are_carried():
     assert [(n, p["ingredients"]) for n, p in preparation._batches(s, pack)] == [(6, ["Leek", "Rice"])]
 
 
+@pytest.mark.parametrize("wants,has,made", [(True, False, [(1, "Invisibility")]), (True, True, []),
+                                            (False, False, [])])
+def test_one_potion_that_a_quest_needs_is_brewed_without_a_batch(monkeypatch, wants, has, made):
+    # batch1_good_188 had nine sprigs, was shut in at Vitharn, and was refused the one potion it needed.
+    fx = [dict(code="INVI", effect="Invisibility", hostile=False, detrimental=False)]
+    heal = [dict(code="REFA", effect="Restore Fatigue", hostile=False, detrimental=False)]
+    magic = SimpleNamespace(ingredients={
+        "000000A1": ("Sprig", fx, []), "000000A2": ("Cap", fx, []), "000000A3": ("Leek", heal, []),
+        "000000A4": ("Rice", heal, [])}, mortars={"000105E3"}, harvests={})
+    s = SimpleNamespace(goal=GOAL, magic=magic, saved_stats={"skills": {"Alchemy": 100}}, cur={})
+    pack = {"items_complete": True, "items": [dict(id="000105E3", ft=19, count=1), *(
+        dict(id=f, ft=25, count=n) for f, n in zip(magic.ingredients, (9, 1, 9, 9), strict=True))]}
+    from vibqa.play import potions, quest_guide
+
+    monkeypatch.setattr(quest_guide, "wants_unseen", lambda session: wants)
+    monkeypatch.setattr(potions, "carried", lambda obs, catalog: [{"effects": ["Invisibility"]}] * has)
+    assert [(n, p["effects"][0]) for n, p in preparation._batches(s, pack)] == made
+
+
 @pytest.mark.parametrize("mind,rank,kept", [(False, 30, False), (True, 30, True), (False, 20, True)])
 def test_food_is_kept_while_any_brew_counts_toward_intelligence(monkeypatch, mind, rank, kept):
     fx = [dict(code="REFA", effect="Restore Fatigue", hostile=False, detrimental=False)]
