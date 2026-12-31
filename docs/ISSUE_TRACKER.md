@@ -504,7 +504,7 @@
 
 ---
 
-## Open AI Play Issues (319)
+## Open AI Play Issues (320)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1319,6 +1319,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1082](issues/AI-1082/README.md)** | AI play | **OPEN** | After a pull through a door she walks out again before anyone has followed | - |
 | **[AI-1083](issues/AI-1083/README.md)** | AI play | **OPEN** | In and out of the battle of Kvatch 25 times without a blow; preparation after three deaths asks for nothing new | - |
 | **[AI-1084](issues/AI-1084/README.md)** | AI play | IN SOAK (#375, unverified live) | A thing that waits for spells (pillar of Vahtacen) cannot be cast at, and its scrolls are left in the chest | #375 |
+| **[AI-1085](issues/AI-1085/README.md)** | AI play | **OPEN** | sit finds no seat from the balcony above the Sponsor's chair (The Path of Dawn) | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
