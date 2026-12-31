@@ -31,6 +31,8 @@ class UiMemory:
 
     # Her gear
     dull_weapons: set[str] = field(default_factory=set)  # their enchantment has run out: the game said so
+    restricted_gear: set[str] = field(default_factory=set)  # form IDs & lowercase names rejected by the game
+    relics_unfit: bool = False  # infamy too high for Crusader's Relics until Wayshrine repentance
     poison_on: dict[str, Any] | None = None  # the weapon it is on, its name, and the health it costs
     put_down: list[dict[str, Any]] = field(default_factory=list)  # to come back for: form, name and cell
     sigil_failed: str | None = None

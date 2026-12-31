@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Literal
 
-from vibqa.play.state import WorldSnapshot
+from vibqa.play.state import ItemCatalog, WorldSnapshot
 
 from .pace import CharacterPace
 
@@ -66,11 +67,28 @@ class FightWorld:
                           weapon_out=self.weapon_out and not impaired, mp=self.mp)
 
 
-def weapon_readiness(snapshot: WorldSnapshot) -> Literal["unknown", "ready", "broken", "depleted"]:
+def weapon_readiness(
+    snapshot: WorldSnapshot,
+    *,
+    catalog: ItemCatalog | None = None,
+    dull_weapons: Collection[str] = (),
+) -> Literal["unknown", "ready", "broken", "depleted"]:
     for stack in snapshot.stacks or ():
         if stack.worn and stack.form_type == 33:
             if stack.health == 0:
                 return "broken"
+            if stack.form in dull_weapons:
+                return "depleted"
+            record = catalog.resolve(stack) if catalog is not None else None
+            if (
+                record is not None
+                and record.enchanted
+                and not record.ignores_resistance
+                and record.enchant_cost > 0
+            ):
+                charge = float(record.max_charge) if stack.charge is None else max(0.0, float(stack.charge))
+                if int(charge // record.enchant_cost) < 1:
+                    return "depleted"
             if stack.charge == 0:
                 return "depleted"
             return "ready" if snapshot.stacks_detailed else "unknown"

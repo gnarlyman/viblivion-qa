@@ -278,19 +278,28 @@ def better_carried(session: Any) -> list[str]:
     pack, mine = holdings.Pack(session), kit.armor(session)
     least = 1.0 if field_repair.has_hammers(session) else field_repair.CALM
     armor = [r for r in pack.rows if r.record and r.record.form_type == "ARMO"]
-    worn = [(set(r.record.slot.split("+")), r.value if r.record.skill == mine else 0.0)
+    worn = [(set(r.record.slot.split("+")), r.record.skill == mine, r.value)
             for r in armor if r.stack.worn]
     out = []
     for r in armor:
-        if r.stack.worn or not r.is_best or r.record.skill != mine:
+        if r.stack.worn or not r.is_best or holdings.is_restricted(session, r.form_id, pack.name(r)):
             continue
         slots = set(r.record.slot.split("+"))
-        under = [(places, value) for places, value in worn if places & slots]
+        under = [(places, hers, value) for places, hers, value in worn if places & slots]
         # What she wears over more slots than this one is left to the player.
-        if all(places <= slots for places, _ in under) and r.value > least * sum(v for _, v in under):
+        if not all(places <= slots for places, _, _ in under):
+            continue
+        if r.record.skill == mine:
+            worn_val = sum(value for _, hers, value in under if hers)
+        elif any(hers for _, hers, _ in under):
+            continue
+        else:
+            worn_val = sum(value for _, _, value in under)
+        if r.value > least * worn_val:
             out.append(pack.name(r))
     # And the better copy of what she wears.
-    return out + [n for n in field_repair.better_copies(session) if n not in out]
+    return out + [n for n in field_repair.better_copies(session)
+                  if n not in out and not holdings.is_restricted(session, name=n)]
 
 
 def empty_hand(session: Any) -> str | None:
@@ -1012,7 +1021,7 @@ def ready_weapon(session: Any, ref: str) -> str | None:
     silver, whatever the level needs (immunity.py)."""
     from vibqa.play import immunity, preparation
 
-    if not preparation.active(getattr(session, "goal", None)) or session.cur.get("mode") != 1:
+    if not preparation.career(session) or session.cur.get("mode") != 1:
         return None
     if any(held for _, _, held in staffs.carried(session)):
         return None  # she has it in hand to shoot with (ranged.py)
@@ -1064,7 +1073,7 @@ def ready_armor(session: Any, ref: str) -> dict[str, Any]:
     from vibqa.play import preparation
 
     gear = session.apparel
-    if not preparation.active(getattr(session, "goal", None)) or session.cur.get("mode") != 1 or not gear:
+    if not preparation.career(session) or session.cur.get("mode") != 1 or not gear:
         return {}
     level = leveling.plan(leveling.current(session))
     level = level.get("open") or level
@@ -1080,7 +1089,12 @@ def ready_armor(session: Any, ref: str) -> dict[str, Any]:
     for item in (session.cur.get("possessions") or {}).get("items") or ():
         fid = protocol.fmt_id(protocol.parse_hex_id(item.get("id"))) or ""
         piece = gear.by_id.get(fid)
-        if piece is None or not piece.base or fid in gone:
+        if (
+            piece is None
+            or not piece.base
+            or fid in gone
+            or holdings.is_restricted(session, fid, piece.name)
+        ):
             continue
         hers = kit.suits(session, piece)
         side, key = spare, (piece.mask, hers)
@@ -1114,8 +1128,13 @@ def ready_armor(session: Any, ref: str) -> dict[str, Any]:
     else:
         covered = 0
         for mask, piece in worn.items():
-            covered |= mask if id(piece) in suited else 0
+            if id(piece) in suited or not any(hers and (m & mask) for m, hers in spare):
+                covered |= mask
         back = [p.name for (m, hers), p in spare.items() if hers and not m & covered]
+        for (m, hers), p in spare.items():
+            if not hers and not m & covered:
+                back.append(p.name)
+                covered |= m
         if on := run.wear(back) if back else []:
             out["put_on"] = on
     return out

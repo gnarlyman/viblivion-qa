@@ -39,7 +39,7 @@ def _her(carried=291.0, effects=(), **more):
     (60.0, []),  # it would not free her: keep it all
 ])
 def test_what_she_lets_go(need, dropped):
-    s = _her()
+    s = _her(commerce={f: {"base_value": 0} for f in (AXE, KATANA, BOOTS, WORN, STAFF)})
     assert [r[2] for r in shed.choose(s, s.cur, need)] == dropped
 
 
@@ -68,7 +68,7 @@ def _bag(monkeypatch, s):
 
 
 def test_she_puts_it_down_and_remembers_where(monkeypatch):
-    s = _her()
+    s = _her(commerce={f: {"base_value": 0} for f in (AXE, KATANA, BOOTS, WORN, STAFF)})
     _, done = _bag(monkeypatch, s)
 
     def select(session, i, drop=False):

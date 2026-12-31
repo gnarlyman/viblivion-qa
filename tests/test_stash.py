@@ -985,3 +985,18 @@ def test_nothing_else_goes_into_a_chest_that_waits(awaited):
     stash.check_action(s, apple(), {}, SELECT)
     with pytest.raises(P.ActionError, match="Only Apple belongs"):
         stash.check_action(s, menu("inventory", "Iron War Axe", [(BLADE, 1)]), {}, SELECT)
+
+
+def test_wrong_container_without_item_names_expected_quest_chest(awaited, monkeypatch):
+    s = awaited
+    other = "0000AAAA"
+    s._stash_places[other] = stash.Place(BASE, CELL, None, 0, "Crate")
+    pack = apple()["possessions"]
+    opened = {**menu(), "possessions": pack}
+    simulate(s, monkeypatch, [("stash_open", opened), ("loot_close", game())])
+    s.cur["target"] = dict(form_type=23, ref=other, base=BASE)
+    s.cur["possessions"] = pack
+    out = stash.transfer(s, {"type": "stash", "direction": "deposit"})
+    assert out["outcome"] == "wrong_container"
+    assert out["expected_ref"] == REF
+    assert REF in out["hint"] and "Apple" in out["hint"]

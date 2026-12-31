@@ -128,6 +128,7 @@ def observe(session: Any, obs: dict[str, Any], before: dict[str, Any] | None = N
     # The line stays for a few looks, and by the last of them she may hold another weapon.
     if empty(obs) and not empty(before or {}) and (arm := immunity.in_hand(obs)):
         _charges(session)[arm] = 0.0
+        ui_memory(session).dull_weapons.add(arm)
 
 
 def _charges(session: Any) -> dict[str, float]:

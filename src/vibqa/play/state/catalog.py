@@ -2,18 +2,30 @@
 
 from __future__ import annotations
 
+import math
 import mmap
 import os
 import struct
 import zlib
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
 
 from .snapshot import StackView
 
 SPEED_COUNTS = 0.2  # how much of a weapon's speed shows in a fight, as a power of it
+_DAMAGE_CODES = frozenset({b"FIDG", b"FRDG", b"SHDG", b"DGHE", b"ABHE"})
+_UTILITY_CODES = frozenset({
+    b"TURN", b"PARA", b"STRP", b"SEFF", b"DIAR", b"DIWE", b"SLNC",
+    b"DRHE", b"DRSP", b"DRFA", b"DGFA", b"DGSP", b"DGAT",
+    b"DEMO", b"FRNZ", b"CALM", b"BRDN",
+    b"WKFI", b"WKFR", b"WKSH", b"WKMA", b"WKPO", b"WKDI",
+    b"ABSP", b"ABFA",
+})
+_HOSTILE_FLAG = 0x1
+_ENIT = struct.Struct("<3I")
+_EFIT = struct.Struct("<4s5I")
 
 
 def blow_rate(damage: float, speed: float) -> float:
@@ -41,6 +53,36 @@ class ItemRecord:
     max_health: int = 0
     kind: str = ""
     ignores_resistance: bool = False
+    enchant_cost: int = 0
+    enchant_damage: float = 0.0
+    enchant_utility: bool = False
+    damage: float = 0.0
+    speed: float = 1.0
+
+
+def current_charge(
+    stack: StackView,
+    record: ItemRecord | None,
+    dull_weapons: Collection[str] = (),
+) -> float:
+    """Live enchantment charge remaining on a stack, treating dull weapons as empty."""
+    if stack.form in dull_weapons:
+        return 0.0
+    if stack.charge is not None:
+        return max(0.0, float(stack.charge))
+    return float(record.max_charge) if record is not None and record.max_charge else 0.0
+
+
+def strikes_left(
+    stack: StackView,
+    record: ItemRecord | None,
+    dull_weapons: Collection[str] = (),
+) -> float:
+    """Full enchantment strikes remaining on a stack (`math.inf` when unenchanted or cost unknown)."""
+    if record is None or not (record.enchanted and record.enchant_cost > 0):
+        return math.inf
+    charge = current_charge(stack, record, dull_weapons)
+    return 0 if charge <= 0 else int(charge // record.enchant_cost)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,13 +104,39 @@ class ItemCatalog:
     @classmethod
     def load(cls, path: Path) -> ItemCatalog:
         with path.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            return cls({r.form_id: r for r in _items(data, 0, len(data))})
+            items: list[tuple[ItemRecord, str]] = []
+            enchants: dict[str, tuple[int, list[tuple[bytes, int, int, int]]]] = {}
+            hostile_codes: set[bytes] = set()
+            for kind, value in _scan(data, 0, len(data)):
+                if kind == "item":
+                    items.append(value)
+                elif kind == "ench":
+                    fid, cost, effects = value
+                    enchants[fid] = (cost, effects)
+                elif kind == "mgef":
+                    hostile_codes.add(value)
+            return cls(_attach_enchants(items, enchants, hostile_codes))
 
     @classmethod
     def load_data_dir(cls, data_dir: Path, plugins: Iterable[str | Path] | None = None) -> ItemCatalog:
         """Read official items. An explicit plugin sequence is in runtime load order."""
         paths = cls.load_order(data_dir, plugins)
-        records = dict(cls.load(paths[0]).records)
+        records: dict[str, ItemRecord] = {}
+        weap_ench: dict[str, str] = {}
+        enchants: dict[str, tuple[int, list[tuple[bytes, int, int, int]]]] = {}
+        hostile_codes: set[bytes] = set()
+        with paths[0].open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            for kind, value in _scan(data, 0, len(data)):
+                if kind == "item":
+                    rec, enam = value
+                    records[rec.form_id] = rec
+                    if enam:
+                        weap_ench[rec.form_id] = enam
+                elif kind == "ench":
+                    fid, cost, effects = value
+                    enchants[fid] = (cost, effects)
+                elif kind == "mgef":
+                    hostile_codes.add(value)
         slots = {paths[0].name.casefold(): 0}
         for index, path in enumerate(paths[1:], 1):
             name = path.name.casefold()
@@ -91,11 +159,24 @@ class ItemCatalog:
                         raise ValueError(f"Missing or out-of-order master in {name}")
                     # Local slots enumerate this file's MASTs, followed by the file itself.
                     remap = tuple(slots[m] for m in masters) + (index,)
-                    for item in _items(data, end, len(data), remap=remap, records=records):
-                        records[item.form_id] = item
+                    for kind, value in _scan(data, end, len(data), remap=remap, records=records,
+                                             weap_ench=weap_ench, enchants=enchants):
+                        if kind == "item":
+                            rec, enam = value
+                            records[rec.form_id] = rec
+                            if enam:
+                                weap_ench[rec.form_id] = enam
+                            else:
+                                weap_ench.pop(rec.form_id, None)
+                        elif kind == "ench":
+                            fid, cost, effects = value
+                            enchants[fid] = (cost, effects)
+                        elif kind == "mgef":
+                            hostile_codes.add(value)
             # Other active plugins still occupy a runtime slot.
             slots[name] = index
-        return cls(records)
+        return cls(_attach_enchants(((rec, weap_ench.get(rec.form_id, "")) for rec in records.values()),
+                                    enchants, hostile_codes))
 
     @staticmethod
     def load_order(data_dir: Path, plugins: Iterable[str | Path] | None = None) -> tuple[Path, ...]:
@@ -184,7 +265,26 @@ _HEADER = struct.Struct("<4sIII4x")
 _SUB = struct.Struct("<4sH")
 
 
-def _items(data, pos, end, *, grouped=False, remap=None, records=None):
+_SCAN_GROUPS = frozenset(_KINDS) | {b"ENCH", b"MGEF"}
+
+
+def _decompress_body(body, flags):
+    if not (flags & 0x40000):
+        return body
+    expected = int.from_bytes(body[:4], "little")
+    if not 0 < expected <= 16 * 1024 * 1024:
+        raise ValueError("Invalid TES4 item size")
+    decoder = zlib.decompressobj()
+    try:
+        body = decoder.decompress(body[4:], expected + 1)
+    except zlib.error as exc:
+        raise ValueError("Invalid compressed TES4 item") from exc
+    if not decoder.eof or len(body) != expected:
+        raise ValueError("Truncated compressed TES4 item")
+    return body
+
+
+def _scan(data, pos, end, *, grouped=False, remap=None, records=None, weap_ench=None, enchants=None):
     while pos < end:
         if end - pos < _HEADER.size:
             raise ValueError("Truncated TES4 record header")
@@ -194,31 +294,79 @@ def _items(data, pos, end, *, grouped=False, remap=None, records=None):
         if not start <= pos <= end:
             raise ValueError("Invalid TES4 record size")
         if tag == b"GRUP":
-            # Only top-level item groups. Never walk the world/cell trees.
-            if not grouped and flags.to_bytes(4, "little") in _KINDS and fid == 0:
-                yield from _items(data, start, pos, grouped=True, remap=remap, records=records)
+            # Only top-level item/magic groups. Never walk the world/cell trees.
+            if not grouped and flags.to_bytes(4, "little") in _SCAN_GROUPS and fid == 0:
+                yield from _scan(
+                    data, start, pos, grouped=True, remap=remap,
+                    records=records, weap_ench=weap_ench, enchants=enchants,
+                )
         elif tag in _KINDS:
             if remap is not None:
                 if fid >> 24 >= len(remap):
                     raise ValueError("Unknown master index in TES4 item")
                 fid = (remap[fid >> 24] << 24) | (fid & 0xFFFFFF)
             if flags & 0x20:
+                key = f"{fid:08X}"
                 if records is not None:
-                    records.pop(f"{fid:08X}", None)
+                    records.pop(key, None)
+                if weap_ench is not None:
+                    weap_ench.pop(key, None)
                 continue
-            body = data[start:pos]
-            if flags & 0x40000:
-                expected = int.from_bytes(body[:4], "little")
-                if not 0 < expected <= 16 * 1024 * 1024:
-                    raise ValueError("Invalid TES4 item size")
-                decoder = zlib.decompressobj()
-                try:
-                    body = decoder.decompress(body[4:], expected + 1)
-                except zlib.error as exc:
-                    raise ValueError("Invalid compressed TES4 item") from exc
-                if not decoder.eof or len(body) != expected:
-                    raise ValueError("Truncated compressed TES4 item")
-            yield _decode(tag, fid, flags, _fields(body))
+            fields = _fields(_decompress_body(data[start:pos], flags))
+            enam_id = ""
+            if tag == b"WEAP" and len(raw_enam := fields.get(b"ENAM", b"")) == 4:
+                raw_fid = int.from_bytes(raw_enam, "little")
+                if raw_fid:
+                    if remap is not None and (raw_fid >> 24) < len(remap):
+                        raw_fid = (remap[raw_fid >> 24] << 24) | (raw_fid & 0xFFFFFF)
+                    enam_id = f"{raw_fid:08X}"
+            yield "item", (_decode(tag, fid, flags, fields), enam_id)
+        elif tag == b"ENCH":
+            if remap is not None:
+                if fid >> 24 >= len(remap):
+                    raise ValueError("Unknown master index in TES4 item")
+                fid = (remap[fid >> 24] << 24) | (fid & 0xFFFFFF)
+            key = f"{fid:08X}"
+            if flags & 0x20:
+                if enchants is not None:
+                    enchants.pop(key, None)
+                continue
+            body = _decompress_body(data[start:pos], flags)
+            enit = b""
+            effects: list[tuple[bytes, int, int, int]] = []
+            for skey, payload in _subrecords(body):
+                if skey == b"ENIT" and not enit:
+                    enit = payload
+                elif skey == b"EFIT" and len(payload) >= _EFIT.size:
+                    code, mag, _area, dur, rng, _av = _EFIT.unpack_from(payload)
+                    effects.append((code, mag, dur, rng))
+            cost = max(0, int(_ENIT.unpack_from(enit)[2])) if len(enit) >= _ENIT.size else 0
+            yield "ench", (key, cost, effects)
+        elif tag == b"MGEF" and not (flags & 0x20):
+            fields = _fields(_decompress_body(data[start:pos], flags))
+            edid = fields.get(b"EDID", b"").split(b"\0")[0]
+            raw = fields.get(b"DATA", b"")
+            if len(edid) == 4 and len(raw) >= 4 and (int.from_bytes(raw[:4], "little") & _HOSTILE_FLAG):
+                yield "mgef", edid
+
+
+def _attach_enchants(items, enchants, hostile_codes):
+    out: dict[str, ItemRecord] = {}
+    for rec, enam in items:
+        if rec.form_type == "WEAP" and enam and (ench := enchants.get(enam)):
+            cost, effects = ench
+            dmg = 0.0
+            utility = False
+            for code, mag, dur, rng in effects:
+                if rng not in (1, 2):
+                    continue
+                if code in _DAMAGE_CODES:
+                    dmg += mag * max(1, dur)
+                elif code in _UTILITY_CODES or code in hostile_codes:
+                    utility = True
+            rec = replace(rec, enchant_cost=cost, enchant_damage=dmg, enchant_utility=utility)
+        out[rec.form_id] = rec
+    return out
 
 
 def _subrecords(body):
@@ -257,7 +405,8 @@ def _decode(tag, fid, flags, fields):
     enchanted = bool(int.from_bytes(fields.get(b"ENAM", b""), "little"))
     charge = int.from_bytes(fields.get(b"ANAM", b""), "little") if tag == b"WEAP" else 0
     value = health = 0
-    weight = rating = 0.0
+    weight = rating = damage_val = 0.0
+    speed_val = 1.0
     slot = skill = ""
     bypass = False
     if tag == b"WEAP" and len(raw) >= 30:
@@ -265,6 +414,8 @@ def _decode(tag, fid, flags, fields):
         skill = _WEAPONS[subtype] if subtype < len(_WEAPONS) else ""
         slot = "melee" if subtype < 4 else skill
         bypass = bool(bits & 1)
+        damage_val = float(damage)
+        speed_val = round(speed, 2)
         rating = blow_rate(damage, speed)
     elif tag == b"ARMO" and len(raw) >= 14:
         armor, value, health, weight = struct.unpack_from("<HIIf", raw)
@@ -308,4 +459,6 @@ def _decode(tag, fid, flags, fields):
         ignores_resistance=bypass,
         max_health=health,
         max_charge=charge,
+        damage=damage_val,
+        speed=speed_val,
     )

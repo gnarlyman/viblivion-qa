@@ -13,7 +13,7 @@ from collections import Counter
 from typing import Any
 
 from vibqa.play import protocol as P
-from vibqa.play.ui import holdings, menus
+from vibqa.play.ui import SCRIPTED, holdings, menus
 from vibqa.play.ui.memory import ui_memory
 
 MOST = 3  # things put down at once
@@ -44,7 +44,8 @@ def _loose(session: Any, obs: dict[str, Any]) -> list[tuple[bool, float, str, st
     names = Counter(pack.name(r) for r in pack.rows)
     return [(bool(arm) and r.form_id == arm.form, r.record.weight, name, holdings.tab(r), r.form_id)
             for r in pack.rows if r.record and r.record.slot and r.stack.count == 1 and not r.stack.worn
-            and (r.role != "quest" or r.to_store) and r.role != "best(Staff)"
+            and r.role != "quest" and r.why != SCRIPTED and pack.wants.stays.get(r.form_id) != SCRIPTED
+            and r.role != "best(Staff)"
             and r.record.weight >= LIGHTEST and names[name := pack.name(r)] == 1]
 
 

@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.play import esm_names as E
-from vibqa.play.state.catalog import blow_rate
+from vibqa.play.state.catalog import blow_rate, current_charge, strikes_left
+from vibqa.play.state.snapshot import StackView
 
 _SLOTS = (
     "head",
@@ -142,13 +143,25 @@ class Catalog:
         return held, spare
 
     @staticmethod
-    def weapon_compare(weapon: Weapon, held: Weapon | None, ranks: dict[str, int]) -> dict[str, Any]:
+    def weapon_compare(
+        weapon: Weapon,
+        held: Weapon | None,
+        ranks: dict[str, int],
+        *,
+        weapon_rating: float | None = None,
+        held_rating: float | None = None,
+        held_depleted: bool = False,
+    ) -> dict[str, Any]:
+        w_rating = weapon.rating if weapon_rating is None else round(weapon_rating, 1)
+        h_rating = (held.rating if held_rating is None else round(held_rating, 1)) if held else 0.0
         result: dict[str, Any] = dict(
-            skill=weapon.skill, base_damage=weapon.damage, speed=weapon.speed, rating=weapon.rating,
+            skill=weapon.skill, base_damage=weapon.damage, speed=weapon.speed, rating=w_rating,
         )
         if held:
-            result["rating_change"] = round(weapon.rating - held.rating, 1)
+            result["rating_change"] = round(w_rating - h_rating, 1)
             result["replaces"] = held.name
+            if held_depleted:
+                result["held_depleted"] = True
         if weapon.two_handed:
             result["two_handed"] = "no shield can be worn with it"
         if type(rank := ranks.get(weapon.skill)) is int:
@@ -248,7 +261,14 @@ class Catalog:
         return result
 
     def annotate(
-        self, view: dict[str, Any], source: dict[str, Any], ranks: dict[str, int] | None = None
+        self,
+        view: dict[str, Any],
+        source: dict[str, Any],
+        ranks: dict[str, int] | None = None,
+        *,
+        item_catalog: Any = None,
+        charges: dict[str, float] | None = None,
+        dull_weapons: Any = (),
     ) -> None:
         menu = view.get("menu") or {}
         loot = menu.get("kind") == "container" and menu.get("showing") == "container"
@@ -257,7 +277,34 @@ class Catalog:
             return
         ranks = ranks or {}
         if self.weapons and (menu.get("kind") == "inventory" or loot):
+            from vibqa.play.ui import value_for_me
+
             held, _ = self.wielded(source)
+            held_fid = next(
+                (str(row.get("id")) for row in source.get("items") or ()
+                 if row.get("equipped") is True and str(row.get("id")) in self.weapons
+                 and self.weapons[str(row.get("id"))].skill != "Marksman"),
+                "",
+            )
+            held_rec = item_catalog.get(held_fid) if item_catalog and held_fid else None
+            held_rating = None
+            held_depleted = False
+            if held_fid and (charges is not None or dull_weapons or held_rec is not None):
+                h_charge = (charges or {}).get(held_fid)
+                h_stack = StackView(held_fid, 0, 33, 1, True, charge=h_charge)
+                if held_rec is not None:
+                    held_rating = value_for_me(h_stack, held_rec, {}, dull_weapons=dull_weapons)
+                    if held_rec.enchanted:
+                        held_depleted = (
+                            held_fid in dull_weapons
+                            or (
+                                held_rec.enchant_cost > 0
+                                and strikes_left(h_stack, held_rec, dull_weapons) < 1
+                            )
+                            or current_charge(h_stack, held_rec, dull_weapons) <= 0
+                        )
+                elif held_fid in dull_weapons or h_charge == 0:
+                    held_depleted = True
             for row in menu.get("options", []):
                 if row.get("equipped") or row.get("category") != "Weapons":
                     continue
@@ -265,7 +312,20 @@ class Catalog:
                 # Steel Longsword has two records that differ only in health: same fight value.
                 kinds = {(w.skill, w.two_handed, w.damage, w.speed) for w in choices}
                 if len(kinds) == 1 and (weapon := next(iter(choices))).skill != "Marksman":
-                    row["compare"] = self.weapon_compare(weapon, held, ranks)
+                    w_rating = None
+                    if item_catalog and (w_fid := next(
+                        (f for f, w in self.weapons.items() if w == weapon), ""
+                    )):
+                        if w_rec := item_catalog.get(w_fid):
+                            w_charge = None if loot else (charges or {}).get(w_fid)
+                            w_stack = StackView(w_fid, 0, 33, 1, False, charge=w_charge)
+                            w_rating = value_for_me(
+                                w_stack, w_rec, {}, dull_weapons=() if loot else dull_weapons
+                            )
+                    row["compare"] = self.weapon_compare(
+                        weapon, held, ranks,
+                        weapon_rating=w_rating, held_rating=held_rating, held_depleted=held_depleted,
+                    )
                     if (row.get("stats") or {}).get("condition") == 0:
                         row["compare"]["broken"] = "0% condition: a smith must repair it before use"
         # A transfer does not equip an item. Keep the strongest known base rating
