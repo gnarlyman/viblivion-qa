@@ -20,3 +20,6 @@ The harness had counted 42 visits without news (`quest_calls`), and `quest_spots
 - the rest doubles again with each look in vain: 1, 2, 4, then 7 days
 - open, `rt_play/pilot.py` (agy): refuse a plan whose `quest` is silent
 - idea: do not wait hours beside somebody whom a quest is about to send elsewhere
+
+## 2026-12-31: merged (#417)
+Goals page, "under way" and the growing rest are in. Open: the pilot refuses a plan whose `quest` is silent (Team 1). Not yet seen in a career.
