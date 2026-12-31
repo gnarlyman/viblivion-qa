@@ -179,3 +179,16 @@ def test_the_check_uses_no_more_of_a_file_than_is_watched():
         inside = {c.id for n in tree.body if checkpoints._names(n) & set(watched) for c in ast.walk(n)
                   if isinstance(c, ast.Name)}
         assert (used | inside) & names <= {*watched, "validate_reply_v3"}
+
+
+def test_each_career_keeps_its_own_results(tmp_path, monkeypatch):
+    """A session of hours stays in one place while the others start again and again (AI-1049)."""
+    monkeypatch.setattr(checkpoints, "REMEMBERED", 2)
+    mine = checkpoints._home(tmp_path, "batch1_good_186_t05463")
+    other = checkpoints._home(tmp_path, "vanilla_new_evil_021_t00012")
+    assert (mine.name, other.name) == ("batch1_good", "vanilla_new_evil") and mine.parent == other.parent
+    checkpoints._remember(mine, "old", {"plan": 1})
+    for n in range(4):
+        checkpoints._remember(other, str(n), {})
+        checkpoints._trim(other)
+    assert checkpoints._recall(mine, "old") == {"plan": 1} and len(list(other.glob("*.pkl"))) == 2
