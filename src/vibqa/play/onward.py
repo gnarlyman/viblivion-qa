@@ -1216,6 +1216,7 @@ def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None,
         # There are two houses called Weatherleah. No way leads to the one a quest will bring later.
         fits = [i for i in fits if hits[i].get("can_approach")] or fits
         fits = [i for i in fits if not hits[i].get("no_way")] or fits  # (AI-573)
+        fits = [i for i in fits if not hits[i].get("searched")] or fits
         # What is in this land, before its namesakes behind an Oblivion Gate (AI-561).
         fits = [i for i in fits if not hits[i].get("beyond_gate")] or fits
         # Of two shamans the one still alive. The other lay dead behind her (AI-572).
