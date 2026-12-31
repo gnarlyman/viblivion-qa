@@ -413,7 +413,7 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (81)
+## Open Harness / QA / Oracle Issues (82)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -503,6 +503,7 @@
 | **[H-528](issues/H-528/README.md)** | Harness / Career Supervisor | **OPEN** | career._upgrade_supervisor os.execve crashes with 0xC0000005 on Windows CPython 3.13 | - |
 | **[H-529](issues/H-529/README.md)** | Harness / Live Twitch Broadcaster | FIXED (#380, live Twitch rollover pending approval) | Twitch broadcaster drops 6.5%-9% of frames due to synchronous NVENC delay=0, 1 Hz Pillow sidebar rebuilds, CPU scaling/swizzle churn, and blocking RTMPS mux | #380 (1d866380) |
 | **[H-530](issues/H-530/README.md)** | AI play | FIX MERGED, IN SOAK (unverified live) | A switch of the stream ends two healthy long games at the next session change (window size) | PR #379 |
+| **[H-531](issues/H-531/README.md)** | AI Play & WebUI Performance | **OPEN** | rt-play stop-and-go walk stalls & zero-overhead WebUI decision stats | - |
 
 ---
 
