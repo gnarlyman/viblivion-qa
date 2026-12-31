@@ -600,16 +600,21 @@ def _int_level(value: Any) -> int | None:
 
 
 def career_losses(session: Any) -> list[dict[str, Any]]:
-    """Return career death/loss rows from `session.opt.career["losses"]` (or fallback list)."""
+    """Return career death/loss rows from `session.opt.career["losses"]` (or `UiMemory.unsaved`)."""
+    if session is None:
+        return []
     opt = getattr(session, "opt", None)
     career_state = getattr(opt, "career", None)
     if isinstance(career_state, Mapping):
         rows = career_state.get("losses")
         if isinstance(rows, Sequence) and not isinstance(rows, str | bytes):
             return [dict(r) for r in rows if isinstance(r, Mapping)]
-    fallback = getattr(session, "_career_losses", None)
-    if isinstance(fallback, Sequence) and not isinstance(fallback, str | bytes):
-        return [dict(r) for r in fallback if isinstance(r, Mapping)]
+    mem = getattr(session, "ui_memory", None)
+    unsaved = getattr(mem, "unsaved", None)
+    if isinstance(unsaved, Mapping):
+        fallback = unsaved.get("career_losses")
+        if isinstance(fallback, Sequence) and not isinstance(fallback, str | bytes):
+            return [dict(r) for r in fallback if isinstance(r, Mapping)]
     return []
 
 
@@ -682,8 +687,10 @@ def record_death(
             ) else []
             career_state["losses"] = existing
         existing.append(row)
-    else:
-        session.__dict__.setdefault("_career_losses", []).append(row)
+    elif session is not None:
+        bucket = ui_memory.ui_memory(session).unsaved.setdefault("career_losses", [])
+        if isinstance(bucket, list):
+            bucket.append(row)
     return row
 
 
