@@ -1264,7 +1264,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1031](issues/AI-1031/README.md)** | AI play | IN SOAK (#333, unverified live) | She looks again for a thing she has already found and given away | #333 |
 | **[AI-1032](issues/AI-1032/README.md)** | AI play | IN SOAK (#334, unverified live) | A game lost while the character lives begins again an hour before | #334 |
 | **[AI-1033](issues/AI-1033/README.md)** | AI play | IN SOAK (#335, unverified live) | The journal sends the character on, and the old plan keeps them in the fight | #335 |
-| **[AI-1034](issues/AI-1034/README.md)** | AI play | **OPEN** | A quick dagger without charge is held over a better sword with its magic | - |
+| **[AI-1034](issues/AI-1034/README.md)** | AI play | IN SOAK (#336, unverified live) | A quick dagger without charge is held over a better sword with its magic | #336 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
