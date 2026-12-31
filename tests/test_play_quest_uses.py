@@ -169,6 +169,32 @@ def test_a_spell_for_somebody_else_says_who(tmp_path):
                                ).gifts
 
 
+def _blessing(path, script, reach=0):
+    """Knights of the Nine: the Prophet gives it and sets no stage. It strengthens her too."""
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(b"SCPT", 0, _rec(b"SCPT", 0x10, _sub(b"SCTX", script + b"\0")))
+        + _group(b"QUST", 0, _rec(b"QUST", 0x50, _sub(b"EDID", b"ND10\0"), _sub(b"FULL", b"Umaril\0")))
+        + _group(b"SPEL", 0, _rec(
+            b"SPEL", 0x30, _sub(b"EDID", b"Talos\0"), _sub(b"FULL", b"Blessing of Talos\0"),
+            *(part for code in (b"SEFF", b"FOAT") for part in (
+                _sub(b"EFID", code), _sub(b"EFIT", struct.pack("<4s5I", code, 0, 0, 30, reach, 0)),
+                *((_sub(b"SCIT", struct.pack("<I", 0x10)),) if code == b"SEFF" else ())))))
+        + _group(b"DIAL", 0, _rec(b"DIAL", 0x70), _group(struct.pack("<I", 0x70), 7, _rec(
+            b"INFO", 0x71, _sub(b"SCTX", b"player.AddSpell Talos\0")))))
+    return path
+
+
+@pytest.mark.parametrize("asks, reach, known", [
+    (b"GetStage ND10 == 50", 0, True), (b"GetStage ND10 >= 50", 0, False),
+    (b"GetStage ND10 == 50", 1, False), (b"GetStage Other == 50", 0, False)])
+def test_a_spell_waits_for_the_stage_that_its_script_asks_for(tmp_path, asks, reach, known):
+    # batch1_neutral_187 had killed Umaril's body: "No open quest gave her a spell called Blessing of Talos".
+    script = b"begin ScriptEffectStart\nif ( " + asks + b" )\nset Fight.Blessed to 1\nendif\nend"
+    gifts = quest_uses.load(_blessing(tmp_path / "a.esm", script, reach)).gifts
+    assert gifts == ({0x50: (Gift("00000030", "Blessing of Talos", 50),)} if known else {})
+
+
 def _for_kellen(monkeypatch, *, near=True, works_at=1, walk="arrived"):
     from vibqa.play import chores, combat_magic, skills
 

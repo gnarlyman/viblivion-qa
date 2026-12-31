@@ -67,11 +67,11 @@ class Use(NamedTuple):
 
 
 class Gift(NamedTuple):
-    """A spell that the quest or somebody's words give her, and that works by a script: there is nothing in
-    it but what the quest wants with it."""
+    """A spell that the quest or somebody's words give her, and that works by a script: the quest wants
+    something with it."""
     form: str
     name: str
-    stage: int  # the stage that comes with it
+    stage: int  # the stage that comes with it, or that it waits for
     to: str = ""  # the one it is for. Empty when she casts it on herself
 
 
@@ -271,6 +271,14 @@ def _meant_for(script: str) -> str:
     return ""
 
 
+def _waits_for(script: str) -> tuple[str, int] | None:
+    """(quest, stage) of the one stage at which this spell does something."""
+    for stack, _ in quest_spots._under(script):
+        if (held := _asks(stack)) and len(held[1]) == 1 and held[1][0][0] == "==":
+            return held[0], held[1][0][1]
+    return None
+
+
 def _people(paths: E.Files, names: set[str]) -> dict[str, str]:
     """Where these names of the scripts stand in the world, as references."""
     out = {}
@@ -284,6 +292,7 @@ def _people(paths: E.Files, names: set[str]) -> dict[str, str]:
 def _gifts(paths: E.Files, quests: dict[str, tuple[int, int]], scripts: dict[int, str]
            ) -> dict[int, tuple[Gift, ...]]:
     spells: dict[str, tuple[str, str, str]] = {}
+    waits: dict[str, tuple[str, int]] = {}  # by its name in the scripts: who gives it may set no stage
     for _, form, record in E.records(paths, {b"SPEL"}):
         rows = list(E._subrecords(record))
         effects = [struct.unpack_from("<4s4I", data) for tag, data in rows
@@ -293,10 +302,14 @@ def _gifts(paths: E.Files, quests: dict[str, tuple[int, int]], scripts: dict[int
             continue
         spell = P.fmt_id(form), E._zstr(row[b"FULL"]).strip()
         edid = E._zstr(row.get(b"EDID", b"")).lower()
-        if all(e[0] == b"SEFF" and e[4] == ON_HER for e in effects):
+        does = [scripts.get(struct.unpack_from("<I", data)[0], "") for tag, data in rows
+                if tag == b"SCIT" and len(data) >= 4]
+        wait = next(filter(None, map(_waits_for, does)), None)
+        if wait and all(e[4] == ON_HER for e in effects):
+            spells[edid], waits[edid] = (*spell, ""), wait
+        elif all(e[0] == b"SEFF" and e[4] == ON_HER for e in effects):
             spells[edid] = *spell, ""
-        elif who := next((who for tag, data in rows if tag == b"SCIT" and len(data) >= 4 and (
-                who := _meant_for(scripts.get(struct.unpack_from("<I", data)[0], "")))), ""):
+        elif who := next(filter(None, map(_meant_for, does)), ""):
             spells[edid] = *spell, who
     people = _people(paths, {who for _, _, who in spells.values() if who})
     out: dict[int, tuple[Gift, ...]] = {}
@@ -304,7 +317,8 @@ def _gifts(paths: E.Files, quests: dict[str, tuple[int, int]], scripts: dict[int
     def given(script: str, stages: list[tuple[str, int]]) -> None:
         for name in map(str.lower, _GIVES.findall(script)):
             form, label, who = spells.get(name, ("", "", ""))
-            for quest, stage in stages if form and (not who or who in people) else ():
+            wanted = [waits[name]] if name in waits else stages
+            for quest, stage in wanted if form and (not who or who in people) else ():
                 if quest in quests:
                     form_of = quests[quest][0]
                     gift = Gift(form, label, stage, people.get(who, ""))
