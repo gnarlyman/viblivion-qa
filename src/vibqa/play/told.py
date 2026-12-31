@@ -365,7 +365,7 @@ def note(session: Any, text: str) -> str | None:
     old = said.get(ref) or {}
     bag, lacks = _bag(session), missing(session, target.get("base"))
     times = old.get("times", 0) + 1 if (old.get("text"), old.get("bag")) == (text, bag) else 1
-    said[ref] = {"text": text, "bag": bag, "times": times, "turn": len(session.turns), "lacks": lacks}
+    said[ref] = {"text": text, "bag": bag, "times": times, "use": rows[-1], "lacks": lacks}
     return lacks
 
 
@@ -389,15 +389,23 @@ def refusal(session: Any) -> dict[str, Any] | None:
     target = (getattr(session, "cur", None) or {}).get("target") or {}
     ref = P.fmt_id(P.parse_hex_id(target.get("ref"))) if target.get("ref") else None
     said = world_memory(session).said.get(ref)
-    if not said or said["bag"] != _bag(session) or not said["lacks"] and said["times"] < 2:
+    if not said or said["bag"] != _bag(session) or not said["lacks"] and (
+            said["times"] < 2 or _acted_since(session, said["use"], ref)):
         return None
-    for row in session.turns[said["turn"]:]:
-        action = row.get("action") or {}
-        used = ((row.get("before") or {}).get("target") or {}).get("ref")
-        if row.get("actor") == "model" and (action.get("type") in ACTED or action.get("type") == "activate"
-                                            and P.parse_hex_id(used) != P.parse_hex_id(ref)):
-            if not said["lacks"]:
-                return None
     return {"outcome": "says_the_same", "steps": 0, "frames": 0, "said": said["text"],
             "hint": said["lacks"] or "It said this each time, and nothing has changed since. Look for what "
                                      "it asks for, or for another way."}
+
+
+def _acted_since(session: Any, use: dict[str, Any], ref: str | None) -> bool:
+    """Whether she has done something since that use of the door after which it may answer otherwise. Only the
+    last records are at hand. When that use is no longer among them, much has happened since."""
+    for row in reversed(session.turns):
+        if row is use:
+            return False
+        action = row.get("action") or {}
+        other = ((row.get("before") or {}).get("target") or {}).get("ref")
+        if row.get("actor") == "model" and (action.get("type") in ACTED or action.get("type") == "activate"
+                                            and P.parse_hex_id(other) != P.parse_hex_id(ref)):
+            return True
+    return True
