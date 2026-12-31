@@ -435,8 +435,15 @@ async function twitchCard(card) {
   function paint() {
     const { auth, state } = data;
     const source = data.careers.find(c => c.career === fields.career.value);
+    const wantW = fields.overlay_layout.value === "sidebar" ? 1440 : 1920;
+    const wantH = 1080;
+    const sizeNote = source?.size?.length === 2
+      ? (source.size[0] !== wantW || source.size[1] !== wantH
+        ? `${source.size.join("×")} (upscaled until rollover)`
+        : source.size.join("×"))
+      : "";
     el(".tw-source").textContent = source ? [
-      source.session_id, source.build_id && `#${source.build_id}`, source.size?.join("×"),
+      source.session_id, source.build_id && `#${source.build_id}`, sizeNote,
     ].filter(Boolean).join(" · ") : "";
     el(".tw-channel").textContent = auth.connected ? auth.display_name || auth.login || "Stream key saved" : "Not connected";
     el(".tw-channel").classList.toggle("ai-folder-ok", auth.connected);
@@ -446,12 +453,44 @@ async function twitchCard(card) {
     el("#tw-connect").disabled = !code.hidden;
     el(".tw-status").textContent = state.running ? [state.state, state.career, state.holding_slate && "Holding screen"].filter(Boolean).join(" · ") : "Offline";
     el(".tw-status").classList.toggle("ai-folder-ok", state.running);
-    el(".tw-stats").textContent = state.last_error || (state.running ?
-      [state.encoder, `${Math.floor((state.uptime_s || 0) / 60)} min`, `${state.frames_sent || 0} frames`,
-        `${state.dropped_frames || 0} dropped`, state.sound_active ? "Audio active" : "No audio"].filter(Boolean).join(" · ")
+    const statsEl = el(".tw-stats");
+    const dropped = state.dropped_frames || 0;
+    const hasSplit = state.encode_dropped_frames != null || state.network_dropped_frames != null;
+    const dropLabel = hasSplit
+      ? `${dropped} dropped (enc ${state.encode_dropped_frames || 0} · net ${state.network_dropped_frames || 0})`
+      : `${dropped} dropped`;
+    const fpsLabel = state.actual_fps
+      ? `${Number(state.actual_fps).toFixed(1)}/${state.fps || 30} fps`
+      : state.fps ? `${state.fps} fps` : "";
+    const kbpsLabel = state.actual_kbps
+      ? `${Math.round(state.actual_kbps)} kbps`
+      : state.bitrate_kbps ? `${state.bitrate_kbps} kbps` : "";
+    const p95Label = state.frame_ms_p95 ? `p95 ${Number(state.frame_ms_p95).toFixed(1)} ms` : "";
+    const qLabel = state.mux_queue_depth != null ? `q=${state.mux_queue_depth}` : "";
+    const totalFrames = (state.frames_sent || 0) + dropped;
+    const dropWarn = state.running && (
+      (totalFrames > 60 && dropped / totalFrames > 0.01) ||
+      (state.mux_queue_depth || 0) > (state.fps || 30)
+    );
+    statsEl.classList.toggle("ai-folder-bad", dropWarn && !state.last_error);
+    statsEl.textContent = state.last_error || (state.running ?
+      [
+        state.encoder,
+        `${Math.floor((state.uptime_s || 0) / 60)} min`,
+        fpsLabel,
+        kbpsLabel,
+        p95Label,
+        qLabel,
+        dropLabel,
+        state.sound_active ? "Audio active" : "No audio",
+      ].filter(Boolean).join(" · ")
       : !auth.connected ? "Connect Twitch to go live." : !source ? "Choose a career to broadcast." : "");
-    for (const group of card.querySelectorAll("fieldset")) group.disabled = working || state.running;
+    el(".tw-account").disabled = working || state.running;
+    form.querySelector("fieldset").disabled = working;
+    fields.fps.disabled = working || state.running;
+    fields.bitrate_kbps.disabled = working || state.running;
     const dirty = Object.entries(readSettings()).some(([k, v]) => k === "rollover_now" ? v : data.settings[k] !== v);
+    form.querySelector('button[type="submit"]').disabled = working || !dirty;
     stream.disabled = working || (!state.running && (!auth.connected || !source || dirty));
     stream.textContent = state.running ? "Stop broadcast" : "Start broadcast";
   }

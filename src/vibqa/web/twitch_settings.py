@@ -29,9 +29,19 @@ _SCOPE = "channel:read:stream_key"
 _KEY = re.compile(r"live_[A-Za-z0-9_-]{1,512}")
 _STATE = (
     "pid pid_started state career session_id character_name game_pid started_at uptime_s "
-    "frames_sent dropped_frames encoder canvas_width canvas_height fps bitrate_kbps "
+    "frames_sent dropped_frames encode_dropped_frames network_dropped_frames "
+    "actual_fps actual_kbps frame_ms_p50 frame_ms_p95 mux_queue_depth "
+    "source_width source_height encoder canvas_width canvas_height fps bitrate_kbps "
     "sound_active holding_slate last_error updated_at"
 ).split()
+_STREAM_HEADER_FIELDS = (
+    "ingest_url",
+    "canvas_width",
+    "canvas_height",
+    "fps",
+    "bitrate_kbps",
+    "audio_bitrate_kbps",
+)
 
 
 class Settings(BaseModel):
@@ -135,7 +145,8 @@ def _launch(root: Path):
     cmd = [sys.executable, "-m", "vibqa.live.twitch", "--root", str(root)]
     flags = [0]
     if os.name == "nt":
-        base = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
+        # Keep the lightweight 30/60 Hz broadcaster above BelowNormal games and workers.
+        base = subprocess.CREATE_NO_WINDOW | subprocess.NORMAL_PRIORITY_CLASS
         flags = [base | subprocess.CREATE_BREAKAWAY_FROM_JOB, base]
     with (root / "live_video" / "twitch.log").open("ab") as log:
         for flag in flags:
@@ -295,16 +306,23 @@ def register_twitch_routes(app: FastAPI, root: Path) -> None:
     @actions.put("")
     def save(body: dict = Depends(_body)):
         with lock:
-            require_idle()
+            cur_cfg = config()
             roll = body.pop("rollover_now", False)
             try:
-                cfg = Settings.model_validate(config().model_dump() | body)
+                cfg = Settings.model_validate(cur_cfg.model_dump() | body)
             except ValidationError:
                 raise HTTPException(
                     400, "Invalid broadcast settings. Check the layout, FPS and bitrate."
                 ) from None
             if type(roll) is not bool:
                 raise HTTPException(400, "Expected a rollover switch.")
+            if status()["running"]:
+                cur_dump = cur_cfg.model_dump()
+                new_dump = cfg.model_dump()
+                if any(cur_dump[f] != new_dump[f] for f in _STREAM_HEADER_FIELDS):
+                    raise HTTPException(
+                        409, "Stop the broadcast before changing FPS, bitrate, or resolution."
+                    )
             if cfg.career or roll or cfg.enabled:
                 check_career(cfg.career)
             cfg.game_width = 1440 if cfg.overlay_layout == "sidebar" else 1920

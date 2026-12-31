@@ -211,6 +211,81 @@ def test_overlay_compositor_layouts_and_slates_exact_1080p(tmp_path: Path) -> No
     assert trans_slate[:100, :100].mean() < game[:100, :100].mean()
 
 
+def test_windowed_capture_resizes_without_pillow_and_preserves_aspect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    comp = overlay.OverlayCompositor()
+    comp.compose(_solid_game_frame(1440, 1080, (10, 20, 30)))
+
+    def slow_path(*args, **kwargs):
+        pytest.fail("full-frame Pillow resize on the broadcast path")
+
+    monkeypatch.setattr(overlay.Image.Image, "resize", slow_path)
+    game = _solid_game_frame(1388, 1041, (200, 20, 10))
+    game[:, 694:] = (8, 140, 83)
+    first = comp.compose(game)
+    assert first.shape == (1080, 1920, 3) and first.flags.c_contiguous
+    assert tuple(first[0, 0]) == (200, 20, 10)
+    assert tuple(first[-1, 1439]) == (8, 140, 83)
+    other = comp.compose(_solid_game_frame(800, 450, (30, 90, 150)))
+    assert tuple(other[134, 720]) == overlay.BG_GAME
+    assert tuple(other[135, 720]) == (30, 90, 150)
+    assert tuple(other[945, 720]) == overlay.BG_GAME
+
+    # BGRA direct path must preserve exact channel ordering (B, G, R, A) without Pillow resize.
+    dst_bgra = np.zeros((1080, 1920, 4), dtype=np.uint8)
+    game_bgra = np.zeros((480, 640, 4), dtype=np.uint8)
+    game_bgra[:] = [10, 20, 200, 255]  # B=10, G=20, R=200
+    comp.compose_bgra_into(dst_bgra, game_bgra)
+    assert tuple(dst_bgra[540, 720, :3]) == (10, 20, 200)
+
+
+def test_dirty_rect_timer_update_and_transition_slate_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    sdir = _make_sample_session(tmp_path)
+    base = overlay.DecisionFeed(tmp_path).poll("hero", sdir, force=True)
+    snap1 = replace(base, uptime_s=425.0, engine_uptime_s=100.0)
+    snap2 = replace(base, uptime_s=426.0, engine_uptime_s=101.0)
+    assert snap1.static_key() == snap2.static_key()
+    assert snap1.timer_key() != snap2.timer_key()
+
+    comp = overlay.OverlayCompositor(overlay_enabled=True, overlay_layout="sidebar")
+    sb1 = comp._sidebar_rgb(480, snap1)
+
+    orig_rrect = overlay.ImageDraw.ImageDraw.rounded_rectangle
+    rrect_calls = 0
+
+    def spy_rrect(self, *args, **kwargs):
+        nonlocal rrect_calls
+        rrect_calls += 1
+        return orig_rrect(self, *args, **kwargs)
+
+    monkeypatch.setattr(overlay.ImageDraw.ImageDraw, "rounded_rectangle", spy_rrect)
+    sb2 = comp._sidebar_rgb(480, snap2)
+    assert rrect_calls == 0  # dirty-rect timer patch skipped full sidebar rebuild
+    assert not np.array_equal(sb1, sb2)
+
+    # HUD card also uses dirty-rect timer update.
+    comp.update_config(overlay_layout="hud")
+    hud1, _, _ = comp._hud_card_rgba(snap1)
+    rrect_calls = 0
+    hud2, _, _ = comp._hud_card_rgba(snap2)
+    assert rrect_calls == 0
+    assert not np.array_equal(hud1, hud2)
+
+    # Transition slate caches dimmed frame + badge across repeated ticks.
+    comp.update_config(overlay_layout="sidebar")
+    game = _solid_game_frame(1440, 1080, (40, 90, 150))
+    t1 = comp.render_slate("Loading next session...", "Reattaching", snap1, last_game_frame=game)
+    rrect_calls = 0
+    t2 = comp.render_slate("Loading next session...", "Reattaching", snap1, last_game_frame=game)
+    assert rrect_calls == 0
+    assert np.array_equal(t1, t2)
+
+
 # ---- Settings, auth, redaction & OAuth refresh ----
 
 
@@ -336,6 +411,28 @@ def test_shared_frame_tap_coexists_with_reader_mutex_and_preserves_request() -> 
             seq, rgb = out
             assert seq == 1 and rgb.shape == (height, width, 3)
             assert tuple(rgb[0, 0]) == (200, 20, 10)
+
+            # Sequential double-buffered BGRA reads must not overwrite the prior returned buffer.
+            struct.pack_into("<3q4I", data_map, stride, 2, 200, 2, width, height, width * 4, 44)
+            px2 = np.zeros((height, width, 4), dtype=np.uint8)
+            px2[:] = [5, 150, 30, 255]
+            data_map[stride + frames.PIXEL_OFFSET : stride + frames.PIXEL_OFFSET + px2.nbytes] = px2.tobytes()
+            struct.pack_into("<q", ctl_map, frames.PUBLISHED, 2)
+            out2 = tap.read_frame_bgra(1)
+            assert out2 is not None and out2[0] == 2
+            assert tuple(out2[1][0, 0, :3]) == (5, 150, 30)
+            assert tuple(rgb[0, 0]) == (200, 20, 10)
+
+            struct.pack_into("<3q4I", data_map, stride * 2, 3, 300, 3, width, height, width * 4, 44)
+            px3 = np.zeros((height, width, 4), dtype=np.uint8)
+            px3[:] = [77, 88, 99, 255]
+            off3 = stride * 2 + frames.PIXEL_OFFSET
+            data_map[off3 : off3 + px3.nbytes] = px3.tobytes()
+            struct.pack_into("<q", ctl_map, frames.PUBLISHED, 3)
+            out3 = tap.read_frame_bgra(2)
+            assert out3 is not None and out3[0] == 3
+            assert tuple(out3[1][0, 0, :3]) == (77, 88, 99)
+            assert tuple(out2[1][0, 0, :3]) == (5, 150, 30)
         finally:
             tap.close()
 
@@ -408,21 +505,83 @@ def _assert_av_stream_ok(path: Path) -> None:
         assert as_.codec_context.sample_rate == 48000
         assert as_.codec_context.channels == 2
 
+        v_dts: list[int] = []
         v_pts: list[int] = []
-        a_pts: list[int] = []
+        a_dts: list[int] = []
         for pkt in container.demux():
             if pkt.dts is None:
                 continue
             if pkt.stream.index == vs.index:
+                v_dts.append(pkt.dts)
                 if pkt.pts is not None:
                     v_pts.append(pkt.pts)
             elif pkt.stream.index == as_.index:
-                if pkt.pts is not None:
-                    a_pts.append(pkt.pts)
-        assert len(v_pts) >= 20
-        assert len(a_pts) >= 20
-        assert all(b > a for a, b in zip(v_pts, v_pts[1:], strict=False))
-        assert all(b > a for a, b in zip(a_pts, a_pts[1:], strict=False))
+                a_dts.append(pkt.dts)
+        assert len(v_dts) >= 20
+        assert len(a_dts) >= 20
+        assert all(b > a for a, b in zip(v_dts, v_dts[1:], strict=False))
+        assert all(b > a for a, b in zip(a_dts, a_dts[1:], strict=False))
+        assert all(d >= 0 for d in v_dts)
+        assert len(set(v_pts)) == len(v_pts)
+
+
+def test_stream_output_codec_options_eager_open_and_gop_after_skip(tmp_path: Path) -> None:
+    out_file = tmp_path / "gop_skip.flv"
+    out = twitch.StreamOutput(
+        out_file,
+        canvas_width=640,
+        canvas_height=360,
+        fps=30,
+        bitrate_kbps=3000,
+        audio_bitrate_kbps=160,
+        encoder_pref="libx264",
+    )
+    try:
+        assert out._v_stream.codec_context.is_open
+        assert out._a_stream.codec_context.is_open
+        # All codec options were consumed by avcodec_open2 (zero unused options) and bitrate stayed intact.
+        assert out._v_stream.codec_context.options == {}
+        assert out._v_stream.codec_context.bit_rate == 3_000_000
+        out.canvas_bgra[:] = [40, 80, 120, 255]
+        f = out.convert_canvas_bgra()
+        # Simulate a frame skip right across frame_idx=60 (gop=60) -> frame 62 must still force IDR!
+        for idx in (0, 1, 2, 58, 59, 62, 63):
+            out.encode_video_frame(f, idx)
+    finally:
+        out.close()
+    with av.open(str(out_file), format="flv") as dc:
+        keys = [p.pts for p in dc.demux(dc.streams.video[0]) if p.dts is not None and p.is_keyframe]
+    assert len(keys) >= 2
+    assert keys[0] == 0
+    assert keys[1] > 1900  # ~2067 ms (frame 62) forced IDR even though 60 was skipped
+
+
+def test_nvenc_candidate_has_no_bitrate_clobber_or_sync_stall(tmp_path: Path) -> None:
+    # Inspect real h264_nvenc codec context if GPU is present, otherwise skip cleanly.
+    out_file = tmp_path / "nvenc_check.flv"
+    try:
+        out = twitch.StreamOutput(
+            out_file,
+            canvas_width=640,
+            canvas_height=360,
+            fps=30,
+            bitrate_kbps=6000,
+            audio_bitrate_kbps=160,
+            encoder_pref="h264_nvenc",
+        )
+    except RuntimeError:
+        pytest.skip("h264_nvenc unavailable on this host")
+    try:
+        ctx = out._v_stream.codec_context
+        assert ctx.is_open
+        assert ctx.options == {}
+        assert ctx.bit_rate == 6_000_000
+        assert ctx.pix_fmt == "nv12"
+        assert ctx.max_b_frames == 2
+        out.canvas_bgra[:] = [20, 40, 60, 255]
+        out.encode_video_frame(out.convert_canvas_bgra(), 0)
+    finally:
+        out.close()
 
 
 @pytest.mark.parametrize("ext", [".mp4", ".flv"])
@@ -532,8 +691,10 @@ def test_daemon_writes_state_redacts_error_and_stops_cleanly(
     assert "live_secret_daemon_key" not in json.dumps(st)
     for key in (
         "pid", "pid_started", "state", "career", "session_id", "character_name", "game_pid",
-        "started_at", "uptime_s", "frames_sent", "dropped_frames", "encoder",
-        "canvas_width", "canvas_height", "fps", "bitrate_kbps", "sound_active",
+        "started_at", "uptime_s", "frames_sent", "dropped_frames",
+        "encode_dropped_frames", "network_dropped_frames", "actual_fps", "actual_kbps",
+        "frame_ms_p50", "frame_ms_p95", "mux_queue_depth", "source_width", "source_height",
+        "encoder", "canvas_width", "canvas_height", "fps", "bitrate_kbps", "sound_active",
         "holding_slate", "last_error", "updated_at",
     ):
         assert key in st
