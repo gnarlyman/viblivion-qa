@@ -412,7 +412,7 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (78)
+## Open Harness / QA / Oracle Issues (79)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -499,6 +499,7 @@
 | ~~**[H-525](issues/H-525/README.md)**~~ | Harness / QA Issue (crash tools) | FIXED by gnarlyman/viblivion-qa#231 (437948a3) | symbolize_dmp.py names no function: SYMBOL_INFOW.Value declared 4 bytes instead of 8 | #231 |
 | ~~**[H-526](issues/H-526/README.md)**~~ | Harness / QA Issue (WebUI Live Video) | FIXED (PR #286, 2b18bc99; :8770 reloaded onto web-2b18bc99 and verified listening/200 OK with ?v= cache-buster) | Windows ProactorEventLoop WinError 64 closes :8770 listening socket (killing all Live video WebSockets) and immutable frame URLs collide across restarted session IDs | PR #286 (2b18bc99) |
 | **[H-527](issues/H-527/README.md)** | Harness | FIXED (PR #374) | Git Bash's timeout can end a running game | PR #374 |
+| **[H-528](issues/H-528/README.md)** | Harness / Career Supervisor | **OPEN** | career._upgrade_supervisor os.execve crashes with 0xC0000005 on Windows CPython 3.13 | - |
 
 ---
 
