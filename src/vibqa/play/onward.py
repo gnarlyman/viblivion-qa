@@ -65,6 +65,7 @@ from vibqa.play import (
     truce,
     v3,
     vision,
+    welcome,
     whereabouts,
 )
 from vibqa.play import protocol as P
@@ -132,7 +133,8 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
         action = {"type": "survey", "query": action["query"]}
     elif action["type"] == "survey":
         to, beyond, following = {"query": action["query"], "only_named": True}, True, "look"
-    elif action["type"] == "fast_travel" and P.is_interior(obs) and (door := _way_out(session, obs)):
+    elif (action["type"] == "fast_travel" or action["type"] in ("wait", "wait_hour") and _outstays(
+            session, action)) and P.is_interior(obs) and (door := _way_out(session, obs)):
         to, beyond, following, then = _exit(door), True, "look", action
         action = {"type": "survey", "query": EXITS}
     elif action["type"] == "travel":
@@ -218,7 +220,7 @@ def _step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
             state.plan["read"] = notice
         return {"action": {"type": "menu_select", "option": 0}, "why": f"A notice: {notice}"}
     if out := (_scene(session, seen) or creation.first_room(session, seen) or _air(session, seen)
-               or _make_peace(session, seen)
+               or _make_peace(session, seen) or _sent_away(session, seen)
                or _off_it(session, seen) or _arm(session, seen) or _rest(session, seen)
                or _guided(session, seen) or _mend(session, seen) or _leave_it(session, seen)
                or _level_up(session, seen)
@@ -258,14 +260,39 @@ def _air(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     return breath.rescue(session, obs) if seen.get("mode") == "game" and not seen.get("busy") else None
 
 
+def _outstays(session: Any, action: dict[str, Any]) -> bool:
+    """Whether to wait here would be to stay where she is not wanted. Homes are locked for the night. A quest
+    that goes on in this room is reason enough to stay."""
+    if not (welcome.told(session) or action["type"] == "wait_hour" and welcome.guest(session)):
+        return False
+    here = P.parse_hex_id(session.cur.get("cell_id"))
+    return not any(P.parse_hex_id(row.get("cell")) == here for _, title, _ in quest_spots.open_stages(session)
+                   for row in quest_spots.rows(session, title))
+
+
+def _sent_away(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """Somebody told her to leave: out, before they call the guards. Once a visit."""
+    state, obs = onward_state(session), getattr(session, "cur", None) or {}
+    if not welcome.told(session):
+        state.sent_away = None
+        return None
+    if seen.get("mode") != "game" or seen.get("busy") or state.sent_away == obs.get("cell_id") or (
+            skills._hostiles(obs, skills.HOSTILE_NEAR)) or (state.plan or {}).get("door"):
+        return None
+    state.sent_away = obs.get("cell_id")
+    out = asked(session, {"type": "wait", "ms": 500}, obs)
+    return None if out["type"] == "wait" else {"action": out, "why": "told to leave: out of here"}
+
+
 def _make_peace(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
-    """A friend fights her, because a blow of hers hit them (AI-614)."""
+    """No enemy, but they fight her: a blow of hers hit them (AI-614), or she stayed in their home."""
     obs = getattr(session, "cur", None) or {}
     if seen.get("mode") != "game" or seen.get("busy") or not (ref := truce.due(session, obs)) or (
             alignment.of(session).moral == "evil"):
         return None
     onward_state(session).plan = None
-    return {"action": {"type": "yield", "ref": ref}, "why": "her blow hit a friend: she yields"}
+    why = "she stayed in their home" if welcome.told(session) else "her blow hit a friend"
+    return {"action": {"type": "yield", "ref": ref}, "why": f"{why}: she yields"}
 
 
 def _off_it(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
@@ -948,7 +975,8 @@ def _forbidden(session: Any, obs: dict[str, Any], ref: str) -> bool:
         return False
     kind = P.FORM_TYPES.get((obs.get("target") or {}).get("form_type"))
     return (kind != "DOOR" or not alignment.may_enter_or_pick(session, ref)
-            or bool(vision.shop_shut(session, ref)) or bool(alignment.watcher(session)))
+            or not welcome.lets_out(session, ref) and bool(
+                vision.shop_shut(session, ref) or alignment.watcher(session)))
 
 
 def _only_watched(session: Any, obs: dict[str, Any], seen: dict[str, Any], ref: str) -> bool:
@@ -1008,8 +1036,9 @@ def _may_pick(session: Any, obs: dict[str, Any], seen: dict[str, Any], ref: str)
 
 
 def _can_pick(session: Any, seen: dict[str, Any]) -> bool:
-    level = (seen.get("target") or {}).get("lock_prompt")
-    return locks.worth_it(level, locks.security(session), locks.picks_carried(session), door=True)
+    target = seen.get("target") or {}
+    return locks.door_worth(session, target.get("ref"), target.get("lock_prompt"), locks.security(session),
+                             locks.picks_carried(session))
 
 
 def _pick(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:

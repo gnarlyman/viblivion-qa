@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from vibqa.play import alignment, leveling, onlookers, skills
+from vibqa.play import alignment, leveling, onlookers, skills, welcome
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play.state.memory import world_memory
@@ -47,6 +47,16 @@ def worth_it(level: Any, skill: Any, picks: Any, *, door: bool) -> bool:
         return False
     return opens(level, skill, picks) >= LIKELY if door else (
         1.0 / p <= WORTH and opens(level, skill, picks - 1) >= LIKELY)
+
+
+def any_chance(level: Any, skill: Any, picks: Any) -> bool:
+    return type(picks) is int and picks > 0 and bool(chance(level, skill))
+
+
+def door_worth(session: Any, ref: str | None, level: Any, skill: Any, picks: Any) -> bool:
+    """Whoever is told to leave and locked in has nothing better to spend their picks on."""
+    return worth_it(level, skill, picks, door=True) or (
+        welcome.lets_out(session, ref) and any_chance(level, skill, picks))
 
 
 def enough(level: Any, skill: Any) -> int | None:
@@ -251,7 +261,9 @@ def refusal(session: Any, menu: dict[str, Any]) -> dict[str, Any] | None:
     faced = P.fmt_id(P.parse_hex_id((getattr(session, "_faced", None) or {}).get("ref")))
     lock, door = menu.get("lock") or {}, is_door(session) or bool(quest_things.kept_in(session, faced))
     level, skill, picks = lock.get("difficulty"), lock.get("skill_shown"), lock.get("picks_left")
-    if chance(level, skill) is None or type(picks) is not int or worth_it(level, skill, picks, door=door):
+    if chance(level, skill) is None or type(picks) is not int or (
+            door_worth(session, faced, level, skill, picks) if door
+            else worth_it(level, skill, picks, door=False)):
         return None
     return {"outcome": "refused", "steps": 0, "frames": 0, "hint": (
         f"{says(level, skill, picks)}. {'That will hardly do' if door else 'That is not worth it'}. Close "
@@ -269,6 +281,9 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
     if door and level and target.get("crime_warning"):
         if not (reason := alignment.may_enter_or_pick(session, target.get("ref"))):
             return "To pick this lock is a crime. Look for its key, or for another way."
+        if welcome.lets_out(session, target.get("ref")):
+            return (f"{reason}. {says(level, skill, picks)}: try with all of them."
+                    if any_chance(level, skill, picks) else None)
         if (n := enough(level, skill)) and not worth_it(level, skill, picks, door=True):
             # Elara was told to travel there and pick it, came back six times, and had too few picks for it.
             return (f"{says(level, skill, picks)}. That is too few to try. Come back with {n} or more, "

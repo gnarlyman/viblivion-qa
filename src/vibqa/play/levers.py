@@ -849,12 +849,14 @@ def is_open(session: Any, gate: Gate) -> bool | None:
 
 def _unlocks(session: Any, ref: str, level: Any) -> bool:
     """Whether she has the key to this door, or enough lockpicks and skill to try it, or it is her guild's."""
-    from vibqa.play import locks, skills
+    from vibqa.play import locks, skills, welcome
 
     if _hers(session, ref):
         return True
     if (skills.lock_key(session, session.cur, ref) or {}).get("carried"):
         return True
+    if welcome.lets_out(session, ref):
+        return locks.any_chance(level, locks.security(session), locks.picks_carried(session))
     memory = world_memory(session)
     kept = memory.picks_and_skill
     if kept is None or kept[0] is not session.cur:
