@@ -31,3 +31,8 @@
 - What began it: "Ascension Call" was used while the lift stood beside her. By the scripts of the game that sends it away.
 - Later the wrong note led her into the empty shaft (75 health).
 - Now the plate's height is read from the game in every observation. Lab `lab_lift1` from node `vanilla_new_knight_031_t10010`: up and at the upper exit `000475F4` in two `travel` actions, no health lost. **Not yet seen in a live career.**
+
+## 2026-12-31: Team 2 (claude) part complete
+- #407 open ways and expedition, #413 other doors, plane searches, room rests, #415 stored catalogs keep gates, floors and crossings (AI-1113)
+- #417 goals by place: `afoot.quest` takes the quest `afoot.expedition` finds for this cave or plane, so town errands wait. Deviation: nothing waits in a house in town, because the smith or bed is next door
+- found live and open for Team 1: AI-1116 (expedition never ends outside its place), AI-1117 (trip to a person who asks a question)
