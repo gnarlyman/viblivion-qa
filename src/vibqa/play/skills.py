@@ -37,7 +37,7 @@ from vibqa.play import (
 )
 from vibqa.play import protocol as P
 from vibqa.play.combat import combat_memory
-from vibqa.play.nav import ask, dive, near
+from vibqa.play.nav import ask, cleared, dive, near
 from vibqa.play.nav.memory import door_memory, fall_place
 from vibqa.play.nav.motor import (
     CLOSE as CLOSE,
@@ -185,8 +185,9 @@ def nav_for(session: Any, obs: dict[str, Any]) -> Any:
     pick = getattr(grid, "for_cell", None)
     if pick is None:
         return grid
+    cleared.lay(session, cell := P.parse_hex_id(obs.get("cell_id")))
     levers.tell(session)
-    return pick(P.parse_hex_id(obs.get("cell_id")))
+    return pick(cell)
 
 
 def _off_ledge(grid: Any, before: dict[str, Any], after: dict[str, Any]) -> bool:

@@ -9,8 +9,9 @@ import numpy as np
 import pytest
 
 from tests.test_play_solid import _box, _quad
-from vibqa.play import edges, floorroute, footing, skills, solid, strand
+from vibqa.play import edges, floorroute, skills, solid, strand
 from vibqa.play import protocol as P
+from vibqa.play.nav import cleared
 
 CELL = "0x0004D600"
 FAR_DOWN = _quad((-900, -900, -800), (900, -900, -800), (900, 900, -800), (-900, 900, -800))
@@ -228,7 +229,7 @@ def test_two_failed_walks_in_a_closed_pit_end_the_session(monkeypatch):
 
 
 def test_footing_and_edges_share_what_is_placed():
-    assert footing._placed(SimpleNamespace(_solid="read")) == "read"
+    assert cleared.standing(SimpleNamespace(_solid="read")) == "read"
 
 
 def test_there_is_no_floor_under_the_land():

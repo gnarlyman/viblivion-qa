@@ -31,9 +31,10 @@ AT_DOOR = 160.0
 
 def closed(session: Any, obs: dict[str, Any]) -> bool:
     """Whether she is in a hole that no way leads out of: not on foot, by a jump or a fall, or swimming."""
-    from vibqa.play import footing, skills
+    from vibqa.play import skills
+    from vibqa.play.nav import cleared
 
-    placed, world = footing._placed(session), getattr(session, "world", None)
+    placed, world = cleared.standing(session), getattr(session, "world", None)
     if placed is None or not P.is_interior(obs) or not hasattr(world, "water"):
         return False
     pos, cell = [float(v) for v in obs["pos"][:3]], P.parse_hex_id(obs["cell_id"])
