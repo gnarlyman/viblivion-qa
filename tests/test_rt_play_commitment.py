@@ -828,3 +828,81 @@ def test_lookup_only_reply_with_empty_steps_does_not_emit_reject_leave(flying, m
     # 2. look_up reply explicitly naming a DIFFERENT quest -> STILL caught by _strays (`reject_leave`)!
     _run_planner_cycle(p, 6)
     assert any(e["event"] == "reject_leave" for e in events)
+
+
+# --- 10. AI-1103 carried-scroll `cast` & AI-1101 speaking/barred door `it_said` ---
+
+def test_cast_in_vain_mentions_carried_scrolls_and_planner_documents_scrolls(flying, monkeypatch):
+    _, p = flying(life._Mind())
+    monkeypatch.setattr(pilot.quest_uses, "castable", lambda session, what: False)
+    step = pilot.Step({"type": "cast", "item": "Scroll of Unlocking"}, "open lock")
+    assert p._in_vain(step, {}) == (
+        "no open quest gave her a spell of that name to cast, "
+        "and she carries no scroll of that name for herself"
+    )
+    assert "reads a carried scroll that works\n  on herself or by script" in minds.PLANNER or (
+        "reads a carried scroll that works on herself or by script" in minds.PLANNER
+    )
+
+
+def test_situation_runner_forwards_it_said_from_onward_into_compiled_obs(flying, monkeypatch):
+    from vibqa.play.situation_v1 import runner as sit_runner
+
+    s, p = flying(life._Mind())
+    refusal = {
+        "said": "It appears that Agarmir is home, and the door is barred.",
+        "hint": "Agarmir: Market District 16-20 h. Wait until he leaves.",
+    }
+
+    def fake_onward(session, mobs, note):
+        mobs["it_said"] = refusal
+        return None
+
+    captured: list[dict] = []
+    monkeypatch.setattr(sit_runner.onward, "decide", fake_onward)
+    monkeypatch.setattr(
+        p,
+        "consult",
+        lambda seen, turn, note, **kw: (
+            captured.append(dict(seen)),
+            ({"action": {"type": "wait", "ms": 500.0}, "why": "w", "note": "n"}, {"source": "obvious"}),
+        )[1],
+    )
+    p.decide({"mode": "game", "nearby": []}, 1, "")
+    assert len(captured) == 1
+    assert captured[0]["it_said"] == refusal
+    assert "IT SAID:" in pilot.brief(captured[0], "goal", None, [])
+
+
+def test_judge_converts_arrived_with_it_said_into_refused_until_later_and_keeps_on_quest(
+    flying, monkeypatch
+):
+    quest_title = "Unfriendly Competition"
+    entry_text = "Search Agarmir's house while he is away."
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: {quest_title: entry_text})
+    _, p = flying(life._Mind())
+    p.focus = focus.Focus(quest_title, entry_text)
+    step = pilot.Step({"type": "travel", "query": "Agarmir's House"}, "enter basement")
+    p.plan = pilot.Plan("Enter Agarmir's house.", [step], turn=1, journal=p._journal())
+    seen = {
+        "it_said": {
+            "said": "It appears that Agarmir is home, and the door is barred.",
+            "hint": "Agarmir: Market District 16-20 h. Try while he is out.",
+        }
+    }
+
+    # Try 1: arrived at barred speaking door -> converted to refused (not marked done!)
+    p._doing = (M.same(step.action), "travel", step)
+    p._ends = ["searched", "arrived"]
+    p._judge(2, seen)
+    assert step.state == "open" and step.tries == 1
+    assert "-> refused, and said: It appears that Agarmir is home" in p.since_plan[-1]
+    assert "Market District 16-20 h" in p.since_plan[-1]
+    assert p._on_quest() is True
+
+    # Try 2: hits TRIES -> step.state == "failed" with step.until == Until.LATER, keeping _on_quest() True!
+    p._doing = (M.same(step.action), "travel", step)
+    p._ends = ["arrived"]
+    p._judge(3, seen)
+    assert step.state == "failed" and step.until is Until.LATER
+    assert p._on_quest() is True
