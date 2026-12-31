@@ -699,7 +699,8 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
     if gates:
         from vibqa.play import nif
 
-        for ref in gates:
+        decks = {P.parse_hex_id(lift.ref) for rows in lifts_map.values() for lift in rows}
+        for ref in gates | decks:
             if (scale := upright_scales.get(ref)) is None:
                 continue
             if vb := nif.rest_vertical_bound(files[0].parent, models.get(placed[ref][0], "")):
@@ -1157,8 +1158,9 @@ def _by(session: Any, switch: Switch) -> str:
 
 def observe(session: Any, before: dict[str, Any], text: str) -> None:
     """Someone used a switch: its gate was shut and opens, or the other way round."""
-    from vibqa.play import skills
+    from vibqa.play import lifts, skills
 
+    lifts.observe(session)
     _tread(session, before)
     _cross(session)
     _came(session)
@@ -2248,7 +2250,10 @@ def coming_down(session: Any, gate: Gate | None) -> int:
 
 def settle(session: Any, goal: Any) -> None:
     """Let a drawbridge on the way come down. shara_after_046 used the handle herself, set out 3 seconds
-    later and walked off the edge while the bridge was still coming."""
+    later and walked off the edge while the bridge was still coming. A lift that carries her has to stand."""
+    from vibqa.play import lifts
+
+    lifts.settle(session)
     _let_down(session)
     left = coming_down(session, across(session, goal))
     while left > 0 and session.cur.get("mode") == 1:

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import floorroute, levers, lifts, navgrid, skills, trip
+from vibqa.play import floorroute, levers, lifts, navgrid, results, skills, trip
 from vibqa.play import protocol as P
 from vibqa.play import world as W
 
@@ -16,89 +16,190 @@ BELOW, ABOVE = levers.Switch("00000A01", "Ascension Call", (500.0, 60.0, 90.0)),
 LIFT = levers.Lift("00000F00", "Corpse Masher", 1, LOW, HIGH, (BELOW, ABOVE))
 
 
+REST = -442.7  # what the model file says of the middle of the plate
+SHAFT = 150.0
+
+
 class _Tower:
-    """The lift leaves a second after she steps on it, or not at all when it is on the other level."""
+    """The lift as the scripts of the game work it: a switch or a zone turns it over, nothing does while it
+    moves, and a zone with her in it does it again every six seconds."""
 
-    new_game, seq, opt = True, 0, SimpleNamespace(senses=3)
+    new_game, opt = True, SimpleNamespace(senses=3)
 
-    def __init__(self, pos, up=False):
-        self.levers = levers.Levers({}, {}, {}, {1: (LIFT,)})
-        self._stash, self.lift_up, self.since, self.world, self.asked = {"hours": 5.0}, up, None, None, []
+    def __init__(self, pos, up=False, seen=True):
+        self.levers = levers.Levers({}, {}, {}, {1: (LIFT,)}, poses={0xF00: (REST, 1.0)})
+        self._stash, self.world, self.asked, self.seq, self.seen = {"hours": 5.0}, None, [], 0, seen
+        self.up, self.plate, self.timer, self.busy = up, HIGH[2] - LOW[2] if up else 0.0, 0, False
+        self.zones, self.uses = {False: 0, True: 0}, 0
         self.cur = {"mode": 1, "cflags": 1, "cell_id": "0x00000001", "pos": list(pos), "world_frame": 0,
-                    "nearby": [], "hp": 100.0, "possessions": {"max_hp": 100.0}}
+                    "hp": 100.0, "possessions": {"max_hp": 100.0}}
+        self.cur["nearby"] = self._rows()
+        lifts.observe(self)
+
+    def _rows(self):
+        return [{"ref": "0x00000F00", "ft": 18, "pos": list(LOW),
+                 "mid": [0.0, 0.0, LOW[2] + REST + self.plate]}] if self.seen else []
+
+    def use(self):
+        if not self.busy:
+            self.busy, self.up, self.timer, self.uses = True, not self.up, P.SHIM_FPS, self.uses + 1
+
+    def _frame(self, pos):
+        on = math.dist(pos[:2], LOW[:2]) < SHAFT
+        for above, floor in ((False, LOW[2]), (True, HIGH[2])):
+            self.zones[above] -= 1
+            if on and abs(pos[2] - floor) < 80 and self.zones[above] <= 0:
+                self.use()
+                self.zones[above] = 6 * P.SHIM_FPS
+        aboard = on and abs(pos[2] - (LOW[2] + self.plate + lifts.ABOVE)) < 60
+        if self.busy and self.timer > 0:
+            self.timer -= 1
+        elif self.busy:
+            goal, stride = HIGH[2] - LOW[2] if self.up else 0.0, (HIGH[2] - LOW[2]) / (12 * P.SHIM_FPS)
+            self.plate += max(-stride, min(stride, goal - self.plate))
+            self.busy = abs(self.plate - goal) > 0.01
+        if on:
+            pos[2] = LOW[2] + self.plate + lifts.ABOVE if aboard else LOW[2] - 23
 
     def step(self, tf, kind):
-        now, pos = self.cur["world_frame"] + tf.frames, list(self.cur["pos"])
+        pos = list(self.cur["pos"])
         if "0x39" in tf.text() and skills._target_ref(self.cur) in (BELOW.ref, ABOVE.ref):
-            self.lift_up = pos[2] > 500
-        if self.since is None and math.dist(pos[:2], LOW[:2]) < 60 and self.lift_up is (pos[2] > 500):
-            self.since = now
-        if self.since is not None and (gone := (now - self.since) / P.SHIM_FPS - 1) > 0:
-            way = min(1.0, gone / 12) * (HIGH[2] - LOW[2])
-            pos[2] = HIGH[2] - way if self.lift_up else LOW[2] + way
-            if gone >= 12:
-                self.lift_up, self.since = not self.lift_up, None
-        self.cur = {**self.cur, "pos": pos, "world_frame": now, "frames_run": tf.frames}
+            self.use()
+        for _ in range(tf.frames):
+            self._frame(pos)
+        self.cur = {**self.cur, "pos": pos, "world_frame": self.cur["world_frame"] + tf.frames,
+                    "frames_run": tf.frames, "nearby": self._rows()}
+        lifts.observe(self)  # as every step of a session does
         return self.cur
 
+    def walk_to(self, pos, frames=120):
+        """She is there after that time, and the lift does what it does meanwhile."""
+        self.cur = {**self.cur, "pos": list(pos)}
+        self.step(P.TurnFile(self.seq, frames, False), "walk")
 
-def test_she_stands_on_it_until_it_is_up():
-    tower = _Tower([5.0, 0.0, 10.0])
-    out = lifts.ride(tower, [list(LOW), list(HIGH), TOP[0]])
-    assert (out["outcome"], out["points"]) == ("carried", 2) and tower.cur["pos"][2] == 1000.0
-    assert lifts.is_up(tower, LIFT) and out["frames"] < lifts.RIDE
+
+ON_LOW, ON_HIGH = [5.0, 0.0, LOW[2] + lifts.ABOVE], [5.0, 0.0, HIGH[2] + lifts.ABOVE]
+UPWARD, DOWNWARD = [list(LOW), list(HIGH), TOP[0]], [list(HIGH), list(LOW), FOOT[0]]
+
+
+@pytest.fixture
+def walks(monkeypatch):
+    """To go to a switch puts her before it."""
+    def go(session, ref, **_):
+        session.asked.append(ref)
+        switch = next(s for s in LIFT.calls if s.ref == ref)
+        session.cur = {**session.cur, "target": {"ref": f"0x{ref}"}}
+        session.walk_to([*switch.pos[:2], switch.pos[2] - 90])
+        return {"outcome": "arrived", "steps": 5, "frames": 120}
+
+    monkeypatch.setattr(skills, "_go_to", go)
+
+
+def _far(z):
+    return [400.0, 0.0, z]
+
+
+def test_she_stands_on_it_until_it_is_up_and_until_it_is_down():
+    tower = _Tower(ON_LOW)
+    out = lifts.ride(tower, UPWARD)
+    assert (out["outcome"], out["points"]) == (lifts.CARRIED, 2) and tower.cur["pos"][2] > 990
+    assert lifts.stands(tower, LIFT) is True and lifts.is_up(tower, LIFT)
     out = lifts.ride(tower, [list(LOW), FOOT[0]])  # and down again: the first point was passed already
-    assert (out["outcome"], out["points"]) == ("carried", 1) and tower.cur["pos"][2] == 10.0
-    assert not lifts.is_up(tower, LIFT)
+    assert (out["outcome"], out["points"]) == (lifts.CARRIED, 1) and tower.cur["pos"][2] < 60
+    assert lifts.stands(tower, LIFT) is False and not lifts.is_up(tower, LIFT)
 
 
 def test_a_way_past_the_lift_is_walked():
-    tower = _Tower([5.0, 0.0, 10.0])
+    tower = _Tower(ON_LOW)
     assert lifts.ride(tower, [list(LOW), FOOT[1]]) is None and lifts.ride(tower, []) is None
-    tower.cur["pos"] = [400.0, 0.0, 0.0]
-    assert lifts.ride(tower, [list(LOW), list(HIGH)]) is None  # she has to get there first
-    tower.levers = None
-    tower.cur["pos"] = [5.0, 0.0, 10.0]
-    assert lifts.ride(tower, [list(LOW), list(HIGH)]) is None
+    tower.cur["pos"] = _far(0.0)
+    assert lifts.ride(tower, UPWARD) is None  # she has to get there first
+    tower.levers, tower.cur["pos"] = None, ON_LOW
+    assert lifts.ride(tower, UPWARD) is None
 
 
-def test_she_does_not_step_into_the_shaft_when_it_is_away():
-    tower = _Tower([400.0, 0.0, 1000.0])
-    out = lifts.ride(tower, [list(HIGH), list(LOW), FOOT[0]])
-    assert out["outcome"] == lifts.AWAY and out["lift"] == LIFT.ref and not out["frames"]
-    assert ABOVE.ref in out["hint"] and BELOW.ref not in out["hint"]
-    # Below there is only its plate missing: she finds out by waiting on the spot, and her step calls it.
-    tower = _Tower([5.0, 0.0, 10.0], up=True)
-    out = lifts.ride(tower, [list(LOW), list(HIGH)])
-    assert out["outcome"] == lifts.AWAY and BELOW.ref in out["hint"] and not lifts.is_up(tower, LIFT)
-    assert out["frames"] <= lifts.STARTS + lifts.STEP
+@pytest.mark.parametrize("pos, way, switch", [(_far(1000.0), DOWNWARD, ABOVE), (_far(0.0), UPWARD, BELOW),
+                                              ([5.0, 0.0, LOW[2] - 23], UPWARD, BELOW)])
+def test_she_neither_steps_into_the_shaft_nor_stands_below_the_plate(pos, way, switch):
+    """In vanilla_new_knight_031 she stood in the pit while it was above, waited, and fell down it later."""
+    tower = _Tower(pos, up=way is UPWARD)
+    out = lifts.ride(tower, way)
+    assert (out["outcome"], out["lift"], out["frames"]) == (lifts.AWAY, LIFT.ref, 0)
+    assert switch.ref in out["hint"] and {BELOW, ABOVE} - {switch} and not tower.uses
 
 
-def test_after_three_days_it_lies_below_again():
-    tower = _Tower([5.0, 0.0, 10.0])
-    lifts.ride(tower, [list(LOW), list(HIGH)])
-    assert lifts.is_up(tower, LIFT)
+def test_a_plate_on_its_way_to_her_is_waited_for_beside_the_shaft(walks):
+    tower = _Tower(_far(0.0), up=True)
+    tower.use()
+    tower.walk_to(_far(0.0), 5 * P.SHIM_FPS)
+    assert lifts.stands(tower, LIFT) is None and lifts.ride(tower, UPWARD)["outcome"] == lifts.AWAY
+    assert lifts.call(tower, LIFT.ref)["outcome"] == lifts.CALLED and tower.uses == 1  # not sent away again
+    assert lifts.stands(tower, LIFT) is False
+
+
+@pytest.mark.parametrize("up", [True, False])
+def test_the_switch_brings_the_lift_and_never_sends_it_away(walks, up):
+    tower = _Tower(_far(0.0), up=up)
+    assert lifts.at_hand(tower, BELOW.ref) is (not up) and lifts.at_hand(tower, LIFT.ref)
+    assert not lifts.at_hand(tower, "00000ABC") and not lifts.at_hand(tower, None)
+    out = lifts.call(tower, LIFT.ref)
+    assert out["outcome"] == lifts.CALLED and tower.uses == int(up) and lifts.stands(tower, LIFT) is False
+
+
+def test_what_she_knows_stands_in_when_nobody_sees_the_plate(walks):
+    tower = _Tower(_far(1000.0), seen=False)
+    assert lifts.height(tower, LIFT) is None and lifts.in_transit(tower) is None
+    assert lifts.call(tower, LIFT.ref)["outcome"] == lifts.CALLED and lifts.is_up(tower, LIFT)
     tower._stash["hours"] += levers.HOURS
-    assert not lifts.is_up(tower, LIFT)
+    assert not lifts.is_up(tower, LIFT)  # after three days it lies below again
 
 
-def test_the_walk_calls_the_lift_and_goes_on(monkeypatch):
-    tower = _Tower([400.0, 0.0, 1000.0])
+def test_who_is_carried_is_told_so_and_waits_until_it_stands():
+    """A plan that comes while she is halfway up must not hold the lift for broken (AI-1099)."""
+    tower = _Tower(ON_LOW)
+    assert lifts.in_transit(tower) is None and lifts.settle(tower) is None
+    tower.walk_to(ON_LOW, 4 * P.SHIM_FPS)
+    at = lifts.in_transit(tower)
+    assert at == {"lift": LIFT.ref, "dir": "up", "z": tower.cur["pos"][2]} and at["z"] > 100
+    assert lifts.in_transit(tower, {**tower.cur, "pos": _far(0.0)}) is None  # beside it
+    out = lifts.ride(tower, [TOP[1]])  # a way that knows of no lift: it was laid on the ground
+    assert (out["outcome"], out["points"]) == (lifts.CARRIED, 0) and lifts.stands(tower, LIFT) is True
 
-    def go(session, ref, **_):
-        session.asked.append(ref)
-        session.cur = {**session.cur, "target": {"ref": f"0x{ref}"}}
-        return {"outcome": "arrived", "steps": 5, "frames": 60}
+
+def test_who_stays_on_it_is_taken_back_and_gets_there_all_the_same():
+    tower = _Tower(ON_HIGH, up=True)
+    tower.walk_to(ON_HIGH, 6 * P.SHIM_FPS)  # it has left with her, and she wants to go up
+    assert lifts.in_transit(tower)["dir"] == "down"
+    assert lifts.ride(tower, UPWARD)["outcome"] == lifts.CARRIED and tower.cur["pos"][2] > 990
+
+
+def test_a_lift_that_does_not_leave_is_no_reason_to_give_the_way_up(monkeypatch):
+    tower = _Tower(ON_LOW)
+    monkeypatch.setattr(tower, "use", lambda: None)
+    out = lifts.ride(tower, UPWARD)
+    assert out["outcome"] == lifts.WAITS and out["frames"] <= lifts.LEAVES + lifts.STEP and out["hint"]
+    read = results.ActionResult.from_legacy("go_to", out)
+    assert read.status is results.ActionStatus.INTERRUPTED
+
+
+def test_who_walks_to_the_plate_itself_calls_it_first():
+    tower = _Tower(_far(0.0), up=True)
+    assert lifts.ride(tower, [FOOT[1]], list(LOW))["outcome"] == lifts.AWAY
+    assert lifts.ride(tower, [FOOT[1]], FOOT[1]) is None and lifts.ride(tower, [FOOT[1]]) is None
+    assert lifts.ride(_Tower(_far(0.0)), [FOOT[1]], list(LOW)) is None
+
+
+def test_the_walk_calls_the_lift_and_goes_on(walks):
+    tower = _Tower(_far(1000.0))
 
     def walk():
         tower.asked.append("walk")
-        if (found := lifts.ride(tower, [list(HIGH), list(LOW)])) is not None:
+        if (found := lifts.ride(tower, DOWNWARD)) is not None:
             return found
         return {"outcome": "arrived", "steps": 5, "frames": 60}
 
-    monkeypatch.setattr(skills, "_go_to", go)
     out = trip.run(tower, walk, lambda: list(LOW))
-    assert tower.asked[:3] == ["walk", ABOVE.ref, "walk"] and tower.lift_up
+    assert tower.asked[:3] == ["walk", ABOVE.ref, "walk"] and lifts.stands(tower, LIFT) is True
     assert "called the lift" in out["went_on_after"]
 
 

@@ -134,11 +134,14 @@ class Walker:
 
     def carried(self) -> ActionResult | bool:
         """Be taken up or down by a lift on the path. True when she was."""
-        if not (ride := lifts.ride(self.session, self.points)):
+        if not (ride := lifts.ride(self.session, self.points, self.goal)):
             return False
         self.spent(ride)
-        if ride["outcome"] == lifts.AWAY:
-            return self._end(lifts.AWAY, lift=ride["lift"], hint=ride["hint"])
+        if ride["outcome"] != lifts.CARRIED:
+            return self._end(ride["outcome"], lift=ride["lift"], hint=ride["hint"])
+        if not ride["points"]:  # it was not on this way: she had been on it already
+            self.again()
+            return True
         self.points, self.left_from = self.points[ride["points"]:], list(self.session.cur["pos"])
         self.gains.clear()
         return True

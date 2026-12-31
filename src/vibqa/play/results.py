@@ -211,7 +211,7 @@ _ROWS = (
     _means(_S.INTERRUPTED, _C.TARGET_GONE, _U.LATER, """
         foe_keeps_away gone left lost lost_sight marker_gone target_changed"""),
     _means(_S.INTERRUPTED, _C.TIME, Retry.NOW, """
-        action_limit cast_limit cut_short max_lines pan_limit partial walking_to_ground"""),
+        action_limit cast_limit cut_short lift_waited_for max_lines pan_limit partial walking_to_ground"""),
     _means(_S.INTERRUPTED, _C.MISSING, _U.SUPPLIED, "disarmed weapon_broke"),
     _means(_S.INTERRUPTED, _C.UNKNOWN, Retry.NOW, "displaced interrupted invalid_sample realigned"),
     # it did not come about
