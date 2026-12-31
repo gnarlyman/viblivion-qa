@@ -24,3 +24,6 @@ One question in place of both guesses: is an enemy nearer to that door than she 
 
 ## Still open
 Distances are straight lines, not the walk around walls.
+
+## Seen live
+`vanilla_new_evil_035` (first Kvatch battle with #372), 2026-12-31: every walk to a door in the last 45 decisions arrived (300, 63, 734, 232 and 82 away), among them the door beside her that the old code had passed by. She died later in the open, not on the way to a door. What is still missing there is a row of its own: she walks out again before anyone has followed.
