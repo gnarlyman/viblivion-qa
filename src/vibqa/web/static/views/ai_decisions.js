@@ -95,7 +95,9 @@ function vitalSigns(h) {
 export function healthStrip(health) {
   if (!health) return "";
   const intent = String(health.intent || "");
-  return `<span class="aid-signs">${vitalSigns(health)}</span><span class="aid-intent" title="${esc(intent)}">${esc(intent || DASH)}</span>`;
+  const summary = health.commitment || intent;
+  const hint = [health.commitment, intent].filter(Boolean).join("\n");
+  return `<span class="aid-signs">${vitalSigns(health)}</span><span class="aid-intent" title="${esc(hint)}">${esc(summary || DASH)}</span>`;
 }
 
 /** Beside the watched picture: the same signs in one line. An ended session has nothing live to tell. */
@@ -124,6 +126,32 @@ const measured = (values) => Object.values(values || {}).some(known);
 function lines(rows) {
   return `<dl class="aid-lines">${rows.filter(Boolean).map(([name, value, hint]) =>
     `<div title="${esc(hint)}"><dt>${esc(name)}</dt><dd>${value}</dd></div>`).join("")}</dl>`;
+}
+
+const transitions = {
+  acquire: "Started", advance: "Advanced", pause: "Paused", resume: "Resumed",
+  reject_leave: "Stayed", stale_premise_dropped: "Blocker cleared",
+  surrender: "Withdrew", close: "Closed",
+};
+
+function expedition(c) {
+  if (!c) return "";
+  const state = transitions[c.event] || "Updated";
+  const row = (name, value) => value ? `<p><b>${esc(name)}</b> ${esc(value)}</p>` : "";
+  const ways = Array.isArray(c.untried_ways) ? c.untried_ways.join(" · ") : "";
+  const phase = c.phase && c.phase !== c.event ? plain(c.phase) : "";
+  const heading = [c.site, phase].filter(Boolean).join(" · ");
+  return `<div class="aid-expedition">
+    <div class="aid-status"><strong>${esc(state)}</strong> ${known(c.turn) ? "Turn " + whole(c.turn) : ""}</div>
+    <h3>${esc(heading || c.quest || "Expedition")}</h3>
+    ${heading ? row("Quest", c.quest) : ""}
+    ${row("Milestone", c.milestone)}
+    ${row("Blocker", c.blocker)}
+    ${c.reason !== c.blocker ? row("Why", c.reason) : ""}
+    ${row("Untried", ways)}
+    ${row("Ahead", c.way_left)}
+    ${row("Return", c.way_back_later)}
+  </div>`;
 }
 
 function livePart(d, live) {
@@ -263,6 +291,7 @@ export function decisionsPanel(d) {
   if (!stats) return [["none", `<p class="aip-note">${d.session?.active === false ? "This session kept no decision statistics." : "No decision statistics yet."}</p>`]];
   const shown = stats[span] || {};
   return [
+    ...(stats.live?.commitment ? [["expedition", expedition(stats.live.commitment)]] : []),
     ["live", livePart(d, stats.live)],
     ["span", spanPart(stats)],
     ["loop", loopPart(shown.loop)],

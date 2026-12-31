@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vibqa.play import store
+from vibqa.play.decision_stats import DecisionStatsCollector
 from vibqa.play.situation_v1 import watch
 from vibqa.rt_play import doings, ledger
 from vibqa.web import ai, ai_soak
@@ -240,3 +241,25 @@ def test_infinite_legacy_metric_cannot_break_polling(tmp_path, monkeypatch):
         data = client.get("/api/ai/sessions/knight").json()
         assert data["situation"]["forecast"]["scores"] == [0.2]
         assert data["verdict"]["nodes"][0]["stash"]["quest_calls"]["spire"]["at"] is None
+
+
+def test_commitment_changes_use_existing_card_and_detail_etags(tmp_path, monkeypatch):
+    d = _session(tmp_path)
+    status = json.loads((d / "status.json").read_bytes())
+    ds = DecisionStatsCollector()
+    ds.on_commitment_change(event="acquire", turn=4, quest="Aid", site="Gate")
+    _write(d / "status.json", dict(status, decision_health=ds.card_summary()))
+    _write(d / "decision_stats.json", ds.snapshot())
+    url = "/api/ai/sessions/knight"
+    with _client(tmp_path, monkeypatch) as client:
+        card = client.get("/api/ai/sessions").json()["active"][0]
+        assert "Gate" in card["decision_health"]["commitment"]
+        first = client.get(url)
+        assert first.json()["decision_stats"]["live"]["commitment"]["quest"] == "Aid"
+        headers = {"If-None-Match": first.headers["etag"]}
+        assert client.get(url, headers=headers).status_code == 304
+        ds.on_commitment_change(event="reject_leave", turn=4, reason="An untried exit")
+        _write(d / "decision_stats.json", ds.snapshot())
+        changed = client.get(url, headers=headers)
+        assert changed.json()["decision_stats"]["live"]["commitment"]["reason"] == "An untried exit"
+        assert client.get(url, headers={"If-None-Match": changed.headers["etag"]}).status_code == 304

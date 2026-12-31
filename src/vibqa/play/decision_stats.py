@@ -12,9 +12,11 @@ import json
 import math
 import time
 from collections import deque
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -218,6 +220,31 @@ class _SecBucket:
     counts: _Counters = field(default_factory=_Counters)
 
 
+_COMMITMENT_EVENTS = frozenset({
+    "acquire", "advance", "pause", "resume", "reject_leave", "stale_premise_dropped", "surrender", "close",
+})
+
+
+def _bounded(value: Any, size: int) -> str:
+    """Cap even escaped JSON bytes. Never cut a code point or scan an unbounded prompt."""
+    if not isinstance(value, str):
+        return ""
+    text = " ".join(value[:size].split())
+    if text.isascii() and text.isprintable() and '"' not in text and '\\' not in text:
+        return text
+    text = text.encode("utf-8", "replace").decode()
+    if len(json.dumps(text)) <= size + 2:
+        return text
+    low, high = 0, len(text)
+    while high - low > 1:
+        middle = (low + high) // 2
+        if len(json.dumps(text[:middle])) <= size + 2:
+            low = middle
+        else:
+            high = middle
+    return text[:low]
+
+
 class DecisionStatsCollector:
     """Bounded O(1)-memory collector for `decision-stats/1` telemetry."""
 
@@ -262,6 +289,8 @@ class DecisionStatsCollector:
         self._active_mind = self.driver_model
         self._planner_model = ""
         self._intent = ""
+        self._commitment: dict[str, Any] | None = None
+        self._commitment_strip = ""
         self._goal = ""
         self._errand = ""
         self._plan_epoch = 0
@@ -690,6 +719,46 @@ class DecisionStatsCollector:
             },
         }
 
+    def on_commitment_change(
+        self, *, event: str, turn: int, quest: str | None = None, expedition_id: str | None = None,
+        site: str = "", phase: str = "", milestone: str = "", blocker: str = "",
+        untried_ways: Sequence[str] = (), reason: str = "", **extra: Any,
+    ) -> None:
+        """Project transitions only. The pilot owns acceptance, persistence and recovery."""
+        if event not in _COMMITMENT_EVENTS:
+            return
+        previous = self._commitment or {}
+        identity = _bounded(expedition_id, 128)
+        if (event == "acquire" or previous.get("event") in ("close", "surrender")
+                or (identity and identity != previous.get("expedition_id"))):
+            previous = {}
+        ways = () if isinstance(untried_ways, str) else untried_ways or ()
+        detail = {
+            "event": event, "turn": turn,
+            "expedition_id": identity or previous.get("expedition_id"),
+            "quest": _bounded(quest, 160) or previous.get("quest"),
+            "site": _bounded(site, 144) or previous.get("site", ""),
+            "phase": _bounded(phase, 80),
+            "milestone": _bounded(milestone, 240) or previous.get("milestone", ""),
+            "blocker": _bounded(blocker, 208),
+            "untried_ways": [_bounded(way, 112) for way in islice(ways, 3) if isinstance(way, str)],
+            "reason": _bounded(reason, 288),
+            "way_left": _bounded(extra.get("way_left"), 144),
+            "way_back_later": _bounded(extra.get("way_back_later"), 144),
+        }
+        history = previous.get("history", [])
+        entry = {"turn": turn, "event": event, "reason": _bounded(reason or blocker or milestone, 128)}
+        detail["history"] = [*history[-3:], entry]
+        self._commitment = detail
+        if event in ("surrender", "close"):
+            self._commitment_strip = ""
+        else:
+            stage = detail["phase"] or event
+            parts = (detail["site"] or detail["quest"], stage.replace("_", " "),
+                     detail["blocker"] or detail["milestone"])
+            self._commitment_strip = _bounded(" · ".join(filter(None, parts)), 136)
+        self._version += 1
+
     def card_summary(self) -> dict[str, Any]:
         now = float(self._clock())
         _span_s, c60 = self._window_counters(now)
@@ -716,6 +785,7 @@ class DecisionStatsCollector:
             "last_dec_ms": self._last_dec_ms,
             "think_60s_pct": loop_60["think_pause_pct"],
             "carry_drops_60s": loop_60["carry_drops"],
+            **({"commitment": self._commitment_strip} if self._commitment_strip else {}),
         }
 
     def snapshot(self) -> dict[str, Any]:
@@ -767,6 +837,7 @@ class DecisionStatsCollector:
                 "planner_trigger": self._planner_trigger,
                 "last_dec_ms": self._last_dec_ms,
                 "last_sure": self._last_sure,
+                **({"commitment": deepcopy(self._commitment)} if self._commitment else {}),
             },
             "window_60s": {
                 "span_s": span_60s,

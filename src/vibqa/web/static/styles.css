@@ -1823,6 +1823,12 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 
 .aiw-panel-body .aid-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 6px; color: #cdd4e0; }
 .aid-words b { color: #98a3b6; font-weight: 400; }
+.aid-expedition { padding: 10px 12px; background: #142434; border-left: 3px solid #69c6ed; border-radius: 4px; overflow-wrap: anywhere; }
+.aid-expedition .aid-status { display: flex; justify-content: space-between; gap: 8px; color: #b4bdcc; font-size: 12px; }
+.aid-expedition strong { color: #8bdbff; }
+.aiw-panel-body .aid-expedition h3 { margin: 5px 0; }
+.aiw-panel-body .aid-expedition p { margin: 4px 0 0; color: #e2e9f1; }
+.aid-expedition b { color: #a0b9ce; font-weight: 500; margin-right: 3px; }
 .aid-mind { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .aid-lines { margin: 6px 0 0; }
 .aid-lines > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--surface-3); }
