@@ -179,6 +179,16 @@ def test_under_the_open_sky_she_leaves_in_time_for_the_way_up(monkeypatch, air, 
     assert breath.ends(s, s.cur, left=5000.0) is ends
 
 
+def test_deep_down_her_spell_is_cast_while_there_is_still_time_to_get_up(monkeypatch):
+    """batch1_knight_200 knew Buoyancy. By the share of air alone its turn came too late."""
+    s = _on_the_bed(monkeypatch, 18.0, z=-700.0, spells=["00000002"])
+    assert breath.ends(s, s.cur) is False and s.log == []
+    s.cur["body"]["breath"] = 22.5
+    assert breath.ends(s, s.cur) is False and s.log == ["cast"]
+    s = _on_the_bed(monkeypatch, 22.5, z=-700.0, items=["00000001"])
+    assert not breath.ends(s, s.cur, left=1000.0) and s.log == []  # nearly there: the potion is kept
+
+
 def test_with_no_time_to_spare_nothing_is_tried_on_the_way_up(monkeypatch):
     s = _on_the_bed(monkeypatch, 8.0, items=["00000001"], spells=["00000002"])
     assert breath.ends(s, s.cur, left=5000.0) and not s.log
