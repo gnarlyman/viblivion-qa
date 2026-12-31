@@ -17,6 +17,8 @@ from vibqa.play import session as S
 from vibqa.play.drivers import MockDriver
 
 MASTER = Path("C:/Program Files (x86)/Steam/steamapps/common/Oblivion/Data/Oblivion.esm")
+KNIGHTS = MASTER.with_name("Knights.esp")
+FILES = [path for path in (MASTER, KNIGHTS) if path.is_file()]
 needs_master = pytest.mark.skipif(not MASTER.is_file(), reason="Oblivion.esm is not installed")
 _NAMED = {b"NPC_", b"CREA", b"CELL", b"WRLD", b"REFR", b"DOOR", b"ACTI", b"CONT", b"MISC", b"WEAP", b"ARMO",
           b"CLOT", b"BOOK", b"KEYM", b"ALCH", b"INGR", b"FURN", b"FLOR", b"SGST", b"SLGM", b"AMMO", b"APPA",
@@ -39,9 +41,8 @@ def records(data: memoryview, wanted=frozenset(_NAMED | {b"QUST"})):
 @cache
 def master() -> tuple[set[str], dict[int, tuple[str, set[int]]]]:
     """(every name in the game, {quest form: (title, stages)})."""
-    data = memoryview(MASTER.read_bytes())
     names, stages = set(), {}
-    for kind, form, record in records(data):
+    for kind, form, record in (row for path in FILES for row in records(memoryview(path.read_bytes()))):
         title, found = "", set()
         for sub, raw in esm_names._subrecords(record):
             if sub == b"FULL" and not title:
@@ -68,6 +69,11 @@ def standing(monkeypatch):
     monkeypatch.setattr(quest_guide.quest_log, "stages", lambda saved: {})
     monkeypatch.setattr(quest_guide.quest_log, "over", lambda s: set())
     monkeypatch.setattr(quest_guide.quest_log, "current", lambda s: {})
+
+
+def checked() -> list[dict]:
+    """The entries of the files that are installed."""
+    return [e for e in quest_guide.entries() if int(e["form"], 16) >> 24 < len(FILES)]
 
 
 def entry_of(title: str) -> dict:
@@ -189,7 +195,7 @@ def test_a_passage_must_speak_of_what_was_asked():
 def test_titles_forms_and_stages_are_the_games():
     _, quests = master()
     wrong = []
-    for entry in quest_guide.entries():
+    for entry in checked():
         title, stages = quests.get(int(entry["form"], 16), ("", set()))
         if title != entry["title"]:
             wrong.append((entry["title"], "title", title))
@@ -201,13 +207,14 @@ def test_titles_forms_and_stages_are_the_games():
 @needs_master
 def test_names_are_the_games():
     names, _ = master()
-    wrong = [(e["title"], n) for e in quest_guide.entries() for n in quest_guide._names(e) if n not in names]
+    wrong = [(e["title"], n) for e in checked() for n in quest_guide._names(e) if n not in names]
     assert not wrong, json.dumps(wrong)
 
 
 @needs_master
 def test_every_quest_has_an_entry():
-    rows = quest_guide.coverage(MASTER)
+    rows = quest_guide.coverage(MASTER, FILES[1:])
+    assert len(FILES) == 1 or rows["Knights of the Nine"]["have"] == 11
     assert not {line: row["missing"] for line, row in rows.items() if row["missing"]}
 
 
@@ -227,7 +234,8 @@ def test_the_words_are_our_own():
             for row in value.values() if isinstance(value, dict) else value:
                 yield from texts(row)
 
-    for _, _, record in records(memoryview(MASTER.read_bytes()), {b"QUST", b"INFO", b"BOOK"}):
+    for _, _, record in (row for path in FILES for row in records(
+            memoryview(path.read_bytes()), {b"QUST", b"INFO", b"BOOK"})):
         for sub, raw in esm_names._subrecords(record):
             if sub in (b"CNAM", b"NAM1", b"DESC"):
                 theirs.update(runs(bytes(raw).decode("latin1")))

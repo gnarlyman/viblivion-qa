@@ -581,9 +581,10 @@ def to_steal(session: Any, row: dict[str, Any], asked: bool) -> set[str] | None:
 
 
 def _only_look(session: Any, row: dict[str, Any], obs: dict[str, Any], asked: bool) -> books.Book | None:
-    """The book to open and leave where it lies. That is no crime, whoever owns it."""
+    """The book to open and leave where it lies. That is no crime, whoever owns it. The letter that a quest
+    waits for is no such book: Brienne only read it, three times, and never had it for Garrus."""
     book = books.worth(session, row["base"]) if row["type"] == "BOOK" else None
-    if not book or book.on_taking:
+    if not book or book.on_taking or to_steal(session, row, asked):
         return None
     if obs.get("crime_warning") is False and (asked or _keeps(session, row, _Pack(session))):
         return None
