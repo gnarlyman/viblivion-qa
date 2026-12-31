@@ -748,6 +748,9 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             return {"action": {"type": "go_to", "ref": other}, "why": "another door stands there now"}
         if not ref or last.get("outcome") not in THERE or skills._target_ref(obs) != ref:
             return None
+        if says := told.refusal(session):  # no use to crouch there or to spend picks on it once more
+            seen["it_said"] = {k: says[k] for k in ("said", "hint")}
+            return None
         if ref != plan.get("tried") and (key := skills.key_held(session, obs, ref)):
             plan.update(next="through", tried=ref, at=obs["pos"])
             return {"action": {"type": "activate"}, "why": f"she has the key: {key}"}
@@ -778,8 +781,8 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         if cell != plan["cells"][-1]:
             plan["cells"].append(cell)
             return _look(plan) if plan["to"] else None
-        if skills._target_ref(obs) != plan["door"] or not _free(session, obs, plan["door"]):
-            return None  # it did not open
+        if read or skills._target_ref(obs) != plan["door"] or not _free(session, obs, plan["door"]):
+            return None  # it did not open, or it spoke: then its lock is not drawn again at once
         plan.update(next="through", at=obs["pos"])
         return {"action": {"type": "activate"}, "why": "the lock is open"}
     if plan["next"] == "through":
@@ -956,17 +959,13 @@ def _hide(session: Any, obs: dict[str, Any], seen: dict[str, Any],
           plan: dict[str, Any]) -> dict[str, Any] | None:
     """Crouched before the door until nobody looks on, and then through it. The house of Roland Jenseric
     stands in a street that the Watch walks day and night, and his quest goes on inside."""
-    ref = plan["door"]
-    if (obs.get("body") or {}).get("sneaking") != 1:
-        if plan["hid"]:
-            return None  # something made her stand up
-        plan["hid"], onward_state(session).crouched = 1, True
-        return {"action": {"type": "press", "key": "sneak"}, "why": "crouching: nobody may see her open it"}
-    if ((seen.get("last") or {}).get("result") or {}).get("outcome") in (onlookers.WATCHED, onlookers.BROKEN):
-        return None
-    if plan["hid"] == 1 or alignment.watcher(session):
-        plan["hid"] += 1
-        return None if plan["hid"] > HIDES + 1 else {
+    ref, ended = plan["door"], ((seen.get("last") or {}).get("result") or {}).get("outcome")
+    if plan["hid"] and ((obs.get("body") or {}).get("sneaking") != 1
+                        or ended in (onlookers.WATCHED, onlookers.BROKEN)):
+        return None  # in vain, or something made her stand up
+    if not plan["hid"] or alignment.watcher(session):
+        plan["hid"], onward_state(session).crouched = plan["hid"] + 1, True
+        return None if plan["hid"] > HIDES else {
             "action": {"type": "wait", "ms": 500}, "why": onlookers.WHY}
     if skills._target_ref(obs) != ref:  # to crouch lowers the view
         if plan.get("aimed"):

@@ -331,14 +331,14 @@ def other_person(hit: dict[str, Any], term: str) -> bool:
         re.search(rf"{start}(?:e?s)?(?!\w)", name))
 
 
-def schedule_hint(session: Any, query: str) -> dict | None:
+def schedule_hint(session: Any, query: str, *most: int) -> dict | None:
     term = query.casefold().strip().removeprefix("path to ").strip()
     if term.startswith("living ") and hasattr(getattr(session, "world", None), "schedule"):
         recent = getattr(session, "saved_journal", None)
         pending = getattr(getattr(session, "quest_updates", None), "pending", None)
         schedule = session.world.schedule(
             term[7:].strip(), session.cur.get("game_hour"), whereabouts.stages(session),
-            recent.script_only if recent and not pending else frozenset(),
+            recent.script_only if recent and not pending else frozenset(), *most,
         )
         memory = getattr(getattr(session, "progress", None), "curiosity", None)
         if schedule and memory and (hours := memory.hours_about(schedule.get("name", ""))):
@@ -351,22 +351,26 @@ def schedule_hint(session: Any, query: str) -> dict | None:
     return None
 
 
-def routine(session: Any, query: str) -> list[str] | None:
+def routine(session: Any, query: str, *most: int) -> list[str] | None:
     """Where someone who is here spends the day. Deetsan would talk once Falcar was gone (onward_try_003), and
     his hours in the basement were only told of a person who could not be found."""
-    seen = schedule_hint(session, query)
+    seen = schedule_hint(session, query, *most)
     return [f"{p['hours']} {p['place']}" + (" (on some days)" if p["conditional"] else "")
             for p in (seen or {}).get("possible_places") or ()] or None
+
+
+ALL_DAY = 12  # rows of somebody's day, when it is their hours that matter
 
 
 def day_of(session: Any, name: str) -> dict[str, Any] | None:
     """The same for somebody behind a locked door, and when they come out. shara_after_018 found Velwyn
     Benirus asleep in his room at four, and took three decisions to wait for the morning."""
-    seen = schedule_hint(session, f"living {name}") or {}
+    seen = schedule_hint(session, f"living {name}", ALL_DAY) or {}
     now = [p for p in seen.get("possible_places") or () if p.get("now")]
     if not now:
         return None
-    where, hours = routine(session, f"living {name}"), min(now, key=lambda p: bool(p["conditional"]))["hours"]
+    where = routine(session, f"living {name}", ALL_DAY)
+    hours = min(now, key=lambda p: bool(p["conditional"]))["hours"]
     if hours[-5:-3].isdigit():
         until = int(hours[-5:-3])
     else:  # "all other hours", till they go elsewhere. It ended batch1_good_005 (AI-773)
@@ -1172,10 +1176,11 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         if not hits and not path_query and (title := quest_log.telling_of(session, term)):
             hits = _where_it_goes_on(session, title.casefold())
     # Real places and doors before signs, and whoever has that very name before all that is called after them.
+    # What a quest has yet to bring comes last: Elara went to an inn for notes that lay in a cave.
     hits.sort(key=lambda hit: (
         hit.get("signpost") is True, "over" in hit,
         not (hit["type"] in ("NPC_", "SPAWN") and str(hit.get("name")).casefold() == term),
-        "for_quest" not in hit))
+        "for_quest" not in hit, not near and "there" in hit))
     if not living:
         hits = shelves.rows(session, term, hits, _LIMIT)
     results = laid_out(session, hits[:_LIMIT], path_query)

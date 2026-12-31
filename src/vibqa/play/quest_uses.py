@@ -516,15 +516,55 @@ def to_cast(session: Any, what: str) -> Gift | None:
     return next((gift for _, gift in gifts(session) if gift.name.casefold() == what), None)
 
 
+def to_read(session: Any, what: str) -> tuple[str, str] | None:
+    """(form, name) of the scroll in her pack with this name, if it works on herself. What a script does is
+    not told by the game data: such a scroll is there for its quest. Veyra stood in Aleswell with the one that
+    makes its people visible again, and `cast` knew only spells."""
+    what = " ".join(what.casefold().split())
+    describe = getattr(getattr(session, "magic", None), "describe", lambda _: {})
+    for row in ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ():
+        form = P.fmt_id(P.parse_hex_id(row.get("id")))
+        known = (describe(form) or {}) if form and (row.get("count") or 0) > 0 else {}
+        if known.get("kind") == "scroll" and known["name"].casefold() == what and all(
+                e.get("range") == "self" and not e.get("hostile") for e in known.get("effects") or ()):
+            return form, known["name"]
+    return None
+
+
+def _read_out(session: Any, form: str, name: str) -> dict[str, Any]:
+    """Cast a scroll on herself, and take her own spell in hand again: healing and fighting count on it."""
+    from vibqa.play import combat_magic
+
+    had = _count(session, form)
+    own = P.fmt_id(P.parse_hex_id((session.cur.get("possessions") or {}).get("selected_spell")))
+    chosen, steps, frames = combat_magic.select(session, name, scroll=True)
+    if not chosen or session.cur.get("mode") != 1:
+        return {"outcome": "unconfirmed_spell", "steps": steps, "frames": frames}
+    for turn in (P.compile_action({"type": "press", "key": "cast"}, session.seq), None):
+        obs = session.step(turn or P.TurnFile(session.seq, SETTLES, False), "quest_cast")
+        steps, frames = steps + 1, frames + int(obs.get("frames_run") or 0)
+        if obs.get("mode") != 1:
+            break  # the journal says what came of it
+    spent = _count(session, form) < had
+    if session.cur.get("mode") == 1 and own and (before := (session.magic.describe(own) or {}).get("name")):
+        _, more, ran = combat_magic.select(session, before)
+        steps, frames = steps + more, frames + ran
+    return {"outcome": "cast" if spent or session.cur.get("mode") != 1 else "cast_unconfirmed",
+            "steps": steps, "frames": frames, "spell": name}
+
+
 def cast(session: Any, what: str) -> dict[str, Any]:
-    """The `cast` action: she casts the spell that a quest gave her for that."""
+    """The `cast` action: she casts the spell that a quest gave her for that, or reads a scroll of hers."""
     from vibqa.play import combat_magic, skills
 
     if use := _at_thing(session, what):
         return _strike(session, use)
     if (gift := to_cast(session, what)) is None:
+        if scroll := to_read(session, what):
+            return _read_out(session, *scroll)
         return {"outcome": "no_confirmed_spell", "steps": 0, "frames": 0,
-                "hint": f"No open quest gave her a spell called {what}. She heals and fights by herself."}
+                "hint": f"No open quest gave her a spell called {what}, and she has no scroll of that "
+                        "name for herself. She heals and fights by herself."}
     if gift.to and skills._find(session.cur, gift.to) is None:
         return {"outcome": "gone", "steps": 0, "frames": 0,
                 "hint": f"{gift.name} is for {_name(session, gift)}, who is not here. travel with that name "
@@ -551,7 +591,7 @@ def _at_thing(session: Any, what: str) -> Use | None:
 
 
 def castable(session: Any, what: str) -> bool:
-    return to_cast(session, what) is not None or _at_thing(session, what) is not None
+    return any(find(session, what) is not None for find in (to_cast, _at_thing, to_read))
 
 
 def _strike(session: Any, use: Use) -> dict[str, Any]:

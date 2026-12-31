@@ -363,10 +363,21 @@ def note(session: Any, text: str) -> str | None:
         said.pop(ref, None)
         return None
     old = said.get(ref) or {}
-    bag, lacks = _bag(session), missing(session, target.get("base"))
+    bag, lacks, day = _bag(session), missing(session, target.get("base")), _day(session, text)
     times = old.get("times", 0) + 1 if (old.get("text"), old.get("bag")) == (text, bag) else 1
-    said[ref] = {"text": text, "bag": bag, "times": times, "use": rows[-1], "lacks": lacks}
-    return lacks
+    said[ref] = {"text": text, "bag": bag, "times": times, "use": rows[-1], "lacks": lacks, "day": day}
+    return lacks or day
+
+
+def _day(session: Any, text: str) -> str | None:
+    """The hours of whoever it speaks of. "It appears that Agarmir is home, and the door is barred": Elara
+    waited for him until noon, and he goes out at another hour."""
+    from vibqa.play import vision  # it imports this module
+
+    for name in dict.fromkeys(re.findall(r"[A-Z][\w'-]+(?: [A-Z][\w'-]+)*", text)):
+        if day := vision.day_of(session, name):
+            return f"{name}: {'; '.join(day['where'] or ())}. {day['hint']}"
+    return None
 
 
 def missing(session: Any, base: Any) -> str | None:
@@ -393,8 +404,9 @@ def refusal(session: Any) -> dict[str, Any] | None:
             said["times"] < 2 or _acted_since(session, said["use"], ref)):
         return None
     return {"outcome": "says_the_same", "steps": 0, "frames": 0, "said": said["text"],
-            "hint": said["lacks"] or "It said this each time, and nothing has changed since. Look for what "
-                                     "it asks for, or for another way."}
+            "hint": said["lacks"] or said["day"] or (
+                "It said this each time, and nothing has changed since. Look for what it asks for, or for "
+                "another way.")}
 
 
 def _acted_since(session: Any, use: dict[str, Any], ref: str | None) -> bool:

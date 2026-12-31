@@ -4079,22 +4079,24 @@ NOT_YET = ("Nobody spoke, and somebody saw you meanwhile. If those you wait for 
            "unseen here again. If they stood here and said nothing, they saw you: hide out of their sight.")
 
 
+def crouch(session: Any, down: bool) -> None:
+    """Crouch, or stand up again, unless she does so already or a menu is open."""
+    if session.cur.get("mode") == 1 and (_body(session.cur).get("sneaking") == 1) is not down:
+        session.step(P.compile_action({"type": "press", "key": "sneak"}, session.seq), "hide")
+
+
 def overhear(session: Any) -> dict[str, Any]:
     """Listen from hiding. The two of The Lady of Paranoia speak only while they do not see her, and night
     after night Veyra stood upright beside them (AI-953)."""
-    def crouch(down: bool) -> None:
-        if session.cur.get("mode") == 1 and (_body(session.cur).get("sneaking") == 1) is not down:
-            session.step(P.compile_action({"type": "press", "key": "sneak"}, session.seq), "hide")
-
-    crouch(True)
+    crouch(session, True)
     out = listen(session, OVERHEAR_S, looks=60, rest=PAUSES_S, watch=True)
     for _ in range(BEHIND_TRIES):
         if out["outcome"] != "in_their_sight" or (spot := _behind(session, session.cur)) is None:
             break
         _travel(session, spot)
-        crouch(True)
+        crouch(session, True)
         out = listen(session, OVERHEAR_S, looks=60, rest=PAUSES_S, watch=True)
-    crouch(False)
+    crouch(session, False)
     eyed, spoke = out.pop("eyed", 0), out.pop("spoke", False)
     if out["outcome"] == "in_their_sight":
         return {**out, "seen": True, "hint": IN_VIEW}
