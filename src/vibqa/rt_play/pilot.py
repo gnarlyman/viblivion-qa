@@ -677,7 +677,7 @@ class RtPilot(SituationController):
             self.plan.open if self.plan else ()) if x.action["type"] == "buy" and x.action.get("item")}
         if not seen.get("menu"):
             self._settle(seen)
-        if not self._diagnosing and not self._detour:
+        if not self._diagnosing and not (self._detour and self._may_detour(seen)):
             self._wake_planner(seen, turn)
         allowed = self._allowed(seen, nearby_refs, n_markers, n_options)
         rows = self._moves(seen, allowed)
@@ -1880,6 +1880,19 @@ class RtPilot(SituationController):
                 and job.key[2] == self._stage()
                 and job.strike.local(self.session.cur))
 
+    def _may_detour(self, seen: dict) -> bool:
+        """Whether she is free to walk a detour now: no menu, no enemy, no danger. While not, the detour
+        waits, and the planner must not wait with it: Veyra stood for two minutes beside a gnarl that no blow
+        could hurt, with a detour in hand, no move that was allowed, and nobody asked for a plan."""
+        s, obs = self.session, self.session.cur
+        return not (
+            seen.get("menu") or obs.get("mode") != 1 or obs.get("top_menu") or self._foes()
+            or seen.get("over_encumbered") or (seen.get("situation") or {}).get("hostiles")
+            or breath.held(obs) or lava.inside(s, obs) or obs.get("in_lava") or traps.firing(s)
+            or obs.get("long_fall")
+            or ((obs.get("body") or {}).get("fall_time") or 0) > 0.5
+            or (seen.get("hp") or 0) < WELL * (seen.get("max_hp") or 0))
+
     def _visual_move(self, seen: dict, rows: list[M.Move], allowed: M.Allowed) -> M.Move | None:
         if not self._detour and not self._diagnosing:
             return None
@@ -1887,12 +1900,7 @@ class RtPilot(SituationController):
         if not self._current(self._vision) or not getattr(s.opt, "driver_images", False):
             self._detour.clear()
             return None
-        if (seen.get("menu") or obs.get("mode") != 1 or obs.get("top_menu") or self._foes()
-                or seen.get("over_encumbered") or (seen.get("situation") or {}).get("hostiles")
-                or breath.held(obs) or lava.inside(s, obs) or obs.get("in_lava") or traps.firing(s)
-                or obs.get("long_fall")
-                or ((obs.get("body") or {}).get("fall_time") or 0) > 0.5
-                or (seen.get("hp") or 0) < WELL * (seen.get("max_hp") or 0)):
+        if not self._may_detour(seen):
             return None
         if self._diagnosing:
             # Give a fast reply a chance before leaving the area. Each wait is a
