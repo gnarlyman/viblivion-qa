@@ -1285,7 +1285,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1052](issues/AI-1052/README.md)** | AI play | IN SOAK (#350, unverified live) | A step to one ghost of Vitharn was closed with the news about another one who shares the last word of the name | #350 |
 | **[AI-1053](issues/AI-1053/README.md)** | AI play | IN SOAK (#350, unverified live) | ask gives up on a person whom the quest brings back to life, and stays below one who stands on a wall | #350 |
 | **[AI-1054](issues/AI-1054/README.md)** | AI play | IN SOAK (#350, unverified live) | What Volanaro wants to be asked was unknown: a dead body has the same name, and the excuse at 50 hid the deal at 70 | #350 |
-| **[AI-1055](issues/AI-1055/README.md)** | AI play | IN SOAK (healing on the run, unverified live); open: blows of many different enemies | A run past enemies goes on while a necromancer and what they summon take her health from 203 to 78 | - |
+| **[AI-1055](issues/AI-1055/README.md)** | AI play | IN SOAK (#351, healing on the run seen live in batch1_good_193; blows of several enemies still open) | A run past enemies goes on while a necromancer and what they summon take her health from 203 to 78 | - |
 | **[AI-1056](issues/AI-1056/README.md)** | AI play | IN SOAK (#352, unverified live) | The route planner does not know a lock that is only on the far side of a door | PR #352 |
 | **[AI-1057](issues/AI-1057/README.md)** | AI play | FIXED (#353, seen live) | A quest in the cellar is no reason to open the locked front door | PR #353 |
 | **[AI-1058](issues/AI-1058/README.md)** | AI play | **OPEN** | No character can open a lock with a spell or a scroll | - |

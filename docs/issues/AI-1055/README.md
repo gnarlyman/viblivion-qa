@@ -8,3 +8,8 @@ Brienne left Howling Cave with 203 health by `travel` with `past_enemies` to a c
 
 ### Seen again, 2026-12-31
 `vanilla_new_knight_019` (Mograsha) died at 10:59:34 UTC in the same way: more than two minutes of running past enemies with full magicka (126), and only potions for healing. The session was older than #351. `vanilla_new_knight_020` runs with the fix.
+
+### Seen live, 2026-12-31
+`batch1_good_193` (Elara), decisions 287 onwards, Fort Bulwark: on a run past a conjurer and two summoned atronachs the heal was cast again and again (magicka 260 to 213), and health rose from 320 to 436. The healing part works.
+
+Still open: `heels.Heels` counts the blows of one enemy only. A run that several enemies make costly together is not ended.
