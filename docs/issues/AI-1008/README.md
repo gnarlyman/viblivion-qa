@@ -8,3 +8,5 @@
 3. Open: after leaving the room by the self-closing door `00016455`, `travel` and `go_to` ended 77 units from the letter with the room's wall between (`39,-98,-218`; letter at `100,-66,-138`): "arrived", nothing under the crosshair, and after four tries the target was given up for the session. Before that, from `148,34,-220`, the letter was in reach.
 
 **Fix:** 1 and 2 are in the pull request. 3 stays open here: a walk to a thing must end on its side of the wall.
+
+Causes 1 and 2 merged in #309, not yet seen live. Cause 3 (a walk ends behind the wall) is open. See also AI-821, the same room.

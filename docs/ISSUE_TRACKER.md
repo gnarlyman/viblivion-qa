@@ -1238,7 +1238,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1005](issues/AI-1005/README.md)** | AI Play / Planner, quest guide | IN SOAK (#308, unverified live) | The plan runs ahead of the quest: Urzara waits for the alley meeting of The Lady of Paranoia before Anya has talked | #308 |
 | **[AI-1006](issues/AI-1006/README.md)** | AI play: talks and menus | IN SOAK (#308, unverified live) | A shop opened by asking for it by name is shut at once, and the spell shop cannot be left (session stalled) | #308 |
 | **[AI-1007](issues/AI-1007/README.md)** | AI play | IN SOAK (#309, unverified live) | Guide knows no Knights of the Nine quest, and a quest's thing cannot be put into the chest that takes it | PR #309 |
-| **[AI-1008](issues/AI-1008/README.md)** | AI play | **OPEN** | A quest's letter that belongs to somebody else is read and left behind; walk to it ends behind the wall | - |
+| **[AI-1008](issues/AI-1008/README.md)** | AI play | IN SOAK (#309, unverified live); wall part open | A quest's letter that belongs to somebody else is read and left behind; walk to it ends behind the wall | PR #309 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
