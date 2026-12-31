@@ -6,9 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import onward, quest_log, quest_uses
+from vibqa.play import onward, quest_log, quest_spots, quest_things, quest_uses
 from vibqa.play import world as W
 from vibqa.play.quest_uses import Gift, Use, Uses
+from vibqa.play.quests import struck
 
 CLUE = """scriptname MS51PaintingScript
 ;checks items as clues on activation
@@ -462,3 +463,206 @@ def test_what_a_chest_here_waits_for_is_worth_taking_from_any_other():
     assert quest_uses.refills(s, "01001D12") and not quest_uses.refills(s, "01001D11")
     s.cur["cell_id"] = "0x00000901"
     assert quest_uses.awaited(s, "01001D12") == set()
+
+
+# --- Things that wait to be struck by spells ---
+
+PILLAR = """scriptName MG10GiantColumnSCRIPT
+short trigger
+short opened
+begin onMagicEffectHit FIDG
+	if ( GetStage MG10 >= 40 )
+		return
+	endif
+	if ( opened == 0 )
+		set opened to 1
+		return
+	else
+		set trigger to 1
+	endif
+End
+begin OnMagicEffectHit DGSP
+	if ( opened == 1 )
+		set opened to 2
+		SetStage MG10 40
+	else
+		set trigger to 1
+	endif
+End
+Begin OnMagicEffectHit
+	if ( opened < 2 )
+		set trigger to 1
+	endif
+End
+Begin Gamemode
+	if ( trigger == 1 )
+		set opened to 0
+	endif
+End
+"""
+ROCK = """begin OnMagicEffectHit SHDG
+if ( GetStageDone MG05A 40 == 1 )
+	if ( Player.GetItemCount WelkyndStone >= 1 )
+		if ( Player.GetDistance CloudTopRock < 700 )
+			if ( targethit != -1 )
+				set targethit to 1
+			endif
+		endif
+	endif
+endif
+End
+begin gamemode
+if ( targethit == 1 )
+	if ( GetStage MG05A == 40 )
+		SetStage MG05A 100
+	endif
+endif
+End
+"""
+
+
+def test_the_script_says_which_spells_and_in_which_order():
+    assert struck.read(PILLAR) == ("mg10", 40, (), ("FIDG", "DGSP"), ())
+    assert struck.read(ROCK) == ("mg05a", 100, ((">=", 40),), ("SHDG",), (("welkyndstone", 1),))
+    # An altar that only works in a certain night is nothing that a spell alone brings about, and a trap that
+    # spells set off is no quest's.
+    assert struck.read(ROCK.replace("targethit != -1", "Moon.Halo == 1")) is None
+    assert struck.read(PILLAR.replace("SetStage MG10 40", "")) is None
+
+
+def _spells(path):
+    """The pillar bears no name, and a chest in the same room has a scroll for it."""
+    def placed(form, base, x):
+        return _rec(b"REFR", form, _sub(b"NAME", struct.pack("<I", base)),
+                    _sub(b"DATA", struct.pack("<6f", x, 0, 0, 0, 0, 0)))
+
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(b"SCPT", 0, _rec(b"SCPT", 0x10, _sub(b"SCTX", PILLAR.encode() + b"\0")))
+        + _group(b"QUST", 0, _rec(b"QUST", 0x3151E, _sub(b"EDID", b"MG10\0"), _sub(b"FULL", b"Secret\0"),
+                                  *(_sub(b"INDX", struct.pack("<H", n)) for n in (30, 37, 40, 50))))
+        + _group(b"ACTI", 0, _rec(b"ACTI", 0x20, _sub(b"SCRI", b"\x10\0\0\0")))
+        + _group(b"CONT", 0, _rec(b"CONT", 0x70, _sub(b"FULL", b"Chest\0"),
+                                  _sub(b"CNTO", struct.pack("<Ii", 0x81, 1))))
+        + _group(struct.pack("<I", ROOM), 6, placed(0x348E0, 0x20, 300), placed(0x348E7, 0x70, 500))
+        + _group(struct.pack("<I", HALL), 6, placed(0x348E8, 0x70, 0)))
+    return path
+
+
+COLUMN = Use("000348E0", "ACTI", struck.NAMELESS, ROOM, (300.0, 0.0, 0.0), 40, ((">=", 37),),
+             blows=("FIDG", "DGSP"))
+LEFT = struck.Scroll("00000081", "000348E7", "Chest", (500.0, 0.0, 0.0), ROOM)
+
+
+def test_what_waits_for_spells_is_found_without_a_name_and_with_the_chest_beside_it(tmp_path):
+    uses = quest_uses.load(_spells(tmp_path / "m.esm"))
+    assert uses.by_quest == {0x3151E: (COLUMN,)} and uses.scrolls == (LEFT,)
+
+
+def _caster(stage=37, scrolls=0, hits=()):
+    """She knows Flare, and Sever Magicka is a scroll. `hits`: what she loses at each cast."""
+    effects = {"00000080": ("Flare", "spell", "FIDG", "target"),
+               "00000081": ("Sever", "scroll", "DGSP", "touch"), "00000082": ("Own", "spell", "REHE", "self")}
+    s = _player(stage, uses=(COLUMN,))
+    s.quest_uses = s.quest_uses._replace(scrolls=(LEFT,))
+    s.magic = SimpleNamespace(describe=lambda form: {} if form not in effects else {
+        "name": effects[form][0], "kind": effects[form][1], "effects": [
+            {"code": effects[form][2], "range": effects[form][3], "area": 0, "magnitude": 5}]})
+    s.cur.update(active_quest_stage=stage, mp=50.0, possessions={
+        "spells": [{"id": "0x00000080"}, {"id": "0x00000082"}], "selected_spell": "0x00000082",
+        "items": [{"id": "0x00000081", "count": scrolls}] if scrolls else []})
+    s.seq, s.hand, s.cast, blows = 1, "", [], iter(hits)
+
+    def step(turn, kind):
+        if any(line.endswith("key_down 0x2E") for line in turn.lines):
+            s.cast.append(s.hand)
+            s.cur["hp"] -= next(blows, 0)
+            if s.hand == "Flare":
+                s.cur["mp"] -= 5
+            else:
+                s.cur["possessions"]["items"][0]["count"] -= 1
+        return s.cur
+
+    s.step = step
+    return s
+
+
+def test_what_she_lacks_for_it_is_fetched_from_the_chest_first():
+    s = _caster()
+    assert quest_uses.waiting(s) == [] and struck.lacking(s, COLUMN.blows) == ("DGSP",)
+    assert quest_uses.awaited(s, LEFT.chest) == {"Sever"} and quest_uses.awaited(s, "000348E8") == set()
+    assert [(t.name, t.places[0].ref) for t in quest_things.waiting(s, "Canvas the Castle")] == [
+        ("Sever", LEFT.chest)]
+    assert quest_things.waiting(s, "canvas the castle")
+    assert quest_uses.how(s, "Canvas the Castle") is None  # the chest is the next thing to say
+    s.quest_uses = s.quest_uses._replace(scrolls=())
+    assert "She still lacks: Damage Magicka" in quest_uses.how(s, "Canvas the Castle")
+
+    s = _caster(scrolls=1)
+    assert quest_uses.waiting(s) == [("Canvas the Castle", COLUMN)]
+    assert quest_uses.awaited(s, LEFT.chest) == set()
+    assert "struck by Fire Damage, then Damage Magicka" in quest_uses.how(s, "Canvas the Castle")
+    assert quest_uses.waiting(_caster(stage=30, scrolls=1)) == []  # that is not what the quest is about yet
+
+
+def test_what_lies_behind_it_is_not_where_the_quest_goes_on():
+    # Brienne was sent to the shut door behind the pillar again and again.
+    s = _caster()
+    before, behind = (quest_spots.Spot(f"0000050{n}", (0.0, 0.0, 0.0), HALL, 100.0, stage, ((">=", 37),))
+                      for n, stage in ((1, 38), (2, 50)))
+    s.quest_spots = {0x3151E: (behind,)}
+    assert quest_spots.waiting(s) == []
+    s.quest_spots = {0x3151E: (before, behind)}
+    assert quest_spots.waiting(s) == [("Canvas the Castle", before)]
+    s.quest_spots, s.cur["active_quest_stage"] = {0x3151E: (behind,)}, 40
+    assert quest_spots.waiting(s) == [("Canvas the Castle", behind)]
+
+
+@pytest.fixture
+def at_it(monkeypatch):
+    from vibqa.play import chores, combat_magic, skills
+
+    def select(s, name, *, power=False, scroll=False):
+        s.hand = name
+        return True, 1, 1
+
+    monkeypatch.setattr(combat_magic, "select", select)
+    monkeypatch.setattr(skills, "go_to", lambda s, ref: {"outcome": "arrived", "steps": 1, "frames": 5})
+    monkeypatch.setattr(skills, "_find", lambda obs, ref: {"ref": ref, "pos": [300, 0, 0], "dist": 300.0})
+    monkeypatch.setattr(chores, "face", lambda s, obs, it: (0.0, [], 1))
+
+
+def test_she_casts_them_one_after_the_other(at_it):
+    s = _caster(scrolls=1)
+    assert quest_uses.castable(s, struck.NAMELESS) and not quest_uses.castable(s, "Berserk")
+    out = quest_uses.cast(s, struck.NAMELESS)
+    assert out["outcome"] == "cast" and s.cast == ["Flare", "Sever"]
+    assert s.hand == "Own"  # healing counts on that one
+    assert quest_uses.waiting(s) == []
+
+
+def test_the_word_of_the_journal_after_the_last_one_is_no_failure(at_it):
+    s = _caster(scrolls=1)
+    step = s.step
+
+    def and_then_the_journal(turn, kind):
+        step(turn, kind)
+        s.cur["mode"] = 2 if len(s.cast) == 2 else 1
+        return s.cur
+
+    s.step = and_then_the_journal
+    out = quest_uses.cast(s, struck.NAMELESS)
+    assert out["outcome"] == "cast" and out["spells"] == ["Flare", "Sever"] and quest_uses.waiting(s) == []
+
+
+def test_she_stops_when_it_strikes_back(at_it):
+    s = _caster(scrolls=1, hits=(30,))
+    assert quest_uses.cast(s, struck.NAMELESS)["outcome"] == "hp_drop" and s.cast == ["Flare"]
+    assert quest_uses.waiting(s)  # and may try again
+
+
+def test_at_the_thing_she_casts_and_does_not_only_look(monkeypatch):
+    s = _caster(scrolls=1)
+    plan = {"next": "walk", "to": {"ref": COLUMN.ref}, "quest": "Canvas the Castle"}
+    move = onward._examine(s, s.cur, plan, {"last": {"result": {"outcome": "arrived"}}})
+    assert move["action"] == {"type": "cast", "item": struck.NAMELESS} and plan["next"] == "through"

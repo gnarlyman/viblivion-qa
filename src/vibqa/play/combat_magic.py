@@ -244,14 +244,16 @@ def heal_cost(session: Any, rows: list[dict]) -> float | None:
     return getattr(session, "heal_cost", None)
 
 
-def select(session: Any, name: str, *, power: bool = False) -> tuple[bool, int, int]:
-    """Make the learned spell `name` (or, with `power`, the power `name`) the one cast by the cast key,
+def select(session: Any, name: str, *, power: bool = False, scroll: bool = False) -> tuple[bool, int, int]:
+    """Make the learned spell `name` (with `power` the power, with `scroll` the scroll) the one that is cast
     through the Magic menu (the game is paused while it is open). Returns (selected, steps, frames)."""
     if silenced(session.cur):
         return False, 0, 0
 
     def fits(row: dict) -> bool:  # under the All tab spells have no header. Scrolls and powers carry theirs
         kind = row.get("category")
+        if scroll:  # far down their list the heading is out of view, and none says what they are
+            return kind in ("Scrolls", None)
         return kind != "Scrolls" if power else kind in ("Spells", None)
 
     run = menus.Clicks(session, "select")

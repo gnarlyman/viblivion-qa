@@ -448,13 +448,18 @@ def carries(session: Any, form: str) -> bool:
 
 
 def waiting(session: Any) -> list[tuple[str, Spot]]:
-    """(title, spot) of the quests in the log that go on when she comes to a spot: the next one of each."""
+    """(title, spot) of the quests in the log that go on when she comes to a spot: the next one of each. What
+    lies behind a thing that waits for spells comes after it: the way there is shut."""
+    from vibqa.play import quest_uses
+
     known = getattr(session, "quest_spots", None)
     if not isinstance(known, dict):
         return []
     been, out = _been(session), []
+    shut = {title: use.stage for title, use in quest_uses.to_strike(session)}
     for form, title, stage in open_stages(session):
         ahead = [s for s in known.get(form, ()) if not s.aim and s.waits(stage)
+                 and (title not in shut or not s.scene and s.stage <= shut[title])
                  and (carries(session, s.leave) if s.leave else been.get(s.ref) != s.stage)]
         ahead = [s for s in ahead if not s.scene] or ahead
         out += [(title, s) for s in ahead if s.stage == min(a.stage for a in ahead)]

@@ -869,6 +869,10 @@ def _examine(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     """She went up to this very thing, and it does something when it is used. Nobody goes there for less.
     canvas_1 stood before each of the clues of its quest, and examined none (AI-793)."""
     last, ref = (seen.get("last") or {}).get("result") or {}, plan["to"].get("ref")
+    if (plan["next"] == "walk" and ref and last.get("outcome") in THERE
+            and (use := quest_uses.due(session, ref)) and use.blows):
+        plan.update(next="through", door=ref, beyond=False, at=obs["pos"], look_in=False)
+        return {"action": {"type": "cast", "item": use.name}, "why": "casting at it what the quest wants"}
     if (plan["next"] != "walk" or not ref or last.get("outcome") not in THERE
             or skills._target_ref(obs) != ref or skills.locked_target(obs) == ref):
         return None
