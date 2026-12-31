@@ -510,7 +510,7 @@
 
 ---
 
-## Open AI Play Issues (340)
+## Open AI Play Issues (341)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1346,6 +1346,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1103](issues/AI-1103/README.md)** | AI play | IN SOAK (#402, lab-verified, unverified in a live career) | A carried scroll could not be used outside of a fight | #402 |
 | **[AI-1104](issues/AI-1104/README.md)** | AI play | IN SOAK (#403, dive lab-verified, unverified in a live career) | follow went after a swimmer until the character drowned | #403 |
 | **[AI-1105](issues/AI-1105/README.md)** | AI play | **OPEN** | After the lock menu closes, a locked door looked like an ordinary closed one | - |
+| **[AI-1106](issues/AI-1106/README.md)** | AI play | **OPEN** | Wedged in a rock crevice after a wait on a slope, 30 decisions without a step | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
