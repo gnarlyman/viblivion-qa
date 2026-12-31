@@ -48,6 +48,7 @@ _IS_ONE = re.compile(r"(\w+)\s*==\s*(\w+)")
 _MARK = re.compile(r"set\s+(\w+)\s+to\s+[1-9]\d*\s*$")
 _CARRIES = re.compile(r"player\s*\.\s*getitemcount\s+\"?(\w+)\"?\s*(==|>=|>)\s*(\d+)")
 _IN_IT = re.compile(r"(?<![.\w])getitemcount\s+\"?(\w+)\"?\s*(==|>=|>)\s*(\d+)")
+_FILLS = re.compile(r"(?<![.\w])additem\s")  # with nobody before it: itself
 _ELSEWHERE = re.compile(r"set\s+\w+\.\w+\s+to\b")
 _PRESSED = re.compile(r"set\s+(\w+)\s+to\s+getbuttonpressed\b")
 _DID, _DID_NOT = "done", "not done"  # conditions on the stages behind her, and not on where the quest stands
@@ -89,6 +90,7 @@ class Uses(NamedTuple):
     reacting: frozenset[str] = frozenset()  # and the placed ones, for those that a plugin gives another base
     gifts: dict[int, tuple[Gift, ...]] = {}  # noqa: RUF012 - nobody writes to it
     takers: tuple[Taker, ...] = ()
+    refills: frozenset[str] = frozenset()  # placed containers whose script puts things into them
 
 
 def load(master: Path, plugins: E.Plugins = None) -> Uses:
@@ -218,14 +220,17 @@ def _load(paths: E.Files, signature: str) -> Uses:
                             if r[0] in quests and all(name in goods for name, _ in r[3])])}
     taking = {form: held for form, (kind, _, script) in things.items() if kind == "CONT" and (
         held := tuple(goods[name] for name in sorted(takes(scripts.get(script, ""))) if name in goods))}
-    takers = []
+    filled = {form for form, (kind, _, script) in things.items() if kind == "CONT" and any(
+        _FILLS.match(line) for line in quest_spots._lines(scripts.get(script, "")))}
+    takers, refills = [], set()
     looks = {name: "\n".join(quest_spots._lines(scripts.get(script, ""))) for name, (_, script) in
              quests.items()}
     out: dict[int, tuple[Use, ...]] = {}
     react = {form for form, (kind, _, script) in things.items() if kind == "ACTI" and any(
         line not in ("activate", "return") for _, line in _on_use(scripts.get(script, "")))}
     reacting = set()
-    for base, ref, cell, record in E.standing(paths, react | set(wanted) | set(offered) | set(taking)):
+    used = react | filled | set(wanted) | set(offered) | set(taking)
+    for base, ref, cell, record in E.standing(paths, used):
         row = dict(E._subrecords(record))
         if len(row.get(b"DATA", b"")) < 12:
             continue
@@ -233,6 +238,8 @@ def _load(paths: E.Files, signature: str) -> Uses:
         kind, label, _ = things[base]
         if base in react:
             reacting.add(P.fmt_id(ref))
+        if base in filled:
+            refills.add(P.fmt_id(ref))
         if base in taking:
             takers.append(Taker(P.fmt_id(ref), P.fmt_id(base), P.fmt_id(cell or 0), label, taking[base]))
         for quest, stage, asks, mark in wanted.get(base, ()):
@@ -247,7 +254,7 @@ def _load(paths: E.Files, signature: str) -> Uses:
                 P.fmt_id(ref), kind, label, cell or 0, pos, stage, asks,
                 tuple((goods[thing][0], count, goods[thing][1]) for thing, count in carried), answer))
     return Uses(out, frozenset(map(P.fmt_id, react)), frozenset(reacting), _gifts(paths, quests, scripts),
-                tuple(takers))
+                tuple(takers), frozenset(refills))
 
 
 def _meant_for(script: str) -> str:
@@ -378,6 +385,21 @@ def to_put_in(session: Any) -> list[tuple[Taker, str, str]]:
     cell = P.fmt_id(P.parse_hex_id((getattr(session, "cur", None) or {}).get("cell_id")))
     return [(taker, form, name) for taker in known.takers if taker.cell == cell
             for form, name in taker.things if _count(session, form)]
+
+
+def awaited(session: Any, ref: str) -> set[str]:
+    """Names of the things that chests in this place wait for, so that they are worth taking out of `ref`.
+    One that lies in such a chest stays there."""
+    cell = P.fmt_id(P.parse_hex_id((getattr(session, "cur", None) or {}).get("cell_id")))
+    known = _known(session)
+    here = [taker for taker in (known.takers if known else ()) if taker.cell == cell]
+    return set() if any(taker.ref == ref for taker in here) else {
+        name for taker in here for _, name in taker.things}
+
+
+def refills(session: Any, ref: str) -> bool:
+    """Whether a script puts new things into this container, however lately it was searched."""
+    return bool((known := _known(session)) and ref in known.refills)
 
 
 def due(session: Any, ref: str | None) -> Use | None:

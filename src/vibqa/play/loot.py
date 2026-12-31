@@ -36,6 +36,7 @@ from vibqa.play import (
     preparation,
     quest_guide,
     quest_things,
+    quest_uses,
     shed,
     skills,
     v3,
@@ -354,7 +355,8 @@ class _Search(menus.Clicks):
     def take(self, gear: list[str], body: bool = False, hers: set[str] = frozenset(),
              stolen: set[str] | None = None) -> tuple[dict[str, int], list[str]]:
         """Take what `wanted` names. Names already refused by the game are not tried twice. Better armor and
-        weapons are also listed in `gear`, to be put on afterwards. `hers`: her own things, taken back.
+        weapons are also listed in `gear`, to be put on afterwards. `hers`: her own things, taken back,
+        and what a chest here waits for.
         `stolen`: it is somebody else's, and only these are worth it. Empty: whatever she can use herself."""
         before = belongings_counts(self.s)
         tried: set[str] = set()
@@ -918,7 +920,8 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         unreached(session)[place] = _hours(session)
 
     hour = searched(session).get(ref) if ref else None
-    if hour is not None and _hours(session) - hour < REFILL_HOURS and not any(
+    if hour is not None and _hours(session) - hour < REFILL_HOURS and not quest_uses.refills(
+            session, ref) and not any(
             r["type"] in NAMED for r in places(session, ref)):  # what still lies there was not taken
         return {"outcome": "already_searched", "steps": 0, "frames": 0, "took": {}, "searched": [],
                 "hint": "You searched this one and took what was useful. It refills after three days. Go "
@@ -1035,8 +1038,8 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
                 if row["type"] == "CONT" and (said := run.notices[heard:]):
                     says_no = locks.refused(session, row["ref"], said[-1])
         elif row["type"] not in NAMED:
-            got, left = run.take(gear, row["type"] in ("NPC_", "CREA"), keeper.names(session, row["ref"]),
-                                 stolen)
+            got, left = run.take(gear, row["type"] in ("NPC_", "CREA"), keeper.names(session, row["ref"])
+                                 | quest_uses.awaited(session, row["ref"]), stolen)
             locks.opened(session, row["ref"])
             found.append({"name": name, "took": got, **({"left": left[:6]} if left else {}),
                           **({"stolen": True} if stolen is not None and got else {})})

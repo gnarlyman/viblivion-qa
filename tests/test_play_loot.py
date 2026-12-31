@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import apparel, locks, loot, protocol, skills, v3, zones
+from vibqa.play import apparel, locks, loot, protocol, quest_uses, skills, v3, zones
 from vibqa.play.state import ItemRecord, StackView
 from vibqa.play.ui import menus
 from vibqa.play.ui.memory import ui_memory
@@ -430,6 +430,9 @@ def test_naming_a_searched_place_does_not_search_it_again():
     s = _session()
     s._stash = {"hours": 10.0, "containers": {}, "searched": {"00000B01": 9.0}}
     assert loot.loot(s, "00000B01")["outcome"] == "already_searched"
+    # Unless its script puts new things in: the main chest of Fort Bulwark holds eight, one after the other.
+    s.quest_uses = quest_uses.Uses({}, frozenset(), refills=frozenset({"00000B01"}))
+    assert loot.loot(s, "00000B01")["outcome"] != "already_searched"
 
 
 def test_what_was_only_looked_at_and_still_lies_there_can_be_taken(monkeypatch):

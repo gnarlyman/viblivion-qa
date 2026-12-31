@@ -423,3 +423,16 @@ def test_what_she_carries_goes_into_the_chest_of_this_place_that_waits_for_it():
     assert quest_uses.to_put_in(s) == []
     s.cur["possessions"] = {"items": [{"id": "0x01000F07", "count": 1}]}
     assert quest_uses.to_put_in(s) == [(here, *book)]
+
+
+def test_what_a_chest_here_waits_for_is_worth_taking_from_any_other():
+    """The main chest of Fort Bulwark: "left: Rodgar's Skull", and that was what the quest wanted."""
+    s, skull = _player(), ("01000F05", "Rodgar's Skull")
+    here = quest_uses.Taker("01001D11", "01000EE6", f"{ROOM:08X}", "Chest", (skull,))
+    s.quest_uses = Uses({}, frozenset(), takers=(here,), refills=frozenset({"01001D12"}))
+    s.cur["cell_id"] = f"0x{ROOM:08X}"
+    assert quest_uses.awaited(s, "01001D12") == {"Rodgar's Skull"}
+    assert quest_uses.awaited(s, "01001D11") == set()  # there it belongs
+    assert quest_uses.refills(s, "01001D12") and not quest_uses.refills(s, "01001D11")
+    s.cur["cell_id"] = "0x00000901"
+    assert quest_uses.awaited(s, "01001D12") == set()
