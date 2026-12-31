@@ -1295,7 +1295,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1061](issues/AI-1061/README.md)** | AI play | IN SOAK (#356, unverified live) | A fight with the lesser weapon to spare the level is not watched | PR #356 |
 | **[AI-1062](issues/AI-1062/README.md)** | AI play | **OPEN** | A chase in a fight runs into the area of a trap that fires again and again | - |
 | **[AI-1063](issues/AI-1063/README.md)** | AI Play Issue (viblivion-qa) | IN SOAK (PR #357) | Other quests advancing wipe silent/broken quest_calls, and async planner engine_bug dedupe keys split by cell | G-214, PR #340 · PR #357 (cc7b78d4) |
-| **[AI-1064](issues/AI-1064/README.md)** | AI play | IN SOAK (#359, unverified live) | She goes back again and again for a body that has sunk through the ground | PR #359 |
+| **[AI-1064](issues/AI-1064/README.md)** | AI play | IN SOAK (#359, unverified live) | She goes back again and again for a body that has sunk through the ground | PR #359 · G-218 |
 | **[AI-1065](issues/AI-1065/README.md)** | AI play | IN SOAK (#358, unverified live) | A ware whose name is a little off is asked for until the run stalls | PR #358 |
 | **[AI-1066](issues/AI-1066/README.md)** | AI play | IN SOAK (#362, unverified live) | Under a ledge she pushes against the rock, with open water beside her | PR #362 |
 | **[AI-1067](issues/AI-1067/README.md)** | AI play | IN SOAK (#361, unverified live) | A chest that moves a quest on as it opens is closed unsearched | PR #361 |
