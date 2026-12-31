@@ -33,6 +33,7 @@ from vibqa.play.world import is_road_sign, service_info
 _LIMIT = 8
 SAME_FRAME = 60.0  # units between two doors that hang in one place, only one of them at a time
 HERE = "You are in that place already."
+SEARCHED = "you searched it within the last three days. It has not filled again yet"
 NO_WAY = "it is on another level, and no way there is known"
 NO_WAY_BACK = ("no way back to the gate is known from here. Take the Sigil Stone of this place: that closes "
                "the gate and brings you out")
@@ -717,6 +718,25 @@ def _taken_refs(session: Any) -> set[str]:
     return {*(ref for ref, _ in picked), *searched}
 
 
+def _emptied(session: Any) -> set[str]:
+    """What she has searched so lately that there is no use in going there again. Urzara looked for a pearl in
+    clams, was shown the same eight beds each time, and swam back to one that she had just closed."""
+    from vibqa.play import loot, quest_uses
+
+    if not isinstance(book := getattr(session, "_stash", None), dict):
+        return set()
+    hers = book.get("containers") or {}  # where she keeps her own things
+    return {ref for ref in loot.emptied(session) if ref not in hers and not quest_uses.refills(session, ref)}
+
+
+def _searched_apart(hits: list[dict[str, Any]], emptied: set[str]) -> tuple[list, list]:
+    """The rows still worth a walk, and the containers she has just searched, marked as such."""
+    known = [hit["type"] == "CONT" and hit.get("ref") in emptied for hit in hits]
+    return ([hit for hit, old in zip(hits, known, strict=True) if not old],
+            [{**hit, "searched": True, "note": SEARCHED}
+             for hit, old in zip(hits, known, strict=True) if old])
+
+
 def supply_leads(session: Any, kind: str, *, mapped: bool = False) -> list[dict]:
     """Prefer observed loose supplies over possible contents of unchecked containers."""
     index = getattr(session, "supply_lists", None)
@@ -1140,6 +1160,8 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
             hits.sort(key=lambda hit: hit.get("dead") is True)
         if path_query:
             hits = [h for h in hits if not _named_item(h, term)]
+        emptied = set() if re.fullmatch("[0-9a-f]{8}", term) else _emptied(session)
+        hits, before = _searched_apart(hits, emptied)
         if world and len(hits) < _LIMIT and term not in ("enemy", "corpse", "loot"):
             live = {obj["ref"] for obj in P.nearby_raw(obs)}
             actors = {h["name"].casefold() for h in hits if "dead" in h}
@@ -1157,7 +1179,8 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
             hits = [_aimed(hit, aims, shut) for hit in hits]
             if aims:
                 people["quests"] = aims
-            if closed := {*shut, *getattr(world, "barred", ())}:
+            if closed := {*shut, *getattr(world, "barred", ()), *(
+                    ref for ref in map(P.parse_hex_id, emptied) if ref)}:
                 people["over"] = closed
             if near:
                 people["near"] = near
@@ -1198,6 +1221,8 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
                 and all(h["static"] and h.get("cell") != cell for h in hits)
             ):
                 hits[:0] = world.scenery(term, cell, pos, 1)
+        hits, again = _searched_apart(hits, emptied)
+        hits += before + again
         if not hits and hasattr(world, "spelled") and (other := world.spelled(term)):
             return _survey(session, f"path to {other}" if path_query else other)
         if not hits and not path_query and (title := quest_log.telling_of(session, term)):
@@ -1403,6 +1428,7 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "there",
                 "shut_off",
                 "no_way",
+                "searched",
                 "note",
                 "pulls_left",
                 "stands_right",

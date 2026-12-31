@@ -300,6 +300,33 @@ def test_prior_pickups_hide_only_the_mapped_item(tmp_path, query, manual):
     assert first["ref"] == "0000001F" and not first["static"]
 
 
+def test_what_she_has_just_searched_is_not_shown_while_others_are_left(tmp_path):
+    """Eight beds of clams were on the list, seven of them searched, and Urzara swam back (AI-1123)."""
+    path = tmp_path / "clams.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0) + _group(0, b"CONT", _rec(b"CONT", 12, _full("Clams")))
+        + _group(0, b"CELL", _cell(1, "Lake", *(_placed(i, 12, (i, 0, 0)) for i in range(31, 42)))))
+    s = SimpleNamespace(
+        cur=dict(cell_id="00000001", cflags=1, pos=[0, 0, 0], rot=[0, 0],
+                 nearby=[dict(ft=23, ref="1F", base="C", pos=[31, 0, 0])]),
+        world=world.load(path, tmp_path), saved_stats={"level": 2}, progress=None,
+        name_of=lambda *_: "Clams", nav=None, _stash={"hours": 90.0, "searched": {
+            f"{i:08X}": 80.0 for i in range(31, 40)}})
+
+    def refs(query="clams"):
+        return [(row["ref"], bool(row.get("searched"))) for row in vision.survey(s, query)]
+
+    assert refs() == [("00000028", False), ("00000029", False), ("0000001F", True)]
+    assert refs("00000020") == [("00000020", False)]  # asked for itself
+    s._stash["searched"] |= {"00000028": 80.0, "00000029": 80.0}
+    assert len(refs()) == 8 and all(old for _, old in refs())  # better than nothing
+    assert "within the last three days" in vision.survey(s, "clams")[0]["note"]
+    s._stash["containers"] = {"0000001F": {}}  # her own chest
+    assert refs()[0] == ("0000001F", False)
+    s._stash["hours"] = 200.0
+    assert not any(old for _, old in refs())
+
+
 def test_city_exit_and_last_sighting_do_not_claim_that_a_character_left():
     cells = {1: world._Cell("", 42, (0, 0)), 2: world._Cell("", 0x3C, (-1, 0))}
     atlas = world.World(cells, {42: "Port", 0x3C: ""}, [
