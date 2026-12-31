@@ -160,7 +160,7 @@ def test_disposition_help_requires_a_known_single_safe_charm_and_a_relevant_exch
 
 @pytest.mark.parametrize("case", [
     "attempt", "spent", "hostile", "wrong", "dead", "lost", "cost", "changed", "motion", "walks",
-    "sideways", "leaving", "aside",
+    "sideways", "leaving", "aside", "fades", "dark",
 ])
 def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeypatch, case):
     from vibqa.play import session
@@ -193,7 +193,9 @@ def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeyp
         if case == "motion" or case == "walks" and not aims:
             npc["pos"] = [0, npc["pos"][1] + 20, 0]
         aims.append(turn)
-        s.cur = dict(s.cur, rot=[0.88, 1 if case == "sideways" else 0], frames_run=5)
+        # batch1_knight_196 t1603: the fade of the closed menu began only now, and three Charms ended here.
+        s.cur = dict(s.cur, rot=[0.88, 1 if case == "sideways" else 0], frames_run=5,
+                     fade_lock=int(case in ("fades", "dark")))
         return s.cur
 
     s.step = face
@@ -207,6 +209,8 @@ def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeyp
         elif key == "speaker_check" and case in ("leaving", "aside"):  # aside: only for the first look
             s.cur = dict(s.cur, target=raw["target"] if case == "aside" and len(aims) > 1 else dict(
                 form_type=24, ref="00000999"))
+        elif key == "speaker_check" and case == "fades":
+            s.cur = dict(s.cur, fade_lock=0)
         elif key == "tab":
             selected = case != "changed"
             s.cur = dict(raw, possessions=dict(
@@ -220,8 +224,8 @@ def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeyp
     monkeypatch.setattr(care._Recovery, "click", lambda self, option: option.update(equipped=True))
     monkeypatch.setattr(care._Recovery, "menu", lambda self: {"kind": "magic", "options": [row]})
     result = session.PlaySession._skill_for(s, action)()
-    assert keys.count("cast") == int(case in ("attempt", "spent", "walks", "aside"))
-    assert (result["outcome"] == "cast_unconfirmed") == (case in ("attempt", "walks", "aside"))
+    assert keys.count("cast") == int(case in ("attempt", "spent", "walks", "aside", "fades"))
+    assert (result["outcome"] == "cast_unconfirmed") == (case in ("attempt", "walks", "aside", "fades"))
     # The magicka is gone: that step is done, and the question that it was for comes next (AI-915).
     assert (result["outcome"] == "cast") == (case == "spent") and "cast" in pilot.DONE
     assert "activate" not in keys
