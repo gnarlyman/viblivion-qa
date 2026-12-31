@@ -1346,6 +1346,16 @@ def test_a_name_is_found_as_the_game_spells_it():
     assert atlas.spelled("Bed in Burd's House") is None and atlas.spelled("Bed near Captain Burd") is None
 
 
+def test_any_placed_thing_is_found_by_its_reference(monkeypatch):
+    handle = SimpleNamespace(ref=0x1001442, kind="ACTI", name="Turn Handle")
+    atlas = world.World({}, {}, [], {})
+    other = SimpleNamespace(ref=7, kind="ACTI", name="Turn Handle")
+    atlas._by_type = {"ACTI": {"turn handle": [handle, other]}}
+    monkeypatch.setattr(atlas, "_rank_matches", lambda matches, *a, **k: matches)
+    assert atlas.search("01001442", "00000001", [0, 0, 0]) == [handle]
+    assert atlas.search("01001443", "00000001", [0, 0, 0]) == []
+
+
 def test_a_person_is_found_by_part_of_their_name():
     # The journal said "Countess Carvain", and nobody by that name was known. "Countess Valga" found only the
     # door of her bedroom.

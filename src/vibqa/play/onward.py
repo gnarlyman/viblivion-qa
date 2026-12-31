@@ -822,7 +822,9 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         # Out of doors each cell is one square of the map. rt_shara_06 came out of Llevana's house, saw her
         # down the street, two squares off, and took her for somebody else (AI-542).
         here = plan["to"]["cell"]
-    i = _found(session.survey, plan["to"], here, _is_in(session, plan["to"]["query"]))
+    # The ways out, shown when a reference is known to nobody, are not what she looked for.
+    lost = _one(plan["to"]["query"]) and getattr(session, "survey_query", None) == "exits"
+    i = None if lost else _found(session.survey, plan["to"], here, _is_in(session, plan["to"]["query"]))
     if i is None:
         return None
     hit = session.survey[i]
