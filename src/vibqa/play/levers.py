@@ -349,11 +349,27 @@ def _distance_plates(gates: set[int], rooms: dict[int, int], called: dict[str, i
     return out
 
 
-def _plates(gates: set[int], placed: dict[int, Any], named: Callable[[int], str], script: Callable[[int], str]
-            ) -> dict[int, tuple[int, ...]]:
+_ONCE = re.compile(r"\w+\s*==\s*0")  # a zone that asks its own variable whether it was entered before
+
+
+def _by_name(ref: int, rooms: dict[int, int], called: dict[str, int], script: Callable[[int], str]
+             ) -> set[int]:
+    """What a zone in the same room works by its name as soon as the player steps in, whatever else holds.
+    The stairs out of the pit before Umaril rise like that, and Veyra held them for shut for good."""
+    calls = {m[1] for cmd, guards in _guarded(_block(script(ref), "ontrigger player"))
+             if (m := re.match(r"(\w+)\s*\.\s*activate\b", cmd)) and all(map(_ONCE.fullmatch, guards))}
+    return {called[name] for name in calls if name in called and rooms.get(called[name]) == rooms[ref]}
+
+
+def _plates(gates: set[int], placed: dict[int, Any], rooms: dict[int, int], called: dict[str, int],
+            named: Callable[[int], str], script: Callable[[int], str]) -> dict[int, tuple[int, ...]]:
     """The pressure plates and zones that open the gates that are shut at first, by gate."""
     out: dict[int, list[int]] = {}
     for ref, (_, _, parent) in placed.items():
+        if not named(ref) and ref not in gates:
+            for gate in _by_name(ref, rooms, called, script) & gates:
+                if _shut_at_first(script(gate)):
+                    out.setdefault(gate, []).append(ref)
         if named(ref) or ref in gates or not parent or "getparentref" not in (text := script(ref)) or (
                 ".activate" not in text):
             continue
@@ -591,7 +607,7 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
             if parent in gates or parent in doors:
                 switches.setdefault(parent, []).append(Switch(P.fmt_id(ref), name, pos, needs=needs))
             parent = placed[parent][2]
-    plates = _plates(gates | doors, placed, lambda ref: things[placed[ref][0]][0], script)
+    plates = _plates(gates | doors, placed, rooms, called, lambda ref: things[placed[ref][0]][0], script)
     triggers = _distance_plates(gates | doors, rooms, called, script)
     bounds = {}
     requirements = []

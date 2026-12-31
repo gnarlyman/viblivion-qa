@@ -1069,6 +1069,21 @@ def test_scripted_plates_require_a_complete_counter_chain_in_the_same_cell():
     assert find({5}, cells, called, scripts.get) == {5: levers._Trigger((4,), 32)}
 
 
+@pytest.mark.parametrize("script, room, works", [
+    ("begin ontrigger player\nif ( triggered == 0 )\nstairs.activate myself 1\nendif\nend", 1, True),
+    ("begin ontrigger player\nif getstage mq == 20\nstairs.activate myself 1\nendif\nend", 1, False),
+    ("begin ontrigger player\nstairs.activate myself 1\nend", 2, False),
+    ("begin ontrigger\nstairs.activate myself 1\nend", 1, False)])
+def test_a_zone_may_call_its_gate_by_name(script, room, works):
+    """The stairs before Umaril rise when somebody comes into the pit, and batch1_neutral_186 held them for
+    shut for good: "no switch for it is known"."""
+    stairs = "begin gamemode\nif init == 0\ndisablelinkedpathpoints\nset init to 1\nendif\nend"
+    placed = {10: (0, POINTS[0], 0), 11: (0, POINTS[1], 0)}
+    found = levers._plates({10}, placed, {10: 1, 11: room}, {"stairs": 10}, lambda ref: "",
+                           lambda ref: stairs if ref == 10 else script)
+    assert found == ({10: (11,)} if works else {})
+
+
 def test_plate_progress_resets_and_walking_restarts_in_order(monkeypatch):
     hall = _Hall()
     gate = _gate(FAR)._replace(plates=tuple(POINTS[1:4]), ordered=True, radius=32, resets=((500, 0, 0),),

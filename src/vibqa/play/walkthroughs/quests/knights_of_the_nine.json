@@ -538,14 +538,14 @@
       25,
       35
      ],
-     "do": "Go on through Garlas Malatar, Ceysel to Garlas Malatar, Carac Abaran. The Push Blocks open the gates."
+     "do": "In Garlas Malatar, Ceysel activate the orb (Destroy Orb) on its platform: that brings the barrier down. A Push Block opens the way on to Garlas Malatar, Carac Abaran."
     },
     {
      "at": [
       39,
       40
      ],
-     "do": "Activate the orb (Destroy Orb) at the end of Carac Abaran: it brings the barrier down. Then kill Umaril."
+     "do": "The orb is destroyed, leave it. Go to Garlas Malatar, Carac Abaran and travel to Umaril: through the hall of the Aurorans and down into the pit, where stairs rise as you come in. Kill Umaril."
     },
     {
      "at": [
