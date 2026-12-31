@@ -10,10 +10,11 @@ several, from before there was a ledger.
 
 from __future__ import annotations
 
+import heapq
 import json
 import threading
 import time
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -88,32 +89,153 @@ class Tail:
         return whole.decode("utf-8", "replace"), anew
 
 
-class Reader:
-    """For the page, which asks several times a second: reads only what was added since."""
+class _Total:
+    def __init__(self):
+        self.calls = self.tokens = 0
+        self.usd = 0.0
 
-    FRESH = 5.0  # seconds after which "the last minute" is counted anew without a new call
+    def add(self, calls, tokens, usd):
+        self.calls += calls
+        self.tokens += tokens
+        self.usd += usd
+
+    def view(self):
+        return dict(calls=self.calls, tokens=self.tokens, usd=round(self.usd, 6))
+
+
+class _Window(_Total):
+    def __init__(self):
+        super().__init__()
+        self.pending = []
+
+    def include(self, stamp, calls, tokens, usd):
+        heapq.heappush(self.pending, (stamp, calls, tokens, usd))
+        self.add(calls, tokens, usd)
+
+    def expire(self, cutoff):
+        while self.pending and self.pending[0][0] < cutoff:
+            _, calls, tokens, usd = heapq.heappop(self.pending)
+            self.add(-calls, -tokens, -usd)
+        return self.view()
+
+
+class _Session(_Total):
+    def __init__(self):
+        super().__init__()
+        self.first, self.last = float("inf"), float("-inf")
+        self.by_kind = Counter()
+        self.span = self.model = None
+        self.times = []
+        self.minute = deque()
+        self.peak = 0
+
+    def record(self, row, kind, amounts):
+        self.add(*amounts)
+        self.by_kind[kind] += amounts[0]
+        self.model = row.get("model")
+        self.span = self.span or row.get("span_s")
+        stamp = row["t"]
+        self.first, self.last = min(self.first, stamp), max(self.last, stamp)
+        if row.get("calls"):
+            return
+        self.times.append(stamp)
+        if self.minute and stamp < self.minute[-1]:
+            # Concurrent writers can append out of order. Repair just this session.
+            self.times.sort()
+            self.peak = busiest(self.times)
+            self.minute = deque(t for t in self.times if self.last - t < 60)
+            return
+        self.minute.append(stamp)
+        while stamp - self.minute[0] >= 60:
+            self.minute.popleft()
+        self.peak = max(self.peak, len(self.minute))
+
+    def report(self, name):
+        span = self.span or self.last - self.first
+        return {"session": name, **self.view(), "for": dict(self.by_kind),
+                "per_call": round(self.tokens / self.calls) if self.calls else 0,
+                "per_minute": round(60 * self.calls / span, 1) if span >= 30 else None,
+                "busiest_minute": self.peak or None, "first": self.first, "last": self.last,
+                "model": self.model}
+
+
+class Reader:
+    """Aggregate each new ledger entry once. A card lookup never builds the fleet report."""
+
+    FRESH = 5.0
 
     def __init__(self, path: Path) -> None:
-        self.tail, self.rows = Tail(path), []
-        self._lock, self._summary, self._at = threading.Lock(), None, 0.0
+        self.tail = Tail(path)
+        self._lock = threading.Lock()
+        self._reset()
+
+    def _reset(self):
+        self._summary, self._at = None, 0.0
+        self.total = _Total()
+        self.today, self.hour, self.minute = _Window(), _Window(), _Window()
+        self.about = defaultdict(_Total)
+        self.sessions = defaultdict(_Session)
+        self.reports = {}
+        self.changed = set()
+
+    def _more(self):
+        text, anew = self.tail.more()
+        if anew:
+            self._reset()
+        if not text:
+            return
+        self._summary = None
+        now = time.time()
+        midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        dirty = set()
+        for row in _rows(text):
+            kind = str(row.get("for") or "other")
+            amounts = (int(row.get("calls") or 1), int(row.get("tokens") or 0), row.get("usd") or 0.0)
+            self.total.add(*amounts)
+            self.about[kind].add(*amounts)
+            stamp = row["t"]
+            if stamp >= midnight:
+                self.today.include(stamp, *amounts)
+            if stamp >= now - HOUR:
+                self.hour.include(stamp, *amounts)
+            if stamp >= now - 60 and not row.get("calls"):
+                self.minute.include(stamp, *amounts)
+            if name := row.get("session"):
+                self.sessions[name].record(row, kind, amounts)
+                dirty.add(name)
+                if kind == CHOICE:
+                    self.changed.add(name)
+        for name in dirty:
+            self.reports[name] = self.sessions[name].report(name)
+
+    def changed_choices(self) -> set[str]:
+        """Single consumer: Doings only needs to revisit sessions with new calls."""
+        with self._lock:
+            changed, self.changed = self.changed, set()
+            return changed
 
     def summary(self) -> dict[str, Any]:
         with self._lock:
-            new = self._more()
-            if new or self._summary is None or time.time() - self._at > self.FRESH:
-                self._at = time.time()
-                self._summary = summary(self.rows, self._at)
+            self._more()
+            now = time.time()
+            if self._summary is None:
+                self._summary = {
+                    "all": self.total.view(),
+                    "for": {k: v.view() for k, v in sorted(self.about.items(), key=lambda kv: -kv[1].tokens)},
+                    "sessions": sorted(self.reports.values(), key=lambda item: -item["last"])}
+                self._at = 0
+            if not self._at or now - self._at > self.FRESH:
+                self._at = now
+                midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0,
+                                                               microsecond=0).timestamp()
+                self._summary = {**self._summary, "today": self.today.expire(midnight),
+                                 "hour": self.hour.expire(now - HOUR), "minute": self.minute.expire(now - 60)}
             return self._summary
 
     def of(self, session: str) -> dict[str, Any] | None:
-        return next((s for s in self.summary()["sessions"] if s["session"] == session), None)
-
-    def _more(self) -> bool:
-        text, anew = self.tail.more()
-        if anew:
-            self.rows = []
-        self.rows += _rows(text)
-        return anew or bool(text)
+        with self._lock:
+            self._more()
+            return self.reports.get(session)
 
 
 def _sum(rows: Iterable[dict[str, Any]]) -> dict[str, Any]:

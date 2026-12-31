@@ -34,23 +34,43 @@ _priors = lru_cache(maxsize=1)(_load_default_priors)
 
 def steps(path: Path, size: int | None = None) -> list[dict[str, Any]]:
     """What the game showed after each of the last steps, the oldest first."""
+    return observations(records(path, size))
+
+
+def records(path: Path, size: int | None = None) -> list[dict[str, Any]]:
+    """Read a single bounded slice shared by the watch, equipment and timing views."""
     try:
         with path.open("rb") as fh:
             size = path.stat().st_size if size is None else size
             fh.seek(max(0, size - TAIL))
             raw = fh.read(min(size, TAIL))
+            if size > TAIL:
+                raw = raw.partition(b"\n")[2]
+            return parse_records(raw, reuse=True)
     except OSError:
         return []
-    lines = raw[:raw.rfind(b"\n") + 1].split(b"\n")[1 if size > TAIL else 0:]
+
+
+# Adjacent polls normally overlap by almost the entire megabyte. Only keep
+# ordinary-sized rows, so a few unusually large records cannot grow the cache.
+_decoded = lru_cache(maxsize=96)(json.loads)
+
+
+def parse_records(raw: bytes, *, reuse: bool = False) -> list[dict[str, Any]]:
     out = []
-    for line in lines:
+    for line in raw.splitlines():
         try:
-            seen = json.loads(line).get("after")
-        except (ValueError, AttributeError):
+            row = _decoded(line) if reuse and len(line) <= 128 * 1024 else json.loads(line)
+        except ValueError:
             continue
-        if isinstance(seen, dict) and seen.get("cell_id") and seen.get("world_frame") is not None:
-            out.append(seen)
+        if isinstance(row, dict):
+            out.append(row)
     return out
+
+
+def observations(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [obs for row in rows if isinstance(obs := row.get("after"), dict)
+            and obs.get("cell_id") and obs.get("world_frame") is not None]
 
 
 def _views(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

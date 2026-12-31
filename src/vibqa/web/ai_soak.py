@@ -9,6 +9,7 @@ import threading
 import time
 from collections import defaultdict
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 from vibqa.play import journal, retention
@@ -203,6 +204,19 @@ def _summary(key, parts, now):
     )
 
 
+@lru_cache(maxsize=2048)
+def _metrics(path: Path, mtime_ns: int, size: int) -> tuple[dict, ...]:
+    return tuple(legacy(path))
+
+
+def _samples(path: Path):
+    try:
+        st = path.stat()
+        return _metrics(path, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return ()
+
+
 def report(root: Path, *, now=None):
     now = time.time() if now is None else now
     runs = defaultdict(list)
@@ -229,7 +243,7 @@ def report(root: Path, *, now=None):
         game_key = _key(game, sid)
         groups = defaultdict(list)
         if retention._ordinary(path):
-            for sample in legacy(path):
+            for sample in _samples(path):
                 key = _key(sample, sid)
                 if key and _stamp(sample.get("at")) is not None:
                     groups[key].append(sample)
