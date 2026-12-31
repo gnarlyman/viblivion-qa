@@ -95,7 +95,16 @@
      "at": [
       70
      ],
-     "do": "Watch Quill-Weave's House at night without being seen, stay fairly close, and see Quill-Weave leave meat."
+     "do": "Quill-Weave leaves home at eight in the evening and lays meat behind Arvena Thelas' House. By then travel with this quest's title to the place that overlooks it, listen unseen there, and again until the journal moves: nothing is laid while Quill-Weave sees you. The door of Quill-Weave's House is the wrong place: the meat is out of sight from there.",
+     "spot": {
+      "ref": "00036639",
+      "cell": "00005607",
+      "pos": [
+       -192307,
+       -28325,
+       422
+      ]
+     }
     },
     {
      "at": [

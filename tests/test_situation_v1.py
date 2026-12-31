@@ -1553,6 +1553,27 @@ def test_wall_stuck_detected_on_low_displacement_move() -> None:
     assert s3.blocked_obstacles == []
 
 
+def test_a_side_that_was_tried_is_not_offered_again() -> None:
+    """Brienne stood at the door she had walked to, was told of a wall ahead, and stepped to the right
+    against the same post five times (vanilla_new_good_007). Of 36 such steps 27 led nowhere."""
+    def after(action, outcome):
+        tracker.frame = getattr(tracker, "frame", 0) + 120
+        seen = {**_model_obs(), "last": {"result": {"outcome": outcome}}}
+        raw = _raw_obs(world_frame=tracker.frame, pos=[0.0, 0.0, 0.0])
+        state = tracker.update(raw, seen, last_action=action)
+        options = generate_options(state, seen)[0]
+        return next((o.action for o in options if o.option_id == "steer_around_wall"), None)
+
+    tracker = SituationTracker()
+    after(None, "")
+    assert after({"type": "go_to", "ref": "000308D7"}, "arrived") is None  # she got there: no wall
+    assert after({"type": "travel", "option": 0}, "no_route") is None  # she never set out
+    aside = {"type": "move", "dir": "right", "ms": 950, "stop_on_target": False}
+    assert after({"type": "go_to", "ref": "000308D7"}, "stuck") == aside
+    assert after(aside, "completed") == {**aside, "dir": "left"}
+    assert after({**aside, "dir": "left"}, "completed") is None
+
+
 def test_wait_hour_recharge_offered_when_magicka_low_between_fights() -> None:
     """When no hostiles are nearby and Magicka < 75%, wait_hour_recharge is prioritized."""
     tracker = SituationTracker()

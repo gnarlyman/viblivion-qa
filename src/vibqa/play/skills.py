@@ -29,6 +29,7 @@ from vibqa.play import (
     levers,
     passage,
     plates,
+    quest_spots,
     smalltalk,
     smashers,
     trip,
@@ -3994,9 +3995,17 @@ def overhear(session: Any) -> dict[str, Any]:
             session.step(P.compile_action({"type": "press", "key": "sneak"}, session.seq), "hide")
 
     crouch(True)
-    out = listen(session, OVERHEAR_S, looks=60, rest=PAUSES_S)
+    out = listen(session, OVERHEAR_S, looks=60, rest=PAUSES_S, watch=True)
+    for _ in range(BEHIND_TRIES):
+        if out["outcome"] != "in_their_sight" or (spot := _behind(session, session.cur)) is None:
+            break
+        _travel(session, spot)
+        crouch(True)
+        out = listen(session, OVERHEAR_S, looks=60, rest=PAUSES_S, watch=True)
     crouch(False)
     eyed, spoke = out.pop("eyed", 0), out.pop("spoke", False)
+    if out["outcome"] == "in_their_sight":
+        return {**out, "seen": True, "hint": IN_VIEW}
     # The eye lags at first.
     return {**out, "seen": True, "hint": IN_VIEW if spoke else NOT_YET} if eyed > 1 else out
 
@@ -4027,10 +4036,47 @@ def endure(session: Any) -> dict[str, Any]:
     return done("time_limit")
 
 
-def listen(session: Any, silence: float = QUIET_S, looks: int = 15, rest: float = QUIET_S) -> dict[str, Any]:
+VIEW = 95.0  # degrees to each side in which somebody sees, by the game's own test
+STANDS = 4  # looks for which whom she watches has not moved
+BEHIND_TRIES = 2
+AT_THEIR_BACK = 200.0, 900.0  # units from them
+
+
+def _faces(obs: dict[str, Any], who: dict[str, Any], pos: list[float], view: float = VIEW) -> bool:
+    """Whether somebody looks towards this spot, walls or not."""
+    yaw = next((e.get("yaw") for e in obs.get("nearby") or ()
+                if P.fmt_id(P.parse_hex_id(e.get("ref"))) == who["ref"]), None)
+    return yaw is not None and abs(P.bearing_deg(who["pos"], math.degrees(float(yaw)), pos)) <= view
+
+
+def _behind(session: Any, obs: dict[str, Any]) -> list[float] | None:
+    """The nearest spot on the paths behind the back of whom she watches. Quill-Weave lays the meat only
+    while the player is out of their sight, and stood face to face with her for three hours."""
+    who, grid = quest_spots.watched(session, obs), nav_for(session, obs)
+    if who is None or grid is None:
+        return None
+    x, y, z = who["pos"]
+    spots = [list(grid.pts[i][:3]) for far, i in grid.near(x, y, AT_THEIR_BACK[1])
+             if far >= AT_THEIR_BACK[0] and abs(grid.pts[i][2] - z) < AT_THEIR_BACK[0]]
+    return min((p for p in spots if not _faces(obs, who, p, VIEW + 15.0)),
+               key=lambda p: math.dist(p, who["pos"]), default=None)
+
+
+def _eyes_on(session: Any, obs: dict[str, Any]) -> list[str]:
+    """The turn of the head towards whom she lies in wait for, as lines of a turn."""
+    who, yaw = quest_spots.watched(session, obs), P.yaw_deg_of(obs)
+    if who is None or yaw is None:
+        return []
+    turn = P.bearing_deg(obs["pos"], yaw, who["pos"])
+    look = {"type": "look", "yaw_deg": turn, "pitch_deg": aim_pitch_deg(obs, who, who["dist"])}
+    return P.compile_action({**look, "stop_on_target": False}, session.seq).lines
+
+
+def listen(session: Any, silence: float = QUIET_S, looks: int = 15, rest: float = QUIET_S,
+           watch: bool = False) -> dict[str, Any]:
     """Wait through unprompted speech, yielding on instructions, danger, silence or repetition. `silence`:
-    how long to wait for the first line, `rest`: for the next one. A wait of five seconds in an empty inn took
-    twelve (AI-558)."""
+    how long to wait for the first line, `rest`: for the next one. `watch`: keep whom she waits for in sight.
+    A wait of five seconds in an empty inn took twelve (AI-558)."""
     start = session.cur
     guide = session.guide
     expected = guide.current() if guide else None
@@ -4038,7 +4084,8 @@ def listen(session: Any, silence: float = QUIET_S, looks: int = 15, rest: float 
     quiet = 0.0
     seen: set[str] = set()
     obs = start
-    eyed = 0
+    eyed = still = 0
+    at = None
 
     def done(outcome: str) -> dict[str, Any]:
         # Once the journal moves the talk was heard, whoever saw her.
@@ -4053,8 +4100,13 @@ def listen(session: Any, silence: float = QUIET_S, looks: int = 15, rest: float 
             return done("menu_opened")
         if _hostiles(obs, HOSTILE_NEAR) or swims(obs):
             return done("danger")
+        if who := quest_spots.watched(session, obs) if watch and not seen else None:
+            still, at = still + 1 if at == who["pos"] else 0, who["pos"]
+            if still >= STANDS and _faces(obs, who, obs["pos"]):
+                return done("in_their_sight")
         obs = session.step(
-            P.TurnFile(seq=session.seq, frames=int(look * P.SHIM_FPS), stop_on_target=False), "listen")
+            P.TurnFile(seq=session.seq, frames=int(look * P.SHIM_FPS), stop_on_target=False,
+                       lines=_eyes_on(session, obs) if watch else []), "listen")
         steps += 1
         eyed += _body(obs).get("sneaking") == 1 and _body(obs).get("detected") == SEEN_EYE
         frames += int(obs.get("frames_run", 0))

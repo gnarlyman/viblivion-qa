@@ -181,6 +181,13 @@ def spots(form: int, stage: int) -> list[tuple[str, int, tuple[float, float, flo
     return [(s["ref"], int(s["cell"], 16), tuple(s["pos"])) for s in now]
 
 
+def speaks_of(form: int, stage: int, name: str | None) -> bool:
+    """Whether what this quest says to do at this stage names this person."""
+    text = " ".join(_norm(step["do"]) for entry in entries() if int(entry["form"], 16) == form
+                    for step in entry["steps"] if _span(step)[0] <= stage <= _span(step)[1])
+    return bool(name and _norm(name)) and f" {_norm(name)} " in f" {text} "
+
+
 @cache
 def _unseen() -> frozenset[str]:
     return frozenset(
