@@ -15,3 +15,6 @@ Mograsha crossed 12,000 units to Door 0001485A (The Fume Vaults), a cave on an i
 2. `_on_land`: a spot with no path within `LAND_XY` belongs to the part of the nearest path. A spot at another height than the paths near it stays unknown (balconies).
 
 Checked on all 1,241 pairs of doors in the 21 planes: 116 change, all in this plane. 89 false ways on foot, out through the shut gates, are gone. From the isle to the Sigil Stone the way now leads through Eruption (0004744F) and its gate switch.
+
+## 2026-12-31: merged, lab
+Lab `lab_isle1` from `vanilla_new_knight_035_t05663`: Mograsha walked to the isle and through the door. From the isle the way to the Sigil Stone leads to Earthquake (00047430), no longer to 00046C9D through the lava. The door was already under the crosshair on arrival, so the facing step is covered by a unit test only. Not yet seen in a career.
