@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (293)
+## Open AI Play Issues (294)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1289,6 +1289,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1056](issues/AI-1056/README.md)** | AI play | IN SOAK (#352, unverified live) | The route planner does not know a lock that is only on the far side of a door | PR #352 |
 | **[AI-1057](issues/AI-1057/README.md)** | AI play | FIXED (#353, seen live) | A quest in the cellar is no reason to open the locked front door | PR #353 |
 | **[AI-1058](issues/AI-1058/README.md)** | AI play | **OPEN** | No character can open a lock with a spell or a scroll | - |
+| **[AI-1059](issues/AI-1059/README.md)** | AI play | **OPEN** | No way indoors to things that hang more than 130 above a floor | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
