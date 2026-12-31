@@ -1,0 +1,83 @@
+"""Which places she leaves alone for now, because nothing came of her last visits there (`quests.visits`)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from vibqa.play import errands, quest_log, quest_spots
+from vibqa.play import protocol as P
+from vibqa.play.quests.visits import Now, Visits, why
+from vibqa.play.ui.memory import ledger
+
+SERVED = frozenset({"sell", "buy", "enchant", "stash"})  # and a talk in which one of these was done
+DEALS = ("sold", "bought", "repairs", "trained")
+TOLD = 6  # places at most, for the planner
+
+
+def _visits(session: Any) -> Visits:
+    world = getattr(session, "world", None)
+    return Visits(ledger(session).setdefault("visits", {}),
+                  getattr(world, "same_space", None) or (lambda a, b: a == b))
+
+
+def _cell(cell: Any) -> str:
+    return P.fmt_id(P.parse_hex_id(cell))
+
+
+def observe(session: Any, quest: str | None, last: dict[str, Any]) -> None:
+    """Called with every decision. `quest`: the one she is on. `last`: her last action, and how it ended."""
+    obs = getattr(session, "cur", None) or {}
+    if not obs.get("cell_id") or (indoors := P.is_interior(obs)) is None:
+        return
+    visits, result = _visits(session), last.get("result") or {}
+    moves, visits.book["quest"] = getattr(getattr(session, "quest_updates", None), "moves", 0), quest
+    before, visits.book["moves"] = visits.book.get("moves", moves), moves  # each session counts anew
+    visits.observe(Now(
+        cell=_cell(obs["cell_id"]), indoors=indoors, hour=quest_spots._hours(session), quest=quest,
+        journal=quest_log.current(session), news=moves > before,
+        served=last.get("action") in SERVED and result.get("outcome") in ("done", "complete")
+        or any(result.get(deal) for deal in DEALS),
+        wanted=lambda: errands.short(session), held=lambda: errands._held(session)))
+
+
+def _resting(session: Any, quest: str | None) -> dict[str, tuple[int, float]]:
+    return _visits(session).resting(quest, quest_spots._hours(session)) if quest else {}
+
+
+def holds_back(session: Any, quest: str | None) -> bool:
+    """Whether a place of this quest is left alone, so that she may turn to another one."""
+    return bool(_resting(session, quest))
+
+
+def in_vain(session: Any, row: dict[str, Any], query: Any = None) -> str | None:
+    """Why she does not go to this place, thing or person of a search now. `query`: what she looked for."""
+    from vibqa.play import onward
+
+    obs, visits = getattr(session, "cur", None) or {}, _visits(session)
+    quest, world = visits.book.get("quest"), getattr(session, "world", None)
+    if world is None or P.is_interior(obs) is not False or str(query).casefold().strip() in onward.BEDS:
+        return None
+    if not (resting := _resting(session, quest)):
+        return None
+    behind = world.behind(row["ref"]) if row.get("type") == "DOOR" and row.get("ref") else None
+    cell = P.fmt_id(behind[0]) if behind else _cell(row["cell"]) if row.get("cell") else None
+    if cell not in resting and (cell is None or world.worldspace(cell)):  # outdoors, or a name on the map
+        named = {str(row.get(k)).casefold() for k in ("leads_to", "name")}
+        cell = next((c for c in resting if world.place(c).casefold() in named), None)
+    if cell not in resting:
+        return None
+    left = visits.left(quest, cell, quest_spots._hours(session), row.get("type") in onward.PEOPLE)
+    return why(world.place(cell), quest, resting[cell][0], left) if left is not None else None
+
+
+def told(session: Any) -> list[dict[str, Any]]:
+    """For the planner: where not to send her now, and for which quest."""
+    place = getattr(getattr(session, "world", None), "place", None) or str
+    rows: dict[tuple[str, str], dict[str, Any]] = {}
+    for quest in quest_log.current(session):
+        for cell, (times, left) in _resting(session, quest).items():
+            row = rows.setdefault((quest, place(cell)), {
+                "place": place(cell), "for": quest, "visits_without_result": 0, "leave_it_for_hours": 0})
+            row["visits_without_result"] = max(row["visits_without_result"], times)
+            row["leave_it_for_hours"] = max(row["leave_it_for_hours"], round(left))
+    return list(rows.values())[-TOLD:]

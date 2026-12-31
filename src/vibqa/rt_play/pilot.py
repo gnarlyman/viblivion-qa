@@ -67,6 +67,7 @@ from vibqa.play import (
     quest_things,
     quest_uses,
     results,
+    revisits,
     shed,
     skills,
     stash,
@@ -623,6 +624,7 @@ class RtPilot(SituationController):
     def decide(self, mobs: dict[str, Any], model_turn: int, note: str, **kw: Any) -> tuple[dict, dict]:
         self._advance_planner()
         self._hear(mobs)
+        self._judge_visits(mobs)
         if urgent := self._preempt(mobs, model_turn, note, record=True):
             return urgent
         last = mobs.get("last") or {}
@@ -631,6 +633,13 @@ class RtPilot(SituationController):
         reply, dec = super().decide(mobs, model_turn, note, **kw)
         self._overtaken = 0
         return reply, dec
+
+    def _judge_visits(self, mobs: dict[str, Any]) -> None:
+        last = mobs.get("last") or {}
+        end = last.get("result") or {}
+        revisits.observe(self.session, self.focus.quest if self.focus else None, {
+            **last,
+            "result": dict(end.detail, outcome=_label(end)) if isinstance(end, ActionResult) else end})
 
     def _keep_state(self) -> None:
         """How the plan stands, for the session that begins at a save of this one."""
@@ -1037,6 +1046,12 @@ class RtPilot(SituationController):
             kept = [row for row in rows if not s.in_world_refusal(row.action)]
             if kept:
                 rows = kept
+        if in_world:  # what a search found, and the doors around her
+            leads = {r.get("ref"): r for r in seen.get("nearby") or ()} | {
+                r.get("i"): r for r in seen.get("survey") or ()}
+            rows = [row for row in rows if row.action["type"] not in RUNS or not (
+                at := leads.get(row.action.get("ref", row.action.get("option", "")))) or not (
+                revisits.in_vain(s, at, seen.get("survey_query")))]
         off = levers.doors_off(s) if in_world else ()
         rows = [row for row in rows if row.action.get("ref") not in off]
         rows = M.on_the_way(rows, (seen.get("floor_route") or {}).get("doors") if in_world else None)
@@ -1406,6 +1421,11 @@ class RtPilot(SituationController):
                 if title.casefold() == str(x.action.get("query")).casefold()
                 and (why := quest_spots.silent(self.session, title))), None)):
             return why
+        if kind in GOES:
+            name = x.action.get("query")
+            rows = M.found(seen) if str(name).casefold() == just_found(seen) else [{"name": name}]
+            if rows and (why := revisits.in_vain(self.session, rows[0], name)):
+                return why
         if kind in GOES and (shut := quest_things.locked_away(self.session, str(x.action.get("query")))):
             return shut  # (AI-589)
         if x.action.get("past_enemies") and kind == "travel" and heels.chaser(self.session):
@@ -2101,6 +2121,8 @@ class RtPilot(SituationController):
         }
         if storage := stash.brief(s):
             about["your_stash"] = storage
+        if places := revisits.told(s):
+            about["been_there_for_nothing"] = places
         if guide := quest_guide.brief(s, json.dumps(about["plan_so_far"]) + (
                 self.plan.strategy if self.plan else "")):
             about["guide"] = guide
@@ -2140,7 +2162,7 @@ class RtPilot(SituationController):
         """Whether the quest she is on still binds her."""
         if self.focus is None or not self.focus.holds(quest_log.current(self.session)) or self._foes() or (
                 quest_spots.silent(self.session, self.focus.quest)) or quest_news.stuck(
-                    self.session, self.focus.quest):
+                    self.session, self.focus.quest) or revisits.holds_back(self.session, self.focus.quest):
             return False
         return not any(x.state == "failed" and not x.until for x in (self.plan.steps if self.plan else ()))
 

@@ -53,6 +53,7 @@ from vibqa.play import (
     quest_log,
     quest_spots,
     quest_uses,
+    revisits,
     skills,
     smashers,
     sought,
@@ -830,6 +831,8 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return None  # she was looking round
     if plan["to"].get("only_named") and hit.get("name") in prospects.hopeless(session).values():
         return None  # she looked whether it is still after her. vanilla_new_evil walked back to it
+    if revisits.in_vain(session, hit, plan["to"]["query"]):
+        return None  # her last visits there brought nothing: whoever plans has to know
     plan["to"] = {"query": plan["to"]["query"], **_kept(hit)}
     if _leads_back(session, plan) or _door(session, hit) in (*plan["floors"], *plan["passed"]):
         return None  # from inside she asked for the street side of a door: she wanted to be outside
