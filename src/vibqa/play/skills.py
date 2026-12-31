@@ -2490,12 +2490,18 @@ def note_gate_toggle(session: Any, before: dict[str, Any], after: dict[str, Any]
     toggles[gate] = toggles.get(gate, 0) + 1
     if isinstance(known, dict) and gate in known:
         known[gate] = "open" if known[gate] == "shut" else "shut"
+    if gate_state(session, gate) != "shut":
+        place_changed(session, after, GATE_CLEARS_WITHIN)
+
+
+def place_changed(session: Any, obs: dict[str, Any], within: float = math.inf) -> None:
+    """Something moved here that can open a way: walks that failed before it prove nothing any more. The fire
+    before the Shield of the Crusader was out, and three failures from before kept Veyra from going there."""
     stuck = getattr(session, "stuck_targets", None)
-    if gate_state(session, gate) != "shut" and isinstance(stuck, dict):
-        here = {r["ref"] for r in P.nearby_raw(after) if r["dist"] <= GATE_CLEARS_WITHIN}
-        for ref in [r for r in stuck if r in here]:
-            del stuck[ref]
-            (getattr(session, "stuck_where", None) or {}).pop(ref, None)
+    here = {r["ref"] for r in P.nearby_raw(obs) if r["dist"] <= within} if isinstance(stuck, dict) else ()
+    for ref in [r for r in stuck if r in here] if here else ():
+        del stuck[ref]
+        (getattr(session, "stuck_where", None) or {}).pop(ref, None)
 
 
 def locked_target(obs: dict[str, Any]) -> str | None:

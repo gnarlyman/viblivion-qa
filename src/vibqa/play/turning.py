@@ -183,6 +183,7 @@ def work(session: Any, ref: str) -> dict[str, Any]:
                     "pulls_left": before}
         pulls += 1
         free = free and rest()
-    now = left(session, ref)
+    if not (now := left(session, ref)):
+        skills.place_changed(session, session.cur)
     return {"outcome": "interrupted" if now else OVER, "steps": steps, "frames": frames, "pulls": pulls,
             "pulls_left": now, **({} if now else {"hint": "Its statue stands right now. Leave this handle."})}

@@ -378,21 +378,23 @@ def _count(session: Any, form: str) -> int:
                if P.fmt_id(P.parse_hex_id(row.get("id"))) == form)
 
 
+def takers_here(session: Any) -> list[Taker]:
+    """The chests of this place that wait for a thing, served or not."""
+    cell = P.fmt_id(P.parse_hex_id((getattr(session, "cur", None) or {}).get("cell_id")))
+    known = _known(session)
+    return [taker for taker in (known.takers if known else ()) if taker.cell == cell]
+
+
 def to_put_in(session: Any) -> list[tuple[Taker, str, str]]:
     """(chest, form, name) of what she carries and a chest in this place waits for."""
-    if not (known := _known(session)):
-        return []
-    cell = P.fmt_id(P.parse_hex_id((getattr(session, "cur", None) or {}).get("cell_id")))
-    return [(taker, form, name) for taker in known.takers if taker.cell == cell
+    return [(taker, form, name) for taker in takers_here(session)
             for form, name in taker.things if _count(session, form)]
 
 
 def awaited(session: Any, ref: str) -> set[str]:
     """Names of the things that chests in this place wait for, so that they are worth taking out of `ref`.
     One that lies in such a chest stays there."""
-    cell = P.fmt_id(P.parse_hex_id((getattr(session, "cur", None) or {}).get("cell_id")))
-    known = _known(session)
-    here = [taker for taker in (known.takers if known else ()) if taker.cell == cell]
+    here = takers_here(session)
     return set() if any(taker.ref == ref for taker in here) else {
         name for taker in here for _, name in taker.things}
 

@@ -91,8 +91,11 @@ def test_the_save_says_how_many_pulls_are_left(handle, start, now):
 
 def test_one_use_makes_all_the_pulls_and_each_waits_for_the_one_before():
     hall = _Hall("01001440", {0x01001444: 179.2})
+    hall.cur["nearby"] = [{"ref": "0x01001458", "ft": 24, "pos": [0, 0, 0]}]
+    hall.cur["pos"], hall.stuck_targets = [0.0, 0.0, 0.0], {"01001458": 3, "00000AAA": 1}
     out = turning.work(hall, "01001440")
     assert (out["outcome"], out["pulls"], out["pulls_left"]) == (turning.OVER, 3, 0)
+    assert hall.stuck_targets == {"00000AAA": 1}  # walks that failed before the wall opened prove nothing
     assert all(b - a >= 9 * P.SHIM_FPS for a, b in zip(hall.pulls, hall.pulls[1:], strict=False))
     assert turning.work(hall, "01001440")["outcome"] == turning.RIGHT and len(hall.pulls) == 3
 

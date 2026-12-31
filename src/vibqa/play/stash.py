@@ -116,6 +116,21 @@ def _awaits(session, ref) -> tuple[quest_uses.Taker | None, dict[str, str]]:
     return (hits[0][0] if hits else None), {form: name for _, form, name in hits}
 
 
+def _served(session, ref) -> dict[str, str]:
+    """One more chest has what it waited for: a way may be open now, and with the last of them it is."""
+    from vibqa.play import skills
+
+    given = _state(session).setdefault("given", [])
+    here = {taker.ref for taker in quest_uses.takers_here(session)}
+    if ref not in given:
+        given.append(ref)
+    skills.place_changed(session, session.cur)
+    done = len(here.intersection(given))
+    return {"chests_served": f"{done} of {len(here)}", **({} if done < len(here) else {
+        "hint": "Every chest here has what it waited for. What they shut off stands open now: go to what the "
+                "quest is about, also where the way was barred before."})}
+
+
 def keeps(session) -> bool:
     """Whether her own storage, and the places she has searched, are remembered: in every part of a career.
     life_01_028 walked past her sack on the way to Kvatch and took all of it along again."""
@@ -865,6 +880,8 @@ def transfer(session, action):
     if not result.get("menu_open") and _top(session.cur) in (MENU, QUANTITY) and not run.close():
         result["menu_open"] = True
     entry = _state(session)["containers"].get(ref, {})
+    if chest and result.get("outcome") == "deposited":
+        result.update(_served(session, ref))
     return {
         **result,
         "ref": ref,
