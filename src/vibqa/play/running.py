@@ -48,6 +48,7 @@ OWN_ENV = frozenset((
 START_INI = frozenset(("sintrosequence", "smainmenumovieintro", "smainmenumovie", "fharnessquitafter",
                        "sharnessloadsave", "fharnessloaddelay"))
 PARK_S, ADOPT_S = 20.0, 60.0
+RENEW_S = 480.0  # a parked game quits by itself after twenty minutes
 SAVE_NAME = "weye"  # the save a sandbox starts from; it is not kept with a session's own
 LOAD_MENU, PAUSE_MENU, MESSAGE = 1038, 1013, 1001
 LOAD_STEPS = 60
@@ -368,6 +369,47 @@ def adopt(place: Path, mailbox: Path, proc: Any, *, log: Path, vitals: Path | No
         if time.monotonic() > end:
             raise CannotTakeOver("the parked game does not answer")
         time.sleep(0.005)
+
+
+def renew(game: dict[str, Any], *, timeout_s: float = PARK_S) -> bool:
+    """Start the wait of a parked game anew: take it over into a mailbox that already says to park it."""
+    place = Path(game["place"])
+    note, order = place / "parked.json", place / "adopt.txt"
+    if not alive(game) or not note.is_file() or order.exists() or (place / "stop").exists():
+        return False
+    since = note.stat().st_mtime_ns
+    box = place / f"waiting_{since}"
+    box.mkdir()
+    _put(box / "park", f"{place}\n")
+    _put(order, "\n".join([f"dir {box}", f"owner {os.getpid()}", f"log {box / 'shim.log'}", "no_bmp 1",
+                           "end", ""]))
+    end = time.monotonic() + timeout_s
+    while time.monotonic() < end and alive(game):
+        with contextlib.suppress(OSError):
+            if not order.exists() and note.stat().st_mtime_ns != since:
+                return True
+        time.sleep(0.01)
+    return False
+
+
+class Waiting(threading.Thread):
+    """Keeps a parked game waiting while the session that will take it over still gets ready. After a change
+    of the code that judges the saves, three careers read 4,000 of them each for twenty minutes (AI-1049)."""
+
+    def __init__(self, game: dict[str, Any], every_s: float = RENEW_S) -> None:
+        super().__init__(name="waiting", daemon=True)
+        self.game, self.every_s, self._over = game, every_s, threading.Event()
+
+    def run(self) -> None:
+        while not self._over.wait(self.every_s):
+            with contextlib.suppress(OSError):
+                renew(self.game)
+
+    def finish(self) -> None:
+        """Before the game is taken over in earnest: two sessions must not ask for it at once."""
+        self._over.set()
+        if self.is_alive():
+            self.join(PARK_S + 5.0)
 
 
 def quit_parked(game: dict[str, Any], *, timeout_s: float = 40.0,

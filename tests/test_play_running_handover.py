@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -235,3 +236,44 @@ def test_without_a_game_the_meter_says_nothing(tmp_path: Path) -> None:
         s.__dict__.update(change)
         assert not running.Meter(tmp_path / "proc_metrics.jsonl", s._game_now).sample()
     assert _rows(tmp_path) == []
+
+
+# --- A parked game waits as long as its next session gets ready ---
+
+def _shim(place: Path, over: threading.Event) -> None:
+    """What the shim does with a parked game: it goes to the mailbox it is told, and parks if that says so."""
+    while not over.wait(0.002):
+        order = place / "adopt.txt"
+        if not order.is_file():
+            continue
+        box = Path(order.read_text().splitlines()[0].removeprefix("dir "))
+        order.unlink()
+        (place / "parked.json").unlink()
+        if (box / "park").read_text().strip() == str(place):
+            (place / "parked.json").write_text('{"v":1}')
+
+
+def test_a_parked_game_waits_while_the_next_session_reads(tmp_path, monkeypatch) -> None:
+    """Three careers read 4,000 saves each, and their games would have quit after twenty minutes (AI-1049)."""
+    monkeypatch.setattr(running, "alive", lambda game: True)
+    game, over = {"pid": 1, "place": str(tmp_path)}, threading.Event()
+    assert not running.renew(game)  # not parked
+    note = tmp_path / "parked.json"
+    note.write_text('{"v":1}')
+    os.utime(note, (1000, 1000))
+    shim = threading.Thread(target=_shim, args=(tmp_path, over), daemon=True)
+    shim.start()
+    waiting = running.Waiting(game, every_s=0.02)
+    waiting.start()
+    end = time.monotonic() + 5.0
+    while time.monotonic() < end and len(list(tmp_path.glob("waiting_*"))) < 2:
+        time.sleep(0.005)
+    waiting.finish()
+    boxes = len(list(tmp_path.glob("waiting_*")))
+    assert boxes >= 2 and not waiting.is_alive() and note.is_file() and note.stat().st_mtime > 1000
+    time.sleep(0.1)
+    assert len(list(tmp_path.glob("waiting_*"))) == boxes  # the next session has it for itself now
+    (tmp_path / "stop").write_text("stop")
+    assert not running.renew(game)  # it is to quit
+    over.set()
+    shim.join()

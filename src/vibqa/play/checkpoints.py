@@ -642,7 +642,7 @@ _CHECKED_PART = {"play/care.py": ("_number", "restores_health", "self_restoratio
                  "play/v3.py": ("CHARACTER_CREATION_MENU", "MENU_NAMES", "_shown", "quest_notice",
                                 "quest_popup")}
 _VERIFIER_FILES = _CHECKED_BY
-REMEMBERED = 256  # results
+REMEMBERED = 256  # results of one career. A session leaves about 40
 
 
 def _names(node: ast.stmt) -> set[str]:
@@ -696,6 +696,13 @@ def _prefix_keys(root: Path, groups: list[tuple[str, list[dict[str, Any]]]],
     return keys
 
 
+def _home(root: Path, nid: str) -> Path:
+    """Where the results of its career are: `batch1_good` for the node batch1_good_186_t05463. With one place
+    for all, the starts of others pushed out what a career with an hours-long session needs (AI-1049)."""
+    career = nid.rpartition("_t")[0].rpartition("_")[0]
+    return root / "_cache" / "clean_progress" / (career or "other")
+
+
 def _recall(home: Path, key: str) -> dict[str, Any] | None:
     try:
         return pickle.loads((home / f"{key}.pkl").read_bytes())
@@ -736,7 +743,7 @@ def clean_progress(root: Path, node: dict[str, Any], *, visits: Progress | None 
     completed: list[str] = []
     groups = [(sid, list(rows)) for sid, rows in groupby(
         _clean_chain(root, node.get("node_id")), key=lambda saved: saved["session_id"])]
-    home, begin = root / "_cache" / "clean_progress", 0
+    home, begin = _home(root, str(node.get("node_id"))), 0
     snapshots: dict[str, str] = {}
     keys = _prefix_keys(root, groups, snapshots) if visits is not None else []
     for known in range(len(keys), 0, -1):

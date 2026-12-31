@@ -980,6 +980,9 @@ class PlaySession:
         self._ctl_cmd: str | None = None
         # Save tree (vibqa.play.checkpoints): the node this session starts from, the nodes it saves.
         self.node: dict[str, Any] | None = None
+        self._waiting = running.Waiting(options.take_over) if options.take_over else None
+        if self._waiting:
+            self._waiting.start()
         if options.from_node:
             try:
                 self.node = checkpoints.load(sessions_root(cfg), options.from_node, verify=True)
@@ -2262,6 +2265,8 @@ class PlaySession:
 
     def _take_over(self, game: dict[str, Any]) -> bool:
         """Load this session's save in the game the last session left running. False: a new one is needed."""
+        if self._waiting:
+            self._waiting.finish()
         # A seeded lab has a real save even without a career node. Only New Game starts at boot.
         why = "no save to load" if self.fresh or not self.seed_save().is_file() else running.differs(
             game, build=self.build.get("id"), shim=_sha256_file(self.cfg.shim_dll), env=self._env(),
