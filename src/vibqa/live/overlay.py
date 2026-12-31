@@ -1,8 +1,9 @@
 """Decision-log & telemetry compositor for standalone Twitch broadcasting.
 
-Pure Pillow + NumPy compositor producing even-dimension RGB frames (default 1920x1080).
-Reads session logs incrementally with a 2 Hz stat-cache refresh and caches rendered panel
-RGBA overlays so unchanged telemetry ticks cost almost zero CPU.
+PyAV, Pillow, and NumPy compositor producing even-dimension RGB/BGRA frames (default 1920x1080).
+Reads session logs incrementally with a 2 Hz stat-cache refresh, scales non-native game frames via
+a capped-thread libswscale filter graph, caches rendered panel overlays with dirty-rect 1 Hz timer
+updates, and caches transition slates across PID rollovers.
 """
 
 from __future__ import annotations
@@ -14,10 +15,12 @@ import sys
 import time
 from dataclasses import dataclass
 from datetime import datetime
+from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+import av
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -201,6 +204,33 @@ class OverlaySnapshot:
     plan_strategy: str = ""
     decisions: tuple[DecisionEntry, ...] = ()
     state: str = ""
+
+    def static_key(self) -> tuple[Any, ...]:
+        """Cache key for all layout/content fields except the 1 Hz timer values."""
+        return (
+            self.career,
+            self.session_id,
+            self.character_name,
+            self.race_class,
+            self.level,
+            self.alignment,
+            self.build_id,
+            self.uptime_s > 0,
+            self.engine_uptime_s > 0,
+            self.active_quest,
+            self.location,
+            self.gold,
+            round(self.hp) if isinstance(self.hp, (int, float)) else None,
+            round(self.max_hp) if isinstance(self.max_hp, (int, float)) else None,
+            self.plan_goal,
+            self.plan_step,
+            self.plan_strategy,
+            self.state,
+            tuple(d.key() for d in self.decisions),
+        )
+
+    def timer_key(self) -> tuple[int, int]:
+        return (int(self.uptime_s), int(self.engine_uptime_s))
 
     def display_key(self) -> tuple[Any, ...]:
         return (
@@ -748,7 +778,61 @@ class DecisionFeed:
         return tuple(out[:MAX_DECISIONS])
 
 
-def _fit_rgb(src: np.ndarray, dst_w: int, dst_h: int) -> np.ndarray:
+BG_GAME_BGRA = (BG_GAME[2], BG_GAME[1], BG_GAME[0], 255)
+BG_SLATE_BGRA = (BG_SLATE[2], BG_SLATE[1], BG_SLATE[0], 255)
+_SCALE_THREADS = 2
+
+
+class _FrameScaler:
+    """Persistent capped-thread libswscale filter graph for fast bilinear scaling."""
+
+    def __init__(self, threads: int = _SCALE_THREADS) -> None:
+        self._threads = max(1, int(threads))
+        self._key: tuple[int, int, str, int, int, str] | None = None
+        self._graph: Any = None
+        self._src: Any = None
+        self._sink: Any = None
+        self._pts = 0
+
+    def scale(
+        self,
+        pixels: np.ndarray,
+        in_fmt: str,
+        out_w: int,
+        out_h: int,
+        out_fmt: str | None = None,
+    ) -> np.ndarray:
+        sh, sw = pixels.shape[:2]
+        dst_fmt = out_fmt or in_fmt
+        key = (sw, sh, in_fmt, out_w, out_h, dst_fmt)
+        if self._key != key:
+            graph = av.filter.Graph()
+            src = graph.add_buffer(width=sw, height=sh, format=in_fmt, time_base=Fraction(1, 30))
+            sc = graph.add(
+                "scale",
+                f"w={out_w}:h={out_h}:flags=bilinear:threads={self._threads}",
+            )
+            fmt = graph.add("format", dst_fmt)
+            sink = graph.add("buffersink")
+            src.link_to(sc)
+            sc.link_to(fmt)
+            fmt.link_to(sink)
+            graph.configure()
+            self._key = key
+            self._graph, self._src, self._sink = graph, src, sink
+            self._pts = 0
+        arr = np.ascontiguousarray(pixels, dtype=np.uint8)
+        frame = av.VideoFrame.from_numpy_buffer(arr, format=in_fmt)
+        frame.pts = self._pts
+        self._pts += 1
+        self._src.push(frame)
+        out = self._sink.pull()
+        return out.to_ndarray()
+
+
+def _fit_rgb(
+    src: np.ndarray, dst_w: int, dst_h: int, scaler: _FrameScaler | None = None
+) -> np.ndarray:
     """Scale and letterbox an RGB uint8 array into `(dst_h, dst_w, 3)` preserving aspect ratio."""
     sh, sw = src.shape[:2]
     if sw == dst_w and sh == dst_h:
@@ -756,10 +840,7 @@ def _fit_rgb(src: np.ndarray, dst_w: int, dst_h: int) -> np.ndarray:
     scale = min(dst_w / max(1, sw), dst_h / max(1, sh))
     nw = max(1, min(dst_w, round(sw * scale)))
     nh = max(1, min(dst_h, round(sh * scale)))
-    resized = np.asarray(
-        Image.fromarray(src[:, :, :3], mode="RGB").resize((nw, nh), Image.Resampling.BILINEAR),
-        dtype=np.uint8,
-    )
+    resized = (scaler or _FrameScaler()).scale(src[:, :, :3], "rgb24", nw, nh, "rgb24")
     if nw == dst_w and nh == dst_h:
         return np.ascontiguousarray(resized)
     canvas = np.empty((dst_h, dst_w, 3), dtype=np.uint8)
@@ -768,6 +849,78 @@ def _fit_rgb(src: np.ndarray, dst_w: int, dst_h: int) -> np.ndarray:
     ox = (dst_w - nw) // 2
     canvas[oy : oy + nh, ox : ox + nw] = resized
     return canvas
+
+
+def _fit_bgra_into(
+    src: np.ndarray, dst: np.ndarray, scaler: _FrameScaler | None = None
+) -> None:
+    """Scale/letterbox a BGRA `(sh, sw, 4)` array directly into pre-allocated `dst` `(dst_h, dst_w, 4)`."""
+    dst_h, dst_w = dst.shape[:2]
+    sh, sw = src.shape[:2]
+    if sw == dst_w and sh == dst_h and src.shape[2] == 4:
+        np.copyto(dst, src)
+        return
+    scale = min(dst_w / max(1, sw), dst_h / max(1, sh))
+    nw = max(1, min(dst_w, round(sw * scale)))
+    nh = max(1, min(dst_h, round(sh * scale)))
+    in_fmt = "bgra" if src.shape[2] == 4 else "rgb24"
+    in_pix = src if src.shape[2] == 4 else src[:, :, :3]
+    resized = (scaler or _FrameScaler()).scale(in_pix, in_fmt, nw, nh, "bgra")
+    if nw == dst_w and nh == dst_h:
+        np.copyto(dst, resized)
+        return
+    oy = (dst_h - nh) // 2
+    ox = (dst_w - nw) // 2
+    if oy > 0:
+        dst[:oy, :] = BG_GAME_BGRA
+        dst[oy + nh :, :] = BG_GAME_BGRA
+    if ox > 0:
+        dst[oy : oy + nh, :ox] = BG_GAME_BGRA
+        dst[oy : oy + nh, ox + nw :] = BG_GAME_BGRA
+    np.copyto(dst[oy : oy + nh, ox : ox + nw], resized)
+
+
+def _rgb_to_bgra(rgb: np.ndarray) -> np.ndarray:
+    """Convert contiguous `(H, W, 3)` RGB uint8 to `(H, W, 4)` BGRA uint8."""
+    h, w = rgb.shape[:2]
+    out = np.empty((h, w, 4), dtype=np.uint8)
+    out[:, :, 0] = rgb[:, :, 2]
+    out[:, :, 1] = rgb[:, :, 1]
+    out[:, :, 2] = rgb[:, :, 0]
+    out[:, :, 3] = 255
+    return out
+
+
+def _rgba_to_premul_bgra(rgba: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Pre-compute `(premul_bgr_u16, inv_alpha_u16)` for fast ROI alpha blending onto BGRA."""
+    alpha = rgba[:, :, 3:4].astype(np.uint16)
+    bgr = rgba[:, :, 2::-1].astype(np.uint16)
+    premul = bgr * alpha + 127
+    inv_alpha = (255 - alpha).astype(np.uint16)
+    return np.ascontiguousarray(premul), np.ascontiguousarray(inv_alpha)
+
+
+def _blend_premul_bgra(
+    dst_bgra: np.ndarray,
+    premul_bgr: np.ndarray,
+    inv_alpha: np.ndarray,
+    x: int = 0,
+    y: int = 0,
+) -> None:
+    """In-place blend of pre-multiplied BGR overlay onto a BGRA uint8 canvas."""
+    oh, ow = premul_bgr.shape[:2]
+    dh, dw = dst_bgra.shape[:2]
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(dw, x + ow), min(dh, y + oh)
+    if x1 <= x0 or y1 <= y0:
+        return
+    sx0, sy0 = x0 - x, y0 - y
+    sx1, sy1 = x1 - x, y1 - y
+    roi = dst_bgra[y0:y1, x0:x1, :3]
+    blended = (
+        premul_bgr[sy0:sy1, sx0:sx1] + roi.astype(np.uint16) * inv_alpha[sy0:sy1, sx0:sx1]
+    ) // 255
+    roi[:] = blended.astype(np.uint8)
 
 
 def _alpha_blend(dst: np.ndarray, rgba: np.ndarray, x: int = 0, y: int = 0) -> None:
@@ -804,10 +957,20 @@ class OverlayCompositor:
         self.game_height = _even(game_height, 240)
         self.overlay_enabled = bool(overlay_enabled)
         self.overlay_layout = overlay_layout if overlay_layout in ("sidebar", "hud") else "sidebar"
+        self._scaler = _FrameScaler()
         self._fonts = _FontSet(self.canvas_height / 1080.0)
+        self._sidebar_static: tuple[Any, np.ndarray, int, int] | None = None
         self._sidebar_cache: tuple[Any, np.ndarray] | None = None
+        self._sidebar_bgra_cache: tuple[Any, np.ndarray] | None = None
+        self._hud_static: tuple[Any, np.ndarray, int, int, int, int] | None = None
         self._hud_cache: tuple[Any, np.ndarray, int, int] | None = None
+        self._hud_premul_cache: tuple[Any, np.ndarray, np.ndarray, int, int] | None = None
         self._slate_cache: tuple[Any, np.ndarray] | None = None
+        self._slate_bgra_cache: tuple[Any, np.ndarray] | None = None
+        self._trans_dim_cache: tuple[Any, np.ndarray] | None = None
+        self._trans_badge_cache: tuple[Any, np.ndarray] | None = None
+        self._trans_badge_premul_cache: tuple[Any, np.ndarray, np.ndarray] | None = None
+        self._trans_slate_cache: tuple[Any, np.ndarray] | None = None
 
     def update_config(
         self,
@@ -823,15 +986,159 @@ class OverlayCompositor:
             self.overlay_layout = overlay_layout
             changed = True
         if changed:
+            self._sidebar_static = None
             self._sidebar_cache = None
+            self._sidebar_bgra_cache = None
+            self._hud_static = None
             self._hud_cache = None
+            self._hud_premul_cache = None
             self._slate_cache = None
+            self._slate_bgra_cache = None
+            self._trans_dim_cache = None
+            self._trans_slate_cache = None
 
     def _sidebar_dims(self) -> tuple[int, int]:
         desired_game_w = min(self.game_width, self.canvas_width - 320)
         desired_game_w = max(self.canvas_width // 2, desired_game_w) & ~1
         sidebar_w = self.canvas_width - desired_game_w
         return desired_game_w, sidebar_w
+
+    def sidebar_bgra(self, snap: OverlaySnapshot | None = None) -> tuple[Any, np.ndarray]:
+        """Return `(cache_key, (H, side_w, 4) BGRA)` sidebar panel with 1 Hz dirty-rect updates."""
+        _, side_w = self._sidebar_dims()
+        s = snap or OverlaySnapshot()
+        key = (side_w, self.canvas_height, s.display_key())
+        if self._sidebar_bgra_cache and self._sidebar_bgra_cache[0] == key:
+            return key, self._sidebar_bgra_cache[1]
+        rgb = self._sidebar_rgb(side_w, s)
+        bgra = _rgb_to_bgra(rgb)
+        self._sidebar_bgra_cache = (key, bgra)
+        return key, bgra
+
+    def hud_premul_bgra(
+        self, snap: OverlaySnapshot | None = None
+    ) -> tuple[Any, np.ndarray, np.ndarray, int, int]:
+        """Return `(cache_key, premul_bgr_u16, inv_alpha_u16, x, y)` for fast BGRA HUD blending."""
+        s = snap or OverlaySnapshot()
+        card_w = min(460, max(340, round(self.canvas_width * 0.25)))
+        key = (card_w, s.display_key())
+        if self._hud_premul_cache and self._hud_premul_cache[0] == key:
+            return self._hud_premul_cache
+        rgba, x, y = self._hud_card_rgba(s)
+        premul, inv_alpha = _rgba_to_premul_bgra(rgba)
+        entry = (key, premul, inv_alpha, x, y)
+        self._hud_premul_cache = entry
+        return entry
+
+    def compose_bgra_into(
+        self,
+        dst_bgra: np.ndarray,
+        game_pixels: np.ndarray | None,
+        snapshot: OverlaySnapshot | None = None,
+        *,
+        sidebar_bgra: np.ndarray | None = None,
+        hud_premul: tuple[np.ndarray, np.ndarray, int, int] | None = None,
+    ) -> None:
+        """Composite `game_pixels` (BGRA or RGB) directly into pre-allocated `(H, W, 4)` BGRA canvas."""
+        snap = snapshot or OverlaySnapshot()
+        if not self.overlay_enabled:
+            if game_pixels is None:
+                dst_bgra[:] = BG_SLATE_BGRA
+                return
+            _fit_bgra_into(game_pixels, dst_bgra, self._scaler)
+            return
+
+        if self.overlay_layout == "sidebar":
+            left_w, _ = self._sidebar_dims()
+            if game_pixels is not None:
+                _fit_bgra_into(game_pixels, dst_bgra[:, :left_w], self._scaler)
+            else:
+                dst_bgra[:, :left_w] = BG_SLATE_BGRA
+            panel = sidebar_bgra if sidebar_bgra is not None else self.sidebar_bgra(snap)[1]
+            np.copyto(dst_bgra[:, left_w:], panel)
+            return
+
+        # "hud" layout: full-canvas game frame with translucent corner card.
+        if game_pixels is not None:
+            _fit_bgra_into(game_pixels, dst_bgra, self._scaler)
+        else:
+            dst_bgra[:] = BG_SLATE_BGRA
+        if hud_premul is not None:
+            premul, inv_alpha, x, y = hud_premul
+        else:
+            _, premul, inv_alpha, x, y = self.hud_premul_bgra(snap)
+        _blend_premul_bgra(dst_bgra, premul, inv_alpha, x, y)
+
+    def render_slate_bgra_into(
+        self,
+        dst_bgra: np.ndarray,
+        message: str,
+        subtext: str = "",
+        snapshot: OverlaySnapshot | None = None,
+        last_game_frame: np.ndarray | None = None,
+        *,
+        sidebar_bgra: np.ndarray | None = None,
+        hud_premul: tuple[np.ndarray, np.ndarray, int, int] | None = None,
+    ) -> None:
+        """Render holding or transition slate directly into `(H, W, 4)` BGRA canvas, fully cached."""
+        snap = snapshot or OverlaySnapshot()
+        if last_game_frame is not None:
+            target_w = (
+                self._sidebar_dims()[0]
+                if self.overlay_enabled and self.overlay_layout == "sidebar"
+                else self.canvas_width
+            )
+            dim_key = (
+                "bgra",
+                id(last_game_frame),
+                last_game_frame.shape,
+                target_w,
+                self.canvas_height,
+                message,
+                subtext,
+            )
+            if self._trans_dim_cache and self._trans_dim_cache[0] == dim_key:
+                dimmed_region = self._trans_dim_cache[1]
+            else:
+                region = np.empty((self.canvas_height, target_w, 4), dtype=np.uint8)
+                _fit_bgra_into(last_game_frame, region, self._scaler)
+                region[:, :, :3] = (region[:, :, :3].astype(np.uint16) * 82 // 255).astype(np.uint8)
+                region[:, :, 3] = 255
+                premul, inv_a = self._transition_badge_premul(target_w, self.canvas_height, message, subtext)
+                bx = (target_w - premul.shape[1]) // 2
+                by = (self.canvas_height - premul.shape[0]) // 2
+                _blend_premul_bgra(region, premul, inv_a, bx, by)
+                self._trans_dim_cache = (dim_key, region)
+                dimmed_region = region
+            np.copyto(dst_bgra[:, :target_w], dimmed_region)
+            if self.overlay_enabled and self.overlay_layout == "sidebar":
+                panel = sidebar_bgra if sidebar_bgra is not None else self.sidebar_bgra(snap)[1]
+                np.copyto(dst_bgra[:, target_w:], panel)
+            elif self.overlay_enabled:
+                if hud_premul is not None:
+                    premul, inv_alpha, x, y = hud_premul
+                else:
+                    _, premul, inv_alpha, x, y = self.hud_premul_bgra(snap)
+                _blend_premul_bgra(dst_bgra, premul, inv_alpha, x, y)
+            return
+
+        key = (
+            "cold_bgra",
+            self.canvas_width,
+            self.canvas_height,
+            self.overlay_enabled,
+            self.overlay_layout,
+            message,
+            subtext,
+            snap.display_key(),
+        )
+        if self._slate_bgra_cache and self._slate_bgra_cache[0] == key:
+            np.copyto(dst_bgra, self._slate_bgra_cache[1])
+            return
+        rgb = self.render_slate(message, subtext=subtext, snapshot=snap, last_game_frame=None)
+        bgra = _rgb_to_bgra(rgb)
+        self._slate_bgra_cache = (key, bgra)
+        np.copyto(dst_bgra, bgra)
 
     def compose(self, game_rgb: np.ndarray | None, snapshot: OverlaySnapshot | None = None) -> np.ndarray:
         snap = snapshot or OverlaySnapshot()
@@ -840,13 +1147,13 @@ class OverlayCompositor:
                 out = np.empty((self.canvas_height, self.canvas_width, 3), dtype=np.uint8)
                 out[:] = BG_SLATE
                 return out
-            return _fit_rgb(game_rgb, self.canvas_width, self.canvas_height)
+            return _fit_rgb(game_rgb, self.canvas_width, self.canvas_height, self._scaler)
 
         if self.overlay_layout == "sidebar":
             left_w, side_w = self._sidebar_dims()
             canvas = np.empty((self.canvas_height, self.canvas_width, 3), dtype=np.uint8)
             if game_rgb is not None:
-                canvas[:, :left_w] = _fit_rgb(game_rgb, left_w, self.canvas_height)
+                canvas[:, :left_w] = _fit_rgb(game_rgb, left_w, self.canvas_height, self._scaler)
             else:
                 canvas[:, :left_w] = BG_SLATE
             canvas[:, left_w:] = self._sidebar_rgb(side_w, snap)
@@ -854,7 +1161,7 @@ class OverlayCompositor:
 
         # "hud" layout: full-canvas game frame with translucent corner card.
         if game_rgb is not None:
-            canvas = _fit_rgb(game_rgb, self.canvas_width, self.canvas_height).copy()
+            canvas = _fit_rgb(game_rgb, self.canvas_width, self.canvas_height, self._scaler).copy()
         else:
             canvas = np.empty((self.canvas_height, self.canvas_width, 3), dtype=np.uint8)
             canvas[:] = BG_SLATE
@@ -871,19 +1178,55 @@ class OverlayCompositor:
     ) -> np.ndarray:
         snap = snapshot or OverlaySnapshot()
         if last_game_frame is not None:
-            canvas = self.compose(last_game_frame, snap).copy()
+            trans_key = (
+                "trans_rgb",
+                id(last_game_frame),
+                last_game_frame.shape,
+                self.canvas_width,
+                self.canvas_height,
+                self.overlay_enabled,
+                self.overlay_layout,
+                message,
+                subtext,
+                snap.display_key(),
+            )
+            if self._trans_slate_cache and self._trans_slate_cache[0] == trans_key:
+                return self._trans_slate_cache[1].copy()
             target_w = (
                 self._sidebar_dims()[0]
                 if self.overlay_enabled and self.overlay_layout == "sidebar"
                 else self.canvas_width
             )
-            dimmed = (canvas[:, :target_w].astype(np.uint16) * 82 // 255).astype(np.uint8)
-            canvas[:, :target_w] = dimmed
-            badge = self._transition_badge_rgba(target_w, self.canvas_height, message, subtext)
-            bx = (target_w - badge.shape[1]) // 2
-            by = (self.canvas_height - badge.shape[0]) // 2
-            _alpha_blend(canvas, badge, bx, by)
-            return canvas
+            dim_key = (
+                "rgb",
+                id(last_game_frame),
+                last_game_frame.shape,
+                target_w,
+                self.canvas_height,
+                message,
+                subtext,
+            )
+            if self._trans_dim_cache and self._trans_dim_cache[0] == dim_key:
+                dimmed_region = self._trans_dim_cache[1]
+            else:
+                fitted = _fit_rgb(last_game_frame, target_w, self.canvas_height, self._scaler)
+                dimmed_region = (fitted.astype(np.uint16) * 82 // 255).astype(np.uint8)
+                badge = self._transition_badge_rgba(target_w, self.canvas_height, message, subtext)
+                bx = (target_w - badge.shape[1]) // 2
+                by = (self.canvas_height - badge.shape[0]) // 2
+                _alpha_blend(dimmed_region, badge, bx, by)
+                self._trans_dim_cache = (dim_key, dimmed_region)
+
+            canvas = np.empty((self.canvas_height, self.canvas_width, 3), dtype=np.uint8)
+            canvas[:, :target_w] = dimmed_region
+            if self.overlay_enabled and self.overlay_layout == "sidebar":
+                _, side_w = self._sidebar_dims()
+                canvas[:, target_w:] = self._sidebar_rgb(side_w, snap)
+            elif self.overlay_enabled:
+                card, x, y = self._hud_card_rgba(snap)
+                _alpha_blend(canvas, card, x, y)
+            self._trans_slate_cache = (trans_key, canvas)
+            return canvas.copy()
 
         key = ("cold", self.canvas_width, self.canvas_height, self.overlay_enabled,
                self.overlay_layout, message, subtext, snap.display_key())
@@ -939,6 +1282,9 @@ class OverlayCompositor:
         return canvas.copy()
 
     def _transition_badge_rgba(self, region_w: int, region_h: int, message: str, subtext: str) -> np.ndarray:
+        bkey = (region_w, region_h, message, subtext)
+        if self._trans_badge_cache and self._trans_badge_cache[0] == bkey:
+            return self._trans_badge_cache[1]
         bw = min(region_w - 80, max(440, round(region_w * 0.56)))
         bh = max(124, round(region_h * 0.14))
         img = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
@@ -954,12 +1300,65 @@ class OverlayCompositor:
                 sw = draw.textlength(line, font=self._fonts.body)
                 draw.text(((bw - sw) / 2, sy), line, font=self._fonts.body, fill=TEXT_BODY)
                 sy += 22
-        return np.asarray(img, dtype=np.uint8)
+        rgba = np.ascontiguousarray(np.asarray(img, dtype=np.uint8))
+        self._trans_badge_cache = (bkey, rgba)
+        return rgba
+
+    def _transition_badge_premul(
+        self, region_w: int, region_h: int, message: str, subtext: str
+    ) -> tuple[np.ndarray, np.ndarray]:
+        bkey = (region_w, region_h, message, subtext)
+        if self._trans_badge_premul_cache and self._trans_badge_premul_cache[0] == bkey:
+            return self._trans_badge_premul_cache[1], self._trans_badge_premul_cache[2]
+        rgba = self._transition_badge_rgba(region_w, region_h, message, subtext)
+        premul, inv_a = _rgba_to_premul_bgra(rgba)
+        self._trans_badge_premul_cache = (bkey, premul, inv_a)
+        return premul, inv_a
+
+    def _draw_timer_strip(
+        self,
+        draw: ImageDraw.ImageDraw,
+        x0: int,
+        y0: int,
+        played: str,
+        engine: str,
+    ) -> None:
+        tx = x0
+        if played:
+            draw.text((tx, y0), played, font=self._fonts.small, fill=TEXT_BODY)
+            tx += draw.textlength(played, font=self._fonts.small)
+        if played and engine:
+            sep = " • "
+            draw.text((tx, y0), sep, font=self._fonts.small, fill=TEXT_MUTED)
+            tx += draw.textlength(sep, font=self._fonts.small)
+        if engine:
+            draw.text((tx, y0), engine, font=self._fonts.small, fill=OK_TEXT)
 
     def _sidebar_rgb(self, width: int, snap: OverlaySnapshot) -> np.ndarray:
         key = (width, self.canvas_height, snap.display_key())
         if self._sidebar_cache and self._sidebar_cache[0] == key:
             return self._sidebar_cache[1]
+
+        # Dirty-rect fast path: when only the 1 Hz Played/Engine timer changed, patch just the 22px strip.
+        skey = (width, self.canvas_height, snap.static_key())
+        played, engine = _timer_labels(snap)
+        if (
+            self._sidebar_static is not None
+            and self._sidebar_static[0] == skey
+            and (played or engine)
+        ):
+            _, base_rgb, timer_y, pad = self._sidebar_static
+            rgb = base_rgb.copy()
+            strip_w = width - pad * 2
+            strip_h = 22
+            strip_img = Image.new("RGBA", (strip_w, strip_h), PANEL_BG)
+            self._draw_timer_strip(ImageDraw.Draw(strip_img), 0, 0, played, engine)
+            rgb[timer_y : timer_y + strip_h, pad : width - pad] = np.asarray(
+                strip_img.convert("RGB"), dtype=np.uint8
+            )
+            self._sidebar_cache = (key, rgb)
+            return rgb
+
         img = Image.new("RGBA", (width, self.canvas_height), PANEL_BG)
         draw = ImageDraw.Draw(img)
         draw.line([(0, 0), (0, self.canvas_height)], fill=GOLD_DIM, width=2)
@@ -1004,18 +1403,9 @@ class OverlayCompositor:
         if sub_parts:
             draw.text((pad, y), " • ".join(sub_parts), font=self._fonts.small, fill=TEXT_MUTED)
             y += 20
-        played, engine = _timer_labels(snap)
+        timer_y = y
         if played or engine:
-            tx = pad
-            if played:
-                draw.text((tx, y), played, font=self._fonts.small, fill=TEXT_BODY)
-                tx += draw.textlength(played, font=self._fonts.small)
-            if played and engine:
-                sep = " • "
-                draw.text((tx, y), sep, font=self._fonts.small, fill=TEXT_MUTED)
-                tx += draw.textlength(sep, font=self._fonts.small)
-            if engine:
-                draw.text((tx, y), engine, font=self._fonts.small, fill=OK_TEXT)
+            self._draw_timer_strip(draw, pad, y, played, engine)
             y += 22
 
         y += 6
@@ -1114,6 +1504,7 @@ class OverlayCompositor:
             draw.text((width - pad - sw, footer_y), stxt, font=self._fonts.mono, fill=GOLD_DIM)
 
         rgb = np.ascontiguousarray(np.asarray(img.convert("RGB"), dtype=np.uint8))
+        self._sidebar_static = (skey, rgb, timer_y, pad)
         self._sidebar_cache = (key, rgb)
         return rgb
 
@@ -1127,6 +1518,22 @@ class OverlayCompositor:
             return self._hud_cache[1], self._hud_cache[2], self._hud_cache[3]
 
         played, engine = _timer_labels(snap)
+        skey = (card_w, snap.static_key())
+        if (
+            self._hud_static is not None
+            and self._hud_static[0] == skey
+            and (played or engine)
+        ):
+            _, base_rgba, timer_y, pad, cx, cy_pos = self._hud_static
+            rgba = base_rgba.copy()
+            strip_w = card_w - pad * 2
+            strip_h = 18
+            strip_img = Image.new("RGBA", (strip_w, strip_h), CARD_BG)
+            self._draw_timer_strip(ImageDraw.Draw(strip_img), 0, 0, played, engine)
+            rgba[timer_y : timer_y + strip_h, pad : card_w - pad] = np.asarray(strip_img, dtype=np.uint8)
+            self._hud_cache = (key, rgba, cx, cy_pos)
+            return rgba, cx, cy_pos
+
         entries = snap.decisions[:HUD_MAX_DECISIONS]
         card_h = 152 + (18 if played or engine else 0) + max(1, len(entries)) * 38
         card_h = min(card_h, self.canvas_height - margin * 2)
@@ -1149,17 +1556,9 @@ class OverlayCompositor:
         if sub:
             draw.text((pad, cy), _clean_text(sub, 44), font=self._fonts.small, fill=TEXT_MUTED)
             cy += 18
+        timer_y = cy
         if played or engine:
-            tx = pad
-            if played:
-                draw.text((tx, cy), played, font=self._fonts.small, fill=TEXT_BODY)
-                tx += draw.textlength(played, font=self._fonts.small)
-            if played and engine:
-                sep = " • "
-                draw.text((tx, cy), sep, font=self._fonts.small, fill=TEXT_MUTED)
-                tx += draw.textlength(sep, font=self._fonts.small)
-            if engine:
-                draw.text((tx, cy), engine, font=self._fonts.small, fill=OK_TEXT)
+            self._draw_timer_strip(draw, pad, cy, played, engine)
             cy += 18
         if snap.active_quest:
             draw.text((pad, cy), _clean_text(snap.active_quest, 44), font=self._fonts.small, fill=GOLD)
@@ -1197,5 +1596,6 @@ class OverlayCompositor:
             cy += 36
 
         rgba = np.ascontiguousarray(np.asarray(img, dtype=np.uint8))
+        self._hud_static = (skey, rgba, timer_y, pad, x, y)
         self._hud_cache = (key, rgba, x, y)
         return rgba, x, y

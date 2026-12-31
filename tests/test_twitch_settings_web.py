@@ -191,8 +191,34 @@ def test_start_once_and_stop(client, tmp_path, monkeypatch):
     assert spawn.call_args.args[0] == [tw.sys.executable, "-m", "vibqa.live.twitch", "--root", str(tmp_path)]
     if os.name == "nt":
         assert spawn.call_args.kwargs["creationflags"] & tw.subprocess.CREATE_NO_WINDOW
+        assert spawn.call_args.kwargs["creationflags"] & tw.subprocess.NORMAL_PRIORITY_CLASS
     assert client.delete(BASE + "/auth").status_code == 409
-    tw._save(tmp_path / "live_video" / "twitch_state.json", dict(pid=555, pid_started=77, state="live"))
+    tw._save(
+        tmp_path / "live_video" / "twitch_state.json",
+        dict(
+            pid=555,
+            pid_started=77,
+            state="streaming",
+            encode_dropped_frames=1,
+            network_dropped_frames=2,
+            actual_fps=29.9,
+            actual_kbps=6010.0,
+            frame_ms_p50=4.2,
+            frame_ms_p95=6.8,
+            mux_queue_depth=3,
+            source_width=1440,
+            source_height=1080,
+        ),
+    )
+    live_state = client.get(BASE).json()["state"]
+    assert live_state["encode_dropped_frames"] == 1
+    assert live_state["network_dropped_frames"] == 2
+    assert live_state["actual_fps"] == 29.9
+    assert live_state["mux_queue_depth"] == 3
+    # Live hot-reload of overlay settings is allowed; stream-header changes still require idle.
+    assert client.put(BASE, json={"overlay_enabled": False, "overlay_layout": "hud"}).status_code == 200
+    assert client.put(BASE, json={"fps": 60}).status_code == 409
+    assert client.put(BASE, json={"bitrate_kbps": 5000}).status_code == 409
 
     def quit_on_signal(_):
         assert (tmp_path / "live_video" / "twitch_stop").exists()
