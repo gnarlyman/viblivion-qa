@@ -1358,7 +1358,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1113](issues/AI-1113/README.md)** | AI play | IN SOAK (#415, unverified live) | Sessions that start from the stored catalogs know no great gate, no floors and no crossings | PR #415 |
 | **[AI-1114](issues/AI-1114/README.md)** | AI play | **SOAKING (merged #419, f3a23728)** | A quest at a standstill is known, but still told first and followed | PR #417 · gnarlyman/viblivion-qa#419, f3a23728 |
 | **[AI-1115](issues/AI-1115/README.md)** | AI play | **OPEN** | Backing off in a fight goes over a ledge, and the crack below has no way out | - |
-| **[AI-1116](issues/AI-1116/README.md)** | AI play | **OPEN** | An expedition in a house or cave never ends when the character has left the place | - |
+| **[AI-1116](issues/AI-1116/README.md)** | AI play | **SOAKING (merged #419, f3a23728)** | An expedition in a house or cave never ends when the character has left the place | gnarlyman/viblivion-qa#419, f3a23728 |
 | **[AI-1117](issues/AI-1117/README.md)** | AI play | **OPEN** | A trip to a person who answers with a question never counts as done | - |
 | **[AI-1118](issues/AI-1118/README.md)** | AI play | IN SOAK (#418, unverified live) | In front of a far door the character looks past it, and a spot off every path leads everywhere | PR #418 |
 
