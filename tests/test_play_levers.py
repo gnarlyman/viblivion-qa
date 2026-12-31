@@ -82,6 +82,9 @@ def test_a_rope_that_hangs_from_the_ceiling_is_in_reach(name, z, known):
     """The one in the Gutted Mine counted as out of reach, 190 above the floor (AI-746)."""
     s = _Hall(rope := levers.Switch("00000C01", name, (400.0, 20.0, z)))
     assert levers.in_reach(s, s.levers.cells[1][0]) == ([rope] if known else [])
+    # And a walk to it aims at the floor below. Elara went straight at one in Bloodmayne Cave, into the rock.
+    aim = skills.interaction_approach(s, rope.ref, "ACTI", list(rope.pos))
+    assert aim == (list(POINTS[2]) if name == "Pull Rope" and known else None)
 
 
 def test_a_drawbridge_is_lowered_before_she_steps_on_it():

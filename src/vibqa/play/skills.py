@@ -998,6 +998,8 @@ def interaction_approach(session, ref, kind, pos):
         if EYE_HEIGHT < dz <= PICK_DIST:
             return list(floor)
 
+    if kind == "ACTI":
+        return levers.below(session, ref)
     if kind != "DOOR" or not ref or is_load_door(session, ref):
         return None
     # Tall local gates can have a pivot above the opening. Use a close floor point only
