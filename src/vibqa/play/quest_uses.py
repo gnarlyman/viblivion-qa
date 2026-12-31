@@ -14,7 +14,9 @@ Desideratus Annius. The brazier in the bailey asks "Do you want to put the doll 
 for a furnace in another ruin, for a fire, and for ghosts to give the doll to.
 
 And a chest can wait for a thing to be put into it. Eight of them stand in Fort Bulwark, and each gives back
-what belongs in another."""
+what belongs in another.
+
+And a thing can wait to be struck by spells (quests/struck.py)."""
 
 from __future__ import annotations
 
@@ -29,6 +31,7 @@ from typing import Any, NamedTuple
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play import quest_log, quest_spots, quest_things
+from vibqa.play.quests import struck
 from vibqa.play.quests.memory import quest_memory
 
 USED = {b"ACTI", b"CONT"}
@@ -37,6 +40,7 @@ ON_HER = 0  # the range of a spell that she casts on herself
 SETTLES = 2 * P.SHIM_FPS  # frames until a spell has begun to work
 TRIES = 3  # casts at somebody, who may step aside
 SAID = 4  # of them that `how` names
+STRUCK_BACK = 5.0  # health lost at the thing that says a spell was the wrong one
 BEGUN = ("==", ">=", ">")  # one of these says from which stage on. "Before stage 40" alone is always so
 _HER = re.compile(r"isactionref\s+player(ref)?(\s*==\s*1)?|getactionref\s*==\s*player(ref)?")
 _NOT_YET = re.compile(r"\w+\s*==\s*0|\w+\s*!=\s*1")  # a variable that starts at 0: not used before
@@ -64,6 +68,7 @@ class Use(NamedTuple):
     asks: tuple[tuple[str, int], ...]  # conditions on the stage, as (operator, stage)
     needs: tuple[tuple[str, int, str], ...] = ()  # (form, how many, name) of what she must carry for it
     answer: str = ""  # what to choose when it asks
+    blows: tuple[str, ...] = ()  # the effects of the spells that have to strike it, in this order
 
 
 class Gift(NamedTuple):
@@ -91,6 +96,7 @@ class Uses(NamedTuple):
     gifts: dict[int, tuple[Gift, ...]] = {}  # noqa: RUF012 - nobody writes to it
     takers: tuple[Taker, ...] = ()
     refills: frozenset[str] = frozenset()  # placed containers whose script puts things into them
+    scrolls: tuple[struck.Scroll, ...] = ()  # in chests beside what waits for spells
 
 
 def load(master: Path, plugins: E.Plugins = None) -> Uses:
@@ -200,8 +206,21 @@ def _load(paths: E.Files, signature: str) -> Uses:
     quests: dict[str, tuple[int, int]] = {}
     things: dict[int, tuple[str, str, int]] = {}
     goods: dict[str, tuple[str, str]] = {}
+    steps: dict[str, list[int]] = {}  # the stages of each quest
+    plain: dict[int, tuple[str, int]] = {}  # (name, script) of things, with those that bear no name
+    chests: dict[int, tuple[str, tuple[int, ...]]] = {}
     for tag, form, record in E.records(paths, {b"SCPT", b"QUST"} | USED | CARRIED):
-        row = dict(E._subrecords(record))
+        rows = list(E._subrecords(record))
+        row = dict(rows)
+        label = E._zstr(row.get(b"FULL", b"")).strip()
+        if tag == b"QUST":
+            steps[E._zstr(row.get(b"EDID", b"")).lower()] = sorted(
+                struct.unpack("<H", data[:2])[0] for name, data in rows if name == b"INDX")
+        elif tag == b"ACTI" and len(row.get(b"SCRI", b"")) == 4:
+            plain[form] = label or struck.NAMELESS, struct.unpack("<I", row[b"SCRI"])[0]
+        elif tag == b"CONT":
+            chests[form] = label, tuple(struct.unpack_from("<I", data)[0] for name, data in rows
+                                        if name == b"CNTO")
         script = struct.unpack("<I", row[b"SCRI"])[0] if len(row.get(b"SCRI", b"")) == 4 else 0
         if tag == b"SCPT":
             scripts[form] = E._zstr(row.get(b"SCTX", b""))
@@ -222,6 +241,9 @@ def _load(paths: E.Files, signature: str) -> Uses:
         held := tuple(goods[name] for name in sorted(takes(scripts.get(script, ""))) if name in goods))}
     filled = {form for form, (kind, _, script) in things.items() if kind == "CONT" and any(
         _FILLS.match(line) for line in quest_spots._lines(scripts.get(script, "")))}
+    waits = {form: (label, found) for form, (label, script) in plain.items()
+             if (found := struck.read(scripts.get(script, ""))) and found.quest in quests
+             and all(name in goods for name, _ in found.needs)}
     takers, refills = [], set()
     looks = {name: "\n".join(quest_spots._lines(scripts.get(script, ""))) for name, (_, script) in
              quests.items()}
@@ -253,8 +275,24 @@ def _load(paths: E.Files, signature: str) -> Uses:
             out[form] = (*out.get(form, ()), Use(
                 P.fmt_id(ref), kind, label, cell or 0, pos, stage, asks,
                 tuple((goods[thing][0], count, goods[thing][1]) for thing, count in carried), answer))
+    rooms, scrolls = set(), []
+    for base, ref, cell, record in E.standing(paths, waits) if waits else ():
+        label, found = waits[base]
+        form, row = quests[found.quest][0], dict(E._subrecords(record))
+        # Without a word on it in the script, it is what the last entry before that stage is about.
+        asks = found.asks or ((">=", max((n for n in steps[found.quest] if n < found.stage), default=0)),)
+        rooms.add(cell)
+        out[form] = (*out.get(form, ()), Use(
+            P.fmt_id(ref), "ACTI", label, cell or 0, struct.unpack_from("<3f", row[b"DATA"]), found.stage,
+            asks, tuple((goods[name][0], count, goods[name][1]) for name, count in found.needs),
+            blows=found.blows))
+    for base, ref, cell, record in E.standing(paths, chests) if rooms else ():
+        if cell in rooms:
+            label, inside = chests[base]
+            pos = struct.unpack_from("<3f", dict(E._subrecords(record))[b"DATA"])
+            scrolls += [struck.Scroll(P.fmt_id(form), P.fmt_id(ref), label, pos, cell) for form in inside]
     return Uses(out, frozenset(map(P.fmt_id, react)), frozenset(reacting), _gifts(paths, quests, scripts),
-                tuple(takers), frozenset(refills))
+                tuple(takers), frozenset(refills), tuple(scrolls))
 
 
 def _meant_for(script: str) -> str:
@@ -360,14 +398,36 @@ def _mark(use: Use) -> int:
     return -1 if use.stage == math.inf else int(use.stage)
 
 
+def to_strike(session: Any) -> list[tuple[str, Use]]:
+    """(title, thing) of the quests in her log that go on once spells have struck it, with or without them."""
+    known, been = _known(session), _been(session)
+    return [(title, use) for form, title, stage in (quest_spots.open_stages(session) if known else ())
+            for use in known.by_quest.get(form, ())
+            if use.blows and quest_spots.holds(use.asks, use.stage, stage)
+            and been.get(use.ref) != _mark(use)]
+
+
+def _struck_with(session: Any, use: Use) -> bool:
+    return not struck.lacking(session, use.blows) and all(
+        _count(session, form) >= count for form, count, _ in use.needs)
+
+
+def scrolls(session: Any, title: str) -> list[tuple[str, struck.Scroll]]:
+    """(name, where) of the scrolls that she still lacks for what this quest wants struck."""
+    return [hit for name, use in to_strike(session) if name.casefold() == title.casefold()
+            for hit in struck.beside(session, use.blows, use.cell, _known(session).scrolls)]
+
+
 def waiting(session: Any) -> list[tuple[str, Use]]:
     """(title, thing) of the quests in her log that go on when she uses it, as they stand now."""
     if not (known := _known(session)):
         return []
     been, done = _been(session), None
-    out = []
+    out = [(title, use) for title, use in to_strike(session) if _struck_with(session, use)]
     for form, title, stage in quest_spots.open_stages(session):
         for use in known.by_quest.get(form, ()):
+            if use.blows:
+                continue
             if use.needs:
                 done = quest_log.progress_now(session) if done is None else done
                 if _calls_for(session, use, stage, done.get(form, (frozenset(),))[0]):
@@ -409,8 +469,9 @@ def awaited(session: Any, ref: str) -> set[str]:
     """Names of the things that chests in this place wait for, so that they are worth taking out of `ref`.
     One that lies in such a chest stays there."""
     here = takers_here(session)
-    return set() if any(taker.ref == ref for taker in here) else {
-        name for taker in here for _, name in taker.things}
+    return {name for title, _ in to_strike(session) for name, row in scrolls(session, title)
+            if row.chest == ref} | (set() if any(taker.ref == ref for taker in here) else {
+                name for taker in here for _, name in taker.things})
 
 
 def refills(session: Any, ref: str) -> bool:
@@ -459,6 +520,8 @@ def cast(session: Any, what: str) -> dict[str, Any]:
     """The `cast` action: she casts the spell that a quest gave her for that."""
     from vibqa.play import combat_magic, skills
 
+    if use := _at_thing(session, what):
+        return _strike(session, use)
     if (gift := to_cast(session, what)) is None:
         return {"outcome": "no_confirmed_spell", "steps": 0, "frames": 0,
                 "hint": f"No open quest gave her a spell called {what}. She heals and fights by herself."}
@@ -478,6 +541,79 @@ def cast(session: Any, what: str) -> dict[str, Any]:
             break
     _been(session)[gift.form] = gift.stage
     return {"outcome": "cast", "steps": steps, "frames": frames, "spell": gift.name}
+
+
+def _at_thing(session: Any, what: str) -> Use | None:
+    """What waits to be struck, by its name or the title of its quest."""
+    what = " ".join(what.casefold().split())
+    return next((use for title, use in waiting(session)
+                 if use.blows and what in (use.name.casefold(), title.casefold())), None)
+
+
+def castable(session: Any, what: str) -> bool:
+    return to_cast(session, what) is not None or _at_thing(session, what) is not None
+
+
+def _strike(session: Any, use: Use) -> dict[str, Any]:
+    """Go up to it and cast at it what it waits for, one after the other. A wrong one sets it back, and it
+    strikes back at her."""
+    from vibqa.play import chores, combat_magic, skills
+
+    steps = frames = 0
+    done: list[str] = []
+    hp = session.cur.get("hp")
+    book = session.cur.get("possessions") or {}
+    before = P.fmt_id(P.parse_hex_id(book.get("selected_spell")))
+
+    def end(outcome: str, **more: Any) -> dict[str, Any]:
+        return {"outcome": outcome, "steps": steps, "frames": frames, "spells": done, **more}
+
+    def step(turn: P.TurnFile) -> None:
+        nonlocal steps, frames
+        turn.seq = session.seq
+        frames += int(session.step(turn, "quest_cast").get("frames_run") or 0)
+        steps += 1
+
+    def select(name: str, scroll: bool) -> bool:
+        nonlocal steps, frames
+        chosen, more, ran = combat_magic.select(session, name, scroll=scroll)
+        steps, frames = steps + more, frames + ran
+        return chosen and session.cur.get("mode") == 1
+
+    for n, code in enumerate(use.blows, 1):
+        if (with_it := struck.spell(session, code)) is None:
+            return end("no_confirmed_spell", hint=f"She has nothing left for {struck.EFFECTS[code]}.")
+        if not select(with_it.name, with_it.scroll):
+            return end("unconfirmed_spell")
+        walk = skills.go_to(session, use.ref)
+        steps, frames = steps + int(walk.get("steps") or 0), frames + int(walk.get("frames") or 0)
+        if walk["outcome"] not in ("arrived", "at_door"):
+            return end(walk["outcome"], **{k: walk[k] for k in ("hint",) if k in walk})
+        if (it := skills._find(session.cur, use.ref)) is None:
+            return end("gone")
+        had = _count(session, with_it.form) if with_it.scroll else session.cur.get("mp") or 0.0
+        _, lines, turning = chores.face(session, session.cur, it)
+        step(P.TurnFile(session.seq, turning + 2, False, lines))
+        step(P.compile_action({"type": "press", "key": "cast"}, session.seq))
+        step(P.TurnFile(session.seq, SETTLES, False))
+        if session.cur.get("mode") != 1:
+            if n < len(use.blows):
+                return end("menu_opened")
+            _been(session)[use.ref] = _mark(use)
+            done.append(with_it.name)
+            return end("cast")  # the journal says that it is done
+        left = _count(session, with_it.form) if with_it.scroll else session.cur.get("mp") or 0.0
+        if left >= had:
+            return end("cast_unconfirmed")
+        done.append(with_it.name)
+        if isinstance(hp, (int, float)) and (session.cur.get("hp") or 0) < hp - STRUCK_BACK:
+            return end("hp_drop", hint="It struck back: that was the wrong one, or it did not reach it. It "
+                                       "waits for the first one again.")
+    _been(session)[use.ref] = _mark(use)
+    # Healing and fighting count on her own spell being the one in hand.
+    if before and (name := (session.magic.describe(before) or {}).get("name")):
+        select(name, False)
+    return end("cast")
 
 
 def _lay_on(session: Any, gift: Gift, steps: int, frames: int) -> dict[str, Any]:
@@ -549,6 +685,21 @@ def _with(use: Use) -> str:
     return what + (f' (answer "{use.answer.capitalize()}")' if use.answer else "")
 
 
+def _blows(session: Any, title: str, use: Use) -> str | None:
+    """What has to strike it, and what she still lacks for that. None when a chest beside it has that."""
+    where = session.world.location_label(P.fmt_id(use.cell), list(use.pos))
+    what = f"It goes on once the {use.name} ({where}) is struck by {struck.said(use.blows)}, in this order"
+    if _struck_with(session, use):
+        return (f"{what}. She has a spell or scroll for each: travel with query \"{title}\" goes there and "
+                "casts them.")
+    if scrolls(session, title):
+        return None
+    short = [struck.EFFECTS[code] for code in struck.lacking(session, use.blows)] + [
+        f"{count} {name}" for form, count, name in use.needs if _count(session, form) < count]
+    return (f"{what}. She still lacks: {', '.join(short)}. Buy or find a spell or scroll that does only "
+            "that, on touch or on a target.")
+
+
 def how(session: Any, title: str) -> str | None:
     """What this quest wants her to use or cast, or None."""
     if gift := _asked_for(session, title):
@@ -562,6 +713,8 @@ def how(session: Any, title: str) -> str | None:
                     f"it on them: travel to them, and there the action cast with item \"{gift.name}\".")
         return (f"She was given {gift.name} for it, and it goes on once she has cast that: the action cast "
                 f"with item \"{gift.name}\", where she was told to. Then hear what is said.")
+    if use := next((use for name, use in to_strike(session) if name == title), None):
+        return _blows(session, title, use)
     if not (hits := rows(session, title)):
         return None
     what = "; ".join(f"{hit['examine']} ({session.world.location_label(hit['cell'], hit['pos'])})"

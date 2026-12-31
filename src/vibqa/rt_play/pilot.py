@@ -1358,7 +1358,7 @@ class RtPilot(SituationController):
             what = str(x.action.get("item") or "")
             if not what or belongings.lacks(self.session, what):
                 return f"she does not carry it: {what}" if what else "it does not say what"
-        if kind == "cast" and quest_uses.to_cast(self.session, str(x.action.get("item") or "")) is None:
+        if kind == "cast" and not quest_uses.castable(self.session, str(x.action.get("item") or "")):
             return "no open quest gave her a spell of that name to cast"
         if kind == "wear":
             what = str(x.action.get("item") or "")

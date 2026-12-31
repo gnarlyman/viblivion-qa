@@ -501,8 +501,18 @@ def _stands(session: Any, title: str) -> tuple[Needs, int] | None:
                  if quest.casefold() == name and form in known), None) if isinstance(known, dict) else None
 
 
+def _scrolls(session: Any, title: str) -> list[Thing]:
+    """Those that she lacks for what this quest wants struck by spells, in the chests beside it."""
+    from vibqa.play import quest_uses
+
+    return [Thing(row.form, name, 1, 0, (), (Place(row.chest, row.holder, row.pos, row.cell),))
+            for name, row in quest_uses.scrolls(session, title)]
+
+
 def waiting(session: Any, title: str) -> list[Thing]:
     """The things that take this quest on from where it stands, without those she has."""
+    if scrolls := _scrolls(session, title):
+        return scrolls
     if not (stands := _stands(session, title)):
         return []
     held: dict[str, int] = {}

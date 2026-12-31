@@ -822,7 +822,7 @@
    "at": [
     37
    ],
-   "do": "Read the four stone tablets (Read Tablet), then tell Denel. Cast at the pillar what the inscriptions name: fire, frost, restore magicka, damage magicka. Watch what each does."
+   "do": "Read the four stone tablets (Read Tablet), then tell Denel. Then strike the pillar with spells or scrolls of one effect each, in this order: Fire Damage, Frost Damage, Damage Magicka, Fortify Magicka. The chest beside Denel has scrolls for it."
   },
   {
    "at": [
@@ -849,7 +849,7 @@
     30,
     37
    ],
-   "do": "The pillar shocks whoever casts the wrong spell at it; bring magicka and healing, and weak spells or scrolls of the four kinds."
+   "do": "The pillar shocks whoever casts the wrong spell at it, and then waits for the first one again; bring healing."
   }
  ],
  "reward": "1 fame and guild rank. Necromancer's Moon follows.",
