@@ -1275,7 +1275,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1042](issues/AI-1042/README.md)** | AI Play / Harness & WebUI Perf | **OPEN** | rt-play loses 21-33% Python wall time per session and active WebUI session poll takes 1.37s | - |
 | **[AI-1043](issues/AI-1043/README.md)** | AI Play / Quests & Alignment | **OPEN** | Quest discovery stalls at 33-37% (14-job funnel, topic strip, alignment/crime bans, 358h parking, slop) | - |
 | **[AI-1044](issues/AI-1044/README.md)** | AI play | **OPEN** | An attack on a distant group says nothing of what it will cost | - |
-| **[AI-1045](issues/AI-1045/README.md)** | AI play | **OPEN** | A walk arrives at a lever or gate, and the view has already turned past it | - |
+| **[AI-1045](issues/AI-1045/README.md)** | AI play | IN SOAK (#342, unverified live) | A walk arrives at a lever or gate, and the view has already turned past it | #342 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
