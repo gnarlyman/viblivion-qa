@@ -2752,6 +2752,67 @@ def test_one_plan_does_not_give_up_a_quest_for_a_fault_of_the_game(flying, monke
     assert blame(30 + pilot.FRESH)
 
 
+def test_engine_bug_prefers_ref_quest_and_dedupes_across_cells(flying, monkeypatch, tmp_path):
+    """AI-1063: issue['ref'] matching an open quest overrides umbrella focus.quest and emits a
+    cell-independent dedupe_key that OpsStore deduplicates against legacy promoted cell-scoped rows."""
+    import sqlite3
+
+    from vibqa.ops.store import OpsStore
+
+    log = {
+        "Understanding Madness": "Do both.",
+        "The Lady of Paranoia": "Wait in the chamber.",
+        "Unstuck Quest": "Check the shrine.",
+    }
+    gave_up = []
+    db_path = tmp_path / "ops.sqlite"
+    store = OpsStore(db_path)
+    legacy = store.record_raw_incident(
+        source="planner",
+        kind="engine_bug",
+        summary="Legacy promoted Paranoia bug.",
+        dedupe_key="planner:engine_bug:00012F54:The Lady of Paranoia",
+    )
+    store.mark_incident(legacy["id"], status="promoted", promoted_issue_id="G-214")
+
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: dict(log))
+    monkeypatch.setattr(pilot.quest_spots, "broken", lambda s, quest: gave_up.append(quest))
+    monkeypatch.setattr(
+        pilot.quest_spots,
+        "open_stages",
+        lambda s: [(0x5, "The Lady of Paranoia", 130), (0x6, "Unstuck Quest", 20)],
+    )
+    notified = []
+    monkeypatch.setattr(pilot, "notify_play_incident", lambda *a, **kw: notified.append((a, kw)))
+    s, p = flying(_Mind())
+    p._ops_db_path = lambda: db_path
+    p.focus = pilot.focus.Focus("Understanding Madness", "Do both.")
+    issue = {"kind": "engine_bug", "ref": "the lady of paranoia", "summary": "Scene stalled."}
+
+    p._record_planner_issue(issue, turn=10, seen={"cell": "0004FE19"})
+    p._record_planner_issue(issue, turn=10 + pilot.FRESH, seen={"cell": "000158C4"})
+
+    assert gave_up == ["The Lady of Paranoia"]
+    assert notified == []
+
+    # A new quest engine_bug from two different cells shares one cell-independent dedupe_key.
+    other = {"kind": "engine_bug", "ref": "Unstuck Quest", "summary": "Shrine unresponsive."}
+    p._record_planner_issue(other, turn=20, seen={"cell": "00001111"})
+    p._record_planner_issue(other, turn=21, seen={"cell": "00002222"})
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    rows = [
+        dict(r)
+        for r in conn.execute("SELECT id, dedupe_key, hit_count, status FROM raw_incidents ORDER BY id")
+    ]
+    conn.close()
+    assert len(rows) == 2
+    assert rows[0]["id"] == legacy["id"] and rows[0]["hit_count"] == 3 and rows[0]["status"] == "promoted"
+    assert rows[1]["dedupe_key"] == "planner:engine_bug:quest:20:Unstuck Quest"
+    assert rows[1]["hit_count"] == 2
+
+
 @pytest.mark.parametrize("until, known, kept", [
     (pilot.Until.LATER, False, True), (pilot.Until.SUPPLIED, False, True), (pilot.Until.KEY, True, True),
     (pilot.Until.KEY, False, False), (None, False, False)])

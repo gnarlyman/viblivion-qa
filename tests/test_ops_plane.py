@@ -76,6 +76,23 @@ def test_ops_store_leases_dedupe_and_receipt_gates(tmp_path: Path) -> None:
     store.mark_incident(on_build["id"], status="promoted", promoted_issue_id="G-214")
     assert incident(build_id=407)["id"] == on_build["id"] and incident(build_id=408)["id"] != on_build["id"]
 
+    # AI-1063: cell-independent quest engine_bug keys deduplicate against promoted legacy cell-scoped rows
+    legacy_paranoia = store.record_raw_incident(
+        source="planner",
+        kind="engine_bug",
+        summary="Legacy cell-scoped G-214.",
+        dedupe_key="planner:engine_bug:00012F54:The Lady of Paranoia",
+    )
+    store.mark_incident(legacy_paranoia["id"], status="promoted", promoted_issue_id="G-214")
+    quest_scoped = store.record_raw_incident(
+        source="planner",
+        kind="engine_bug",
+        summary="Quest-scoped G-214.",
+        dedupe_key="planner:engine_bug:quest:130:The Lady of Paranoia",
+    )
+    assert quest_scoped["id"] == legacy_paranoia["id"]
+    assert quest_scoped["status"] == "promoted" and quest_scoped["hit_count"] == 2
+
     # Claim + Layer-3 receipt verification
     claimed = store.claim_work_order(owner="agy-fixer", queue="queue:engineering", slot_name="vib-fix-1")
     assert claimed is not None and "VIBQA OPS CLAIM HEADER" in claimed["situational_header"]

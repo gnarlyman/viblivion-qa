@@ -488,3 +488,53 @@ def test_a_quest_that_stays_silent_after_five_visits_is_left_alone_for_a_day():
     s.saved_journal = quest_log.SavedJournal(((0x2B8DB, 40, 0),), 0x2B8DB)  # it has moved after all
     quest_spots.told(s, s.cur)
     assert quest_spots.silent(s, "Legacy Lost") is None
+
+
+def test_other_quests_advancing_do_not_clear_silent_or_broken_and_broken_backs_off(monkeypatch):
+    """AI-1063: another quest advancing must not clear silent/broken state; only this quest's entry or stage
+    may reset it, and broken=True backs off beyond 24 hours up to BROKEN_LONGEST."""
+    s = _session(30, spots=(Spot("0003567E", AT, PERSISTENT, 300.0, 0, (("==", 30),), aim=True),))
+    journal = {"Legacy Lost": "Go to the spot."}
+    monkeypatch.setattr(quest_log, "current", lambda _s: dict(journal))
+    away, there = [AT[0], AT[1] + 2000.0, AT[2]], list(AT)
+
+    def visit(hours):
+        for pos in (away, there, there):
+            s.cur["pos"], s._stash["hours"] = pos, hours
+            quest_spots.told(s, s.cur)
+
+    s.quest_updates = SimpleNamespace(moves=1)
+    visit(1.0)
+    quest_spots.broken(s, "Legacy Lost")
+    assert "in 24 hours" in quest_spots.silent(s, "Legacy Lost")
+
+    # Advancing another quest (global moves counter) must not wipe the broken/silent state.
+    s.quest_updates.moves = 5
+    s.cur["pos"], s._stash["hours"] = away, 2.0
+    quest_spots.told(s, s.cur)
+    assert quest_spots.silent(s, "Legacy Lost") is not None
+    assert s._stash["quest_calls"]["Legacy Lost"]["broken"] is True
+
+    # Revisiting after the first 24h cooldown doubles the wait for broken=True quests (up to BROKEN_LONGEST).
+    visit(26.0)
+    assert "in 48 hours" in quest_spots.silent(s, "Legacy Lost")
+    s._stash["quest_calls"]["Legacy Lost"]["times"] = quest_spots.CALLS + 10
+    s._stash["hours"] = 26.0
+    assert f"in {int(quest_spots.BROKEN_LONGEST)} hours" in quest_spots.silent(s, "Legacy Lost")
+
+    # When this quest's own journal entry changes within the same stage, it resets cleanly.
+    journal["Legacy Lost"] = "Meet the messenger now."
+    quest_spots.told(s, s.cur)
+    assert quest_spots.silent(s, "Legacy Lost") is None
+    assert s._stash["quest_calls"]["Legacy Lost"]["broken"] is False
+
+    # Unbroken silent quests remain capped at LONGEST (24h).
+    s._stash["quest_calls"]["Legacy Lost"].update(times=quest_spots.CALLS + 4, at=26.0, broken=False)
+    assert f"in {int(quest_spots.LONGEST)} hours" in quest_spots.silent(s, "Legacy Lost")
+
+    # reset_calls requires an explicit title and leaves other quests alone.
+    s._stash["quest_calls"]["Other"] = {"stage": 10, "times": quest_spots.CALLS, "at": 26.0, "here": False,
+                                        "broken": True}
+    quest_spots.reset_calls(s, "Legacy Lost")
+    assert s._stash["quest_calls"]["Legacy Lost"]["times"] == 0
+    assert s._stash["quest_calls"]["Other"]["times"] == quest_spots.CALLS

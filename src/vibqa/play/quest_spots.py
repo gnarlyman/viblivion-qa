@@ -38,6 +38,7 @@ LEVEL = 125.0  # units in height that are still the same floor
 CALLS = 5  # visits to a place a quest points at, without any news, after which it is left alone
 REST = 24.0  # game hours until she looks there again (capped at LONGEST)
 LONGEST = 24.0
+BROKEN_LONGEST = 720.0  # 30 game days backoff for planner-confirmed broken quests
 VISIT = 0.25  # game hours: who steps back into the place sooner is on the same visit
 INSIDE, STEP = 0.6, 40.0  # how far into a spot she walks, as a share of its radius, and as well as she can
 _IF = re.compile(r"(if|elseif)\b\s*(.*)")
@@ -491,43 +492,41 @@ def _call(session: Any, obs: dict[str, Any]) -> None:
     in the game: its scene did not begin. batch1_neutral came back for it 16 times in 54 game hours, because
     each new plan knew nothing of the last one's visit. The one other quest in 160 recordings that took more
     than two visits moved on at the fourth."""
+    from vibqa.play import quest_log
+
     book, hours = ui_memory.ledger(session).setdefault("quest_calls", {}), _hours(session)
     places = aiming(session)
     if not places and not book:
         return
     now = {title: stage for _, title, stage in open_stages(session)}
-    moves = int(getattr(getattr(session, "quest_updates", None), "moves", 0) or 0)
-    cur_cell = P.fmt_id(P.parse_hex_id(obs.get("cell_id"))) or ""
+    entries = quest_log.current(session)
     for title in [t for t, call in book.items() if now.get(t) != call["stage"]]:
         del book[title]
     for title in dict.fromkeys(title for title, _ in places):
-        scene_cells = {P.fmt_id(s.cell) for name, s in places if name == title}
+        entry = entries.get(title)
         here = any(_off(s, obs["pos"]) < max(s.radius, AIM) and session.world.same_space(
             obs["cell_id"], P.fmt_id(s.cell))
                    for name, s in places if name == title)
         call = book.get(title)
         if here and call is None:
             call = book[title] = {"stage": now[title], "times": 0, "at": -math.inf, "here": False,
-                                  "moves": moves, "scene_cell": cur_cell}
-        elif call is not None:
-            progressed = (moves > int(call.get("moves", moves))
-                          or (cur_cell and cur_cell in scene_cells
-                              and call.get("scene_cell") not in (None, "", cur_cell)))
-            if progressed:
-                call.update(times=0, at=-math.inf, moves=moves, scene_cell=cur_cell, broken=False)
+                                  "entry": entry}
+        elif call is not None and entry is not None:
+            if call.get("entry") not in (None, entry):
+                call.update(times=0, at=-math.inf, entry=entry, broken=False)
+            elif call.get("entry") is None:
+                call["entry"] = entry
         if here and not call["here"] and hours - call["at"] >= VISIT:
-            call.update(times=call["times"] + 1, at=hours, moves=moves, scene_cell=cur_cell)
+            call.update(times=call["times"] + 1, at=hours, entry=entry)
         if call:
             call["here"] = here
 
 
-def reset_calls(session: Any, title: str | None = None) -> None:
-    """Reset silent-spot visit counters after dialogue or scene progression."""
+def reset_calls(session: Any, title: str) -> None:
+    """Reset silent-spot visit counters for one quest after dialogue or scene progression."""
     book = ui_memory.ledger(session).get("quest_calls") or {}
-    targets = [title] if title else list(book)
-    for key in targets:
-        if call := book.get(key):
-            call.update(times=0, at=-math.inf, broken=False)
+    if call := book.get(title):
+        call.update(times=0, at=-math.inf, broken=False)
 
 
 def watch_scene(session: Any, title: str) -> str | None:
@@ -566,7 +565,8 @@ def silent(session: Any, title: str) -> str | None:
         return None
     if not call.get("broken") and call["times"] < 2 * CALLS and watch_scene(session, title):
         return None
-    rest = min(LONGEST, REST * 2 ** min(call["times"] - CALLS, 10))
+    cap = BROKEN_LONGEST if call.get("broken") else LONGEST
+    rest = min(cap, REST * 2 ** min(call["times"] - CALLS, 10))
     if (since := _hours(session) - call["at"]) >= rest:
         return None
     return (f"you have been where it points and nothing came of it, time and again. Leave it alone, "
