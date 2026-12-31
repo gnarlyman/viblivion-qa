@@ -8,3 +8,5 @@
 3. `breath.fetch` then cast Buoyancy twice, and twice again at the start of `surface`. The game answered "Your Skill level is too low" each time. That cost about ten seconds.
 
 **Fix:** outdoors the character swims at the surface; the walk ends in time for the way up; potion or spell are only tried when there is air to spare; a spell the game refuses is not tried again on that dive.
+
+Merged in #310. Trial `lab_carry50` from `vanilla_new_evil_010_t00845`: the same crossing at the surface, full air and health on the far shore. Not yet seen in a career.
