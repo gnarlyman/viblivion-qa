@@ -1304,7 +1304,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1070](issues/AI-1070/README.md)** | AI play | IN SOAK (#365, unverified live) | A door is promised to be picked with too few lockpicks for it | PR #365 |
 | **[AI-1071](issues/AI-1071/README.md)** | AI play | IN SOAK (#366, unverified live) | A quest's thing is looked for where it was, not in the chest its script put it into | #366 |
 | **[AI-1072](issues/AI-1072/README.md)** | AI play | IN SOAK (#367, unverified live) | A chest is given up when the crosshair slips off it as the key is pressed | #367 |
-| **[AI-1073](issues/AI-1073/README.md)** | AI play | **OPEN** | Waiting crouched at a watched door counts as getting nowhere and ends the session | - |
+| **[AI-1073](issues/AI-1073/README.md)** | AI play | IN SOAK (#367, wait verified in lab_eye1, unverified live) | Waiting crouched at a watched door counts as getting nowhere and ends the session | #367 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
