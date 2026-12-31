@@ -1290,7 +1290,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1057](issues/AI-1057/README.md)** | AI play | FIXED (#353, seen live) | A quest in the cellar is no reason to open the locked front door | PR #353 |
 | **[AI-1058](issues/AI-1058/README.md)** | AI play | **OPEN** | No character can open a lock with a spell or a scroll | - |
 | **[AI-1059](issues/AI-1059/README.md)** | AI play | IN SOAK (#354, unverified live) | No way indoors to things that hang more than 130 above a floor | PR #354 |
-| **[AI-1060](issues/AI-1060/README.md)** | AI play | **OPEN** | A door that refused twice is never tried again in a long session | - |
+| **[AI-1060](issues/AI-1060/README.md)** | AI play | IN SOAK (#355, unverified live) | A door that refused twice is never tried again in a long session | PR #355 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
