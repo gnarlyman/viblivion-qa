@@ -79,3 +79,15 @@ All four `H-531` PRs merged cleanly to `gnarlyman/viblivion-qa:main` with **0 ch
 2. `batch1_knight_198`: `obs_p95 = 262.4 ms`, `think_pause_pct = 50.1%` driven by `gpt-6.3-astra` `~9.4 s` planner latency.
 3. Minor UI quirk observed in Playwright capture: switching directly from `#ai?s=vanilla_new_knight_031` to `#ai?s=vanilla_new_evil_045` and clicking `Decisions` highlighted the tab without opening the drawer on `ui_decisions_vanilla_new_evil_045.png` (worked cleanly on `vanilla_new_knight_031`).
 4. Note: Veyrala's black subtitle text visible in `ui_decisions_vanilla_new_evil_045.png` is `G-219`, already fixed & certified in Build `#411` (`vanilla_new_evil` still runs Build `#408` to avoid restarting live engines).
+
+## 2026-12-31: measured again with #397 (12:52)
+Share of frames without orders in which no thinking was going on either:
+
+| session | before #397 | with #397 |
+|---|---|---|
+| good_204 / good_205 | 25.4 % | 21.5 % |
+| good_203 | 9.2 % | |
+| good_040 | | 11.1 % |
+| good_041 | | 7.2 % |
+
+Frames with orders: 67.8 % (good_205) and 73.0 % (good_041). The spread between sessions is larger than the gain, so #397 alone is not shown to help. Open outliers: evil_045 step 4473 (24 s), neutral_203 step 2232 (`menu_select`, 25 s), footing searches of 5–7 s in the harbour.
