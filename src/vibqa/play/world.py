@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from vibqa.play.nav.outside import Island
     from vibqa.play.nav.plan import Atlas, Reach
 
-_VERSION = 44
+_VERSION = 45
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -2046,7 +2046,10 @@ def _index(
             # Rythe paints the way out of his picture. rt_shara_15 asked for the "Return Portal" ten times and
             # was told to look at the scenery. A door with a name of its own is one a script opens (AI-598).
             base = struct.unpack("<I", subs[b"NAME"])[0] if len(subs.get(b"NAME", b"")) == 4 else None
-            door = b"EDID" in subs and b"XTEL" in subs and forms.get(base, ("",))[0] == "DOOR"
+            # So is one that only swings open: the way into the crawlspace of Baenlin's House. One that leads
+            # wherever the lot falls (a gate to Oblivion) stays out, as nobody knows yet what is behind it.
+            door = b"EDID" in subs and forms.get(base, ("",))[0] == "DOOR" and (
+                b"XTEL" in subs or base not in leads)
             if ref not in aims and base not in fetched and not door:
                 continue
             later.add(ref)

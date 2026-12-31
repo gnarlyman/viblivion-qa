@@ -13,6 +13,7 @@ import pytest
 
 from tests.walk_world import Rocks, network
 from vibqa.play import footing, lava, nif, skills, solid, zones
+from vibqa.play.state.memory import world_memory
 
 CHEST = "00000001"
 
@@ -296,6 +297,22 @@ def test_over_rubble_that_no_map_shows_she_jumps(known, high, comes):
     jumps = [row["jumped"] for row in seen if "jumped" in row]
     assert (out["outcome"] == "past") == comes and (world.pos[1] > 600) == comes, (out, world.pos)
     assert jumps[0] == comes and len(jumps) <= 2
+
+
+def test_a_shut_door_on_the_way_over_the_floor_is_opened(known):
+    """The floors led into the crawlspace of Baenlin's House, and no map of them shows that its door is shut.
+    She pushed at it from three sides, and had it down as a wall."""
+    world = Rubble(known(_ground()), (8, 270, 0), high=300.0, refs=[], interior=False)
+    world._solid = "read"
+
+    def opens(to):
+        assert 270 < to[1] < 340
+        world.lies = (0, 0, 0, 0)
+        return True
+
+    out = footing.past(world, None, [THERE], THERE, gates=NS(opens=opens, waited=[3, 70]))
+    assert out["outcome"] == "past" and world.pos[1] > 600 and out["frames"] > 70
+    assert not world_memory(world).held_up
 
 
 class Slippery(Rocks):

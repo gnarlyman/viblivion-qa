@@ -428,9 +428,10 @@ def _over_it(session: Any, ground: Any, stop: list[float], look: int, out: dict[
 
 
 def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref: str | None = None, *,
-         blocked: bool = True) -> dict[str, Any] | None:
+         blocked: bool = True, gates: Any = None) -> dict[str, Any] | None:
     """Over, round or down from what stops her. None when nothing is known of this place, no way was found, or
-    it has been tried here. `blocked`: something does stop her, she is not merely off her path."""
+    it has been tried here. `blocked`: something does stop her, she is not merely off her path. `gates` opens
+    a shut door on the way: no map of the floors shows one."""
     begin = obs = session.cur
     if not obs.get("pos") or not obs.get("cell_id") or _over(session, obs, obs):
         return None
@@ -489,6 +490,16 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
             out["outcome"] = "past"
         if not found or stop is None or out.get("over") or not obs.get("pos"):
             break
+        if gates is not None and gates.opens(stop):
+            trip.because(session, "opens the door that the way over the floor leads through", ref)
+            out["steps"] += gates.waited[0]
+            out["frames"] += gates.waited[1]
+            if _over(session, session.cur, begin):
+                out["over"] = True
+                break
+            obs, held = session.cur, []
+            at = [float(v) for v in obs["pos"][:3]]
+            continue
         if _over_it(session, ground, stop, look, out, begin):
             trip.because(session, "jumped over something that lies in the way", ref)
         held += [stop, *off]

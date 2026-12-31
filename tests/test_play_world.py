@@ -556,6 +556,26 @@ def test_a_door_that_a_script_opens_later_is_known_and_no_way_yet(tmp_path):
     assert not atlas._edges  # nobody can go through it yet
 
 
+def test_a_door_inside_a_room_that_a_script_brings_is_known(tmp_path):
+    """The way into the crawlspace of Baenlin's House comes with its quest and leads nowhere else. Left out,
+    no rule could tell that it only swings open."""
+    def door(ref, base, name=b""):
+        return _placed(ref, base, (50, 0, 0), flags=0x800, extra=name and _sub(b"EDID", name + b"\0"))
+
+    master = tmp_path / "Crawlspace.esm"
+    master.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"DOOR", _rec(b"DOOR", 1, _full("Crawlspace Door")),
+                 _rec(b"DOOR", 2, _full("Oblivion Gate") + _sub(b"TNAM", struct.pack("<I", 0x100))))
+        + _group(0, b"CELL", _cell(0x100, "Baenlin's House", door(0x1001, 1, b"CrawlspaceDoor"),
+                                   door(0x1002, 1), door(0x1003, 2, b"SomeGate"))))
+    atlas = world.load(master, tmp_path)
+    assert atlas.door_destination("00001001") == ""  # it opens where it stands
+    assert atlas.door_destination("00001002") is None and atlas.door_destination("00001003") is None
+    hit, = atlas.search("Crawlspace Door", "100", [0, 0, 0], 5)
+    assert hit["ref"] == "00001001" and "quest" in hit["there"]
+
+
 def test_a_door_that_its_quest_brings_is_the_way_when_there_is_no_other(tmp_path):
     """The Great Gate opened before Bruma, and rt_life_29 read "no route" to it (AI-680)."""
     def door(ref, base, to, x=50, flags=0):
