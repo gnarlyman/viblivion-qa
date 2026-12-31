@@ -30,7 +30,7 @@ import re
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Container
+from collections.abc import Callable, Container, Mapping
 from copy import copy
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
@@ -982,7 +982,7 @@ class RtPilot(SituationController):
             action = {"type": "wait", "ms": 250}
         else:
             return None
-        self._judge(turn)
+        self._judge(turn, seen)
         state.plan = None
         self.tracker.state.active_commitment = None
         self.last_action, self.last_spot_key = action, None
@@ -1102,7 +1102,7 @@ class RtPilot(SituationController):
         s = self.session
         if urgent := self._preempt(seen, turn, note):
             return urgent
-        self._judge(turn)
+        self._judge(turn, seen)
         self._take_vision()
         if not self._began:
             self._go_on(seen, turn)
@@ -1851,7 +1851,10 @@ class RtPilot(SituationController):
             if not what or belongings.lacks(self.session, what):
                 return f"she does not carry it: {what}" if what else "it does not say what"
         if kind == "cast" and not quest_uses.castable(self.session, str(x.action.get("item") or "")):
-            return "no open quest gave her a spell of that name to cast"
+            return (
+                "no open quest gave her a spell of that name to cast, "
+                "and she carries no scroll of that name for herself"
+            )
         if kind == "wear":
             what = str(x.action.get("item") or "")
             if not (got := shed.to_wear(self.session, what)):
@@ -2464,7 +2467,7 @@ class RtPilot(SituationController):
                     return replace(row, source="vision")
         return None
 
-    def _judge(self, turn: int = 0) -> None:
+    def _judge(self, turn: int = 0, seen: dict[str, Any] | None = None) -> None:
         """How the last choice ended, with what `onward` made of it. "Travel Vidkun" was done when he was
         found in the data, and nobody noticed that the walk to him got stuck (AI-533)."""
         if self._doing is None or not self._ends:
@@ -2474,7 +2477,26 @@ class RtPilot(SituationController):
         last = _receipt(kind, self._ends[-1])
         self._ends.clear()
         end = _label(receipt)
-        if receipt.goal_met is None and kind in GOES and end == "arrived" and skills.locked_target(
+        it_said = (seen or {}).get("it_said")
+        if (
+            receipt.goal_met is None
+            and kind in (*GOES, "go_to")
+            and end in ("arrived", "at_door", "done")
+            and isinstance(it_said, Mapping)
+            and (it_said.get("said") or it_said.get("hint"))
+        ):
+            words = ". ".join(
+                str(part).strip().rstrip(".")
+                for part in (it_said.get("said"), it_said.get("hint"))
+                if str(part or "").strip()
+            )
+            receipt = ActionResult.from_legacy(
+                kind,
+                {**dict(receipt.detail), "outcome": "refused", **({"hint": words} if words else {})},
+            )
+            if words:
+                self._words = words[:SAID]
+        elif receipt.goal_met is None and kind in GOES and end == "arrived" and skills.locked_target(
                 self.session.cur):
             receipt = _receipt(kind, "locked_door")
         elif receipt.goal_met is None and kind == "attack" and end == lava.NAME:

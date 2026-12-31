@@ -391,6 +391,8 @@ class SituationController:
                                           "latency_s": 0.0})
             self._goes_without_saying(going[0]["action"], compiled_obs, model_turn)
             return self._counted(model_turn, *going)
+        if "it_said" in mobs:
+            compiled_obs["it_said"] = mobs["it_said"]
 
         # Phase 1.5: Evaluate active Commitment via deterministic Reflex layer before calling LLM
         last_result = (mobs.get("last") or {}).get("result") or {}

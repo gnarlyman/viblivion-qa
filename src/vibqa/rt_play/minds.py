@@ -248,8 +248,9 @@ Actions for `steps`:
 - `wear {"item"}` puts on or takes in hand one thing she carries, by its name: for a quest that wants it worn
   or wielded, such as an amulet to sleep with. Make it a step of its own before the step that needs it.
   Ordinary armor and weapons she changes by herself, and she puts her sigil stones on them by herself too.
-- `cast {"item"}` casts a spell or power that a quest gave her to use, by its name, when somebody asks to see
-  it or `guide` says so. Everything else she casts by herself.
+- `cast {"item"}` casts a spell or power that a quest gave her to use, or reads a carried scroll that works
+  on herself or by script, by its name, when somebody asks to see it or `guide` says so. Everything else she
+  casts by herself.
 - `stash` takes no arguments: she goes to the storage in `your_stash` and puts in what `would_go_in`. A walk
   there alone puts nothing away. When `your_stash` names something `first`, a chest here waits for that thing,
   and `stash` puts it into the right one.
