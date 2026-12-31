@@ -43,6 +43,28 @@ def test_rotate_all_streams_together_and_restart(tmp_path):
     assert [r["turn"] for r in retention.iter_records(tmp_path)] == [10, 11, 12]
 
 
+@pytest.mark.parametrize("torn", [b"", b'{"turn": 13, "act'])
+def test_the_record_of_a_session_that_was_ended_is_sealed_later(tmp_path, torn):
+    # Nobody could go on from the saves of batch1_knight_173, and its running game was lost over it.
+    now = 100
+    writer = ChapterWriter(tmp_path, clock=lambda: now)
+    writer.append("turns", {"turn": 10, "actor": "model"})
+    now += 1800
+    writer.append("turns", {"turn": 11, "actor": "skill"})
+    writer.append("turns", {"turn": 12, "actor": "model"})
+    writer._drain()
+    folder = writer.current
+    writer._close_files()  # its process is gone
+    with (folder / "turns.jsonl").open("ab") as fp:
+        fp.write(torn)
+    assert chapters.mend(tmp_path) == folder and chapters.mend(tmp_path) is None
+    assert [r["turn"] for r in retention.iter_records(tmp_path)] == [10, 11, 12]
+    seal = chapters.metadata(folder)
+    assert (seal["first_turn"], seal["last_turn"]) == (11, 12)
+    assert seal["counters"]["records"] == 3 and seal["counters"]["model_turns"] == 2
+    assert chapters.mend(tmp_path / "none") is None
+
+
 def test_packed_receipts_and_detached_bounded_tail(tmp_path):
     tail = tmp_path / "turns.tail.jsonl"
     with ChapterWriter(tmp_path, capacity=180) as writer:

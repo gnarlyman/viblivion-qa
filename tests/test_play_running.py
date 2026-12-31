@@ -268,5 +268,56 @@ def test_the_career_passes_the_game_on_and_quits_one_nobody_wants(
     assert career.kept_game(tmp_path) is None and len(quits) == 1
 
 
+def test_a_session_that_breaks_at_its_start_costs_no_running_game(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # batch1_knight_174 could not read the save, and the game that had run for 13 hours was told to quit.
+    quits: list[dict[str, Any]] = []
+    monkeypatch.setattr(running, "quit_parked", lambda game, on_crash: quits.append(game) or True)
+    monkeypatch.setattr(running, "alive", lambda game: True)
+    note, broke = tmp_path / "game.json", {"stop_reason": career.NO_RESULT}
+    note.write_text(json.dumps({"pid": 7, "place": str(tmp_path)}), encoding="utf-8")
+    (tmp_path / "parked.json").write_text("{}", encoding="utf-8")
+    assert career.kept_game(tmp_path, broke) == note and not quits
+    (tmp_path / "parked.json").unlink()  # it was taken over, and nobody plays in it any more
+    assert career.kept_game(tmp_path, broke) is None and len(quits) == 1
+
+
+def test_only_computing_without_a_step_is_a_hang() -> None:
+    now = {"step": 5, "clock": 0.0, "work": 0.0}
+    ends: list[float] = []
+    watch = running.HangWatch(lambda: now["step"], lambda: ends.append(now["clock"]),
+                              clock=lambda: now["clock"], work=lambda: now["work"])
+
+    def on(step: int | None, share: float, seconds: float = running.HUNG_S) -> bool:
+        watch.look()
+        now.update(step=step, clock=now["clock"] + seconds, work=now["work"] + share * seconds)
+        return watch.look()
+
+    assert not on(5, 0.02)  # it waits for a model
+    assert not on(6, 1.0) and not on(None, 1.0) and not on(None, 1.0)
+    assert not on(7, 1.0)
+    assert not on(7, 1.0, running.HUNG_S / 2) and not ends
+    assert on(7, 1.0, running.HUNG_S / 2) and len(ends) == 1
+
+
+def test_the_error_comes_up_in_the_thread_that_computes() -> None:
+    from vibqa.play.session import Hung
+
+    got: list[str] = []
+
+    def endless() -> None:
+        try:
+            while True:
+                pass
+        except Hung as exc:
+            got.append(exc.reason)
+
+    thread = threading.Thread(target=endless, daemon=True)
+    thread.start()
+    running.raise_in(thread.ident or 0, Hung)
+    thread.join(10.0)
+    assert got == ["hung"] and "hung" in running.KEPT
+
+
 def test_escape_is_the_key_of_the_pause_menu() -> None:
     assert running.ESCAPE == 0x01 and running.TAB == P.KEY_DIK["tab"]
