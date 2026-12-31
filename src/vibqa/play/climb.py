@@ -13,6 +13,7 @@ from typing import Any
 
 from vibqa.play import protocol as P
 from vibqa.play import solid
+from vibqa.play.nav import motor
 from vibqa.play.state.memory import world_memory
 
 LOW = 30.0  # less than this above her feet she walks up
@@ -118,7 +119,7 @@ def onto(session: Any, top: list[float], beyond: Sequence[float] | None = None) 
         out["steps"] += 1
         out["frames"] += int(obs.get("frames_run") or 0)
         obs = _land(session, top, out, origin=pos)
-        if obs.get("mode") != 1 or not obs.get("pos"):
+        if obs.get("mode") != 1 or not obs.get("pos") or motor.swims(obs):
             break
         up = obs["pos"][2] - top[2]
         if up >= -FLAT or up >= -LOW and math.dist(obs["pos"][:2], top[:2]) <= THERE:
@@ -138,7 +139,7 @@ def _land(session: Any, top: list[float], out: dict[str, Any],
     obs, level = session.cur, 0
     for _ in range(LANDS):
         pos = obs.get("pos")
-        if obs.get("mode") != 1 or not pos:
+        if obs.get("mode") != 1 or not pos or motor.swims(obs):  # nobody jumps while she swims
             break
         frames = LAND
         past_top = span > 1.0 and ((pos[0] - top[0]) * dx + (pos[1] - top[1]) * dy) >= -THERE * span
@@ -260,7 +261,7 @@ def up(session: Any) -> dict[str, Any] | None:
             out["steps"] += walked.get("steps", 0)
             out["frames"] += walked.get("frames", 0)
         obs = session.cur
-        if obs.get("mode") != 1 or not obs.get("pos"):
+        if obs.get("mode") != 1 or not obs.get("pos") or motor.swims(obs):
             break
         obs = session.step(_hop(session, obs, top, back, side), KIND)
         out["steps"] += 1

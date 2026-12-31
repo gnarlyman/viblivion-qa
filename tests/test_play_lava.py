@@ -243,6 +243,19 @@ def test_a_walk_that_begins_in_it_begins_with_the_way_out(rocks, monkeypatch):
     assert lava.first(rocks) is None  # it does not work: somebody has to think
 
 
+@pytest.mark.parametrize("deep,outcome,kind,does", [
+    (90, "arrived", 24, "activate"),  # afloat, at the door she came for
+    (90, "stuck", 24, "rejoin_path"),
+    (90, "arrived", 27, "rejoin_path"),  # a chest leads nowhere
+    (120, "arrived", 24, "rejoin_path"),  # her head is under: up first
+])
+def test_the_door_she_swam_to_is_a_way_out(deep, outcome, kind, does):
+    s = _session([600, 2500, -deep], wet=1, _onward=None, _onward_told={})
+    s.cur["target"] = {"ref": "0x00026C41", "form_type": kind}
+    ended = {"mode": "game", "last": {"result": {"outcome": outcome}}}
+    assert onward._off_it(s, ended)["action"] == {"type": does}
+
+
 def test_nobody_jumps_out_of_it():
     world = _Sea([0.0, 0.0, -lava.AFLOAT])
     low = np.concatenate([world.shapes, [[[-300, -300, -50], [-200, -300, -50], [-200, -200, -50]],
