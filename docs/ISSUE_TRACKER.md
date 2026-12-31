@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (272)
+## Open AI Play Issues (273)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1268,6 +1268,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1035](issues/AI-1035/README.md)** | AI play | IN SOAK (#337, unverified live) | A stair that is open in the save counts as shut and blocks every way out | #337 |
 | **[AI-1036](issues/AI-1036/README.md)** | AI play | **OPEN** | A plan asked for before a door leads back through it | - |
 | **[AI-1037](issues/AI-1037/README.md)** | AI play | IN SOAK (#338, unverified live) | A heavy blow at a foe kills a wounded friend behind it | #338 |
+| **[AI-1038](issues/AI-1038/README.md)** | AI play | **OPEN** | Nothing says that a foe comes back to life, so she kills it again and again | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
