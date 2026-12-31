@@ -510,7 +510,7 @@
 
 ---
 
-## Open AI Play Issues (343)
+## Open AI Play Issues (344)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1349,6 +1349,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1106](issues/AI-1106/README.md)** | AI play | **OPEN** | Wedged in a rock crevice after a wait on a slope, 30 decisions without a step | - |
 | **[AI-1107](issues/AI-1107/README.md)** | AI play | **OPEN** | travel to somebody already at hand counts as success and is chosen again and again | - |
 | ~~**[AI-1108](issues/AI-1108/README.md)**~~ | AI Play / Loot & Menus (Harness) | FIXED in PR #406 (9b8e650b) — awaiting next career handover | loot.pick_up and loot.close hammer Tab 5x on loose-stack QuantityMenu (1016) instead of clicking Ok/Cancel | gnarlyman/viblivion-qa#406 |
+| **[AI-1109](issues/AI-1109/README.md)** | AI play | **OPEN** | A good character waited in somebody's home, ignored two warnings to leave, and killed the owner who then attacked | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
