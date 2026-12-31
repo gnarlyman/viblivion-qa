@@ -1324,7 +1324,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1085](issues/AI-1085/README.md)** | AI play | IN SOAK (#377, seen in the game lab, unverified live) | sit finds no seat from the balcony above the Sponsor's chair (The Path of Dawn) | #377 · Related AI-384, AI-910 |
 | **[AI-1086](issues/AI-1086/README.md)** | AI play | IN SOAK (#378, checked on saves, unverified live) | Quest told by its highest stage: Urzara searched an empty Swampy Cave for 50 minutes | PR #378 |
 | **[AI-1087](issues/AI-1087/README.md)** | AI Play / Gathering & Goal Tracking | **OPEN** | Surplus foraging & gather ground_outside dungeon ejections when healing potions are stocked, plus afoot hiding live external QSTA targets | - |
-| **[AI-1088](issues/AI-1088/README.md)** | AI play | **OPEN** | Things that the game has taken away still block the way: the stairs below the pillar of Vahtacen | - |
+| **[AI-1088](issues/AI-1088/README.md)** | AI play | IN SOAK (#381, seen in the game lab, unverified live) | Things that the game has taken away still block the way: the stairs below the pillar of Vahtacen | PR #381 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
