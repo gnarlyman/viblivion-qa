@@ -9,3 +9,6 @@
 **Fix:** `play/turning.py` answers one question, how many pulls a handle still needs: turn per pull, time and goal from the script, the present angle from the save, plus the pulls since. Rows and `survey` hits show `pulls_left`. One `activate` makes all the pulls that are left and waits in between. The guide no longer gives counts.
 
 **Check in a career:** all four statues right, the secret wall open, the chest `01001D12` reached.
+
+### 2026-12-30: verified live
+`batch1_neutral_185`: one use of `0100143F` made 4 pulls, one use of `01001440` made 2. The save `batch1_neutral_185_t01222` shows all four statues as done. Veyra went through the wall and reached the main chest `01001D12`; in `batch1_neutral_186` 3 of the 8 things were placed right by turn 32.
