@@ -1,0 +1,92 @@
+@repro G-222 AudioManager::UpdateAudio orphaned FADE_OUT and FADE_IN SoundMessage leak
+@fps 60
+coc TestingHall
+@view third
+@wait 0.5s
+; Phase 1: Single-element FADE_OUT orphan in pMessages (m_uiCount 1 -> 0)
+player.PlaySound3D WPNStaffEquip
+player.pms 000852FE
+@wait 1f
+player.sms 000852FE
+@wait 1.5s
+; Cycle 1: Region FADE_OUT (7) + 6 Region FADE_IN (8) + 4 Moving-Sound FADE_OUT (7)
+coc ChorrolStables01
+fw 00038EEE
+set gamehour to 12
+@wait 5.5s
+set gamehour to 21.5
+@wait 0.6s
+set gamehour to 23.3
+@wait 0.6s
+set gamehour to 0.4
+@wait 0.6s
+set gamehour to 1.3
+@wait 0.6s
+set gamehour to 2.4
+@wait 0.6s
+set gamehour to 4.0
+@wait 0.6s
+coc TestingHall
+player.PlaySound3D WPNBlade1HandEquip
+player.PlaySound3D WPNBlade1HandUnequip
+player.PlaySound3D WPNBlade2HandEquip
+player.PlaySound3D WPNBlade2HandUnequip
+player.pms 000852FE
+@wait 1f
+player.sms 000852FE
+@wait 1.5s
+; Cycle 2: Repeat to prove unbounded accumulation across head/middle/tail positions
+coc ChorrolStables01
+fw 00038EEE
+set gamehour to 12
+@wait 5.5s
+set gamehour to 21.5
+@wait 0.6s
+set gamehour to 23.3
+@wait 0.6s
+set gamehour to 0.4
+@wait 0.6s
+set gamehour to 1.3
+@wait 0.6s
+set gamehour to 2.4
+@wait 0.6s
+set gamehour to 4.0
+@wait 0.6s
+coc TestingHall
+player.PlaySound3D WPNBlunt1HandEquip
+player.PlaySound3D WPNBlunt1HandUnequip
+player.PlaySound3D WPNBlunt2HandEquip
+player.PlaySound3D WPNBlunt2HandUnequip
+player.pms 000852FE
+@wait 1f
+player.sms 000852FE
+@wait 1.5s
+; Cycle 3: Third pass + full 6s settle past all 5s fade durations in TestingHall
+coc ChorrolStables01
+fw 00038EEE
+set gamehour to 12
+@wait 5.5s
+set gamehour to 21.5
+@wait 0.6s
+set gamehour to 23.3
+@wait 0.6s
+set gamehour to 0.4
+@wait 0.6s
+set gamehour to 1.3
+@wait 0.6s
+set gamehour to 2.4
+@wait 0.6s
+set gamehour to 4.0
+@wait 0.6s
+coc TestingHall
+player.PlaySound3D WPNBowEquip
+player.PlaySound3D WPNBowUnequip
+player.PlaySound3D WPNStaffUnequip
+player.PlaySound3D WPNBlade1HandEquipEnchanted
+player.pms 000852FE
+@wait 1f
+player.sms 000852FE
+@wait 6s
+@view third
+@screenshot g222_after
+@expect player.GetInCell TestingHall == 1
