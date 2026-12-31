@@ -12,9 +12,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from vibqa.play import companions, quest_spots, skills
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
-from vibqa.play import quest_spots, skills
 from vibqa.play.combat.movement import WalkResult
 from vibqa.play.state.memory import world_memory
 
@@ -86,12 +86,15 @@ def holds(lead: Lead, stage: int, cell: int | None) -> bool:
 
 
 def now(session: Any, obs: dict[str, Any]) -> tuple[str, str, str, int] | None:
-    """(reference, name, title of the quest, stage) of whoever leads her at this moment and is near."""
+    """(reference, name, title of the quest, stage) of whoever leads her at this moment and is near. Not one
+    who follows her, which the game tells: both would stand and wait for the other. Modryn Oreyn leads to
+    Atatar and follows in all of its parts, of which the condition names only the first."""
     known, cell = getattr(session, "guides", None), P.parse_hex_id(obs.get("cell_id"))
     if not isinstance(known, dict) or not known:
         return None
+    behind = companions.followers(obs)
     rows = sorted((r for r in P.nearby_raw(obs) if r["base"] in known and not r["dead"] and not r["hostile"]
-                   and r["dist"] <= NEAR), key=lambda r: r["dist"])
+                   and r["dist"] <= NEAR and r["ref"] not in behind), key=lambda r: r["dist"])
     if not rows:
         return None
     open_now = {form: (title, stage) for form, title, stage in quest_spots.open_stages(session)}
