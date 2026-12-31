@@ -1059,9 +1059,9 @@ def test_tall_local_gate_uses_supported_floor_to_preview_climb():
     target = [0, 530, 496]
     start = s.cur["pos"]
 
-    assert grid.route(start, target, off_factor=near.OFF_GRID_LAND) == [target]
     floor = skills.interaction_approach(s, "00000081", "DOOR", target)
     assert floor == [0, 500, 248]
+    assert grid.route(start, target, off_factor=near.OFF_GRID_LAND)[-2:] == [floor, target]
     assert [0, 250, 128] in grid.route(start, floor, off_factor=near.OFF_GRID_LAND)
 
 
