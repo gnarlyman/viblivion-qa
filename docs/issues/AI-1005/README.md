@@ -24,3 +24,11 @@ Good characters may let Herdir question Anya when the story has no other way. Th
 The planner looked the whole entry up and planned the alley meeting (stage 60) while the quest stood at Anya (stage 40). Later steps are now told as "cannot happen before `now` is done", and lying in wait for a later meeting is refused with the step that comes first.
 
 2026-12-30 17:18, `batch1_good_180` (Elara), live with #308: tried the kind way with Anya first, then let Herdir question Anya, heard who recruited Anya, and went on to Ma`zaddha. Verified live for this step. `batch1_knight` (Urzara) got the code at 17:19 (`batch1_knight_172`).
+
+## 2026-12-30: the next step, Ma'zaddha (PR #311, 82d71a3b)
+
+batch1_good_180 got past Anya Herrick, then spared Ma'zaddha six times and left the quest alone.
+
+From the dialogue data (all INFO, SCPT and QUST records): stage 55 is set only after Herdir has questioned Ma'zaddha, stage 60 only after Herdir has questioned Sickly Bernice (from 50), Bhisha, Caldana Monrius or Cutter (from 55). At stage 70 Ma'zaddha's line needs `MazaddhaTorture >= 1`. So the least is two: Ma'zaddha and one citizen, once each. Nelrene needs none: with the sword from Ma'zaddha's house (stage 100) they confess.
+
+The guide says that now. Not tried in a game yet.
