@@ -130,7 +130,7 @@
 | **[G-219](issues/G-219/README.md)** | Game Issue / Original Oblivion 1.2.0416 Bug / Rendering (NiDX9LightManager) | IN QA-LIVE SOAK (fork PR #119, Build #411 qa-live-rc11) | HUD, subtitle, dialogue, and menu text turns permanently black after 4,096 UI 3D light allocations (NiDX9LightManager::GetFreeLightIndex) | gnarlyman/viblivion-qa#385 |
 | **[G-220](issues/G-220/README.md)** | AI/Script (original Oblivion bug) | FIXED (gnarlyman/viblivion#120, Build #413 / qa-live-rc12) | Crash: an obelisk activates the Knight of Order it made (TESNPC::Activate reads a null actor) | gnarlyman/viblivion#120, viblivion-qa#396, Build #413, Ticket #18 |
 | **[G-221](issues/G-221/README.md)** | Game Issue (viblivion) / Havok / Memory Leak | **SOAKING (qa-live-rc13 / Build #415)** | hkNiTriStripsShape::operator new leaves m_memSizeAndFlags uninitialized, leaking ~410 MiB of NiTriStripsData over 30h | gnarlyman/viblivion#122, 18e739ec, e260a941, V#15541, V#15542 |
-| **[G-222](issues/G-222/README.md)** | Game Issue (viblivion) / Audio / Memory Leak | **OPEN** | AudioManager::UpdateAudio leaks orphaned FADE_OUT/FADE_IN SoundMessage* nodes when sound is already deleted | - |
+| **[G-222](issues/G-222/README.md)** | Game Issue (viblivion) / Audio / Memory Leak | **SOAKING (qa-live-rc13 / Build #415)** | AudioManager::UpdateAudio leaks orphaned FADE_OUT/FADE_IN SoundMessage* nodes when sound is already deleted | gnarlyman/viblivion#121, 35158dc1, e260a941, V#15538, V#15539, V#15543 |
 | **[G-223](issues/G-223/README.md)** | Game Issue (viblivion) / ModelLoader / Refcount | **OPEN** | Model::iRefCount underflow on invisibility.nif prevents TryAndRemoveModel eviction | - |
 
 ---
