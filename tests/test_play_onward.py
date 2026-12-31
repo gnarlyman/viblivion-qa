@@ -231,6 +231,17 @@ def test_what_she_walked_up_to_is_used(kind, state, does, monkeypatch):
     assert onward.decide(s, seen("completed"), "") is None  # what comes after it is hers
 
 
+def test_a_lift_that_is_there_is_not_sent_away(monkeypatch):
+    """Mograsha used the call beside a lift that stood on her floor, and it left without her (AI-1099)."""
+    for at_hand in (True, False):
+        monkeypatch.setattr(onward.lifts, "at_hand", lambda session, ref, now=at_hand: now and ref == GATE)
+        s = player(obs=world(nearby=[{"ref": f"0x{GATE}", "ft": 18, "pos": [300, 0, 0]}]))
+        onward.asked(s, {"type": "go_to", "ref": GATE}, s.cur)
+        s.cur = world(target=GATE)
+        s.cur["target"]["form_type"] = 18
+        assert (onward.decide(s, seen(), "") is None) is at_hand
+
+
 def test_the_trapdoor_to_the_right_floor_is_taken():
     """shara_after_016 in the Tower of the Fighters Guild: a sack one floor down took five decisions."""
     sack, trap = "00000D01", "00000D02"

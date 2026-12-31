@@ -43,6 +43,7 @@ from vibqa.play import (
     lava,
     leveling,
     levers,
+    lifts,
     liking,
     locks,
     loot,
@@ -762,6 +763,8 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         plan.update(next="through", at=obs["pos"])
         name = (seen.get("target") or {}).get("name") or "the door"
         if kind == "ACTI":
+            if lifts.at_hand(session, ref):
+                return None  # a lift that is there leaves by itself. To use it sends it away
             return {"action": {"type": "activate"}, "why": f"using {name}"}
         if not skills.is_load_door(session, ref) and skills.gate_state(session, ref) != "shut":
             return None  # activating it would shut it
@@ -856,7 +859,8 @@ def _press(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     from three, and looked up where Blackwood lies, with the way out before it (AI-804)."""
     last, ref = (seen.get("last") or {}).get("result") or {}, plan["door"]
     if (plan["next"] != "walk" or not ref or last.get("outcome") not in THERE
-            or not _free(session, obs, ref) or skills.key_held(session, obs, ref)):
+            or not _free(session, obs, ref) or skills.key_held(session, obs, ref) or lifts.at_hand(
+                session, ref)):
         return None
     name, bound = (seen.get("target") or {}).get("name"), plan["asked"]["type"] == "go_to"
     if P.FORM_TYPES.get((obs.get("target") or {}).get("form_type")) == "ACTI":

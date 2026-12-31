@@ -919,6 +919,31 @@ def test_the_field_repair_leaves_gear_from_90_percent_alone(monkeypatch, mended)
     assert ("90 percent or better" in out.get("hint", "")) is not mended
 
 
+@pytest.mark.parametrize("hammers, line, comes, outcome", [
+    (9, "You cannot repair items when enemies are nearby.", 4, "enemies_near"),
+    (9, "Autosaving...", 1, "hammer_unavailable"),
+    (0, "You cannot repair items when enemies are nearby.", 4, "hammer_unavailable")])
+def test_a_repair_that_enemies_forbid_is_not_laid_to_the_hammers(monkeypatch, hammers, line, comes, outcome):
+    """In vanilla_new_knight_031 "Quicksaving..." was still on the screen, and the line behind it was never
+    read. The plan went on without repairs, among the enemies that nobody had told of."""
+    monkeypatch.setattr(chores.field_repair, "maintain", lambda session, *a, **k: {
+        "outcome": "hammer_unavailable", "steps": 4, "frames": 136, "repairs": []})
+    monkeypatch.setattr(skills, "_hostiles", lambda obs, d: set())
+    looks = []
+
+    def step(turn, kind):
+        looks.append(kind)
+        s.cur = {**s.cur, "hud_since": [line] if len(looks) == comes else [], "frames_run": 30}
+        return s.cur
+
+    s = SimpleNamespace(cur={"mode": 1, "hud": ["Quicksaving..."], "possessions": {
+        "items": [{"id": "0000000C", "count": hammers}] if hammers else []}},
+        name_of=lambda ref, base: None, seq=0, step=step)
+    out = chores.repair(s)
+    assert out["outcome"] == outcome and out["steps"] == 4 + len(looks)
+    assert len(looks) == (0 if not hammers else comes if outcome == "enemies_near" else chores.NEWS)
+
+
 @pytest.mark.parametrize("ends,outcome,moves", [
     (["killed"], "killed", []), (["blocked_view", "killed"], "killed", ["left", "forward"]),
     (["blocked_view"] * 5, "stuck", ["left", "forward", "right", "forward", "right", "forward", "left",

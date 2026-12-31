@@ -30,11 +30,14 @@ from vibqa.play import (
     skills,
     staffs,
 )
+from vibqa.play import protocol as P
 from vibqa.play.combat import combat_memory
 from vibqa.play.nav import near
 from vibqa.play.ui import holdings, menus
 from vibqa.play.ui.memory import ui_memory
 
+NO_REPAIR = "enemies are nearby"  # "You cannot repair items when enemies are nearby."
+NEWS = 10  # looks, half a second apart, until the lines before it are gone
 NO_BREWING = "when enemies are nearby"  # "You cannot create potions when enemies are nearby."
 MOST_POTIONS = 40  # per action, so the player regains control
 STUCK = 3  # potions in a row that used nothing up
@@ -334,6 +337,26 @@ def blade_to_mend(session: Any) -> tuple[str, str] | None:
     return tool if tool and tool[0] in (getattr(session, "broken_items", None) or ()) else None
 
 
+def _refused_for_enemies(session: Any, result: dict[str, Any]) -> bool:
+    """Whether the game says that enemies are near. The line waits its turn: "Autosaving..." and
+    "Quicksaving..." stood before it, and with ten hammers in the pack the plan was told to do without."""
+    def said() -> bool:
+        return any(NO_REPAIR in str(line) for key in ("hud", "hud_since")
+                   for line in session.cur.get(key) or ())
+
+    if said():
+        return True
+    for _ in range(NEWS if field_repair.has_hammers(session) else 0):
+        if session.cur.get("mode") != 1:
+            break
+        obs = session.step(P.compile_action({"type": "wait", "ms": 500}, session.seq), "repair")
+        result["steps"] += 1
+        result["frames"] += int(obs.get("frames_run") or 0)
+        if said():
+            return True
+    return False
+
+
 def repair(session: Any) -> dict[str, Any]:
     """Repair worn gear with carried hammers. It trains Armorer, and so Endurance. At a smith, pay him."""
     if session.cur.get("mode") == 2:
@@ -354,8 +377,7 @@ def repair(session: Any) -> dict[str, Any]:
         "outcome": "complete", "steps": 0, "frames": 0, "repairs": []}
     result["steps"] = result.get("steps", 0) + before.steps
     result["frames"] = result.get("frames", 0) + before.frames
-    if result["outcome"] == "hammer_unavailable" and any(
-            "enemies are nearby" in str(line) for line in session.cur.get("hud") or ()):
+    if result["outcome"] == "hammer_unavailable" and _refused_for_enemies(session, result):
         result.update(outcome="enemies_near", hint=foes.hint(session) or "The game allows no repairs while "
                       "an enemy is after you, and one is, out of your sight. Get away from here first.")
     if result["outcome"] == "no_eligible_gear":
