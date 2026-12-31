@@ -306,6 +306,16 @@ def _like(want: str, names: set[str]) -> list[str]:
                   if min(len(words), len(meant)) > 1 and (words <= meant or meant <= words))
 
 
+def _meant(session: Any, want: str, like: list[str]) -> str | None:
+    """The one ware here that this name can stand for: nothing in the game is called exactly that. Veyra asked
+    five times for the "Deepscorn Bedroom", was asked back each time whether she meant the "Deepscorn Bedroom
+    Area", and the run stalled. A "Steel Bow" is a thing of its own, and no "Fine Steel Bow"."""
+    names = getattr(getattr(session, "names_index", None), "names", None)
+    if not names or len(like) != 1 or any(name.casefold() == want for name in (*names.values(), *like)):
+        return None
+    return like[0]
+
+
 def buy(session: Any, item: str | None = None, count: int = 1, *, stay: bool = False,
         share: float | None = None) -> dict[str, Any]:
     """In a shop's trade menu. Without an item, look through the whole stock and name what would help. With
@@ -376,6 +386,10 @@ def buy(session: Any, item: str | None = None, count: int = 1, *, stay: bool = F
             return end("bought", item=row["label"], count=got, your_gold=gold,
                        **({"put_on": worn} if worn else {}))
     like = _like(want, seen)
+    if name := _meant(session, want, like):
+        out = buy(session, name, count, stay=stay, share=share)
+        return {**out, "steps": run.steps + out["steps"], "frames": run.frames + out["frames"],
+                "asked_for": item}
     return end("not_for_sale", item=item, **({"they_have": like} if like else {}),
                hint=f"Nothing here has that name. Did you mean {', '.join(like)}?" if like else
                "They do not have it. You saw the whole stock.")
