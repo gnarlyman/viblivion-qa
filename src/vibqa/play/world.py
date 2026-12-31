@@ -601,6 +601,27 @@ class World:
             return False
         return self._space(left) == self._space(right)
 
+    def site(self, cell_id: Any) -> frozenset[Space]:
+        """All that hangs together with this place without the open land: a cave with its lower halls, or a
+        plane of Oblivion with its towers. Nothing for a place in the open."""
+        space, lands = self.space_of(cell_id), self.planes if self.behind_gate(cell_id) else ()
+        if space is None or space[0] and space[1] not in lands:
+            return frozenset()
+        near = defaultdict(set)
+        for at, ways in self._edges.items():
+            near[at[:2]] |= {to[:2] for to, _ in ways if not to[0] or to[1] in lands}
+        found, todo = {space}, [space]
+        while todo:
+            new = near[todo.pop()] - found
+            found |= new
+            todo += new
+        return frozenset(found)
+
+    def space_of(self, cell_id: Any) -> Space | None:
+        """The room or the land this cell is a part of."""
+        cell = parse_hex_id(cell_id)
+        return self._space(cell) if cell in self._cells else None
+
     def _uncross(self) -> None:
         """Whoever comes through a door is set down before its partner, so that is where to stand to use it.
         Not at nine doors in four places: there two of them have each other's spot (AI-672)."""
