@@ -1336,7 +1336,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1095](issues/AI-1095/README.md)** | AI play | IN SOAK (#389, unverified live) | A thing named by its reference is not found, and the character walks out of the building instead | PR #389 |
 | **[AI-1096](issues/AI-1096/README.md)** | AI play | IN SOAK (#394, unverified live) | In a fight a character runs over an edge, flies past the ledge below and lands in a hole | #394 |
 | **[AI-1097](issues/AI-1097/README.md)** | AI play | IN SOAK (#395, unverified live) | A quest potion with a script effect cannot be drunk (Hist Sap) | #395 |
-| **[AI-1098](issues/AI-1098/README.md)** | AI play | **OPEN** | With an open plan she only waits until the session is called stalled | - |
+| **[AI-1098](issues/AI-1098/README.md)** | AI play | IN SOAK (#395, unverified live) | With an open plan she only waits until the session is called stalled | #395 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
