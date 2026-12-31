@@ -1298,7 +1298,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1064](issues/AI-1064/README.md)** | AI play | IN SOAK (#359, unverified live) | She goes back again and again for a body that has sunk through the ground | PR #359 |
 | **[AI-1065](issues/AI-1065/README.md)** | AI play | IN SOAK (#358, unverified live) | A ware whose name is a little off is asked for until the run stalls | PR #358 |
 | **[AI-1066](issues/AI-1066/README.md)** | AI play | IN SOAK (#362, unverified live) | Under a ledge she pushes against the rock, with open water beside her | PR #362 |
-| **[AI-1067](issues/AI-1067/README.md)** | AI play | **OPEN** | A chest that moves a quest on as it opens is closed unsearched | - |
+| **[AI-1067](issues/AI-1067/README.md)** | AI play | IN SOAK (#361, unverified live) | A chest that moves a quest on as it opens is closed unsearched | PR #361 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
