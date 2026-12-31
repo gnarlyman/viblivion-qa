@@ -1345,7 +1345,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1102](issues/AI-1102/README.md)** | AI play | IN SOAK (#402, unverified live) | A search by a quest's name led to what the quest has yet to bring | #402 |
 | **[AI-1103](issues/AI-1103/README.md)** | AI play | IN SOAK (#402, lab-verified, unverified in a live career) | A carried scroll could not be used outside of a fight | #402 |
 | **[AI-1104](issues/AI-1104/README.md)** | AI play | IN SOAK (#403, dive lab-verified, unverified in a live career) | follow went after a swimmer until the character drowned | #403 |
-| **[AI-1105](issues/AI-1105/README.md)** | AI play | **OPEN** | After the lock menu closes, a locked door looked like an ordinary closed one | - |
+| **[AI-1105](issues/AI-1105/README.md)** | AI play | IN SOAK (#404, unverified live) | After the lock menu closes, a locked door looked like an ordinary closed one | #404 |
 | **[AI-1106](issues/AI-1106/README.md)** | AI play | **OPEN** | Wedged in a rock crevice after a wait on a slope, 30 decisions without a step | - |
 | **[AI-1107](issues/AI-1107/README.md)** | AI play | **OPEN** | travel to somebody already at hand counts as success and is chosen again and again | - |
 
