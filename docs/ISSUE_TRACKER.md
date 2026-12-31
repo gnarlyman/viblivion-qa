@@ -416,7 +416,7 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (82)
+## Open Harness / QA / Oracle Issues (83)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -507,6 +507,7 @@
 | **[H-529](issues/H-529/README.md)** | Harness / Live Twitch Broadcaster | FIXED (#380, live Twitch rollover pending approval) | Twitch broadcaster drops 6.5%-9% of frames due to synchronous NVENC delay=0, 1 Hz Pillow sidebar rebuilds, CPU scaling/swizzle churn, and blocking RTMPS mux | #380 (1d866380) |
 | **[H-530](issues/H-530/README.md)** | AI play | FIX MERGED, IN SOAK (unverified live) | A switch of the stream ends two healthy long games at the next session change (window size) | PR #379 |
 | **[H-531](issues/H-531/README.md)** | AI Play & WebUI Performance | FIXED (PRs #390, #391, #392, #393; live on :8770 & handed over) | rt-play stop-and-go walk stalls & zero-overhead WebUI decision stats | PR #390, PR #391, PR #392, PR #393 |
+| **[H-532](issues/H-532/README.md)** | AI play careers | **OPEN** | A newer certified build made a career end its healthy game and start one on an older build (411 to 408) | - |
 
 ---
 
