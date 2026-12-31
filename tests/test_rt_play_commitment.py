@@ -322,6 +322,12 @@ def test_take_plan_drops_stale_failure_recovery_when_lift_rides_up(flying, monke
         )
     else:
         monkeypatch.setattr(pilot.lifts, "in_transit", lambda session, obs=None: None, raising=False)
+        monkeypatch.setattr(
+            pilot.lifts,
+            "here",
+            lambda session: [SimpleNamespace(ref="0006C0DA")],
+            raising=False,
+        )
         s.cur["pos"] = [100.0, 200.0, 188.4]
 
     p._poll_planner()
@@ -1071,3 +1077,97 @@ def test_take_plan_refuses_explicit_silent_quest_but_allows_chore_mentioning_it_
     _run_planner_cycle(p, 6)
     assert p.plan is not None and len(p.plan.steps) == 1
     assert p.plan.steps[0].action == {"type": "survey", "query": "inn"}
+
+
+# --- 12. AI-1120 locked door & staircase Z-shift false `stale_premise_dropped` fixes ---
+
+def test_ai1120_turning_away_from_locked_door_does_not_drop_recovery_plan(flying, monkeypatch):
+    """vanilla_new_knight_036 t=163: turning to Hal-Liurz or an unrelated open door keeps the plan."""
+    monkeypatch.setattr(pilot.lifts, "in_transit", lambda session, obs=None: None, raising=False)
+    monkeypatch.setattr(pilot.skills, "locked_target", lambda obs: None)
+    good_plan = _plan_reply(
+        None,
+        {"type": "ask", "query": "Hal-Liurz"},
+        {"type": "listen"},
+        {"type": "ask", "query": "Janus Hassildor"},
+    )
+    s, p = flying(life._Mind(), life._Planner(good_plan))
+    s.cur.update(cell_id="00034AAA", pos=[10.0, 20.0, 0.0])
+    old_step = pilot.Step({"type": "travel", "query": "Janus Hassildor"}, "meet count", state="failed")
+    p.plan = pilot.Plan("Wait for Count.", [old_step], turn=1, journal=p._journal())
+    p._asked = (163, f"{pilot.FAILED}travel Janus Hassildor (locked_door)", p._journal())
+    p._asked_in = "00034AAA"
+    p._asked_z = 0.0
+    p._asked_step_idx = 0
+    p._asked_locked_ref = "00034567"
+
+    # Looking at an NPC (no target door) and looking at a DIFFERENT open door must NOT drop the plan
+    seen_npc = {"target": {"ref": "00022222", "type": "NPC_", "name": "Hal-Liurz"}}
+    seen_other_door = {"target": {"ref": "00099999", "type": "DOOR", "door_state": "open"}}
+    assert p._stale_premise_cleared(p._asked[1], seen_npc) is None
+    assert p._stale_premise_cleared(p._asked[1], seen_other_door) is None
+
+    # Full planner cycle adopts the Hal-Liurz plan instead of dropping it
+    p._wish = p._asked[1]
+    monkeypatch.setattr(pilot.skills, "locked_target", lambda obs: {"ref": "00034567"})
+    p._wake_planner(seen_npc, 163)
+    assert p.planning is not None and p.planning.done.wait(3)
+    monkeypatch.setattr(pilot.skills, "locked_target", lambda obs: None)
+    p._poll_planner()
+    p._take_plan(164, seen_other_door)
+    assert [st.action.get("type") for st in p.plan.steps] == ["ask", "listen", "ask"]
+    assert [st.action.get("query") for st in p.plan.steps] == [
+        "Hal-Liurz",
+        None,
+        "Janus Hassildor",
+    ]
+
+
+def test_ai1120_same_locked_door_open_or_crossed_still_clears_premise(flying, monkeypatch):
+    monkeypatch.setattr(pilot.lifts, "in_transit", lambda session, obs=None: None, raising=False)
+    monkeypatch.setattr(pilot.skills, "locked_target", lambda obs: None)
+    s, p = flying(life._Mind())
+    s.cur.update(cell_id="00034AAA", pos=[0.0, 0.0, 0.0])
+    p._asked_in = "00034AAA"
+    p._asked_z = 0.0
+    p._asked_locked_ref = "00034567"
+
+    seen_same_open = {
+        "nearby": [{"ref": "00034567", "type": "DOOR", "door_state": "open"}],
+    }
+    assert (
+        p._stale_premise_cleared(f"{pilot.FAILED}travel Janus Hassildor (locked_door)", seen_same_open)
+        == "door_opened"
+    )
+
+    s.world = SimpleNamespace(doors_between=lambda a, b: ["00034567"] if a != b else [])
+    s.cur["cell_id"] = "00034BBB"
+    assert (
+        p._stale_premise_cleared(f"{pilot.FAILED}travel Janus Hassildor (locked_door)", {})
+        == "door_crossed"
+    )
+
+
+@pytest.mark.parametrize(
+    "why",
+    [
+        f"{pilot.FAILED}ask Janus Hassildor Aid for Bruma (locked_door)",
+        f"{pilot.FAILED}travel Din's Ashes (shut_gate)",
+        f"{pilot.FAILED}go to 0004B6C6 (wrong_floor)",
+        f"{pilot.FAILED}attack 000148C9 (refused)",
+        f"{pilot.FAILED}go to 000475F4 (lift_away)",
+    ],
+)
+def test_ai1120_stairs_height_delta_never_triggers_lift_or_floor_changed_without_lift(
+    flying, monkeypatch, why
+):
+    """Climbing >= 120 units on stairs/hills without an active lift must not drop a plan."""
+    monkeypatch.setattr(pilot.lifts, "in_transit", lambda session, obs=None: None, raising=False)
+    monkeypatch.setattr(pilot.lifts, "here", lambda session: [], raising=False)
+    s, p = flying(life._Mind())
+    s.cur.update(cell_id="00034AAA", pos=[0.0, 0.0, 260.0])
+    p._asked_in = "00034AAA"
+    p._asked_z = 0.0
+    p._asked_locked_ref = None
+    assert p._lift_in_transit(s.cur) is None
+    assert p._stale_premise_cleared(why, {}) is None

@@ -548,21 +548,6 @@ class RtPilot(SituationController):
                 transit = probe(self.session)
             if isinstance(transit, dict) and transit:
                 return dict(transit)
-        if self._asked_z is None:
-            return None
-        pos = cur.get("pos")
-        if not (isinstance(pos, list | tuple) and len(pos) >= 3 and isinstance(pos[2], int | float)):
-            return None
-        body = cur.get("body") or {}
-        falling = bool(cur.get("long_fall") or (body.get("fall_time") or 0) > 0.5)
-        swimming = bool(body.get("swimming") or body.get("underwater"))
-        same_cell = not self._asked_in or (
-            commitment.norm_cell(cur.get("cell_id")) == commitment.norm_cell(self._asked_in)
-        )
-        cur_z = float(pos[2])
-        if same_cell and not falling and not swimming and abs(cur_z - self._asked_z) >= (
-                commitment.Z_SHIFT_CLEAR):
-            return {"lift": "kinematic", "dir": "up" if cur_z > self._asked_z else "down", "z": cur_z}
         return None
 
     def _expedition_here(
@@ -2834,10 +2819,13 @@ class RtPilot(SituationController):
             return f"lift_in_transit:{transit.get('dir') or 'moving'}"
         pos = obs.get("pos")
         if (
-            self._asked_z is not None
+            "lift_away" in why
+            and self._asked_z is not None
             and isinstance(pos, list | tuple)
             and len(pos) >= 3
             and isinstance(pos[2], int | float)
+            and callable(here_lifts := getattr(lifts, "here", None))
+            and here_lifts(self.session)
         ):
             body = obs.get("body") or {}
             falling = bool(obs.get("long_fall") or (body.get("fall_time") or 0) > 0.5)
@@ -2879,13 +2867,37 @@ class RtPilot(SituationController):
                     self._foes()):
                 return "enemies_cleared"
         if self._asked_locked_ref:
+            locked_ref = commitment.norm_cell(self._asked_locked_ref)
+            here = obs.get("cell_id")
+            world = getattr(self.session, "world", None)
+            if (
+                self._asked_in
+                and here
+                and commitment.norm_cell(self._asked_in) != commitment.norm_cell(here)
+                and hasattr(world, "doors_between")
+                and any(
+                    commitment.norm_cell(r) == locked_ref
+                    for r in world.doors_between(self._asked_in, here)
+                )
+            ):
+                return "door_crossed"
             now_locked = skills.locked_target(obs)
-            if not now_locked:
-                target_view = (seen or {}).get("target")
-                if isinstance(target_view, dict) and target_view.get("door_state") == "open":
-                    return "door_opened"
-                if "locked" in why:
-                    return "door_opened"
+            now_locked_ref = commitment.norm_cell(
+                now_locked.get("ref") if isinstance(now_locked, dict) else now_locked
+            )
+            if now_locked_ref != locked_ref:
+                for row in (
+                    (seen or {}).get("target"),
+                    *((seen or {}).get("nearby") or ()),
+                    obs.get("target"),
+                    *(obs.get("nearby") or ()),
+                ):
+                    if (
+                        isinstance(row, dict)
+                        and commitment.norm_cell(row.get("ref")) == locked_ref
+                        and str(row.get("door_state") or "").casefold() in ("open", "opening")
+                    ):
+                        return "door_opened"
         return None
 
     def _on_quest(self) -> bool:
