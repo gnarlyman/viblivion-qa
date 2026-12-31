@@ -10,3 +10,5 @@ She murdered Bernadette Peneles in the house, as planned, walked 11 seconds thro
 **What the code should be asking:** can she win the fight that this answer starts, and what do the other two answers cost? Fine, gold, jail days and the guards near her are all game data. The price of a fight exists (`prospects`).
 
 Not started. Belongs with AI-1083.
+
+**2026-12-31, `vanilla_new_evil_046` (Veyrala), turns 281-291, "Permanent Retirement", Leyawiin:** `attack` on Adamus Phillida walked up to him in the open and the arrest menu came up. "Resist Arrest" was chosen, with 253 health against Phillida, his bodyguard and four more guards; dead seven decisions later. The plan had said "concealed bow shot while Phillida is unarmored", with bow and Rose of Sithis ready, but the step became `attack ... tactical`, which is a walk up to him with a blow. Two gaps: the price of "Resist Arrest" is not told, and a planned shot from hiding has no action of its own (see also AI-996).
