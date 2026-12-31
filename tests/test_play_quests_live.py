@@ -224,3 +224,25 @@ def test_an_entry_of_an_earlier_stage_can_be_the_last_word(seen, entries, now):
         updates.observe(dict(active_quests=[quest(MAIN, max(done), *done)]))
     saved = log.SavedJournal(tuple((MAIN, *entry) for entry in entries), MAIN)
     assert updates.entry(MAIN, master, saved) == now
+
+
+def test_the_journal_is_read_once_until_something_moves(monkeypatch):
+    """Every lever and every door asks for it: that took a tenth of the time between two decisions."""
+    stages = QuestStage(30, ("Go in.",), False), QuestStage(40, (TROLLS,), False)
+    updates = log.Updates(QuestIndex({"0000002A": QuestRecord("0000002A", "FGC10Swamp", "Swamp", stages)}))
+    s = SimpleNamespace(quest_updates=updates, quest_catalog={1: None},
+                        saved_journal=log.SavedJournal((), 0))
+    read, entry = [], log.Updates.entry
+    monkeypatch.setattr(
+        log.Updates, "entry", lambda self, form, *a: read.append(form) or entry(self, form, *a))
+    look = dict(active_quests=[quest(MAIN, 30, 30)], active_quests_complete=1)
+    for _ in range(3):
+        updates.observe(look)
+        assert log.current(s) == {"Swamp": "Go in."}
+        log.current(s).clear()  # each gets its own
+    assert len(read) == 1
+    updates.observe(dict(look, active_quests=[quest(MAIN, 40, 30, 40)]))
+    assert log.current(s) == {"Swamp": TROLLS}
+    s.saved_journal = log.SavedJournal(((MAIN, 40, 0),), MAIN)  # a save was read
+    log.current(s)
+    assert len(read) == 3

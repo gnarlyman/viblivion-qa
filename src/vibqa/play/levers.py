@@ -837,7 +837,7 @@ def is_open(session: Any, gate: Gate) -> bool | None:
     # that has moved on (AI-573). And she may have been wrong: rt_life_05 got stuck at a wall near one, and
     # ran in a circle for five minutes before a way out that stood open (AI-584).
     if not row["open"] and (gate.called or not gate.switches) and (
-            row.get("quests") != _quests(session) or gone >= row.get("again", AGAIN)):
+            gone >= row.get("again", AGAIN) or row.get("quests") != _quests(session)):
         return None
     if gate.locked and not row["open"] and _unlocks(session, gate.ref, row.get("lock")):
         return None

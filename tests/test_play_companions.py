@@ -221,3 +221,12 @@ def test_a_lead_who_begins_to_follow_her_is_a_companion_like_others():
     assert companions.fighting(s, obs) and companions.view(s, obs)["note"] == companions.STAYS
     dead = _see(s, _obs(120, her={"dead": 1}))
     assert companions.view(s, dead) is None and not s.__dict__["_companions"]
+
+
+def test_an_enemy_she_cannot_get_to_does_not_end_her_walk(monkeypatch):
+    """Three Dremora a floor above shot at Burd. Each ended her walk, and the attack on them was refused."""
+    s = _session()
+    monkeypatch.setattr(reach, "_above_her", lambda *a: True)
+    assert companions.heed(s, _see(s, _obs(100))) is None
+    monkeypatch.setattr(reach, "_above_her", lambda *a: False)  # it has found a way down
+    assert companions.heed(s, _see(s, _obs(130)))["who"][0]["attacked_by"] == ["0002813E"]
