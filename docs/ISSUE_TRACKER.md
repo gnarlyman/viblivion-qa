@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (261)
+## Open AI Play Issues (262)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1257,6 +1257,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1024](issues/AI-1024/README.md)** | AI play | **OPEN** | loot misses a tiny thing in a glass case that go_to had just under the crosshair | - |
 | **[AI-1025](issues/AI-1025/README.md)** | AI play | **OPEN** | A swimmer keeps attacking an enemy on the ledge above, and is not told to get out of the water first | - |
 | **[AI-1026](issues/AI-1026/README.md)** | AI play | **OPEN** | A swimmer off the paths swims into a wall instead of round it | - |
+| **[AI-1027](issues/AI-1027/README.md)** | AI play | **OPEN** | The chase in a fight pushes against an open gate leaf | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
