@@ -506,7 +506,7 @@
 
 ---
 
-## Open AI Play Issues (325)
+## Open AI Play Issues (326)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1327,6 +1327,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1088](issues/AI-1088/README.md)** | AI play | IN SOAK (#381, seen in the game lab, unverified live) | Things that the game has taken away still block the way: the stairs below the pillar of Vahtacen | PR #381 |
 | **[AI-1089](issues/AI-1089/README.md)** | AI play | FIXED (#383, seen live in batch1_knight_197 step 25) | Charm gives up on a person who sits still: the fade of the closed magic menu passes for a changed target | #383 |
 | **[AI-1090](issues/AI-1090/README.md)** | AI play | IN SOAK (#384, unverified live) | Both stand and wait: whoever follows the player passes for the one who leads (Modryn Oreyn in Atatar) | #384 |
+| **[AI-1091](issues/AI-1091/README.md)** | AI play | **OPEN** | Fort Bulwark: Elara turns back shortly before the handle in the dart area and is led out over the raised drawbridge | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
