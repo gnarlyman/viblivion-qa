@@ -20,3 +20,14 @@
 - `src/vibqa/play/gather.py` (`_forage_budget`: `"quest_or_named"` / `"saturated"` 0-frame non-quest skip / `"opportunistic"` local-only non-ejecting sweep / `"campaign_stock"` `GATHER_TRIP_CAP = 3` & dungeon non-ejection)
 - `src/vibqa/play/tracker.py` (drop surplus `"and forage"`, preserve `_told()` under `afoot`, explicit external-target interior completion hint, `"done"`-goal fallback in `note_progress`, `need_key` export for `rt_play`)
 - `src/vibqa/play/preparation.py` & `src/vibqa/play/wayside.py` (gate `do_now` `forage` and wayside common-flora detours on `potions_plenty`)
+
+## Resolution & Verification (PR #382, `f96e9a6f`)
+- **Merged:** `https://github.com/gnarlyman/viblivion-qa/pull/382` (`f96e9a6f`)
+- **Pytest:** `6,855 passed, 4 skipped` (`play` / `rt_play` / `situation_v1` / `test_play_architecture_guard`), `8,489 passed, 6 skipped` repo-wide.
+- **Ruff:** `ruff check src tests` — `0` errors.
+- **Replay Gate:** `python -m vibqa.play.replay_gate` — `32/32` seeds across `4/4` shards (`exit=0`).
+- **Game Lab (`lab_ai1087_1`, `--from-node batch1_knight_195_t11353`, Build `#410`, 14 turns, `55.7` sim-s):**
+  - `t=2`: `gather` inside `Swampy Cave Dry Rock Run` (holding `163` brewed + `73` looted = `236` healing potions) short-circuited in **`0` frames** via `saturated` (`outcome="no_plants"`, `SATURATED_HINT`, **`0` `ground_outside` ejections**).
+  - `t=3..5`: Exited Swampy Cave cleanly once (`on to Drarana Thelis` -> `Wood Door to The Nibenay Basin`).
+  - `t=6..10`: Reached **Drarana Thelis** (`000B6C02`) at Harlun's Watch and reported **`Disappearances`**.
+  - `t=11..13`: Skipped foraging and fast-travelled directly to **Cheydinhal** on the way to **Burz gro-Khash**.

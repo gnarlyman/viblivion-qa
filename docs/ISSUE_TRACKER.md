@@ -1323,7 +1323,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1084](issues/AI-1084/README.md)** | AI play | FIXED (#375, pillar opened live in vanilla_new_good_028 step 75) | A thing that waits for spells (pillar of Vahtacen) cannot be cast at, and its scrolls are left in the chest | #375 |
 | **[AI-1085](issues/AI-1085/README.md)** | AI play | IN SOAK (#377, seen in the game lab, unverified live) | sit finds no seat from the balcony above the Sponsor's chair (The Path of Dawn) | #377 · Related AI-384, AI-910 |
 | **[AI-1086](issues/AI-1086/README.md)** | AI play | IN SOAK (#378, checked on saves, unverified live) | Quest told by its highest stage: Urzara searched an empty Swampy Cave for 50 minutes | PR #378 |
-| **[AI-1087](issues/AI-1087/README.md)** | AI Play / Gathering & Goal Tracking | **OPEN** | Surplus foraging & gather ground_outside dungeon ejections when healing potions are stocked, plus afoot hiding live external QSTA targets | - |
+| **[AI-1087](issues/AI-1087/README.md)** | AI Play / Gathering & Goal Tracking | IN SOAK (#382, f96e9a6f; verified in lab_ai1087_1, live handover pending) | Surplus foraging & gather ground_outside dungeon ejections when healing potions are stocked, plus afoot hiding live external QSTA targets | PR #382 (f96e9a6f) · AI-1086 · AI-1083 · batch1_knight_195 · lab_ai1087_1 |
 | **[AI-1088](issues/AI-1088/README.md)** | AI play | IN SOAK (#381, seen in the game lab, unverified live) | Things that the game has taken away still block the way: the stairs below the pillar of Vahtacen | PR #381 |
 | **[AI-1089](issues/AI-1089/README.md)** | AI play | **OPEN** | Charm gives up on a person who sits still: the fade of the closed magic menu passes for a changed target | - |
 
