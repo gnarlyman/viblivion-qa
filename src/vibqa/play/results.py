@@ -195,7 +195,7 @@ _ROWS = (
         not_inventory not_listed outside_list recheck_list"""),
     _means(_S.IMPOSSIBLE, _C.MENU, _U.MENU, """
         console_not_opened magic_menu_required map_unavailable name_not_ready no_button no_conversation
-        no_cursor no_list no_name_field no_slider open_world_map"""),
+        no_cursor no_list no_name_field no_slider open_world_map wrong_container"""),
     # something else came first
     _means(_S.INTERRUPTED, _C.ENEMY, _U.SAFE, """
         attacked danger enemies_near escape_aborted escape_reassess exchange_reversed hostile_near
