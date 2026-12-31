@@ -1329,6 +1329,17 @@ def test_no_heal_on_the_way_when_it_is_not_the_moment(now):
     assert _held(_walker(**now)) == []
 
 
+def test_on_a_run_past_enemies_she_heals_though_they_are_about():
+    foe = {"ref": "FF000001", "ft": 36, "hostile": True, "dead": False, "pos": [900, 0, 0]}
+    dear = {**HEAL, "stats": {"magicka_cost": 30.0}}
+    run = _walker(dear, nearby=[foe], mp=40.0)
+    assert _held(run) == []
+    run._past_enemies = True
+    assert _held(run) == ["0 key_down 0x2E", "9 key_up 0x2E"]
+    run.cur["mp"] = 20.0  # not enough for one
+    assert _held(run) == []
+
+
 @pytest.mark.parametrize("spell", [
     {}, {**HEAL, "kind": "power"}, {**HEAL, "effects": [{**_effect(), "effect": "Shield"}]}])
 def test_no_other_spell_is_cast_on_the_way(spell):
