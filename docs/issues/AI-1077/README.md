@@ -19,3 +19,8 @@ Same save (`vanilla_new_knight_022_t00041`), same actions, build 407: old code `
 ## Still open
 - `way_out` in the hint of `surface` gives the distance over the ground: "874" for a door 4,300 further down.
 - After `ceiling`, `surface` was chosen again up to six times in a row.
+
+## Seen live
+`vanilla_new_knight_026` (first session with #370), 2026-12-31 07:42 to 07:43 MST: one dive from the entrance down to the hatch `000706AF`, 29 s, no `stuck`, no `surface`; through the door and on to the Element of Courage. The old code had drowned there again in 025.
+
+Small leftover: that `travel` ended `wrong_floor` with the door 2 m away; the `go_to` right after it arrived.
