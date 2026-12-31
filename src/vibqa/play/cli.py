@@ -517,6 +517,61 @@ def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, ru
     raise SystemExit(f"unknown driver {provider!r}")
 
 
+def resolve_on_stop_career_build_id(args: Any, cfg: AppConfig) -> int:
+    """Upgrade a career session to `on_game_stop_build_id` when no older live game is parked.
+
+    Keeps in-flight older `Oblivion64.exe` processes running across handovers from pre-update
+    `play career` supervisors, switches to `on_game_stop_build_id` once the game stops, and
+    preserves handover once a parked game is already running on `on_game_stop_build_id`.
+    """
+    build_id = int(args.build_id)
+    career_path = getattr(args, "career", None)
+    if not career_path or not hasattr(cfg, "artifacts_root"):
+        return build_id
+    cert_file = cfg.artifacts_root / "ops" / "certified_build.json"
+    if not cert_file.is_file():
+        return build_id
+    try:
+        cert = json.loads(cert_file.read_text(encoding="utf-8"))
+        raw_target = cert.get("on_game_stop_build_id")
+        if raw_target is None or isinstance(raw_target, bool):
+            return build_id
+        target = int(raw_target)
+    except (OSError, ValueError, TypeError):
+        return build_id
+    if target <= build_id:
+        return build_id
+    career_ctx = Path(career_path)
+    if career_ctx.parent.name == "context":
+        from vibqa.play import career as career_mod
+
+        st = career_mod.load(career_ctx.parent.parent)
+        if isinstance(st, dict):
+            if not st.get("auto_upgrade_build", True):
+                return build_id
+            rolled_back = {
+                int(r["failed_build"])
+                for r in (st.get("build_rollbacks") or ())
+                if isinstance(r, dict) and "failed_build" in r
+            }
+            if target in rolled_back:
+                return build_id
+    take_over = getattr(args, "take_over", None)
+    if take_over is not None:
+        from vibqa.play import running
+
+        take_over_path = Path(take_over)
+        if running.waits(take_over_path):
+            try:
+                parked_build = json.loads(take_over_path.read_text(encoding="utf-8")).get("build")
+                if int(parked_build) == target:
+                    return target
+            except (OSError, ValueError, TypeError):
+                pass
+            return build_id
+    return target
+
+
 def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
     from vibqa.play import fight_settings
 
@@ -537,7 +592,7 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
             raise SystemExit(f"{args.goal} requires --from-node from a verified New Game session")
     db = Database(cfg.db_path)
     try:
-        build = dict(_pick_viblivion_build(db, args.build_id))
+        build = dict(_pick_viblivion_build(db, resolve_on_stop_career_build_id(args, cfg)))
     finally:
         close = getattr(db, "close", None)
         if callable(close):
