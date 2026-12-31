@@ -886,6 +886,15 @@ def test_somebody_on_the_way_to_a_locked_door_opens_it(pace, opens, outcome, loo
     assert (out.get("went_on_after") == ["somebody opened the door"]) is (outcome == "arrived")
 
 
+def test_an_open_door_that_still_ends_the_walk_ends_the_trip():
+    # batch1_knight_173 set out for the same open door for ever, and no frame of the game went by.
+    game = _Jail(pace=60.0)
+    game.cur["nearby"] = game.about(1)
+    game.leg = lambda: {"outcome": "locked_door", "steps": 0, "frames": 0, "blocked_by": "000517D2"}
+    out = game.run()
+    assert out["outcome"] == "locked_door" and out["went_on_after"] == ["somebody opened the door"]
+
+
 @pytest.mark.parametrize("change, falls, outcome", [
     ({}, 1, "arrived"), ({}, 4, "fell"),  # the fourth time on one walk it is no flight of steps
     ({"hp": 180.0}, 1, "fell"), ({"pos": [0.0, 2000.0, -900.0]}, 1, "fell"),

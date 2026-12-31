@@ -1014,8 +1014,12 @@ DOOR_LOOK, DOOR_SWING = 20, 180  # frames between two looks at a door that opens
 
 
 def _open_state(session: Any, ref: str) -> int | None:
+    return _state_in(getattr(session, "cur", None) or {}, ref)
+
+
+def _state_in(obs: dict[str, Any], ref: str | None) -> int | None:
     """The game's own GetOpenState: 1 open, 2 opening, 3 closed, 4 closing."""
-    return next((n.get("open_state") for n in (getattr(session, "cur", None) or {}).get("nearby") or ()
+    return next((n.get("open_state") for n in obs.get("nearby") or ()
                  if n.get("ft") == 24 and P.fmt_id(P.parse_hex_id(n.get("ref"))) == ref), None)
 
 
@@ -2506,13 +2510,14 @@ def place_changed(session: Any, obs: dict[str, Any], within: float = math.inf) -
 
 
 def locked_target(obs: dict[str, Any]) -> str | None:
-    """The *current* door prompt. An older failure must not veto a newly opened route."""
+    """The *current* door prompt. An older failure must not veto a newly opened route, and nor does the word
+    that is still on the screen for a moment after somebody has opened the door."""
     target = obs.get("target") or {}
-    if target.get("form_type") == 24 and any(
-        str(line).strip().casefold() in P.LOCK_PROMPTS for line in obs.get("hud") or ()
-    ):
-        return _target_ref(obs)
-    return None
+    if target.get("form_type") != 24 or not any(
+            str(line).strip().casefold() in P.LOCK_PROMPTS for line in obs.get("hud") or ()):
+        return None
+    ref = _target_ref(obs)
+    return None if _state_in(obs, ref) in (1, 2) else ref
 
 
 PROMPT_FRAMES = 120  # the word for its lock has come up to 77 frames after the door was in view

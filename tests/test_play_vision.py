@@ -534,6 +534,14 @@ def test_prompt_under_crosshair_stops_walk_without_opening_gate(lock):
     assert skills.locked_target(s.cur) is None
 
 
+@pytest.mark.parametrize("state, locked", [(None, True), (3, True), (4, True), (1, False), (2, False)])
+def test_the_word_for_its_lock_outlasts_the_opening_of_a_door(state, locked):
+    # batch1_knight_173 at Cylarne: somebody was opening the door, and the screen still said "Needs a key".
+    door = dict(ref="99", ft=24, pos=[100, 0, 0], **({"open_state": state} if state else {}))
+    obs = {"mode": 1, "target": {"form_type": 24, "ref": "99"}, "hud": ["Needs a key"], "nearby": [door]}
+    assert skills.locked_target(obs) == ("00000099" if locked else None)
+
+
 @pytest.mark.parametrize("load_doors", [None, set(), {"00000099"}])
 def test_locked_entrance_is_not_a_gate_on_a_walk_to_another_door(load_doors):
     s = _scene()
