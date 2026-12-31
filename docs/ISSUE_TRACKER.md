@@ -1247,7 +1247,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1014](issues/AI-1014/README.md)** | AI play | IN SOAK (#320, unverified live) | Lies in wait in the wrong place and does not look at whom it waits for (A Rat Problem) | #320 |
 | **[AI-1015](issues/AI-1015/README.md)** | AI play | IN SOAK (#320, unverified live) | Steps aside against the same wall again and again, also after a walk that arrived | #320 |
 | **[AI-1016](issues/AI-1016/README.md)** | AI play | IN SOAK (#320, unverified live) | Dies standing still at full health while the harness works out a way over open land | #320 |
-| **[AI-1017](issues/AI-1017/README.md)** | AI play | IN SOAK (#321, verified live) | Holds the stairs before Umaril for shut for good: a zone that calls its gate by name is not known | #321 |
+| ~~**[AI-1017](issues/AI-1017/README.md)**~~ | AI play | VERIFIED LIVE (stairs opened & Umaril reached) | Holds the stairs before Umaril for shut for good: a zone that calls its gate by name is not known | #321 |
 | **[AI-1018](issues/AI-1018/README.md)** | AI play | IN SOAK (#322, unverified live) | A walk to a door that somebody opens never ends: the session hangs while the game stands still | #322 |
 | **[AI-1019](issues/AI-1019/README.md)** | AI play | IN SOAK (#323, verified live) | The Blessing of Talos is refused after Umaril's body has fallen | #323 |
 | **[AI-1020](issues/AI-1020/README.md)** | AI play | IN SOAK (#324, unverified live) | In a big window every small button is missed: the game shrinks its window and the harness does not notice | #324 |
