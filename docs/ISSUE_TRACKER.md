@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (287)
+## Open AI Play Issues (288)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1283,6 +1283,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1050](issues/AI-1050/README.md)** | AI play | IN SOAK (#347, unverified live) | After a door that did not open the character stays crouched, creeps away from a foe and fights crouched | - |
 | **[AI-1051](issues/AI-1051/README.md)** | AI play | IN SOAK (#349, unverified live) | The batch rule of ten also refuses the one potion that a quest needs | PR #349 |
 | **[AI-1052](issues/AI-1052/README.md)** | AI play | **OPEN** | A step to one ghost of Vitharn was closed with the news about another one who shares the last word of the name | - |
+| **[AI-1053](issues/AI-1053/README.md)** | AI play | **OPEN** | ask gives up on a person whom the quest brings back to life, and stays below one who stands on a wall | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
