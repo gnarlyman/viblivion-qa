@@ -6097,9 +6097,7 @@ class PlaySession:
                     before = chores.outfit(self)
                     ref = action["ref"]
                     self._practice_fight = chores.practice_fight(self, ref)
-                    start, began = chores.practice_start(self.cur, ref), self.cur.get("world_frame")
-                    self._practice_over = (lambda obs: chores.practice_over(obs, ref, start, began)) if (
-                        self._practice_fight) else None
+                    self._practice_over = chores.watch_cost(self, ref)
                     # Armor first: drawing the other weapon bars taking it off (nat_01_za t2061, Codex).
                     dressed = chores.ready_armor(self, action["ref"])
                     drawn = chores.ready_weapon(self, action["ref"])
@@ -6125,7 +6123,7 @@ class PlaySession:
                                 self.__dict__.setdefault("_dear_foes", set()).add(foe["base"])
                             PlaySession._note_broken_gear(self, self._fight_worn, out)
                             back = chores.redress(self, before, during)
-                            chores.ready_weapon(self, ref)
+                            chores.ready_weapon(self, ref, earnest=True)
                             self._fight_worn = PlaySession._worn_gear(self.cur)
                             self._fight_arm = immunity.in_hand(self.cur)
                             drawn = dressed = None  # nothing left to put back
