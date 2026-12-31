@@ -36,8 +36,8 @@ NAMELESS = {b"STAT", b"ACTI", b"CONT", b"LIGH", b"LVLC", b"SOUN"}  # kinds of th
 NODE = 600.0  # units from a zone to a path point that tells how high the floor is
 LEVEL = 125.0  # units in height that are still the same floor
 CALLS = 5  # visits to a place a quest points at, without any news, after which it is left alone
-REST = 24.0  # game hours until she looks there again, and twice as many after each further look in vain
-LONGEST = 720.0
+REST = 24.0  # game hours until she looks there again (capped at LONGEST)
+LONGEST = 24.0
 VISIT = 0.25  # game hours: who steps back into the place sooner is on the same visit
 INSIDE, STEP = 0.6, 40.0  # how far into a spot she walks, as a share of its radius, and as well as she can
 _IF = re.compile(r"(if|elseif)\b\s*(.*)")
@@ -496,19 +496,46 @@ def _call(session: Any, obs: dict[str, Any]) -> None:
     if not places and not book:
         return
     now = {title: stage for _, title, stage in open_stages(session)}
+    moves = int(getattr(getattr(session, "quest_updates", None), "moves", 0) or 0)
+    cur_cell = P.fmt_id(P.parse_hex_id(obs.get("cell_id"))) or ""
     for title in [t for t, call in book.items() if now.get(t) != call["stage"]]:
         del book[title]
     for title in dict.fromkeys(title for title, _ in places):
+        scene_cells = {P.fmt_id(s.cell) for name, s in places if name == title}
         here = any(_off(s, obs["pos"]) < max(s.radius, AIM) and session.world.same_space(
             obs["cell_id"], P.fmt_id(s.cell))
                    for name, s in places if name == title)
         call = book.get(title)
         if here and call is None:
-            call = book[title] = {"stage": now[title], "times": 0, "at": -math.inf, "here": False}
+            call = book[title] = {"stage": now[title], "times": 0, "at": -math.inf, "here": False,
+                                  "moves": moves, "scene_cell": cur_cell}
+        elif call is not None:
+            progressed = (moves > int(call.get("moves", moves))
+                          or (cur_cell and cur_cell in scene_cells
+                              and call.get("scene_cell") not in (None, "", cur_cell)))
+            if progressed:
+                call.update(times=0, at=-math.inf, moves=moves, scene_cell=cur_cell, broken=False)
         if here and not call["here"] and hours - call["at"] >= VISIT:
-            call.update(times=call["times"] + 1, at=hours)
+            call.update(times=call["times"] + 1, at=hours, moves=moves, scene_cell=cur_cell)
         if call:
             call["here"] = here
+
+
+def reset_calls(session: Any, title: str | None = None) -> None:
+    """Reset silent-spot visit counters after dialogue or scene progression."""
+    book = ui_memory.ledger(session).get("quest_calls") or {}
+    targets = [title] if title else list(book)
+    for key in targets:
+        if call := book.get(key):
+            call.update(times=0, at=-math.inf, broken=False)
+
+
+def watch_scene(session: Any, title: str) -> str | None:
+    """Active walkthrough watch/listen scene directive for `title`, if any."""
+    for form, name, stage in open_stages(session):
+        if name.casefold() == title.casefold():
+            return quest_guide.watch_scene(form, stage, session=session)
+    return None
 
 
 def again(session: Any, title: str) -> None:
@@ -524,7 +551,7 @@ def broken(session: Any, title: str) -> None:
     of a scene, wanted to go on to another quest, and was held back three times (batch1_neutral_161)."""
     call = (ui_memory.ledger(session).get("quest_calls") or {}).get(title)
     if call and call["here"] and not silent(session, title):
-        call.update(times=max(CALLS, call["times"] + 1), at=_hours(session))
+        call.update(times=max(CALLS, call["times"] + 1), at=_hours(session), broken=True)
 
 
 def _hours(session: Any) -> float:
@@ -536,6 +563,8 @@ def silent(session: Any, title: str) -> str | None:
     """Why this quest is left alone for now: she was where it points time and again, and it did not move."""
     call = (ui_memory.ledger(session).get("quest_calls") or {}).get(title)
     if not call or call["times"] < CALLS:
+        return None
+    if not call.get("broken") and call["times"] < 2 * CALLS and watch_scene(session, title):
         return None
     rest = min(LONGEST, REST * 2 ** min(call["times"] - CALLS, 10))
     if (since := _hours(session) - call["at"]) >= rest:
@@ -697,7 +726,9 @@ def aim(session: Any, title: str) -> str | None:
     if why := silent(session, title):
         return f"Nothing happens there now: {why}."
     where = session.world.location_label(hits[0]["cell"], hits[0]["pos"])
-    return f"It points at a spot now ({where}). travel with query \"{title}\" goes to that spot."
+    scene = watch_scene(session, title)
+    stay = (" Stay in this room and listen for the scripted scene before leaving." if scene else "")
+    return f"It points at a spot now ({where}). travel with query \"{title}\" goes to that spot.{stay}"
 
 
 def _off(spot: Spot, pos: Any) -> float:

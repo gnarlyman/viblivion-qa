@@ -390,3 +390,42 @@ def test_she_watches_from_behind_their_back(monkeypatch, yaw, seen):
     s.step = lambda turn, kind: {**s.cur, "frames_run": turn.frames}
     assert skills.overhear(s)["outcome"] == "quiet"
     assert walks == ([[x - 300, y, z]] if seen else [])  # not right behind them, and not further than needed
+
+
+def test_plugin_form_resolution_packed_shield_and_watch_scene():
+    from vibqa.play import alignment
+
+    umaril = entry_of("Umaril the Unfeathered")
+    assert umaril["plugin"] == "Knights.esp"
+    s = SimpleNamespace(
+        plugins=[Path("Oblivion.esm"), *[Path(f"DLC{i}.esp") for i in range(9)], Path("Knights.esp")],
+        quest_catalog={0x0A002D37: SimpleNamespace(title="Umaril the Unfeathered")},
+    )
+    assert quest_guide.resolve_form(s, umaril) == 0x0A002D37
+
+    wisdom = entry_of("Wisdom of the Ages")
+    shield_sess = SimpleNamespace(
+        cur={"possessions": {"items": [
+            {"id": "0x00000100", "ft": 20, "count": 1},
+            {"id": "0x00000101", "ft": 27, "count": 1},
+        ]}},
+        magic=None,
+        name_of=lambda ref, fid: {"00000100": "Shield", "00000101": "Rodgar's Book"}.get(fid),
+    )
+    assert quest_guide.packed(shield_sess, "Then travel Shield of the Crusader.", entry=wisdom) == {}
+    assert quest_guide.packed(shield_sess, "Then travel Shield of the Crusader.") == {}
+    assert quest_guide.packed(
+        shield_sess, "Carry Rodgar's Book to the statue.", entry=wisdom,
+    ) == {"Rodgar's Book": 1}
+
+    paranoia = entry_of("The Lady of Paranoia")
+    assert quest_guide.watch_scene(int(paranoia["form"], 16), 130) is not None
+    assert quest_guide.watch_scene(int(paranoia["form"], 16), 10) is None
+
+    vile = entry_of("Clavicus Vile")
+    good_ans = quest_guide.told(vile, "open", 45, align=alignment.parse("lawful_good"))["walkthrough_entry"]
+    assert good_ans["recommended_branch"] == "spare"
+    assert any("[fits Lawful Good]" in row for row in good_ans["now"])
+    evil_ans = quest_guide.told(vile, "open", 45, align=alignment.parse("chaotic_evil"))["walkthrough_entry"]
+    assert evil_ans["recommended_branch"] == "take"
+    assert any("[fits Chaotic Evil]" in row for row in evil_ans["now"])

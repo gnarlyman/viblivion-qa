@@ -62,6 +62,21 @@ def test_the_next_step_is_told(manor):
     assert hearsay.how(s, "Where Spirits Have Lease") is None and hearsay.how(s, "Another") is None
 
 
+def test_how_only_advises_travel_when_rows_exist(manor):
+    s, _ = manor
+    text = hearsay.how(s, "Where Spirits Have Lease")
+    assert "travel with query" not in text
+    assert "Ask one of them" in text
+    s.cur = {"cell_id": "0x00001000", "pos": [0.0, 0.0, 0.0]}
+    s.world = SimpleNamespace(
+        search=lambda name, cell, pos, limit=3, where=None: (
+            [{"ref": "00000002", "name": "Wilbur", "estimated_walk": 120.0}] if name == "Wilbur" else []
+        ),
+    )
+    text_with_path = hearsay.how(s, "Where Spirits Have Lease")
+    assert 'travel with query "Where Spirits Have Lease"' in text_with_path
+
+
 def test_who_was_asked_in_vain_is_not_asked_again(manor):
     s, at = manor
     hearsay.note(s, "0x00000002")

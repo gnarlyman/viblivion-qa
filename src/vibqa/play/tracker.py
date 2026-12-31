@@ -328,6 +328,64 @@ def _told(session: Any, quest: dict[str, Any]) -> str:
     return f"{title} ({' '.join(filter(None, parts))})" + (f" {ahead}" if ahead else "")
 
 
+def _quest_score(session: Any, obs: dict[str, Any], saved_log: Any) -> int:
+    """Live quest progress score so dungeon turns without a checkpoint save never falsely park `quests`."""
+    score = len(saved_log)
+    updates = getattr(session, "quest_updates", None)
+    if updates is not None:
+        score += len(getattr(updates, "pending", None) or ())
+        score += int(getattr(updates, "moves", 0) or 0)
+        live_quests = getattr(updates, "quests", None)
+        if isinstance(live_quests, dict):
+            score += sum(len(getattr(row, "done_stages", None) or ()) for row in live_quests.values())
+    book = memory(session)
+    cur_cell = P.fmt_id(P.parse_hex_id(obs.get("cell_id")))
+    if cur_cell:
+        seen_cells = book.setdefault("quest_cells", [])
+        if cur_cell not in seen_cells:
+            qspots = getattr(session, "quest_spots", None) or {}
+            qaims = getattr(session, "quest_aims", None) or {}
+            cell_int = P.parse_hex_id(cur_cell)
+            open_forms = set(quest_log.stages_now(session)) - quest_log.over(session)
+            in_quest_cell = any(
+                s.cell == cell_int
+                for form in open_forms
+                for s in qspots.get(form, ())
+            ) or (cur_cell in {P.fmt_id(c) for form in open_forms for c, _ in qaims.get(form, ())})
+            if in_quest_cell:
+                seen_cells.append(cur_cell)
+        score += len(seen_cells)
+    qitems = getattr(session, "quest_items", None) or ()
+    items = (obs.get("possessions") or {}).get("items") or ()
+    if qitems and items:
+        seen_items = book.setdefault("quest_items_seen", [])
+        for item in items:
+            fid = P.fmt_id(P.parse_hex_id(item.get("id")))
+            if fid and fid in qitems and fid not in seen_items:
+                seen_items.append(fid)
+        score += len(seen_items)
+    elif seen_items := book.get("quest_items_seen"):
+        score += len(seen_items)
+    return score
+
+
+def _balanced_leads(new: list[dict[str, Any]], limit: int = 6) -> list[dict[str, Any]]:
+    """Round-robin unstarted leads by questline so one guild doesn't crowd out Daedric/Arena/DB/TG."""
+    buckets: dict[str, list[dict[str, Any]]] = {}
+    for card in new:
+        buckets.setdefault(str(card.get("line") or "Jobs"), []).append(card)
+    out: list[dict[str, Any]] = []
+    while len(out) < limit and any(buckets.values()):
+        for key in list(buckets):
+            if buckets[key]:
+                out.append(buckets[key].pop(0))
+                if len(out) >= limit:
+                    break
+            else:
+                del buckets[key]
+    return out
+
+
 def _quests(session: Any) -> str:
     """What is in the log and what could be. The user: seek quests out, pile them up, do one when ready."""
     from vibqa.play import alignment, quest_things, sought, talk
@@ -350,10 +408,11 @@ def _quests(session: Any) -> str:
                  + "Do one only when you feel ready for it: weigh what it risks against your health, gear "
                  "and magicka. The rest can wait in the log. ")
     if new:
+        picked = _balanced_leads(new, limit=6)
         text += "Known to start: " + "; ".join(
             f"{c['title']} in {c['area']} ({c['start'].split('. ')[0].rstrip('.')}. "
             f"{c['risk'].split('. ')[0]})"
-            for c in new[:3]) + ". "
+            for c in picked) + ". "
     return text + ("Use ask on people you meet: it asks them everything in one action. Accept what they "
                    "offer. "
                    "On the way fight, loot, open chests, pick locks and forage.")
@@ -462,7 +521,8 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
                 later="It comes by the way. You are fit for any quest: no trip and no brewing for it."
                 if name in chance else None)
     saved_log = getattr(getattr(session, "saved_journal", None), "entries", None) or ()
-    add("quests", "Collect quests, and do those you are ready for", len(saved_log), None, _quests(session))
+    add("quests", "Collect quests, and do those you are ready for",
+        _quest_score(session, obs, saved_log), None, _quests(session))
     gear = needs["gear"]
     shieldless = preparation.wants_shield(session, needs, gold)
     last_buy = preparation.only_hammers(session, rep)

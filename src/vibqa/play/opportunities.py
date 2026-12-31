@@ -613,13 +613,255 @@ def _income_option(session: Any, needs: set[str], shown: set[str]) -> dict:
     }}
 
 
+_LEVEL_REQ = re.compile(r"\bLevel\s+(\d+)\s+or higher", re.I)
+_OFFER_REQ = re.compile(r"\bOffer\s+([^.]+?)\s+at the\s+(?:Shrine|Shine)", re.I)
+_CARRY_REQ = re.compile(r"\bcarrying\s+([^.,]+)", re.I)
+_TIME_WIN = re.compile(r"\b((?:at dawn|between midnight)[^.]*)", re.I)
+_GOLD_PRICE = re.compile(r"\b(\d{3,6})\s+gold\b", re.I)
+_HOUSE_BUY_TITLE = re.compile(r"^buy(?:ing)?\s+a\s+house\s+in\s+", re.I)
+_MAGES_STAFF_FORM = 0x34E14  # MG08MagesStaff ("A Mage's Staff")
+_ARCANE_UNI_FORMS = frozenset({
+    0x3564F, 0x35F28, 0x36300, 0x395F, 0x3960, 0x3961, 0xC039, 0xC03A, 0xC03B, 0xC03C, 0xA78CE,
+})
+_DARK_BROTHERHOOD_FACTION = "0002F872"
+_THIEVES_GUILD_FACTION = "00024164"
+_PENALTY_TITLES = frozenset({
+    "blood price",
+    "mages guild suspension",
+    "mages guild second suspension",
+    "cast out of the thieves guild",
+    "expelled from the fighters guild",
+})
+_PENALTY_PREFIXES = ("expelled from", "cast out of")
+
+
+_DAEDRIC_WAIT_COUNT = 14
+
+
+def _arena_ready(session: Any) -> bool:
+    stats = getattr(session, "saved_stats", None) or {}
+    level = stats.get("level") or 1
+    if level < 5:
+        return False
+    poss = (getattr(session, "cur", None) or {}).get("possessions") or {}
+    magic = getattr(session, "magic", None)
+    if belongings.emergency_potion(poss, magic):
+        return True
+    if magic and any(
+        "restore health" in str((magic.describe(protocol.fmt_id(protocol.parse_hex_id(s.get("id")))) or {})
+                                .get("name", "")).casefold()
+        or "heal " in str((magic.describe(protocol.fmt_id(protocol.parse_hex_id(s.get("id")))) or {})
+                          .get("name", "")).casefold()
+        for s in poss.get("spells") or ()
+    ):
+        return True
+    return False
+
+
+def _adjusted_arena(session: Any, card: dict[str, Any]) -> dict[str, Any]:
+    if card["title"].casefold() != "the arena" or not _arena_ready(session):
+        return card
+    return {
+        **card,
+        "risk": "Locked one-on-one duel: healing potions and heal spells keep you up at level 5+. "
+                "Wear the Arena raiment and enter at full health.",
+    }
+
+
+def _daedric_details(entry: dict[str, Any]) -> tuple[int, str, str]:
+    """(min_level, offering_text, time_window) parsed from a Daedric walkthrough entry."""
+    start = entry.get("start", "")
+    level_match = _LEVEL_REQ.search(start)
+    min_level = int(level_match.group(1)) if level_match else 1
+    first_do = " ".join(s.get("do", "") for s in entry.get("steps", ())[:2])
+    offer = ""
+    if m := _OFFER_REQ.search(first_do):
+        offer = m.group(1).strip()
+    elif m := _CARRY_REQ.search(first_do):
+        offer = m.group(1).strip()
+    elif "personality 20" in start.casefold():
+        offer = "Personality 20 or less"
+    elif "no offering" in first_do.casefold():
+        offer = "No offering"
+    win = ""
+    if m := _TIME_WIN.search(first_do):
+        win = m.group(1).strip()
+        if "carrying " in win:
+            win = win.split("carrying ", 1)[0].strip()
+    return min_level, offer, win
+
+
+def quest_leads(session: Any, *, query: str = "", limit: int | None = None) -> list[dict[str, Any]]:
+    """Synthesize alignment/level/skill/gold-aware unstarted leads from all `quest_guide` entries."""
+    from vibqa.play import alignment, quest_guide
+
+    stats = getattr(session, "saved_stats", None) or {}
+    level = int(stats.get("level") or 1)
+    raw_ranks = stats.get("skills") or {}
+    ranks = {str(k).casefold(): int(v) for k, v in raw_ranks.items() if isinstance(v, (int, float))}
+    factions = stats.get("faction_ranks") or {}
+    in_db = factions.get(_DARK_BROTHERHOOD_FACTION, -1) >= 0
+    in_tg = factions.get(_THIEVES_GUILD_FACTION, -1) >= 0
+    poss = (getattr(session, "cur", None) or {}).get("possessions") or {}
+    gold = belongings.gold_count(poss) or 0
+    align = alignment.of(session)
+    region = ""
+    world = getattr(session, "world", None)
+    cell = (getattr(session, "cur", None) or {}).get("cell_id")
+    if world and cell and hasattr(world, "region"):
+        region = str(world.region(cell) or "").casefold()
+
+    closed = quest_log.over(session)
+    open_forms = set(quest_log.stages_now(session))
+    done_titles = {str(name).casefold() for name in getattr(session, "completed_quests", None) or ()}
+    updates = getattr(session, "quest_updates", None)
+    active_titles = (done_titles
+                     | {str(t).casefold() for t in getattr(updates, "pending", None) or ()}
+                     | {str(t).casefold() for t in getattr(updates, "live", None) or ()})
+    catalog = getattr(session, "quest_catalog", None) or {}
+    for form in closed | open_forms:
+        if q := catalog.get(form):
+            active_titles.add(q.title.casefold())
+
+    mg08_done = _MAGES_STAFF_FORM in closed
+    daedric_done = sum(
+        1 for e in quest_guide.entries()
+        if e["line"] == "Daedric" and e["title"] != "Hermaeus Mora"
+        and (quest_guide.resolve_form(session, e) in closed or e["title"].casefold() in done_titles)
+    )
+    term = " ".join(query.casefold().split())
+    out: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+    for entry in quest_guide.entries():
+        title = entry["title"]
+        key = title.casefold()
+        if key in seen_titles or key in active_titles:
+            continue
+        form = quest_guide.resolve_form(session, entry)
+        if form in closed or form in open_forms:
+            continue
+        if alignment.refuses(session, title):
+            continue
+        if key in _PENALTY_TITLES or key.startswith(_PENALTY_PREFIXES):
+            continue
+        line = entry["line"]
+        if line == "Dark Brotherhood":
+            if align.moral != "evil":
+                continue
+            if title != "A Knife in the Dark" and not in_db:
+                continue
+        elif line == "Thieves Guild":
+            if align.law == "lawful":
+                continue
+            if title not in {"Finding the Thieves Guild", "May the Best Thief Win"} and not in_tg:
+                continue
+        places = entry.get("places") or ()
+        area = places[0] if places else line
+        start = entry.get("start", "")
+        risk = entry["watch"][0] if entry.get("watch") and isinstance(entry["watch"][0], str) else ""
+        payment = entry.get("reward", "")
+        priority = 3
+        extra: dict[str, Any] = {}
+
+        if title == "A Knife in the Dark":
+            if align.moral != "evil":
+                continue
+            start = ("Evil initiation: commit an unseen murder, then sleep in a safe bed so Lucien "
+                     "Lachance appears with a contract. " + start)
+            priority = 0
+        elif title == "Finding the Thieves Guild":
+            if align.law == "lawful":
+                continue
+            stealth = ranks.get("sneak", 0) >= 35
+            if align.law != "chaotic" and align.moral != "evil" and not stealth:
+                continue
+            start = ("Raise an Imperial City beggar's disposition to 70+, ask about \"Gray Fox\", "
+                     "and meet Armand Christophe in the Garden of Dareloth at midnight. " + start)
+            priority = 0
+        elif line == "Mages Guild" and form in _ARCANE_UNI_FORMS:
+            if not mg08_done:
+                continue
+            start = ("Arcane University: speak to Raminus Polus or Hannibal Traven at the "
+                     "Arch-Mage's Tower Council Chambers about \"Advancement\" and \"Tasks\". " + start)
+            priority = 0
+        elif line == "Mages Guild" and form == _MAGES_STAFF_FORM:
+            priority = 1
+        elif line == "Arena":
+            priority = 1
+            if _arena_ready(session):
+                risk = ("Locked one-on-one duel: healing potions and heal spells keep you up at "
+                        "level 5+. Wear the Arena raiment and enter at full health.")
+        elif line == "Daedric":
+            min_level, offering, window = _daedric_details(entry)
+            if level < min_level:
+                continue
+            if title == "Hermaeus Mora" and daedric_done < _DAEDRIC_WAIT_COUNT:
+                continue
+            extra["min_level"] = min_level
+            if offering:
+                extra["offering"] = offering
+            if window:
+                extra["time_window"] = window
+            prep = ", ".join(p for p in (
+                f"requires level {min_level}",
+                f"offering: {offering}" if offering else "",
+                f"window: {window}" if window else "",
+            ) if p)
+            if prep:
+                start = f"({prep}) {start}"
+            priority = 1
+        elif line == "Training":
+            skill_name = title.removesuffix(" Training")
+            if ranks.get(skill_name.casefold(), 0) < 70:
+                continue
+            extra["skill"] = skill_name
+            priority = 1
+        elif line == "Houses" and _HOUSE_BUY_TITLE.search(title):
+            price_text = start + " " + " ".join(s.get("do", "") for s in entry.get("steps", ())[:1])
+            if m := _GOLD_PRICE.search(price_text):
+                price = int(m.group(1))
+                if gold < 2 * price:
+                    continue
+                extra["price"] = price
+            priority = 2
+        elif line == "Houses":
+            continue  # Rosethorn upgrades wait until the house itself is owned
+
+        card: dict[str, Any] = {
+            "title": title, "line": line, "area": area, "start": start,
+            "risk": risk or "Verify risks and requirements before committing.",
+            "payment": payment or "See quest guide.", "source": "quest_guide",
+            "priority": priority, **extra,
+        }
+        if term:
+            hay = " ".join((
+                title, line, area, start, risk, payment,
+                " ".join(entry.get("people") or ()),
+                " ".join(places),
+                " ".join(entry.get("things") or ()),
+            )).casefold()
+            if term not in hay:
+                continue
+        seen_titles.add(key)
+        out.append(card)
+    out.sort(key=lambda c: (
+        c["area"].casefold() != region if region else True,
+        c["priority"],
+        c["line"],
+        c["title"],
+    ))
+    return out[:limit] if limit is not None else out
+
+
 def jobs(session: Any, query: str = "", page: int = 1) -> dict:
     """Search reviewed reference material. Only the player's own evidence indicates progress."""
+    from vibqa.play import alignment
+
     region = session.world.region(session.cur.get("cell_id")).casefold() if session.world else ""
     completed = {name.casefold() for name in session.completed_quests}
     term = " ".join(query.casefold().split())
     needs = _work_needs(session)
-    cards = _job_reference()[0]
+    cards = [_adjusted_arena(session, c) for c in _job_reference()[0]]
     # AI-291: a job finished on an earlier branch is not in completed_quests; the save says so.
     finished = [
         card["title"] for card in cards if card["title"].casefold() not in completed
@@ -632,6 +874,7 @@ def jobs(session: Any, query: str = "", page: int = 1) -> dict:
     exact_title = any(card["title"].casefold() == term for card in cards)
     available = [
         card for card in cards if card["title"].casefold() not in completed
+        and not alignment.refuses(session, card["title"])
         and (not exact_title or card["title"].casefold() == term)
     ]
     practice = {card["title"]: _practice_skills(card) for card in available}
@@ -643,9 +886,16 @@ def jobs(session: Any, query: str = "", page: int = 1) -> dict:
         or practice[card["title"]] & subject
     ]
     matches.sort(key=lambda card: (card["area"].casefold() != region, -len(fits[card["title"]])))
+    curated_titles = {c["title"].casefold() for c in cards}
+    extra_leads = [
+        lead for lead in quest_leads(session, query=query)
+        if lead["title"].casefold() not in curated_titles and lead["title"].casefold() not in completed
+        and (not exact_title or lead["title"].casefold() == term)
+    ]
+    combined = [*matches, *extra_leads]
     agenda = getattr(getattr(session, "progress", None), "agenda", None)
     rows = []
-    for card in matches[(page - 1) * 3:page * 3]:
+    for card in combined[(page - 1) * 3:page * 3]:
         title = card["title"]
         status = "unknown"
         if sum(q.title.casefold() == title.casefold() for q in session.quest_catalog.values()) == 1:
@@ -657,14 +907,17 @@ def jobs(session: Any, query: str = "", page: int = 1) -> dict:
                 status = check["quests"][0].get("entry", "in_saved_log")
             elif check["outcome"] in ("not_in_saved_log", "pending_checkpoint"):
                 status = check["outcome"]
-        row = {k: card[k] for k in ("title", "area", "start", "risk", "payment")}
+        row = {k: card[k] for k in ("title", "area", "start", "risk", "payment") if k in card}
+        for opt_key in ("line", "offering", "time_window", "min_level", "skill", "price"):
+            if opt_key in card:
+                row[opt_key] = card[opt_key]
         if agenda and (priority := agenda.lower_priority(title)):
             row["your_plan"] = priority
-        if needs:
+        if needs and title in fits:
             row["possible_minor_practice"] = fits[title]
-        if subject:
+        if subject and title in practice:
             row["matching_skills"] = sorted(subject & practice[title])
-        if card.get("details"):
+        if card.get("details") or card.get("source") == "quest_guide":
             row["guide_query"] = title
         if prior := work_history.examples(session, title):
             row["previous_save_intervals"] = prior
@@ -676,7 +929,7 @@ def jobs(session: Any, query: str = "", page: int = 1) -> dict:
     result = {
         "source": "Paid work reference with last saved journal. Verify availability and pay in person.",
         "outcome": "read" if rows else "no_match", "jobs": rows,
-        "page": page, "more": page * 3 < len(matches),
+        "page": page, "more": page * 3 < len(combined),
         **(field_option(session) if compare_work else {}),
     }
     done_here = [
@@ -720,7 +973,7 @@ def jobs(session: Any, query: str = "", page: int = 1) -> dict:
             result.update(guild_goods(session))
         # Preserve the requested local list and offer at most one unlisted alternative.
         titles = {row["title"] for row in rows}
-        best = max((len(fits[t]) for t in titles), default=0)
+        best = max((len(fits.get(t, ())) for t in titles), default=0)
         alternatives = [
             card for card in available if card["area"].casefold() != (term or region)
             and card["title"] not in titles and len(fits[card["title"]]) >= max(1, best)
@@ -758,33 +1011,46 @@ _TOWN_TOPICS = {"anvil", "bravil", "bruma", "cheydinhal", "chorrol", "kvatch", "
 
 
 def _moving_topics(session: Any, menu: dict) -> None:
-    """Mark the topics whose answer, by the game's own conditions, moves a quest on now. The game shows them
-    lit up. Goodbye names them: a confession heard under another topic had looked like the end of it."""
-    from vibqa.play import quest_guide, quest_log
+    """Mark the topics whose answer, by the game's own conditions, moves or starts a quest on now. The game
+    shows them lit up. Goodbye names them: a confession heard under another topic had looked like the end."""
+    from vibqa.play import alignment, quest_guide, quest_log
 
     gates, saved = getattr(session, "dialogue_gates", None), getattr(session, "saved_journal", None)
     catalog, speaker = getattr(session, "quest_catalog", None) or {}, (menu.get("text") or [None])[0]
     bye = next((r for r in menu.get("options", ()) if r.get("label") == "Goodbye"), None)
-    if not getattr(gates, "moves", None) or saved is None or bye is None or not isinstance(speaker, str):
+    has_moves = bool(getattr(gates, "moves", None))
+    has_starts = bool(getattr(gates, "starts", None))
+    if (not has_moves and not has_starts) or bye is None or not isinstance(speaker, str):
         return
     done = {name.casefold() for name in getattr(session, "completed_quests", ())}
     done |= set(getattr(getattr(session, "quest_updates", None), "pending", ()))  # the save is behind
-    stages = {f: s for f, s in quest_log.stages(saved).items()
-              if f in catalog and catalog[f].title.casefold() not in done}
+    done_forms = quest_log.over(session) | {f for f, q in catalog.items() if q.title.casefold() in done}
+    stages = ({f: s for f, s in quest_log.stages(saved).items()
+               if f in catalog and catalog[f].title.casefold() not in done} if saved is not None else {})
     first = []
     for row in menu["options"]:
         label = str(row.get("label") or "")
-        if row.get("heard_from_this_npc") or label.casefold() in _PLAIN_TOPICS or (
-                found := gates.moves_to(speaker, label, stages)) is None:
+        if row.get("heard_from_this_npc") or label.casefold() in _PLAIN_TOPICS:
             continue
-        quest, then = found
-        for key in ("already_heard", "heard_before", "heard_from"):
-            row.pop(key, None)  # others said something else
-        row["moves_quest"] = catalog[quest].title
-        if ways := quest_guide.parting(quest, stages[quest], then):
-            row["commits_you"] = "One of the ways, and no way back: " + " Or: ".join(ways)
-        else:
-            first.append(label)
+        found = gates.moves_to(speaker, label, stages) if (has_moves and saved is not None) else None
+        if found is not None:
+            quest, then = found
+            for key in ("already_heard", "heard_before", "heard_from"):
+                row.pop(key, None)  # others said something else
+            row["moves_quest"] = catalog[quest].title
+            if ways := quest_guide.parting(quest, stages[quest], then):
+                row["commits_you"] = "One of the ways, and no way back: " + " Or: ".join(ways)
+            else:
+                first.append(label)
+            continue
+        if has_starts and hasattr(gates, "starts_all"):
+            for quest in gates.starts_all(speaker, label, stages, done_forms):
+                if quest in catalog and not alignment.refuses(session, catalog[quest].title):
+                    for key in ("already_heard", "heard_before", "heard_from"):
+                        row.pop(key, None)
+                    row["moves_quest"] = catalog[quest].title
+                    first.append(label)
+                    break
     if first:
         bye["ask_first"] = first
 
