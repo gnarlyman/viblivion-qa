@@ -603,3 +603,33 @@ def test_behind_an_oblivion_gate_the_level_waits(monkeypatch, behind):
     row = next(r for r in tracker.build(s, {}) if r["id"] == "level_up")
     assert row["state"] == ("later" if behind else "open")
     assert ("Sigil Stone" in row.get("why", "")) is behind and ("sleep now" in row["goal"]) is not behind
+
+
+def test_afoot_keeps_live_external_target_and_done_chores_do_not_hide_quest_stall(monkeypatch):
+    # AI-1087: inside Swampy Cave, afoot must keep live QSTA target guidance and tell her to leave the cave;
+    # incidental gather/repair calls that map to done goals must still count against quest stall budget.
+    from vibqa.play import afoot, quest_spots, quest_targets, talk
+
+    s = _session(monkeypatch)
+    s.cur = {"cell_id": "0x0000BE59", "cflags": 1, "nearby": []}
+    s.world = SimpleNamespace(region=lambda _c: "", place=lambda _c: "Swampy Cave")
+    monkeypatch.setattr(afoot, "quest", lambda session, obs: {
+        "title": "Mystery at Harlun's Watch", "entry": "Clear out all the remaining trolls."})
+    monkeypatch.setattr(quest_spots, "in_here", lambda session: [])
+    monkeypatch.setattr(
+        quest_targets, "people", lambda session, title: [("Drarana Thelis", "Harlun's Watch")])
+    monkeypatch.setattr(quest_targets, "how", lambda session, title: "It points at Drarana Thelis now.")
+    monkeypatch.setattr(talk, "open_quests", lambda session: [])
+    monkeypatch.setattr(talk, "leads", lambda session: [])
+
+    rows = {r["id"]: r for r in tracker.build(s, s.cur)}
+    assert "It points at Drarana Thelis now" in rows["quests"]["how"]
+    assert "leave here and go to them" in rows["quests"]["how"]
+
+    # Mark alchemy as already done; serving `gather` under a `quests` plan falls back to tracking `quests`.
+    s.saved_stats["skills"]["Alchemy"] = 40
+    for _ in range(5):
+        tracker.serve(s, {"type": "gather"}, "quests")
+        tracker.view(s, s.cur)
+    assert tracker.memory(s)["spent"]["quests"]["n"] == 5
+    assert isinstance(tracker.need_key(s, s.cur), tuple)

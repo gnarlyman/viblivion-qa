@@ -913,8 +913,8 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
         gives = "; ".join(f"{u.name}: {', '.join(u.does)}" for u in use[:4])
         offer("enchant", f"Put your sigil stones on your gear in one action, for good. {gives}",
               {"type": "enchant"}, ["armor"], 15)
-    if ("potions" in unmet or mind_short(session) or not readiness.own_life(session)) and (
-            n := _plants(obs, session)):
+    if ("potions" in unmet or mind_short(session) or not readiness.own_life(session)) and not (
+            readiness.potions_plenty(session, obs)) and (n := _plants(obs, session)):
         offer("forage", f"Gather the {n} unpicked plants around you", {"type": "gather"}, ["potions"], n * 6)
     weight, cap = source.get("carry_weight"), source.get("carry_capacity")
     # nat_01_v went back to its sack from Skingrad to store Wrist Irons that weigh nothing.

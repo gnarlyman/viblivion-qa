@@ -433,3 +433,69 @@ def test_what_stands_behind_the_same_wall_is_left_alone(monkeypatch, grid, tried
     assert walks == tried and not ui_memory(s).light_walk
     gather._sweep(s)  # asked again: nothing new to try
     assert walks == tried
+
+
+def test_saturated_potions_skip_common_flora_in_zero_frames_and_never_eject_cave(monkeypatch):
+    # AI-1087: Urzara held 163 potions inside Swampy Cave; gather must not sweep common fungi or return
+    # ground_outside, while still picking active quest flora (e.g. Nirnroot) if loaded nearby.
+    wisp = {"ref": "00000B01", "base": "0000F001", "ft": FLOR, "pos": [200.0, 0.0, 0.0]}
+    nirn = {"ref": "00000B02", "base": "0000F002", "ft": FLOR, "pos": [300.0, 0.0, 0.0]}
+    s = SimpleNamespace(
+        seq=1, opt=SimpleNamespace(goal="own_life"),
+        cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 435, "cell_id": "0000BE59", "cflags": 1,
+             "nearby": [wisp, nirn], "possessions": {"items": [{"id": "FF000001", "ft": 40, "count": 163}],
+                                                     "items_complete": True}},
+        magic=SimpleNamespace(
+            harvests={"0000F001": ("0001", "Wisp Stalks"), "0000F002": ("0002", "Nirnroot Plant")},
+            ingredients={"0001": ("Wisp Stalk Caps", [], ["Wisp Stalks"]),
+                         "0002": ("Nirnroot", [], ["Nirnroot Plant"])},
+            describe=lambda fid: {"name": "Restore Health", "kind": "potion", "effects": [
+                {"effect": "Restore Health", "code": "REHE", "range": "self",
+                 "magnitude": 16, "duration": 10, "hostile": False, "detrimental": False}]}),
+        world=SimpleNamespace(same_space=lambda a, b: a == b, region=lambda _c: ""))
+    monkeypatch.setattr(gather.preparation, "mind_short", lambda session: False)
+    monkeypatch.setattr(gather.errands, "things", lambda session: set())
+    monkeypatch.setattr(gather, "_next_ground", lambda *a: {"near": "Near Bawn", "cell": "000033CD",
+                                                            "pos": [9000, 0, 0], "dist": 9000, "plants": {}})
+    out = gather.gather(s)
+    assert out["outcome"] == "no_plants" and out["frames"] == 0 and out["plants_visited"] == 0
+    assert "plenty of healing potions" in out["hint"]
+    assert not wayside.plants(s, s.cur)
+
+    # When an active quest seeks Nirnroot, saturated gather & wayside still pick Nirnroot only.
+    walked = []
+    monkeypatch.setattr(gather.errands, "things", lambda session: {"Nirnroot"})
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: walked.append(ref) or {"outcome": "timeout"})
+    assert [r["ref"] for r in wayside.plants(s, s.cur)] == ["00000B02"]
+    out2 = gather.gather(s)
+    assert walked == ["00000B02"] and out2["outcome"] != gather.OUTSIDE
+
+
+def test_own_life_and_dungeon_gather_stay_local_and_cap_overland_trips(monkeypatch):
+    # AI-1087: unparameterized gather in own_life or inside a non-city dungeon never emits ground_outside.
+    outside = {"near": "Near Bawn", "cell": "000033CD", "pos": [9000, 0, 0], "dist": 9000, "plants": {}}
+    s = SimpleNamespace(
+        seq=1, opt=SimpleNamespace(goal="own_life"),
+        cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 200, "cell_id": "0000BE59", "cflags": 1,
+             "nearby": [], "possessions": {"items": [], "items_complete": True}},
+        magic=SimpleNamespace(harvests={}, ingredients={}, describe=lambda _f: {}),
+        world=SimpleNamespace(same_space=lambda a, b: a == b, region=lambda _c: ""))
+    monkeypatch.setattr(gather, "_next_ground", lambda *a: outside)
+    monkeypatch.setattr(gather.preparation, "mind_short", lambda session: False)
+    assert gather.gather(s)["outcome"] == "no_plants" and s.gather_ground is None
+
+    # In prepare_kvatch inside a cave (in_city is False), gather also refuses ground_outside ejection.
+    s.opt.goal = "prepare_kvatch"
+    assert gather.gather(s)["outcome"] == "no_plants" and s.gather_ground is None
+
+    # Outdoors in prepare_kvatch, consecutive overland trips stop at GATHER_TRIP_CAP.
+    s.cur["cflags"] = 0
+    s.cur["cell_id"] = "000033CD"
+    monkeypatch.setattr(skills, "travel", lambda session, pos: session.cur.update(pos=pos) or {
+        "outcome": "arrived", "steps": 1, "frames": 10})
+    for _ in range(gather.GATHER_TRIP_CAP):
+        res = gather.gather(s)
+        assert "walked_to_ground" in res
+        s.cur["pos"] = [0.0, 0.0, 0.0]
+    capped = gather.gather(s)
+    assert "walked_to_ground" not in capped and "several gathering trips" in capped["hint"]

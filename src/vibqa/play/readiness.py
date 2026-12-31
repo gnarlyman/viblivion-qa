@@ -26,6 +26,10 @@ LIFE_WEIGHT = 50  # room for a find or two, once the siege is over
 # A few hammers do for one cave. onward_try_036 was on its way to the Mythic Dawn's shrine with 96 of 100, all
 # but the tenth hammer. It read that it was not ready for a hard fight, and left for a painting (AI-431).
 LIFE_HAMMERS = 3
+LIFE_POTIONS = 10
+LIFE_POTION_HEALTH = 400
+PLENTY_POTIONS = 25
+PLENTY_POTION_HEALTH = 1000
 CONDITION = 85  # percent of a piece's full health
 # The least base armor rating a slot's piece needs: steel's. Iron falls short, dwarven and better pass.
 ARMOR = {"torso": 11.25, "legs": 6.75, "feet": 4.5, "hands": 4.5, "head": 4.5, "shield": 13.5}
@@ -49,14 +53,25 @@ def skills(session: Any) -> dict[str, int]:
 
 def health_needed(session: Any) -> int:
     """The health to reach. More after a part of the story was set aside for killing her (career.settle)."""
+    from vibqa.play import prospects
+
     career = getattr(getattr(session, "opt", None), "career", None) or {}
-    return HEALTH + HEALTH_STEP * (career.get("bar") or 0)
+    bar = career.get("bar") or 0
+    base = HEALTH + HEALTH_STEP * bar
+    if bar > 0 and (losses := career.get("losses")):
+        return max(base, prospects.loss_bar_health(session, losses))
+    return base
 
 
 def _items(obs: dict[str, Any]) -> list[dict[str, Any]] | None:
     source = obs.get("possessions") or {}
     items = source.get("items")
     return items if source.get("items_complete") is True and isinstance(items, list) else None
+
+
+def items_read(obs: dict[str, Any]) -> bool:
+    """Whether a complete live inventory snapshot has been read on `obs`."""
+    return _items(obs) is not None
 
 
 def _fid(item: dict[str, Any]) -> str:
@@ -108,6 +123,24 @@ def brews(session: Any, obs: dict[str, Any]) -> tuple[int, int]:
     made = [p for p in combat_magic.healing_potions(session, obs)
             if (P.parse_hex_id(p["id"]) or 0) >> 24 == 0xFF]
     return sum(p["count"] for p in made), round(sum(p["count"] * p["total"] for p in made))
+
+
+def healing_stock(session: Any, obs: dict[str, Any]) -> tuple[int, int]:
+    """All self-healing potions carried (brewed, bought or looted), and the total health they restore."""
+    bottles = combat_magic.healing_potions(session, obs)
+    return sum(p["count"] for p in bottles), round(sum(p["count"] * p["total"] for p in bottles))
+
+
+def potions_plenty(session: Any, obs: dict[str, Any] | None = None) -> bool:
+    """Whether healing-potion reserves are full enough that dedicated foraging is pure waste (AI-1087)."""
+    cur = obs if isinstance(obs, dict) else (getattr(session, "cur", None) or {})
+    if _items(cur) is None:
+        return False
+    if own_life(session):
+        count, health = healing_stock(session, cur)
+        return count >= POTIONS or (count >= LIFE_POTIONS and health >= PLENTY_POTION_HEALTH)
+    count, health = brews(session, cur)
+    return count >= PLENTY_POTIONS and health >= PLENTY_POTION_HEALTH
 
 
 def _live_skills(session: Any) -> dict[str, Any]:
@@ -194,7 +227,8 @@ def report(session: Any, obs: dict[str, Any]) -> dict[str, Any]:
                        missing=bad if worn is not None else {})
     out["condition"] = _row(_condition(session, worn or {}), CONDITION)
 
-    count, health = brews(session, obs) if items is not None else (None, None)
+    picker = healing_stock if own_life(session) else brews
+    count, health = picker(session, obs) if items is not None else (None, None)
     known = count is not None
     out["potions"] = _row(
         {"count": count, "health": health} if known else None, {"count": POTIONS, "health": POTION_HEALTH},
@@ -211,10 +245,12 @@ def report(session: Any, obs: dict[str, Any]) -> dict[str, Any]:
     out["shield_spell"] = _row(spells[1] if spells else None, True, met=bool(spells and spells[1]), share=0.0)
 
     score = sum(WEIGHTS[k] * r["share"] for k, r in out.items()) / sum(WEIGHTS.values())
-    # Room for finds is no part of being ready for a fight, and neither is a whole stock of hammers.
+    # Room for finds is no part of being ready for a fight, and neither is a whole stock of hammers or brews.
     enough = {"weight"} if own_life(session) else set()
     if enough and (out["hammers"]["have"] or 0) >= LIFE_HAMMERS:
         enough.add("hammers")
+    if enough and known and count >= LIFE_POTIONS and health >= LIFE_POTION_HEALTH:
+        enough.add("potions")
     ready = all(r["met"] for k, r in out.items() if k not in enough)
     return {"ready": ready, "score": 100 if ready else min(99, int(100 * score)), "needs": out}
 
@@ -244,3 +280,18 @@ def practice_room(saved: dict[str, Any] | None) -> int | None:
     rows = (saved or {}).get("attribute_skill_counts")  # the row being filled is the first
     have = rows[0].get("Willpower") if rows and isinstance(rows[0], dict) else None
     return max(0, ENDURANCE_GAINS - have) if type(have) is int else None
+
+
+def need_signature(session: Any, obs: dict[str, Any] | None = None) -> tuple[Any, ...]:
+    """Hashable snapshot of active preparation/supply needs for errand re-entry cooldowns (AI-1087)."""
+    from vibqa.play import errands
+
+    cur = obs if isinstance(obs, dict) else (getattr(session, "cur", None) or {})
+    rep = report(session, cur)
+    raw_saved = getattr(session, "saved_stats", None) or {}
+    saved = leveling.current(session) if leveling.readable(raw_saved) else raw_saved
+    plan = leveling.plan(saved)
+    lvl_need = tuple(sorted(((plan.get("open") or plan).get("need") or {}).keys()))
+    broken = tuple(sorted(str(x) for x in (getattr(session, "broken_items", None) or ())))
+    sought = tuple(sorted(str(x) for x in errands.things(session)))
+    return (tuple(gaps(rep)), lvl_need, potions_plenty(session, cur), broken, sought)

@@ -367,3 +367,20 @@ def test_live_hostile_under_crosshair_omits_activate_target():
             "nearby": [{"ref": "FF0082AD", "type": "CREA", "hostile": True, "dead": False}]}
     options, _ = generate_options(state, seen)
     assert "activate_target" not in {o.option_id for o in options}
+
+
+def test_loss_bar_health_scales_with_foes_and_drops_with_dps_or_potions(monkeypatch):
+    # AI-1083 / AI-1087: preparation after 3 deaths prices surviving the encounter that barred her.
+    book = bestiary.Book(actors={0x10: ("Clannfear", False, 26.0, (), ())})
+    monkeypatch.setattr(bestiary, "BOOK", book)
+    bestiary._kind.cache_clear()
+    try:
+        losses = [{"cell": "00001234", "place": "Kvatch", "foes": {"Clannfear": 4}, "level": 13}]
+        weak = _session(hp=194.0, pace=[120.0, 30.0, 90.0, 30.0])  # 4 dps dealt, 3 dps lost
+        need_weak = prospects.loss_bar_health(weak, losses)
+        assert need_weak > 194
+        strong = _session(hp=194.0, pace=[450.0, 30.0, 60.0, 30.0])  # 15 dps dealt, 2 dps lost
+        assert prospects.loss_bar_health(strong, losses) < need_weak
+        assert prospects.area_clear_of_hostiles({"pos": [0, 0, 0], "nearby": []})
+    finally:
+        bestiary._kind.cache_clear()

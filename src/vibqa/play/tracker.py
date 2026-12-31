@@ -297,6 +297,34 @@ def _halls(session: Any) -> str:
             + (f"Still to get: {', '.join(left)}." if left else ""))
 
 
+def _external_target_hint(session: Any, title: str, targets_note: str | None) -> str | None:
+    """When inside a dungeon/interior and every live ESM target of `title` lies outside it, say so plainly."""
+    if not targets_note or not targets_note.startswith("It points at "):
+        return targets_note
+    obs = getattr(session, "cur", None) or {}
+    if not P.is_interior(obs):
+        return targets_note
+    from vibqa.play import quest_spots, quest_targets
+
+    if any(str(r.get("name") or "").casefold() == title.casefold() for r in quest_spots.in_here(session)):
+        return targets_note
+    who = quest_targets.people(session, title)
+    if not who:
+        return targets_note
+    here_names = {
+        str(session.name_of(r.get("ref"), r.get("base")) or "").casefold()
+        for r in P.nearby_raw(obs)
+        if r.get("type") == "NPC_" and not r.get("dead")
+    } if hasattr(session, "name_of") else set()
+    world = getattr(session, "world", None)
+    place = str(world.place(obs.get("cell_id")) if hasattr(world, "place") else "").casefold()
+    if any(name.casefold() in here_names or (town and place and town.casefold() in place)
+           for name, town in who):
+        return targets_note
+    return (targets_note.rstrip(".")
+            + " — nothing more for this quest is inside this place; leave here and go to them.")
+
+
 def _told(session: Any, quest: dict[str, Any]) -> str:
     """One quest: what the journal says, what she lacks for it, what it costs and what it risks.
 
@@ -322,9 +350,12 @@ def _told(session: Any, quest: dict[str, Any]) -> str:
              f"You carry {', '.join(pack['you_carry'])}." if pack and pack["you_carry"] else "",
              f"Not in your pack: {', '.join(lacks)}. A survey for it by name says where to get it." if lacks
              else "", f"Risk: {quest['risk']}" if quest.get("risk") else ""]
-    ahead = quest_spots.how(session, title) or quest_uses.how(session, title) or quest_things.how(
-        session, title) or hearsay.how(session, title) or quest_spots.aim(
-            session, title) or quest_targets.how(session, title)
+    ahead = (quest_spots.how(session, title)
+             or quest_uses.how(session, title)
+             or quest_things.how(session, title)
+             or hearsay.how(session, title)
+             or quest_spots.aim(session, title)
+             or _external_target_hint(session, title, quest_targets.how(session, title)))
     return f"{title} ({' '.join(filter(None, parts))})" + (f" {ahead}" if ahead else "")
 
 
@@ -413,9 +444,11 @@ def _quests(session: Any) -> str:
             f"{c['title']} in {c['area']} ({c['start'].split('. ')[0].rstrip('.')}. "
             f"{c['risk'].split('. ')[0]})"
             for c in picked) + ". "
+    tail = ("On the way fight, loot, open chests and pick locks."
+            if readiness.potions_plenty(session)
+            else "On the way fight, loot, open chests, pick locks and pick herbs you pass.")
     return text + ("Use ask on people you meet: it asks them everything in one action. Accept what they "
-                   "offer. "
-                   "On the way fight, loot, open chests, pick locks and forage.")
+                   "offer. " + tail)
 
 
 def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -578,14 +611,15 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         + "Brew any matching pair, five of each: about 5 points a potion. See next_batch.",
         done=alchemy >= ALCHEMY)
     brewed = needs["potions"]
+    pot_done = bool(
+        brewed["met"] or (readiness.potions_plenty(session, obs) and not preparation.mind_short(session)))
     add("potions", "Home-brewed healing potions", (brewed["have"] or {}).get("count", 0),
         readiness.POTIONS, preparation.no_mortar(session) + (
             f"{food} more healing ingredients pair with what you carry. Innkeepers sell ham and venison "
             f"cheaply: ask {who}, and it buys them. Then brew. "
             if (food := market.healing_food(session)[1]) and (who := market.food_shop_text(session, True))
-            else "")
-        + "Gather ten Aloe Vera and ten Lady's Mantle, then brew. Use gather, more than once: with none left "
-        "around you it goes to where they grow.", done=brewed["met"],
+            else "Gather ten Aloe Vera and ten Lady's Mantle, then brew. Use gather, more than once: with "
+                 "none left around you it goes to where they grow."), done=pot_done,
         later=None if alchemy >= ALCHEMY else "The common healing plants need Alchemy 25.")
     room = readiness.practice_room(saved)
     add("restoration", "Restoration", resto, readiness.SKILLS["Restoration"],
@@ -726,10 +760,12 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     helpless = shieldless or missed and not hammers
     if (step := afoot.quest(session, obs)) and (
             step.get("only") or "quests" not in resting and not helpless):
+        detail = step["entry"] if step.get("only") else _told(
+            session, {"title": step["title"], "entry": step["entry"]})
         for r in rows:
             if r["id"] == "quests":
                 r.update(state="open", goal=f"Under way: {step['title']}", how=(
-                    f"{step['entry']} You are in the middle of it, so see this through before anything else. "
+                    f"{detail} You are in the middle of it, so see this through before anything else. "
                     "Heal and repair on the way."), afoot=True)
             elif r["state"] == "open" and r["id"] not in ("own_things", *afoot.HERE) and not (
                     r["id"] == "condition" and hammers):
@@ -773,6 +809,11 @@ def note_progress(session: Any, rows: list[dict[str, Any]]) -> None:
     if not focus.pop("pending", False):
         return
     row = next((r for r in rows if r["id"] == focus["id"]), None)
+    if row is not None and row["state"] == "done":
+        quests_row = next((r for r in rows if r["id"] == "quests" and r["state"] == "open"), None)
+        if quests_row is not None:
+            row = quests_row
+            focus["id"] = "quests"
     if row is None or row["state"] != "open":
         focus["id"] = None
         return
@@ -869,6 +910,11 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
 
 def _n(value: Any) -> str:
     return "?" if value is None else f"{value:g}" if isinstance(value, float) else str(value)
+
+
+def need_key(session: Any, obs: dict[str, Any] | None = None) -> tuple[Any, ...]:
+    """Hashable snapshot of active preparation/supply/errand needs for rt-play 2-visit cooldowns (AI-1087)."""
+    return readiness.need_signature(session, obs)
 
 
 def status(session: Any, model_turn: int | None) -> dict[str, Any]:

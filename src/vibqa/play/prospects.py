@@ -35,6 +35,7 @@ DEAR = 0.8  # a fight that costs more than this share of her health is worth a w
 NO_CHOICE = "Running is no choice now"
 CANNOT = "you cannot kill"
 IN_THE_WAY = 170.0  # somebody nearer than this stands where she would have to walk
+MAX_BAR_HEALTH = 360  # ceiling for loss-priced preparation health so a setback never deadlocks
 
 
 def _pace(session: Any) -> list[float]:
@@ -264,3 +265,52 @@ def annotate(session: Any, visible: dict[str, Any]) -> None:
     if rows := hemmed(session):
         visible.pop("fight_outlook", None)
         visible["hemmed_in"] = _hemmed_in(session, rows)
+
+
+def area_clear_of_hostiles(obs: dict[str, Any]) -> bool:
+    """Whether no live hostile stands within fighting reach on this floor."""
+    return not _foes(obs)
+
+
+def loss_bar_health(session: Any, losses: Any) -> int:
+    """Health needed to finish at least one foe and survive the encounter that barred a story part (AI-1083).
+
+    Returns 0 when no loss records named enemies or bestiary data is unloaded. Upgrading her weapon DPS or
+    carrying stronger healing potions lowers the remaining health bar automatically."""
+    if not isinstance(losses, (list, tuple)) or not bestiary.BOOK.actors:
+        return 0
+    by_name: dict[str, list[tuple[int, float]]] = {}
+    for fid, row in bestiary.BOOK.actors.items():
+        if row[0]:
+            by_name.setdefault(row[0].casefold(), []).append((fid, float(row[2])))
+    if not by_name:
+        return 0
+    obs = getattr(session, "cur", None) or {}
+    healing = _healing(session, obs)
+    _, lost_rate = pace(session)
+    best_need = 0
+    for row in reversed(losses):
+        foes_map = row.get("foes") if isinstance(row, dict) else None
+        if not isinstance(foes_map, dict) or not foes_map:
+            continue
+        lvl = bestiary.level_of(session) or (row.get("level") if isinstance(row.get("level"), int) else 8)
+        resolved: list[tuple[int, float, float, int]] = []
+        for name, count in foes_map.items():
+            n = int(count) if isinstance(count, (int, float)) and count > 0 else 0
+            hits = by_name.get(str(name).casefold())
+            if not n or not hits:
+                continue
+            fid, blow = max(hits, key=lambda pair: weight(pair[0]))
+            est_hp = max(50.0, (12.0 + 3.0 * max(blow, 8.0)) * max(1.0, lvl / 6.0))
+            resolved.append((fid, weight(fid), est_hp, n))
+        if not resolved:
+            continue
+        # Price killing one lead foe while surviving one companion's blows before retreating through a door.
+        fid, w_main, est_hp, n_main = max(resolved, key=lambda item: item[1])
+        seconds = takes(session, P.fmt_id(fid), est_hp)
+        dur = min(LONG_S * 0.5, seconds if seconds is not None else LONG_S * 0.5)
+        extra_w = w_main if n_main > 1 else max((r[1] for r in resolved if r[0] != fid), default=0.0)
+        cost = lost_rate * dur * (w_main + 0.5 * extra_w)
+        best_need = max(best_need, min(MAX_BAR_HEALTH, math.ceil(max(0.0, cost - healing))))
+        break
+    return best_need
