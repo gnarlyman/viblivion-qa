@@ -10,3 +10,11 @@
 **Fix:** 1 and 2 are in the pull request. 3 stays open here: a walk to a thing must end on its side of the wall.
 
 Causes 1 and 2 merged in #309, not yet seen live. Cause 3 (a walk ends behind the wall) is open. See also AI-821, the same room.
+
+## 2026-12-30: the wall part (PR #311, 82d71a3b)
+
+vanilla_new_good_006 tried the letter four times on the code of #309. Each `loot` said "done" and took nothing. The letter lies in Ulrich's own room, and the door pair `00000F95` / `00016455` in the same cell leads there. The walk had named that door (AI-821), but `loot` dropped it, and after the door nobody went on to the letter.
+
+Now `loot` of one named thing answers with the end of the walk and the door, and the next steps go through it and back to the thing.
+
+Trial `lab_carry51` from `vanilla_new_good_005_t15544`: `stuck` with the door, through the door, `took: Suspicious Letter`, handed to Garrus Darelliun, quest moved on. Not seen in a career yet.
