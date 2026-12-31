@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (289)
+## Open AI Play Issues (290)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1285,6 +1285,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1052](issues/AI-1052/README.md)** | AI play | **OPEN** | A step to one ghost of Vitharn was closed with the news about another one who shares the last word of the name | - |
 | **[AI-1053](issues/AI-1053/README.md)** | AI play | **OPEN** | ask gives up on a person whom the quest brings back to life, and stays below one who stands on a wall | - |
 | **[AI-1054](issues/AI-1054/README.md)** | AI play | **OPEN** | What Volanaro wants to be asked was unknown: a dead body has the same name, and the excuse at 50 hid the deal at 70 | - |
+| **[AI-1055](issues/AI-1055/README.md)** | AI play | **OPEN** | A run past enemies goes on while a necromancer and what they summon take her health from 203 to 78 | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
