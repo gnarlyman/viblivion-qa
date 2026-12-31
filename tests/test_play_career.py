@@ -416,6 +416,13 @@ def test_resolve_on_stop_career_build_id(tmp_path, monkeypatch):
     monkeypatch.setattr(running, "waits", lambda path: True)
     assert cli.resolve_on_stop_career_build_id(args, cfg) == 410
 
+    # A newer build is certified meanwhile -> the parked game keeps its own, and is not sent back to 408
+    cert = json.loads((ops / "certified_build.json").read_text(encoding="utf-8"))
+    (ops / "certified_build.json").write_text(
+        json.dumps({**cert, "on_game_stop_build_id": 413}), encoding="utf-8")
+    assert cli.resolve_on_stop_career_build_id(args, cfg) == 410
+    (ops / "certified_build.json").write_text(json.dumps(cert), encoding="utf-8")
+
     # Case 4: opted out / rolled back -> keep 408
     monkeypatch.setattr(running, "waits", lambda path: False)
     st = career.load(home)
