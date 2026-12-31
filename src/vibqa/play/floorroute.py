@@ -347,10 +347,13 @@ def _terraces(grid: Any) -> list[int]:
 
 
 def _on_land(grid: Any, p: list[float] | tuple[float, ...]) -> int | None:
+    """The part of the land that this spot is on. None at a height that no path near it has. An isle that no
+    path comes near belongs to the nearest one. As a place of its own it led everywhere: from a cave in the
+    lava to the tower behind the great gates was a way on foot, and Mograsha walked into the lava."""
     between = _fact("crossed", grid) or ()
-    near = (i for _, i in grid.near(p[0], p[1], LAND_XY)
-            if abs(grid.pts[i][2] - p[2]) <= LAND_DZ and i not in between)
-    i = min(near, key=lambda i: math.dist(grid.pts[i], p[:3]), default=None)
+    near = grid.near(p[0], p[1], LAND_XY)
+    here = [i for _, i in near if abs(grid.pts[i][2] - p[2]) <= LAND_DZ] if near else range(len(grid.pts))
+    i = min((i for i in here if i not in between), key=lambda i: math.dist(grid.pts[i], p[:3]), default=None)
     return None if i is None else _terraces(grid)[i]
 
 
