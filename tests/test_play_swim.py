@@ -68,6 +68,21 @@ def test_under_water_the_way_is_at_the_depth_of_the_opening(edge, monkeypatch) -
     assert s.body["breath"] > 15
 
 
+@pytest.mark.parametrize("roof, dives", [(119, True), (400, False)])
+def test_she_dives_under_an_arch_that_just_clears_her_head(roof, dives, monkeypatch) -> None:
+    # vanilla_new_good_024 in The Hunter's Run: a pool 86 deep, and the arch 119 above a floating one's feet.
+    chest = dict(ref="00000C01", ft=23, pos=at(0, 900, 0), base="0x000000B1")
+    s = Flooded(level=0, refs=[chest], arches=[((-400, 400), (400, 400), -20, 400)] if dives else (),
+                grid=network([(0, 0, -86), (0, 300, -86), (0, 600, -86), (0, 850, -86)]))
+    s.floor = -86
+    floor, arch = _box(-900, -900, 900, 1500, -120, -86), _box(-900, 420, 900, 500, roof, 500)
+    ground = solid.Surfaces(np.array([*floor, *arch], float), 0.0, 400.0, 900.0)
+    monkeypatch.setattr(footing, "_surfaces", lambda *_, **__: ground)
+    skills.go_to(s, "00000C01")
+    assert s.pos[1] - at(0, 0)[1] > 700
+    assert (s.lowest < -20) is dives
+
+
 @pytest.mark.parametrize("tunnel", [True, False])
 def test_she_dives_only_where_the_way_on_runs_under_water(tunnel) -> None:
     chest = dict(ref="00000C01", ft=23, pos=at(0, 900, 0), base="0x000000B1")
