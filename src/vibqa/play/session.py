@@ -133,6 +133,7 @@ from vibqa.play import (
     recharge,
     retention,
     review,
+    revived,
     running,
     seats,
     shed,
@@ -490,6 +491,7 @@ def _catalogs(esm: Path, plugins: list[Path], cache: Path) -> SimpleNamespace:
     data.hearsay = hearsay.load(esm, plugins)
     data.quest_sides = alignment.load(esm, plugins)
     data.small_talk = smalltalk.load(esm, plugins)
+    data.revived = revived.load(esm, plugins)
     data.told_topics = smalltalk.load_told(esm, plugins)
     data.door_asks = told.load(esm, plugins)
     data.door_seals = told.load_seals(esm, plugins)
@@ -1328,6 +1330,8 @@ class PlaySession:
         if isinstance(obs, dict) and obs.get("mode", 1) == 1:
             levers.observe_live(self, obs)
         visible = self._senses(obs, turn, last, self.heard)
+        if visible["mode"] == "game":
+            revived.show(self, visible)
         if self.survey_query and visible["mode"] == "game":
             vision.refresh_survey(self, visible)
         if self.new_game:

@@ -24,6 +24,7 @@ from vibqa.play import (
     opportunities,
     quest_guide,
     quest_log,
+    revived,
     skills,
     sought,
     v3,
@@ -522,11 +523,12 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
         def dead() -> bool:
             return bool((skills._find(session.cur, ref) or {}).get("dead"))
 
-        opened = True
+        opened, rises = True, revived.rises(session, ref)
         # Someone in motion slips from under the crosshair, and someone asleep only wakes up. Burd and
         # Pinarus never heard her, and she wrote them off. Bittneld answered the second time (AI-443).
         for _ in range(SPEAKS):
-            if dead():
+            if dead() if not rises else not (
+                    revived.stands(session, ref) or revived.await_(session, ref, run)):
                 break
             walk = skills.go_to(session, ref)
             run.steps, run.frames = run.steps + walk["steps"], run.frames + walk["frames"]
@@ -540,6 +542,8 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
                 if who != session.name_of(ref, None):
                     return end("menu_opened", hint=f"{who or 'Something'} came first. See to it, then ask.")
                 break
+            if rises and dead():  # slain while she was on the way
+                continue
             if walk["outcome"] != "arrived":
                 return end(walk["outcome"], hint=walk.get("hint") or "You did not get to them.")
             if dead():  # it only shows from near, or they died on the way
@@ -558,8 +562,12 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
             run.step({"type": "activate"}, "talk_open")
             if session.cur.get("mode") != 1 or whereabouts.left(session, ref):
                 break
-        if session.cur.get("mode") == 1 and dead():
+        if session.cur.get("mode") == 1 and (dead() or rises and not revived.stands(session, ref)):
             whom = session.name_of(ref, None) or "The one you wanted"
+            if rises:
+                return end("already_dead", hint=(
+                    f"{whom} dies here and the quest brings them back to life, but not just now. Leave this "
+                    "place by a door, come back in, and ask them at once."))
             return end("already_dead",
                        hint=f"{whom} is dead and tells nobody anything. Find another way to go on.")
     else:

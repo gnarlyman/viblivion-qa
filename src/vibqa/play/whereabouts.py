@@ -262,11 +262,12 @@ def lost(session: Any, ref: int) -> bool:
 
 
 def all_dead(session: Any, name: str) -> bool:
-    """Everybody of this name is dead, by the last save or by what she has seen."""
+    """Everybody of this name is dead for good, by the last save or by what she has seen."""
     people = getattr(getattr(session, "world", None), "people_called", lambda _: ())(name)
     last = world_memory(session).last_save
     ask, bodies = read(last[0]) if last and people else None, _bodies(session)
-    return bool(people) and all(
+    rise = getattr(session, "revived", None) or ()  # the quest brings them back (revived.py)
+    return bool(people) and not any(P.fmt_id(ref) in rise for ref in people) and all(
         ref in bodies or ask and (place := ask(ref)) and place.dead for ref in people)
 
 

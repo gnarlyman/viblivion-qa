@@ -1259,7 +1259,8 @@ class RtPilot(SituationController):
 
     @staticmethod
     def _near(seen: dict[str, Any], whom: str) -> dict[str, Any] | None:
-        return next((r for r in seen.get("nearby") or () if r.get("type") == "NPC_" and not r.get("dead")
+        return next((r for r in seen.get("nearby") or () if r.get("type") == "NPC_"
+                     and (r.get("rises") or not r.get("dead"))
                      and str(r.get("name")).casefold() == whom.casefold()), None)
 
     def _elsewhere(self, action: dict[str, Any], allowed: M.Allowed) -> str | None:
