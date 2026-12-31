@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (262)
+## Open AI Play Issues (263)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1258,6 +1258,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1025](issues/AI-1025/README.md)** | AI play | **OPEN** | A swimmer keeps attacking an enemy on the ledge above, and is not told to get out of the water first | - |
 | **[AI-1026](issues/AI-1026/README.md)** | AI play | IN SOAK (#330, unverified live) | A swimmer off the paths swims into a wall instead of round it | #330 |
 | **[AI-1027](issues/AI-1027/README.md)** | AI play | OPEN, minor (for the fight layer plan) | The chase in a fight pushes against an open gate leaf | - |
+| **[AI-1028](issues/AI-1028/README.md)** | AI play | **OPEN** | Running down a steep trail she takes off and lands hard, and forgets the spot | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
