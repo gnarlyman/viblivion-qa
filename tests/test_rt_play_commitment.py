@@ -1,0 +1,830 @@
+"""Comprehensive unit tests for AI-1099 Team 1: Expedition commitment, stale-premise take-over check,
+aside skip, step-level `leaves` guard, bounded `surrender`, scoped doubt, `moves._chores` & `errands`
+protection, strict schema invariants, and `plan_state.jsonl` v2 lineage restore.
+"""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from tests import test_rt_play_life as life
+from vibqa.play import codex_driver, errands
+from vibqa.play.results import ActionResult, Until
+from vibqa.play.situation_v1.context import PREPARATION_PROMPT
+from vibqa.rt_play import commitment, focus, minds, pilot
+from vibqa.rt_play import moves as M
+
+flying = life.flying
+_REAL_ERRANDS_TAKE = errands.take
+
+ALLIES = "Allies for Bruma"
+PARANOIA = "Paranoia"
+WHODUNIT = "Whodunit?"
+ALLIES_ENTRY = "Close the Oblivion Gate outside Chorrol to earn Chorrol's aid."
+
+
+def _plan_reply(quest: str | None, *actions: dict, goal: str | None = None, leaves: dict | None = None,
+                errand: str | None = None) -> dict:
+    out: dict = {
+        "strategy": "Advance the objective.",
+        "steps": [{"action": a, "why": "next"} for a in actions],
+    }
+    if quest is not None:
+        out["quest"] = quest
+    if goal is not None:
+        out["goal"] = goal
+    if leaves is not None:
+        out["leaves"] = leaves
+    if errand is not None:
+        out["errand"] = errand
+    return out
+
+
+def _run_planner_cycle(
+    p: pilot.RtPilot, turn: int, seen: dict | None = None, wish: str | None = None
+) -> None:
+    if wish is not None:
+        p._wish = wish
+    p._plan_after = 0.0
+    p._wake_planner(seen or {}, turn)
+    assert p.planning is not None and p.planning.done.wait(3)
+    p._poll_planner()
+    p._take_plan(turn, seen or {})
+
+
+# --- 1. Expedition keying & ledger round-trip ---
+
+def test_expedition_keying_distinguishes_chorrol_vs_anvil_gates_and_roundtrips_ledger():
+    chorrol = commitment.Expedition(
+        quest=ALLIES,
+        entry=ALLIES_ENTRY,
+        kind="oblivion",
+        root_cell="0x00014e8b",
+        origin_cell="0x00009777",
+        region_cells=["00014E8B", "000340A1"],
+        milestone="Reach Tsunami upper bridge",
+        started_turn=240,
+        started_hour=14.5,
+    )
+    anvil = commitment.Expedition(
+        quest=ALLIES,
+        entry="Close the Oblivion Gate outside Anvil.",
+        kind="oblivion",
+        root_cell="0x00027442",
+        origin_cell="0x00008321",
+    )
+    assert chorrol.id == "allies_for_bruma:00014E8B"
+    assert anvil.id == "allies_for_bruma:00027442"
+    assert chorrol.id != anvil.id
+    assert chorrol.note_cell("0x000475f0") is True
+    assert chorrol.note_cell("000475F0") is False
+    assert chorrol.note_death(9) == 1
+    assert chorrol.deaths_for(9) == 1 and chorrol.deaths_at_level == {"9": 1}
+
+    sess = SimpleNamespace(_stash={})
+    commitment.store_session_expedition(sess, chorrol)
+    raw_json = json.dumps(sess._stash)
+    loaded_sess = SimpleNamespace(_stash=json.loads(raw_json))
+    restored = commitment.session_expedition(loaded_sess)
+    assert restored is not None
+    assert restored.id == chorrol.id
+    assert restored.region_cells == ["00014E8B", "000340A1", "000475F0"]
+    assert restored.deaths_at_level == {"9": 1}
+
+    commitment.store_session_expedition(loaded_sess, None)
+    assert "expedition" not in loaded_sess._stash
+
+
+# --- 2. plan_state.jsonl v2 lineage restore (torn suffix, foreign sibling, death count, dropped attack) ---
+
+def _write_node(root, nid: str, session_id: str, turn: int, parent: str = "") -> None:
+    d = root / "_nodes" / nid
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "node.json").write_text(
+        json.dumps({"node_id": nid, "session_id": session_id, "turn": turn, "parent": parent}),
+        encoding="utf-8",
+    )
+
+
+def test_plan_state_v2_lineage_fencing_ignores_torn_suffix_future_turns_and_siblings(tmp_path):
+    exp_chorrol = commitment.Expedition(
+        quest=ALLIES, entry=ALLIES_ENTRY, kind="oblivion", root_cell="00014E8B"
+    )
+    exp_sibling = commitment.Expedition(
+        quest=PARANOIA, entry="Watch Bernadette.", kind="city_interior", root_cell="00099999"
+    )
+    s1_dir = tmp_path / "s1" / "situation"
+    s1_dir.mkdir(parents=True)
+    row_30 = {
+        "t": 30,
+        **commitment.build_plan_state_row(
+            strategy="Climb Tsunami.",
+            goal="quests",
+            who="An Orc knight.",
+            steps=[{"action": {"type": "travel", "query": "Sigil Stone"}, "why": "close", "state": "open"}],
+            focus_state={"quest": ALLIES, "entry": ALLIES_ENTRY},
+            expedition=exp_chorrol,
+            plan_quest=ALLIES,
+            plan_turn=4,
+            last_event="acquire",
+        ),
+    }
+    row_80_future = {
+        **row_30,
+        "t": 80,
+        "strategy": "Future branch after save cut.",
+    }
+    row_unknown_ver = {
+        **row_30,
+        "t": 35,
+        "schema_version": 99,
+        "strategy": "Unsupported future schema.",
+    }
+    with (s1_dir / "plan_state.jsonl").open("w", encoding="utf-8") as fh:
+        fh.write(json.dumps(row_30) + "\n")
+        fh.write(json.dumps(row_unknown_ver) + "\n")
+        fh.write(json.dumps(row_80_future) + "\n")
+        fh.write('{"t": 45, "strategy": "torn_json_line_at_eof')  # torn suffix without newline/quote
+
+    # Foreign sibling session that happened to write at t=40 must never be read!
+    sib_dir = tmp_path / "s_sibling" / "situation"
+    sib_dir.mkdir(parents=True)
+    (sib_dir / "plan_state.jsonl").write_text(
+        json.dumps({
+            "t": 40,
+            **commitment.build_plan_state_row(
+                strategy="Sibling plan.",
+                goal="quests",
+                who="Thief.",
+                steps=[],
+                expedition=exp_sibling,
+            ),
+        }) + "\n",
+        encoding="utf-8",
+    )
+
+    # Child session s2 died at t=12 before writing plan_state.jsonl; its parent node is s1_t00050
+    (tmp_path / "s2" / "situation").mkdir(parents=True)
+    _write_node(tmp_path, "s1_t00050", "s1", 50, parent="seed:start")
+    _write_node(tmp_path, "s2_t00012", "s2", 12, parent="s1_t00050")
+
+    snap = commitment.read_lineage_plan_state(tmp_path, "s2_t00012", chunk_bytes=128)
+    assert snap is not None
+    assert snap["t"] == 30
+    assert snap["strategy"] == "Climb Tsunami."
+    assert snap["expedition"]["id"] == "allies_for_bruma:00014E8B"
+
+
+def test_lineage_restore_preserves_expedition_and_increments_deaths_even_when_attack_step_dropped(
+    flying, tmp_path, monkeypatch
+):
+    journal_map = {ALLIES: ALLIES_ENTRY}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: journal_map)
+    exp = commitment.Expedition(
+        quest=ALLIES, entry=ALLIES_ENTRY, kind="oblivion", root_cell="00014E8B"
+    )
+    s1_dir = tmp_path / "ai_1" / "situation"
+    s1_dir.mkdir(parents=True)
+    saved_row = {
+        "t": 42,
+        **commitment.build_plan_state_row(
+            strategy="Fight Dremora on Corpse Masher.",
+            goal="quests",
+            who="An Orc knight.",
+            steps=[
+                {"action": {"type": "attack", "ref": "FF001122", "style": "tactical"},
+                 "why": "clear lift", "state": "open"}
+            ],
+            focus_state={"quest": ALLIES, "entry": ALLIES_ENTRY},
+            expedition=exp,
+            plan_quest=ALLIES,
+            plan_turn=10,
+            last_event="acquire",
+        ),
+    }
+    (s1_dir / pilot.STATE).write_text(json.dumps(saved_row) + "\n", encoding="utf-8")
+
+    s, p = flying(life._Mind())
+    s._stash = {"containers": {}}
+    s.saved_stats = {"level": 7}
+    s.dir = tmp_path / "ai_2"
+    s.dir.mkdir()
+    s.opt.from_node = "ai_1_t00050"
+    p._go_on({"lost_before": "You died here to a Dremora."}, 0)
+
+    # Leading attack step is dropped (`p.plan is None`), YET expedition + focus + death count are restored!
+    assert p.plan is None
+    assert p.focus is not None and p.focus.quest == ALLIES
+    assert p.expedition is not None and p.expedition.id == "allies_for_bruma:00014E8B"
+    assert p.expedition.deaths_for(7) == 1
+    assert commitment.session_expedition(s).deaths_for(7) == 1
+
+
+# --- 3. Side jobs (`aside`) never fail a quest plan or wake PlannerMind ---
+
+def test_aside_failure_in_expedition_skips_cleanly_without_waking_planner_or_dropping_quest(
+    flying, monkeypatch
+):
+    journal_map = {ALLIES: ALLIES_ENTRY}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: journal_map)
+    planner = life._Planner(_plan_reply(ALLIES, {"type": "travel", "query": "Sigil Stone"}))
+    s, p = flying(life._Mind("plan_1"), planner)
+    s._stash = {"containers": {}}
+    p.focus = focus.Focus(ALLIES, ALLIES_ENTRY)
+    p.expedition = commitment.Expedition(
+        quest=ALLIES, entry=ALLIES_ENTRY, kind="oblivion", root_cell="00014E8B"
+    )
+    repair_step = pilot.Step({"type": "repair"}, "mend armor")
+    loot_step = pilot.Step({"type": "loot"}, "check sack")
+    stone_step = pilot.Step({"type": "travel", "query": "Sigil Stone"}, "close gate")
+    p.plan = pilot.Plan("Climb tower.", [repair_step, loot_step, stone_step], turn=2, journal=p._journal())
+
+    # Simulate t=241 Fume Vaults failed repair (`hammer_unavailable`) -> skipped aside!
+    p._doing = (M.same(repair_step.action), "repair", repair_step)
+    p._ends = [ActionResult.from_legacy("repair", {"outcome": "hammer_unavailable"})]
+    p._judge(3)
+    assert repair_step.state == "done"
+    assert any("skipped aside" in line for line in p.since_plan)
+    assert p._wish is None
+    assert p._on_quest() is True
+
+    # Simulate failed optional loot (`not_reached`) -> skipped aside!
+    p._doing = (M.same(loot_step.action), "loot", loot_step)
+    p._ends = [ActionResult.from_legacy("loot", {"outcome": "not_reached"})]
+    p._judge(4)
+    assert loot_step.state == "done"
+    assert p._wish is None
+    assert p._on_quest() is True
+    assert p.plan.open == [stone_step]
+
+    p._wake_planner({}, 4)
+    assert p.planning is None and not planner.asked
+
+    # When a later step `needs` the item, a failed buy/loot is NOT skipped as an aside!
+    key_loot = pilot.Step({"type": "loot", "ref": "000999AA"}, "take key")
+    unlock_step = pilot.Step({"type": "go_to", "ref": "000475F4"}, "upper door", needs="Sigil Key")
+    p.plan = pilot.Plan("Get key.", [key_loot, unlock_step], turn=5, journal=p._journal())
+    assert p._is_aside_step(key_loot) is False
+
+
+# --- 4. Take-over stale-premise check (`_take_plan`) on `in_transit` and Z-shift ---
+
+@pytest.mark.parametrize("mode", ["lifts_in_transit", "kinematic_z_shift"])
+def test_take_plan_drops_stale_failure_recovery_when_lift_rides_up(flying, monkeypatch, mode):
+    """vanilla_new_knight_031 t=273..274: z=-528.5 at ask time -> +188.4 at take-over drops Plan #29."""
+    journal_map = {ALLIES: ALLIES_ENTRY}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: journal_map)
+    events: list[dict] = []
+    plan_29 = _plan_reply(
+        None,
+        {"type": "fast_travel", "query": "Chorrol"},
+        goal="practice_weapon",
+        errand="Fetch practice dagger from Chorrol stash.",
+    )
+    monkeypatch.setattr(errands, "take", _REAL_ERRANDS_TAKE)
+    s, p = flying(life._Mind(), life._Planner(plan_29))
+    monkeypatch.setattr(errands, "take", _REAL_ERRANDS_TAKE)
+    s._stash = {"containers": {}}
+    s.decision_stats = SimpleNamespace(
+        on_planner_event=lambda **kw: None,
+        on_commitment_change=lambda **kw: events.append(kw),
+    )
+    s.cur.update(cell_id="000340A1", pos=[100.0, 200.0, -528.5])
+    p.focus = focus.Focus(ALLIES, ALLIES_ENTRY)
+    p.expedition = commitment.Expedition(
+        quest=ALLIES, entry=ALLIES_ENTRY, kind="oblivion", root_cell="00014E8B",
+        region_cells=["00014E8B", "000340A1"],
+    )
+    commitment.store_session_expedition(s, p.expedition)
+    errands.take(s, "Allies for Bruma: ascend Tsunami and take the Sigil Stone.")
+
+    upper_door = pilot.Step(
+        {"type": "go_to", "ref": "000475F4"}, "cross upper bridge", state="failed", tries=2
+    )
+    keep_step = pilot.Step({"type": "travel", "query": "Sigil Stone"}, "take stone")
+    p.plan = pilot.Plan("Ride Corpse Masher up.", [upper_door, keep_step], turn=1, journal=p._journal())
+    p._wish = f"{pilot.FAILED}go to 000475F4 (lift_away)"
+
+    p._wake_planner({}, 273)
+    assert p.planning is not None and p.planning.done.wait(3)
+    assert p._asked_z == pytest.approx(-528.5) and p._asked_step_idx == 0
+
+    # Meanwhile during THINK / checkpoint, Corpse Masher carries her up!
+    if mode == "lifts_in_transit":
+        monkeypatch.setattr(
+            pilot.lifts,
+            "in_transit",
+            lambda session, obs=None: {"lift": "0006C0DA", "dir": "up", "z": -120.0},
+            raising=False,
+        )
+    else:
+        monkeypatch.setattr(pilot.lifts, "in_transit", lambda session, obs=None: None, raising=False)
+        s.cur["pos"] = [100.0, 200.0, 188.4]
+
+    p._poll_planner()
+    p._take_plan(274, {})
+
+    # Plan #29 was DROPPED, old step reopened, expedition & errand untouched!
+    assert p.plan.strategy == "Ride Corpse Masher up."
+    assert upper_door.state == "open" and upper_door.tries == 0
+    assert (errands.view(s) or {})["errand"].startswith("Allies for Bruma")
+    assert any(e["event"] == "stale_premise_dropped" for e in events)
+    assert any("dropped stale recovery plan" in line for line in p.since_plan)
+
+
+# --- 5. Plan #29 / #30 / #31 / #32 step-level departure rejection ---
+
+@pytest.mark.parametrize(
+    "bad_plan, expected_tag",
+    [
+        # Plan #29: omitted quest + practice_weapon
+        (_plan_reply(None, {"type": "go_to", "ref": "00014E8B"}, goal="practice_weapon"), "quest_omitted"),
+        # Plan #30 / #31: quest explicitly "Allies for Bruma", yet goal=practice_weapon + fast_travel Chorrol
+        (_plan_reply(ALLIES, {"type": "fast_travel", "query": "Chorrol"}, goal="practice_weapon"),
+         "town_goal:practice_weapon"),
+        # Plan #31 variant: quest="Allies for Bruma", goal="quests", fast_travel Chorrol
+        (_plan_reply(ALLIES, {"type": "fast_travel", "query": "Chorrol"}, goal="quests"),
+         "fast_travel:Chorrol"),
+        # Town stash while in Oblivion gate
+        (_plan_reply(ALLIES, {"type": "stash"}, goal="quests"), "town_stash"),
+        # Plan #32: quest="Allies for Bruma", travel to unrelated city Anvil
+        (_plan_reply(ALLIES, {"type": "travel", "query": "Anvil"}, goal="quests"),
+         "travel_city_from_oblivion:Anvil"),
+    ],
+)
+def test_step_leaves_expedition_catches_plans_29_30_31_32_and_pilot_rejects_them(
+    flying, monkeypatch, bad_plan, expected_tag
+):
+    journal_map = {ALLIES: ALLIES_ENTRY, PARANOIA: "Meet Glarthir."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: journal_map)
+    exp = commitment.Expedition(
+        quest=ALLIES, entry=ALLIES_ENTRY, kind="oblivion", root_cell="00014E8B",
+        region_cells=["00014E8B", "000340A1"],
+    )
+    leaves, tag = commitment.step_leaves_expedition(bad_plan, exp, journal=journal_map)
+    assert leaves is True and tag == expected_tag
+
+    events: list[dict] = []
+    s, p = flying(life._Mind(), life._Planner(bad_plan))
+    s._stash = {"containers": {}}
+    s.decision_stats = SimpleNamespace(
+        on_planner_event=lambda **kw: None,
+        on_commitment_change=lambda **kw: events.append(kw),
+    )
+    p.focus = focus.Focus(ALLIES, ALLIES_ENTRY)
+    p.expedition = exp
+    commitment.store_session_expedition(s, exp)
+    monkeypatch.setattr(
+        p,
+        "_open_ways",
+        lambda cells, target=None: {
+            "untried": ["Tsunami Upper Door 000475F4"],
+            "way_left": "35m",
+            "way_back_later": "420m",
+        },
+    )
+    orig_step = pilot.Step({"type": "travel", "query": "Sigil Stone"}, "close gate")
+    p.plan = pilot.Plan("Stay in gate.", [orig_step], turn=1, journal=p._journal())
+
+    # Even when triggered by FAILED (`lift_away`), active expedition blocks unverified exit!
+    _run_planner_cycle(p, 10, wish=f"{pilot.FAILED}go to 000475F4 (lift_away)")
+    assert p.plan.strategy == "Stay in gate."
+    assert p.expedition is not None and p.expedition.id == "allies_for_bruma:00014E8B"
+    assert "not tried: Tsunami Upper Door 000475F4" in (p._wish or "")
+    assert "way_left: 35m" in (p._wish or "")
+    assert any(e["event"] == "reject_leave" for e in events)
+    # Check `about["expedition"]` passed to PlannerMind had pure route facts and no magic score
+    told_exp = s.driver.planner.told[-1]["expedition"]
+    assert told_exp["untried_ways"] == ["Tsunami Upper Door 000475F4"]
+    assert told_exp["way_left"] == "35m" and "score" not in told_exp
+
+
+def test_city_interior_expedition_blocks_street_exit_and_other_city_travel():
+    exp = commitment.Expedition(
+        quest=WHODUNIT,
+        entry="Eliminate the guests inside Summitmist Manor.",
+        kind="city_interior",
+        root_cell="000123AA",
+        origin_cell="skingrad",
+    )
+    ok_inside = _plan_reply(WHODUNIT, {"type": "ask", "query": "Primo Antonius"}, goal="quests")
+    assert commitment.step_leaves_expedition(ok_inside, exp) == (False, "")
+
+    bad_exit = _plan_reply(WHODUNIT, {"type": "travel", "query": "Door to Skingrad"}, goal="quests")
+    assert commitment.step_leaves_expedition(bad_exit, exp)[0] is True
+
+    bad_city = _plan_reply(WHODUNIT, {"type": "travel", "query": "Anvil"}, goal="quests")
+    assert commitment.step_leaves_expedition(bad_city, exp) == (True, "travel_other_city:Anvil")
+
+
+# --- 6. Mechanical `verify_leave` predicates & bounded `surrender` escape hatch ---
+
+def test_verify_leave_all_six_reasons_positive_and_negative():
+    exp = commitment.Expedition(
+        quest=ALLIES, entry=ALLIES_ENTRY, kind="oblivion", root_cell="00014E8B"
+    )
+    j_same = {ALLIES: ALLIES_ENTRY}
+    j_moved = {ALLIES: "I closed the Chorrol Oblivion Gate."}
+
+    # 1. journal
+    assert not commitment.verify_leave({"reason": "journal", "about": "done"}, exp, journal=j_same)[0]
+    assert commitment.verify_leave({"reason": "journal", "about": "done"}, exp, journal=j_moved)[0]
+
+    # 2. needs_thing
+    assert not commitment.verify_leave(
+        {"reason": "needs_thing", "about": "practice dagger"}, exp, lacks_item=True
+    )[0]
+    assert not commitment.verify_leave(
+        {"reason": "needs_thing", "about": "Sigil Key"}, exp, lacks_item=True, item_in_region=True
+    )[0]
+    assert not commitment.verify_leave(
+        {"reason": "needs_thing", "about": "Sigil Key"}, exp, lacks_item=False
+    )[0]
+    assert commitment.verify_leave(
+        {"reason": "needs_thing", "about": "Azura's Glow Dust"},
+        exp,
+        lacks_item=True,
+        item_required=True,
+        item_in_region=False,
+    )[0]
+
+    # 3. needs_hour
+    assert not commitment.verify_leave({"reason": "needs_hour", "about": "shop closed"}, exp)[0]
+    assert commitment.verify_leave(
+        {"reason": "needs_hour", "about": "shop opens at 9"}, exp, had_wait_later=True
+    )[0]
+
+    # 4. too_strong
+    assert not commitment.verify_leave({"reason": "too_strong", "about": "scamp"}, exp, player_level=5)[0]
+    assert commitment.verify_leave(
+        {"reason": "too_strong", "about": "Xivilai"}, exp, combat_deficit=True
+    )[0]
+    exp.note_death(5)
+    assert commitment.verify_leave(
+        {"reason": "too_strong", "about": "died here"}, exp, player_level=5
+    )[0]
+
+    # 5. no_way_left
+    assert not commitment.verify_leave(
+        {"reason": "no_way_left", "about": "blocked"}, exp, untried_ways=["Door 000475F4"]
+    )[0]
+    assert commitment.verify_leave(
+        {"reason": "no_way_left", "about": "all doors dead-end"}, exp, untried_ways=()
+    )[0]
+
+    # 6. compass
+    assert not commitment.verify_leave({"reason": "compass", "about": "dislike"}, exp)[0]
+    assert commitment.verify_leave(
+        {"reason": "compass", "about": "murder forbidden"}, exp, alignment_refused=True
+    )[0]
+
+
+def test_surrender_resets_when_new_untried_way_appears_and_allows_after_two_identical_refusals():
+    exp = commitment.Expedition(
+        quest=ALLIES, entry=ALLIES_ENTRY, kind="oblivion", root_cell="00014E8B"
+    )
+    f = focus.Focus(ALLIES, ALLIES_ENTRY)
+    j = {ALLIES: ALLIES_ENTRY}
+
+    v1 = f.admit_leave(expedition=exp, journal=j, untried_ways=["Door A"])
+    assert not v1.allowed and not v1.surrender and exp.rejections == 1
+
+    # New untried way appears -> streak resets instead of counting toward surrender!
+    v_new = f.admit_leave(expedition=exp, journal=j, untried_ways=["Door A", "Door B"])
+    assert not v_new.allowed and not v_new.surrender and exp.rejections == 1
+
+    # Second identical refusal with zero new ways -> still refused (rejections == 2)
+    v2 = f.admit_leave(expedition=exp, journal=j, untried_ways=["Door A", "Door B"])
+    assert not v2.allowed and not v2.surrender and exp.rejections == 2
+
+    # Third identical attempt after 2 refusals with zero new ways -> bounded surrender!
+    v3 = f.admit_leave(expedition=exp, journal=j, untried_ways=["Door A", "Door B"])
+    assert v3.allowed and v3.surrender
+
+
+# --- 7. Scoped & deduplicated doubt ---
+
+def test_scoped_and_deduplicated_doubt_suppresses_same_basis_repeat(flying):
+    assert "something more important" not in pilot.ASKS["new_plan"]
+    door_key = "door_Door_0000CCCC"
+    seen = {"nearby": [life.DOOR]}
+    refs = {life.DOOR["ref"]}
+    picks = [life._unsure(door_key, 0.85, new_plan=0.8) for _ in range(5)]
+    s, p = flying(life._Mind(*picks), life._Planner(_plan_reply(ALLIES, {"type": "travel", "query": "Keep"})))
+    p.plan = pilot.Plan("Climb.", [life._travel("Chapel", tries=1)], turn=3, journal=p._journal())
+
+    # Turn 10: 1st doubt -> gated by DOUBTS=2
+    p.consult(seen, 10, "", nearby_refs=refs)
+    assert p._wish is None
+    # Turn 11: 2nd doubt -> fires NOT_FIT once for (plan.turn=3, step_idx=0, basis)
+    p.consult(seen, 11, "", nearby_refs=refs)
+    assert p._wish == pilot.NOT_FIT
+
+    # Clear `_wish` without changing plan/step/cell/progress -> duplicate doubt on same basis is suppressed!
+    p._wish = None
+    p.consult(seen, 12, "", nearby_refs=refs)
+    assert p._wish is None
+    p.consult(seen, 13, "", nearby_refs=refs)
+    assert p._wish is None
+
+    # Real change in basis (cell changed) -> doubt can fire again after DOUBTS=2!
+    s.cur["cell_id"] = "00099999"
+    p._doubts = 1
+    p.consult(seen, 14, "", nearby_refs=refs)
+    assert p._wish == pilot.NOT_FIT
+
+
+# --- 8. `moves._chores` gating & `errands` protection during active expedition ---
+
+def test_moves_chores_suppresses_town_chores_in_expedition_while_keeping_safety_and_hammer_repair():
+    goals = {
+        "open": [
+            {"goal": "Practice", "how": "Use practice."},
+            {"goal": "Spar", "how": "Use spar."},
+            {"goal": "Brew", "how": "Use brew."},
+            {"goal": "Gather", "how": "Use gather."},
+            {"goal": "Condition", "how": "Use repair."},
+        ]
+    }
+    base_seen = {
+        "your_goals": goals,
+        "ballast": {"items": ["Iron Cuirass"]},
+        "broken_gear": ["Steel Helmet"],
+        "injury": {"missing_hp": 40},
+    }
+    # In expedition WITHOUT hammers: town chores & ballast suppressed; heal + broken_gear kept
+    no_hammers = M.listed({**base_seen, "expedition_active": True, "hammers_carried": False})
+    keys_no_hammers = {m.key for m in no_hammers}
+    assert {"heal", "open_pack"} <= keys_no_hammers
+    suppressed = {"practice_now", "spar_now", "brew_now", "gather_now", "repair_now", "lighten"}
+    assert not (keys_no_hammers & suppressed)
+
+    # In expedition WITH hammers & safe: in-place `repair_now` IS allowed (including lowercase hex id)!
+    with_hammers = M.listed({**base_seen, "expedition_active": True, "hammers_carried": True})
+    assert "repair_now" in {m.key for m in with_hammers}
+    with_lower_hex = M.listed({
+        **base_seen,
+        "expedition_active": True,
+        "possessions": {"items": [{"id": "0x0000000c", "count": 2}]},
+    })
+    assert "repair_now" in {m.key for m in with_lower_hex}
+
+    # Over-encumbered in expedition: mandatory `lighten` (`drop`) + `open_pack` ARE allowed!
+    heavy = M.listed({
+        **base_seen,
+        "expedition_active": True,
+        "hammers_carried": False,
+        "over_encumbered": {"over_by": 25},
+    })
+    heavy_by_key = {m.key: m for m in heavy}
+    assert heavy_by_key["lighten"].action == {"type": "drop"} and "open_pack" in heavy_by_key
+
+
+def test_errands_protects_active_expedition_errand_against_chore_clobber_and_done(monkeypatch):
+    s = SimpleNamespace(_stash={})
+    monkeypatch.setattr(
+        "vibqa.play.quest_log.current", lambda sess: {ALLIES: ALLIES_ENTRY, PARANOIA: "Watch."}
+    )
+    orig = "Allies for Bruma: ascend Sigil Keep and take the Sigil Stone."
+    assert errands.take(s, orig) == orig
+
+    exp = commitment.Expedition(
+        quest=ALLIES, entry=ALLIES_ENTRY, kind="oblivion", root_cell="00014E8B"
+    )
+    commitment.store_session_expedition(s, exp)
+    errands.protect_expedition(s, active=True)
+
+    # Practice weapon / stash / other-quest errands cannot clobber it mid-expedition!
+    assert errands.take(s, "Fast travel to Fighters Guild Tower and stash withdraw practice dagger.") is None
+    assert errands.take(s, "Paranoia: meet Glarthir behind the chapel at midnight.") is None
+    assert errands.take(s, "done") is None
+    assert errands.view(s)["errand"] == orig
+
+    # Legitimate update for the active expedition itself DOES update it!
+    updated = "Allies for Bruma: cross upper bridge 000475F4 into Sigillum Sanguis."
+    assert errands.take(s, updated) == updated
+    assert errands.view(s)["errand"] == updated
+
+    # Once expedition closes, normal errand lifecycle resumes
+    commitment.store_session_expedition(s, None)
+    errands.protect_expedition(s, active=False)
+    assert errands.take(s, "done") == "done" and errands.view(s) is None
+
+
+# --- 9. Strict JSON schema, prompts, WAITS/FOR, and `on_commitment_change` lifecycle ---
+
+def _assert_strict_openai_object(node: dict) -> int:
+    """Recursively verify `additionalProperties: False` and `required == list(properties)`."""
+    if "anyOf" in node:
+        total_nulls = 0
+        for sub in node["anyOf"]:
+            if sub == {"type": "null"}:
+                total_nulls += 1
+            else:
+                total_nulls += _assert_strict_openai_object(sub)
+        assert total_nulls <= 1, f"Duplicate null branch in union: {node}"
+        return total_nulls
+    if node.get("type") == "array":
+        _assert_strict_openai_object(node["items"])
+        return 0
+    if node.get("type") == "object":
+        assert node.get("additionalProperties") is False, f"Missing additionalProperties=False: {node}"
+        props = node.get("properties") or {}
+        req = node.get("required") or []
+        assert req == list(props), f"required {req} != properties {list(props)}"
+        for val in props.values():
+            _assert_strict_openai_object(val)
+    return 0
+
+
+def test_prompts_waits_for_and_strict_closed_plan_schema():
+    assert set(pilot.WAITS) <= set(pilot.FOR)
+    assert {Until.KEY, Until.LATER, Until.SUPPLIED, Until.OPEN, Until.SAFE, Until.HEALED} <= set(pilot.WAITS)
+
+    assert "a step of it has failed" not in minds.PLANNER
+    assert "when to break off" not in minds.PLANNER
+    assert "change the\nway, not the aim" in minds.PLANNER or "change the way, not the aim" in minds.PLANNER
+    assert "Never write a\n  separate step to activate a lift switch" in minds.PLANNER or (
+        "separate step to activate a lift switch" in minds.PLANNER
+    )
+    assert "`leaves`" in minds.PLANNER and "`aside`" in minds.PLANNER
+    assert "Only when no `quest_under_way` holds you:" in PREPARATION_PROMPT
+
+    strict = codex_driver.closed_schema(minds.closed_plan())
+    _assert_strict_openai_object(strict)
+    assert strict["required"][-1] == "steps"
+    assert {"type": "null"} in strict["properties"]["leaves"]["anyOf"]
+
+
+def test_on_commitment_change_emits_acquire_advance_pause_resume_and_close(flying, monkeypatch):
+    journal_map = {ALLIES: ALLIES_ENTRY}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: journal_map)
+    events: list[dict] = []
+    s, p = flying(life._Mind())
+    s._stash = {"containers": {}}
+    s.decision_stats = SimpleNamespace(
+        on_planner_event=lambda **kw: None,
+        on_commitment_change=lambda **kw: events.append(kw),
+    )
+    in_gate = [True]
+    s.world = SimpleNamespace(behind_gate=lambda cid: in_gate[0])
+    s.cur.update(cell_id="00014E8B", cflags=1)
+    p.focus = focus.Focus(ALLIES, ALLIES_ENTRY)
+
+    p._sync_expedition({}, 1)
+    assert [e["event"] for e in events] == ["acquire"]
+
+    # Enter connected tower cell -> advance
+    s.cur["cell_id"] = "000340A1"
+    p._sync_expedition({}, 2)
+    assert events[-1]["event"] == "advance"
+
+    # Enemy appears -> pause; enemy defeated -> resume
+    foe_active = [True]
+    monkeypatch.setattr(p, "_foes", lambda: foe_active[0])
+    p._sync_expedition({}, 3)
+    assert events[-1]["event"] == "pause" and events[-1]["blocker"] == "combat"
+    foe_active[0] = False
+    p._sync_expedition({}, 4)
+    assert events[-1]["event"] == "resume"
+
+    # Gate closed / back in Tamriel -> close
+    in_gate[0] = False
+    s.cur["cell_id"] = "00009777"
+    p._sync_expedition({}, 5)
+    assert events[-1]["event"] == "close" and p.expedition is None
+
+
+@pytest.mark.parametrize("exit_mode", ["surrender", "needs_thing", "too_strong"])
+def test_dismissed_expedition_does_not_immediately_reacquire_in_same_cell_until_new_site_or_journal_move(
+    flying, monkeypatch, exit_mode
+):
+    journal_map = {ALLIES: ALLIES_ENTRY, PARANOIA: "Meet Glarthir."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: journal_map)
+    events: list[dict] = []
+
+    leave_leaves = (
+        None
+        if exit_mode == "surrender"
+        else {"reason": "needs_thing", "about": "Azura's Glow Dust"}
+        if exit_mode == "needs_thing"
+        else {"reason": "too_strong", "about": "Xivilai pack"}
+    )
+    depart_plan = _plan_reply(
+        PARANOIA,
+        {"type": "fast_travel", "query": "Skingrad"},
+        leaves=leave_leaves,
+    )
+    plans = [depart_plan, depart_plan] if exit_mode == "surrender" else [depart_plan]
+    s, p = flying(life._Mind(), life._Planner(*plans))
+    s._stash = {"containers": {}}
+    s.saved_stats = {"level": 6}
+    s.decision_stats = SimpleNamespace(
+        on_planner_event=lambda **kw: None,
+        on_commitment_change=lambda **kw: events.append(kw),
+    )
+    s.world = SimpleNamespace(behind_gate=lambda cid: cid in ("00014E8B", "000340A1", "00027442"))
+    s.cur.update(cell_id="00014E8B", cflags=1)
+    p.focus = focus.Focus(ALLIES, ALLIES_ENTRY)
+    p._sync_expedition({}, 1)
+    assert p.expedition is not None and p.expedition.id == "allies_for_bruma:00014E8B"
+    p.expedition.note_cell("000340A1")
+    p.plan = pilot.Plan(
+        "Climb gate.", [pilot.Step({"type": "travel", "query": "Sigil Stone"}, "go")], turn=1,
+        journal=p._journal(),
+    )
+
+    if exit_mode == "needs_thing":
+        monkeypatch.setattr("vibqa.play.belongings.lacks", lambda sess, item: True)
+        monkeypatch.setattr(
+            "vibqa.play.errands.in_the_pack",
+            lambda sess, entry: {"you_carry": {}, "not_in_your_pack": ["Azura's Glow Dust"]},
+        )
+    elif exit_mode == "too_strong":
+        p.expedition.note_death(6)
+
+    # Empty untried_ways so surrender happens on 2nd attempt (after 1 rejection)
+    monkeypatch.setattr(
+        p, "_open_ways", lambda cells, target=None: {"untried": [], "way_left": None, "way_back_later": None}
+    )
+
+    if exit_mode == "surrender":
+        _run_planner_cycle(p, 5, wish=pilot.NOT_FIT)
+        assert p.expedition is not None and events[-1]["event"] == "reject_leave"
+        _run_planner_cycle(p, 6)
+        assert p.expedition is None and events[-1]["event"] == "surrender"
+    else:
+        _run_planner_cycle(p, 5, wish=pilot.NOT_FIT)
+        assert p.expedition is None and events[-1]["event"] == "close"
+
+    count_after_leave = len(events)
+    # Next consult/_sync_expedition in the SAME cell (and other cell of same region) with SAME journal entry:
+    # MUST NOT re-acquire the dismissed expedition!
+    p.focus = focus.Focus(ALLIES, ALLIES_ENTRY)
+    p._sync_expedition({}, 7)
+    assert p.expedition is None and len(events) == count_after_leave
+    s.cur["cell_id"] = "000340A1"
+    p._sync_expedition({}, 8)
+    assert p.expedition is None and len(events) == count_after_leave
+
+    # Entering a DIFFERENT gate/cell (`00027442`) DOES re-enable acquisition!
+    s.cur["cell_id"] = "00027442"
+    p._sync_expedition({}, 9)
+    assert p.expedition is not None and p.expedition.id == "allies_for_bruma:00027442"
+    assert events[-1]["event"] == "acquire"
+
+    # Dismiss `00027442`, stay in `00027442`, then advance journal entry -> re-enables acquisition in place!
+    p._dismissed_expedition = commitment.dismiss_expedition(s, p.expedition)
+    p.expedition = None
+    commitment.store_session_expedition(s, None)
+    p._sync_expedition({}, 10)
+    assert p.expedition is None  # still suppressed while entry unchanged
+    journal_map[ALLIES] = "Find the Great Sigil Stone inside the Anvil Gate."
+    p._sync_expedition({}, 11)
+    assert p.expedition is not None and p.expedition.id == "allies_for_bruma:00027442"
+
+
+def test_lookup_only_reply_with_empty_steps_does_not_emit_reject_leave(flying, monkeypatch):
+    journal_map = {ALLIES: ALLIES_ENTRY, PARANOIA: "Meet Glarthir."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: journal_map)
+    events: list[dict] = []
+
+    lookup_reply = {
+        "strategy": "check",
+        "steps": [],
+        "look_up": [{"topic": "guide", "query": ALLIES}],
+    }
+    bad_other_quest_lookup = {
+        "strategy": "switch",
+        "quest": PARANOIA,
+        "steps": [],
+        "look_up": [{"topic": "guide", "query": PARANOIA}],
+    }
+    s, p = flying(life._Mind(), life._Planner(lookup_reply, bad_other_quest_lookup))
+    s._stash = {"containers": {}}
+    s._skill_for = lambda action: (lambda: {"guide": "Climb Tsunami."})
+    s.decision_stats = SimpleNamespace(
+        on_planner_event=lambda **kw: None,
+        on_commitment_change=lambda **kw: events.append(kw),
+    )
+    p.focus = focus.Focus(ALLIES, ALLIES_ENTRY)
+    p.expedition = commitment.Expedition(
+        quest=ALLIES, entry=ALLIES_ENTRY, kind="oblivion", root_cell="00014E8B"
+    )
+    commitment.store_session_expedition(s, p.expedition)
+    orig_step = pilot.Step({"type": "travel", "query": "Sigil Stone"}, "close gate")
+    p.plan = pilot.Plan("Stay in gate.", [orig_step], turn=1, journal=p._journal())
+
+    # 1. Pure read-only look_up with omitted quest -> NO reject_leave, plan & expedition preserved!
+    _run_planner_cycle(p, 5, wish=pilot.NOT_FIT)
+    assert not any(e["event"] == "reject_leave" for e in events)
+    assert p.expedition is not None and p.expedition.id == "allies_for_bruma:00014E8B"
+    assert p.plan.strategy == "Stay in gate."
+    assert len(p.looked_up) == 1 and "Climb Tsunami." in p.looked_up[0]["answer"]
+
+    # 2. look_up reply explicitly naming a DIFFERENT quest -> STILL caught by _strays (`reject_leave`)!
+    _run_planner_cycle(p, 6)
+    assert any(e["event"] == "reject_leave" for e in events)

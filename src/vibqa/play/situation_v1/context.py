@@ -63,7 +63,8 @@ Core rules:
 PREPARATION_PROMPT = """
 Preparing a character:
 6. `readiness` is measured from the game: what is still `missing`, how to get it, and what you can `do_now`.
-   Raise it. The `prepare_*` options are those same jobs with their time and risk. A foe comes first.
+   Only when no `quest_under_way` holds you: raise it. The `prepare_*` options are those same jobs with
+   their time and risk. A foe comes first.
 7. Make every level count: ten gains each in Endurance, Strength and Willpower skills, before the TENTH major
    gain fixes the level. Your majors are Blade (Strength), Heavy Armor (Endurance), Security, Speechcraft,
    Illusion, Conjuration and Mysticism. The last five help none of the three: leave persuasion and those
@@ -81,9 +82,9 @@ Preparing a character:
    Talk to people. `ask {"ref"}` walks up to someone, asks about everything new and leaves. Seek quests out
    and accept them all: they wait in the log. Start one only when you feel ready for it. Kvatch comes last.
 10. `your_goals` is kept from game data: progress, what is open, and what has to wait and why. With every
-    reply, put in `goal` the ID of the goal this action serves. Pick an open one, and stay with it until it
-    moves. Follow its `how`, places included. Never work on one listed under `later`. "none" is for when no
-    goal fits.
+    reply, put in `goal` the ID of the goal this action serves. Only when no `quest_under_way` holds you:
+    pick an open one, and stay with it until it moves. Follow its `how`, places included. Never work on one
+    listed under `later`. "none" is for when no goal fits.
 11. More actions: `loot` searches the bodies and containers around you that can hold what you need, and picks
     up loose supplies. `spar {"ref"}` trains Block on a single weak enemy: do it before you kill it, while
     Endurance needs gains. `gather` sweeps the plants. `sell` sells all you never use in an open Barter menu.

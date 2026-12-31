@@ -2331,15 +2331,24 @@ def test_another_character_does_not_inherit_a_life(tmp_path):
 
 def test_a_clear_choice_does_not_wait_for_the_new_plan(flying):
     """rt_life_09 stood beside the Mysterium Xarxes, 82 percent for taking it, and stood by for a plan until
-    five of the Mythic Dawn were upon her (AI-597). The plan is made all the same."""
+    five of the Mythic Dawn were upon her (AI-597). Doubt wakes only after DOUBTS=2 consecutive doubts."""
     key = "door_Door_0000CCCC"
     seen, refs = {"nearby": [DOOR]}, {DOOR["ref"]}
-    s, p = flying(_Mind(_unsure(key, 0.82, new_plan=0.7)), _Planner({"strategy": "Go in.", "steps": []}))
+    s, p = flying(
+        _Mind(_unsure(key, 0.82, new_plan=0.7), _unsure(key, 0.82, new_plan=0.7)),
+        _Planner({"strategy": "Go in.", "steps": []}),
+    )
     p.plan = pilot.Plan("Look round.", [_travel("Chapel", tries=1)], turn=1, journal=p._journal())
+    assert p.consult(seen, 8, "", nearby_refs=refs)[0]["action"]["type"] == "go_to"
+    assert p._wish is None  # 1st doubt is suppressed even without foes
     assert p.consult(seen, 9, "", nearby_refs=refs)[0]["action"]["type"] == "go_to"
     assert p._wish == "the decision model says the plan no longer fits"
-    s, p = flying(_Mind(_unsure(key, 0.4, new_plan=0.7)), _Planner({"strategy": "Go in.", "steps": []}))
+    s, p = flying(
+        _Mind(_unsure(key, 0.4, new_plan=0.7), _unsure(key, 0.4, new_plan=0.7)),
+        _Planner({"strategy": "Go in.", "steps": []}),
+    )
     p.plan = pilot.Plan("Look round.", [_travel("Chapel", tries=1)], turn=1, journal=p._journal())
+    assert p.consult(seen, 8, "", nearby_refs=refs)[0]["action"]["type"] == "go_to"
     with pytest.raises(P.Overtaken):
         p.consult(seen, 9, "", nearby_refs=refs)
 

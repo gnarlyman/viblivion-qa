@@ -40,6 +40,7 @@ from statistics import median
 from typing import Any
 
 from vibqa.play import (
+    afoot,
     alignment,
     belongings,
     breath,
@@ -50,10 +51,10 @@ from vibqa.play import (
     field_repair,
     hearsay,
     heels,
-    journal,
     lava,
     leveling,
     levers,
+    lifts,
     loot,
     market,
     onward,
@@ -99,7 +100,7 @@ from vibqa.play.soak import ChurnDetector, QuarantineLedger, StuckLoopAlert, not
 from vibqa.play.state import WorldSnapshot
 from vibqa.play.ui import screen
 from vibqa.play.viewer import on_disk
-from vibqa.rt_play import focus, ledger
+from vibqa.rt_play import commitment, focus, ledger
 from vibqa.rt_play import moves as M
 from vibqa.rt_play.minds import MOST_STEPS, PLAN_S, STEPS, Choice
 
@@ -151,8 +152,27 @@ ON_THE_SPOT = frozenset({  # a step for the place the step before it went to
     "carry"})
 PERSONAL = frozenset({"ask", "follow", "charm"})  # a step with somebody
 BY_NAME = PERSONAL | {"attack"}  # and what else can name them
-WAITS = frozenset({Until.KEY, Until.LATER, Until.SUPPLIED})  # a step that failed only for want of this
-FOR = {Until.KEY: "the key", Until.LATER: "a later hour", Until.SUPPLIED: "a thing she can get"}
+_MECHANISM_WAITS = tuple(
+    w for name in ("MECHANISM", "MECHANISM_READY") if (w := getattr(Until, name, None)) is not None
+)
+WAITS = frozenset({
+    Until.KEY,
+    Until.LATER,
+    Until.SUPPLIED,
+    Until.OPEN,
+    Until.SAFE,
+    Until.HEALED,
+    *_MECHANISM_WAITS,
+})
+FOR = {
+    Until.KEY: "the key",
+    Until.LATER: "a later hour",
+    Until.SUPPLIED: "a thing she can get",
+    Until.OPEN: "the gate or door to open",
+    Until.SAFE: "danger to pass",
+    Until.HEALED: "her health to recover",
+    **dict.fromkeys(_MECHANISM_WAITS, "the mechanism or lift to arrive"),
+}
 STATE = "plan_state.jsonl"
 MENU = "a menu opened or closed"
 BLAMED = 2  # plans that have to say so before the game counts as at fault for a quest
@@ -234,8 +254,8 @@ JUST_NOW_MS, JUST_NOW = 20_000, 3  # and what of it a single choice gets to read
 WHO = 400  # letters of her goal, until the planner has said who she is
 
 ASKS = {
-    "new_plan": "Has the plan stopped making sense, because its next step cannot be done from here or "
-                "something more important came up?",
+    "new_plan": "Has the plan stopped making sense because its next required step is physically "
+                "impossible from here right now?",
     "step_done": "Judging by what happened lately, has the next step of the plan already been carried out?",
 }
 LOOK_EVERY_S = 10.0  # by herself, for the colors of a fault
@@ -484,8 +504,12 @@ class RtPilot(SituationController):
         self._overtaken = self._rounds = self._plans = self._pages = 0
         self._plan_after, self._plan_failed = 0.0, False
         self.focus: focus.Focus | None = None
+        self.expedition: commitment.Expedition | None = None
+        self._dismissed_expedition: dict[str, Any] | None = None
+        self._last_commitment_event: str | None = None
         self._wish: str | None = None  # why Decision 2 or the harness wants a new plan
         self._doubts = 0  # how often in a row Decision 2 said that the plan no longer fits
+        self._last_doubt_sig: tuple[Any, ...] | None = None
         self._sent: tuple[Any, str] = (None, "")  # the journal, and what has come into it since the plan
         self._stands_for: dict[str, Step] = {}  # a move that carries out a step under another name
         self._trades: set[str] = set()  # talks that are for a purchase
@@ -494,6 +518,10 @@ class RtPilot(SituationController):
         self._last: list[Step] = []  # the steps under way then, when it is for what comes after them
         self._asked_in: Any = None  # the cell she was in then
         self._asked_at: tuple[float, float] | None = None  # and what the clock said
+        self._asked_z: float | None = None
+        self._asked_step_idx: int | None = None
+        self._asked_locked_ref: str | None = None
+        self._asked_shut_doors: frozenset[str] = frozenset()
         self._in_a_talk = False  # and whether somebody was speaking to her then
         self._before: Any = None  # what `_news` said when her move began
         self._kept_from = ""  # the one she could not talk to for an enemy
@@ -502,8 +530,337 @@ class RtPilot(SituationController):
         # The quest and its entry, how many plans blamed the game for it, and the decision of the last one.
         self._blamed: tuple[Any, int, int] = (None, 0, 0)
         self._began = False  # whether `_go_on` has looked for the plan of the save she started from
+        self._death_noted = False
         self._kept: dict[str, Any] | None = None  # the last row of STATE
         self.errors = 0
+
+    def _player_level(self) -> int:
+        stats = getattr(self.session, "saved_stats", None)
+        lvl = stats.get("level") if isinstance(stats, dict) else None
+        return int(lvl) if isinstance(lvl, int) and lvl > 0 else 1
+
+    def _lift_in_transit(self, obs: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        cur = obs if isinstance(obs, dict) else self.session.cur
+        if callable(probe := getattr(lifts, "in_transit", None)):
+            try:
+                transit = probe(self.session, cur)
+            except TypeError:
+                transit = probe(self.session)
+            if isinstance(transit, dict) and transit:
+                return dict(transit)
+        if self._asked_z is None:
+            return None
+        pos = cur.get("pos")
+        if not (isinstance(pos, list | tuple) and len(pos) >= 3 and isinstance(pos[2], int | float)):
+            return None
+        body = cur.get("body") or {}
+        falling = bool(cur.get("long_fall") or (body.get("fall_time") or 0) > 0.5)
+        swimming = bool(body.get("swimming") or body.get("underwater"))
+        same_cell = not self._asked_in or (
+            commitment.norm_cell(cur.get("cell_id")) == commitment.norm_cell(self._asked_in)
+        )
+        cur_z = float(pos[2])
+        if same_cell and not falling and not swimming and abs(cur_z - self._asked_z) >= (
+                commitment.Z_SHIFT_CLEAR):
+            return {"lift": "kinematic", "dir": "up" if cur_z > self._asked_z else "down", "z": cur_z}
+        return None
+
+    def _expedition_here(
+        self, obs: dict[str, Any] | None = None, quest: str | None = None
+    ) -> dict[str, str] | None:
+        cur = obs if isinstance(obs, dict) else self.session.cur
+        target_q = quest or (self.focus.quest if self.focus else None)
+        if callable(probe := getattr(afoot, "expedition", None)):
+            found = probe(self.session, cur, target_q)
+            if (
+                isinstance(found, dict)
+                and found.get("quest")
+                and found.get("kind")
+                and found.get("root_cell")
+            ):
+                return {
+                    "quest": str(found["quest"]),
+                    "kind": str(found["kind"]),
+                    "root_cell": commitment.norm_cell(found["root_cell"]),
+                }
+        cell_id = commitment.norm_cell(cur.get("cell_id"))
+        if not cell_id:
+            return None
+        s = self.session
+        world = getattr(s, "world", None)
+        journal_now = quest_log.current(s)
+        active_q = target_q if target_q and target_q in journal_now else None
+        if hasattr(world, "behind_gate") and world.behind_gate(cur.get("cell_id")):
+            af = afoot.quest(s, cur)
+            q_name = active_q or (
+                af["title"] if isinstance(af, dict) and af.get("title") in journal_now else None
+            )
+            if q_name is None and len(journal_now) == 1:
+                q_name = next(iter(journal_now))
+            if q_name:
+                return {"quest": q_name, "kind": "oblivion", "root_cell": cell_id}
+        if not P.is_interior(cur):
+            return None
+        spots_here = quest_spots.in_here(s) if hasattr(world, "same_space") else []
+        spot_q = next(
+            (
+                str(r["name"])
+                for r in spots_here
+                if r.get("name") in journal_now and (not active_q or r["name"] == active_q)
+            ),
+            None,
+        )
+        city_flag = afoot.in_city(s, cur)
+        if city_flag is False:
+            af = afoot.quest(s, cur)
+            q_name = (
+                spot_q
+                or active_q
+                or (af["title"] if isinstance(af, dict) and af.get("title") in journal_now else None)
+            )
+            if q_name:
+                return {"quest": q_name, "kind": "dungeon", "root_cell": cell_id}
+            return None
+        if spot_q:
+            return {"quest": spot_q, "kind": "city_interior", "root_cell": cell_id}
+        if active_q and hasattr(world, "same_space"):
+            for mod in (quest_things, quest_uses):
+                for row in mod.rows(s, active_q) or ():
+                    if row.get("cell") and world.same_space(cell_id, row["cell"]):
+                        return {"quest": active_q, "kind": "city_interior", "root_cell": cell_id}
+        return None
+
+    def _open_ways(
+        self, region_cells: set[str] | tuple[str, ...] | list[str], target: str | None = None
+    ) -> dict[str, Any]:
+        cells = {commitment.norm_cell(c) for c in region_cells if c}
+        if callable(probe := getattr(onward, "open_ways", None)):
+            res = probe(self.session, cells, target)
+            if isinstance(res, dict):
+                return {
+                    "untried": [str(x) for x in (res.get("untried") or ()) if str(x).strip()],
+                    "way_left": res.get("way_left"),
+                    "way_back_later": res.get("way_back_later"),
+                }
+        s = self.session
+        off = {str(r).upper() for r in levers.doors_off(s)} | {
+            str(r).upper() for r in told.shut(s)
+        }
+        tried: set[str] = set()
+        for done, end in self.lately:
+            try:
+                act = json.loads(done)
+            except ValueError:
+                act = None
+            if isinstance(act, dict) and act.get("ref"):
+                rec = _receipt(str(act.get("type") or ""), end)
+                if rec.status is ActionStatus.DONE or _failed(rec):
+                    tried.add(commitment.norm_cell(act["ref"]))
+        stage = self._stage()
+        for key in self._strikes:
+            if key[0] == "go_to" and key[2] == stage and self.quarantine.remaining(*key):
+                tried.add(commitment.norm_cell(key[1]))
+        untried: list[str] = []
+        seen_refs: set[str] = set()
+        world = getattr(s, "world", None)
+        by_ref = getattr(world, "_by_ref", None)
+        if isinstance(by_ref, dict) and cells:
+            for rec in by_ref.values():
+                if getattr(rec, "kind", None) != "DOOR" or not getattr(rec, "link", None):
+                    continue
+                src = commitment.norm_cell(getattr(rec, "cell", None))
+                if src not in cells:
+                    continue
+                ref_s = commitment.norm_cell(getattr(rec, "ref", None))
+                if not ref_s or ref_s in seen_refs or ref_s in off or ref_s in tried:
+                    continue
+                other = by_ref.get(rec.link)
+                dst = commitment.norm_cell(getattr(other, "cell", None)) if other is not None else ""
+                if dst and dst in cells and dst != src:
+                    continue
+                seen_refs.add(ref_s)
+                label = str(getattr(rec, "name", "") or "Door").strip()
+                untried.append(f"{label} {ref_s}".strip())
+        for row in P.nearby_raw(s.cur):
+            is_door = row.get("form_type") == 24 or row.get("type") == "DOOR"
+            if not is_door or row.get("back_to_previous") or row.get("locked") or row.get("no_way"):
+                continue
+            ref_s = commitment.norm_cell(row.get("ref"))
+            if not ref_s or ref_s in seen_refs or ref_s in off or ref_s in tried:
+                continue
+            seen_refs.add(ref_s)
+            label = str(row.get("name") or s.name_of(ref_s, None) or "Door").strip()
+            untried.append(f"{label} {ref_s}".strip())
+        return {"untried": untried[:8], "way_left": None, "way_back_later": None}
+
+    def _emit_commitment(self, event: str, turn: int, **kwargs: Any) -> None:
+        self._last_commitment_event = event
+        exp = getattr(self, "expedition", None)
+        foc = getattr(self, "focus", None)
+        default_site = ""
+        if exp is not None:
+            world = getattr(self.session, "world", None)
+            cur_cell = (getattr(self.session, "cur", None) or {}).get("cell_id") or exp.root_cell
+            place_name = str(world.place(cur_cell) or "") if hasattr(world, "place") else ""
+            default_site = place_name or exp.root_cell
+        payload: dict[str, Any] = {
+            "event": event,
+            "turn": turn,
+            "quest": kwargs.pop("quest", exp.quest if exp else (foc.quest if foc else None)),
+            "expedition_id": kwargs.pop("expedition_id", exp.id if exp else None),
+            "site": kwargs.pop("site", default_site),
+            "phase": kwargs.pop("phase", exp.kind if exp else ""),
+            "milestone": kwargs.pop("milestone", exp.milestone if exp else ""),
+            "blocker": kwargs.pop("blocker", exp.paused_for or "" if exp else ""),
+            "untried_ways": tuple(kwargs.pop("untried_ways", ())),
+            "reason": kwargs.pop("reason", ""),
+            **kwargs,
+        }
+        self._log("commitment.jsonl", {"at": _now(), **{k: (list(v) if isinstance(v, tuple) else v)
+                                                        for k, v in payload.items()}})
+        ds = getattr(self.session, "decision_stats", None)
+        if callable(hook := getattr(ds, "on_commitment_change", None)):
+            hook(**payload)
+
+    def _sync_expedition(self, seen: dict[str, Any] | None, turn: int) -> None:
+        s, obs = self.session, self.session.cur
+        journal_now = quest_log.current(s)
+        if self.expedition is None:
+            saved = commitment.session_expedition(s)
+            if saved is not None and (not journal_now or saved.quest in journal_now):
+                self.expedition = saved
+        exp = self.expedition
+        cur_cell = commitment.norm_cell(obs.get("cell_id"))
+        world = getattr(s, "world", None)
+        if exp is not None:
+            if journal_now and exp.quest not in journal_now:
+                old_id, old_q, old_cell = exp.id, exp.quest, exp.root_cell
+                self.expedition = None
+                commitment.store_session_expedition(s, None)
+                errands.protect_expedition(s, active=False)
+                self._emit_commitment(
+                    "close", turn, quest=old_q, expedition_id=old_id, site=old_cell, reason="quest_closed"
+                )
+                self._keep_state()
+                exp = None
+            elif exp.kind == "oblivion" and hasattr(world, "behind_gate") and cur_cell and not (
+                    world.behind_gate(obs.get("cell_id"))):
+                old_id, old_q, old_cell = exp.id, exp.quest, exp.root_cell
+                self.expedition = None
+                commitment.store_session_expedition(s, None)
+                errands.protect_expedition(s, active=False)
+                self._emit_commitment(
+                    "close", turn, quest=old_q, expedition_id=old_id, site=old_cell, reason="exited_gate"
+                )
+                self._keep_state()
+                exp = None
+            elif journal_now and journal_now.get(exp.quest) != exp.entry:
+                here_now = self._expedition_here(obs, exp.quest)
+                if here_now and here_now["quest"] == exp.quest:
+                    exp.entry = journal_now[exp.quest]
+                    exp.milestone = " ".join(exp.entry.split()[:16])
+                    exp.rejections = 0
+                    exp.last_reject_sig = ""
+                    exp.note_cell(cur_cell)
+                    commitment.store_session_expedition(s, exp)
+                    self._emit_commitment("advance", turn, reason="journal_stage")
+                    self._keep_state()
+                else:
+                    old_id, old_q, old_cell = exp.id, exp.quest, exp.root_cell
+                    self.expedition = None
+                    commitment.store_session_expedition(s, None)
+                    errands.protect_expedition(s, active=False)
+                    self._emit_commitment(
+                        "close", turn, quest=old_q, expedition_id=old_id, site=old_cell, reason="journal"
+                    )
+                    self._keep_state()
+                    exp = None
+
+        if exp is not None:
+            same_site = (
+                (exp.kind == "oblivion" and (not hasattr(world, "behind_gate")
+                                             or world.behind_gate(obs.get("cell_id"))))
+                or (exp.kind != "oblivion" and P.is_interior(obs))
+            )
+            if cur_cell and same_site and exp.note_cell(cur_cell):
+                commitment.store_session_expedition(s, exp)
+                self._emit_commitment("advance", turn, reason=f"entered:{cur_cell}")
+                self._keep_state()
+            blocker = (
+                "combat" if self._foes()
+                else "over_encumbered" if (seen or {}).get("over_encumbered") or obs.get("over_encumbered")
+                else "lift_in_transit" if self._lift_in_transit(obs)
+                else None
+            )
+            if blocker != exp.paused_for:
+                prev = exp.paused_for
+                exp.paused_for = blocker
+                commitment.store_session_expedition(s, exp)
+                if blocker:
+                    self._emit_commitment("pause", turn, blocker=blocker, reason=blocker)
+                elif prev:
+                    self._emit_commitment("resume", turn, reason=prev)
+            return
+
+        here = self._expedition_here(obs, self.focus.quest if self.focus else None)
+        dismissed = getattr(self, "_dismissed_expedition", None) or commitment.load_dismissed_expedition(s)
+        if here is None:
+            if dismissed is not None:
+                self._dismissed_expedition = None
+                commitment.clear_dismissed_expedition(s)
+            return
+        q_name = here["quest"]
+        entry = journal_now.get(q_name, self.focus.entry if self.focus and self.focus.quest == q_name else "")
+        if journal_now and q_name not in journal_now:
+            return
+        if dismissed is not None:
+            same_quest_entry = (
+                q_name.casefold() == str(dismissed.get("quest") or "").casefold()
+                and entry == str(dismissed.get("entry") or "")
+            )
+            known_cells = {
+                commitment.norm_cell(c) for c in (dismissed.get("region_cells") or ()) if c
+            } | {commitment.norm_cell(dismissed.get("root_cell"))}
+            here_root = commitment.norm_cell(here["root_cell"])
+            prev_cell = commitment.norm_cell((self._origin or {}).get("cell_id"))
+            linked_exit = bool(
+                prev_cell
+                and prev_cell in known_cells
+                and hasattr(world, "doors_between")
+                and world.doors_between(prev_cell, here_root)
+            )
+            if same_quest_entry and (
+                here_root in known_cells or (cur_cell and cur_cell in known_cells) or linked_exit
+            ):
+                if linked_exit and here_root and here_root not in known_cells:
+                    dismissed["region_cells"] = sorted({*known_cells, here_root} - {""})
+                    commitment.ui_memory.ledger(s)["dismissed_expedition"] = dict(dismissed)
+                self._dismissed_expedition = dismissed
+                return
+            self._dismissed_expedition = None
+            commitment.clear_dismissed_expedition(s)
+        hour_clock = self._clock()
+        origin = commitment.norm_cell((self._origin or {}).get("cell_id"))
+        if origin == here["root_cell"]:
+            origin = ""
+        self.expedition = commitment.Expedition(
+            quest=q_name,
+            entry=entry,
+            kind=here["kind"],
+            root_cell=here["root_cell"],
+            origin_cell=origin,
+            region_cells=[here["root_cell"], *([cur_cell] if cur_cell else [])],
+            milestone=" ".join(entry.split()[:16]),
+            started_turn=turn,
+            started_hour=hour_clock[0] if hour_clock else None,
+        )
+        if self.focus is None or self.focus.quest != q_name:
+            self.focus = focus.Focus(q_name, entry)
+        commitment.store_session_expedition(s, self.expedition)
+        errands.protect_expedition(s, active=True)
+        ways = self._open_ways(self.expedition.region_cells, self.expedition.milestone)
+        self._emit_commitment("acquire", turn, untried_ways=ways["untried"], reason=here["kind"])
+        self._keep_state()
 
     def invalidate_planning(self, reason: str) -> None:
         epoch = self.planner.invalidate(reason)
@@ -513,7 +870,18 @@ class RtPilot(SituationController):
         if reason == MOVED_ON:
             self._wish = MOVED_ON
         else:
+            if reason == "death" and self.expedition is not None and not self._death_noted:
+                self._death_noted = True
+                self.expedition.note_death(self._player_level())
+                commitment.store_session_expedition(self.session, self.expedition)
+                self._keep_state(last_event="death")
+            elif reason == "handover":
+                self._keep_state(last_event="handover")
             self.plan = self.focus = self._doing = self._key = self._origin = None
+            self.expedition = None
+            self._dismissed_expedition = None
+            if reason == "reload":
+                self._began = False
             self._ends.clear()
             self._strikes.clear()
             self.churn.reset()
@@ -658,31 +1026,71 @@ class RtPilot(SituationController):
             **last,
             "result": dict(end.detail, outcome=_label(end)) if isinstance(end, ActionResult) else end})
 
-    def _keep_state(self) -> None:
-        """How the plan stands, for the session that begins at a save of this one."""
-        if self.plan is None or getattr(self.session, "turn_index", None) is None:
+    def _keep_state(self, *, last_event: str | None = None) -> None:
+        """How the plan and expedition commitment stand, for a session starting from a save of this one."""
+        if (
+            self.plan is None and self.expedition is None and self.focus is None
+            or getattr(self.session, "turn_index", None) is None
+        ):
             return
-        row = {"strategy": self.plan.strategy, "goal": self.plan.goal, "who": self._who,
-               "steps": [{**x.told(), "sent": x.sent} for x in self.plan.steps]}
+        row = commitment.build_plan_state_row(
+            strategy=self.plan.strategy if self.plan else "",
+            goal=self.plan.goal if self.plan else None,
+            who=self._who,
+            steps=[{**x.told(), "sent": x.sent} for x in (self.plan.steps if self.plan else ())],
+            focus_state=self.focus.to_dict() if self.focus else None,
+            expedition=self.expedition,
+            plan_quest=(
+                self.focus.quest if self.focus else (self.expedition.quest if self.expedition else None)
+            ),
+            plan_turn=self.plan.turn if self.plan else None,
+            last_event=last_event if last_event is not None else self._last_commitment_event,
+        )
         if row != self._kept:
             self._kept = row
             self._log(STATE, {"t": self.session.turn_index, **row})
 
     def _go_on(self, seen: dict[str, Any], turn: int) -> None:
-        """Take up the plan that stood when this save was made, until the first new one is there. After a
-        death she stood for eleven seconds, the usual time of an answer, where she had known what to do."""
+        """Take up the commitment and plan that stood when this save was made, honoring node lineage."""
         s, self._began = self.session, True
-        before, _, at = str(getattr(s.opt, "from_node", None) or "").rpartition("_t")
-        if self.plan is not None or not before or not at.isdigit():
+        journal_now = quest_log.current(s)
+        lost = str(seen.get("lost_before") or "")
+        from_node = str(getattr(s.opt, "from_node", None) or "").strip()
+        snap = (
+            commitment.read_lineage_plan_state(s.dir.parent, from_node)
+            if from_node and isinstance(getattr(s, "dir", None), Path)
+            else None
+        )
+        restored_focus = focus.Focus.from_dict(snap.get("focus")) if isinstance(snap, dict) else None
+        if restored_focus and (not journal_now or restored_focus.holds(journal_now)):
+            self.focus = getattr(self, "focus", None) or restored_focus
+        restored_exp = (
+            commitment.Expedition.from_dict(snap.get("expedition")) if isinstance(snap, dict) else None
+        ) or commitment.session_expedition(s)
+        if restored_exp and (not journal_now or restored_exp.quest in journal_now):
+            if journal_now and restored_exp.quest in journal_now:
+                restored_exp.entry = journal_now[restored_exp.quest]
+            if lost and not getattr(self, "_death_noted", False) and (
+                not isinstance(snap, dict) or snap.get("last_event") != "death"
+            ):
+                restored_exp.note_death(self._player_level())
+                self._death_noted = True
+            self.expedition = restored_exp
+            commitment.store_session_expedition(s, restored_exp)
+            errands.protect_expedition(s, active=True)
+            if getattr(self, "focus", None) is None:
+                self.focus = focus.Focus(restored_exp.quest, restored_exp.entry)
+        if isinstance(snap, dict):
+            self._who = self._who or str(snap.get("who") or "")
+        if self.plan is not None or not isinstance(snap, dict):
             return
-        rows = [row for row in journal.read_lines(s.dir.parent / before / "situation" / STATE)
-                if isinstance(row, dict) and row.get("t", math.inf) <= int(at)]
-        old = read_plan({**rows[-1], "steps": [x for x in rows[-1]["steps"] if x["state"] == "open"]}) if (
-            rows) else None
+        open_steps = [
+            x for x in (snap.get("steps") or ()) if isinstance(x, dict) and x.get("state") == "open"
+        ]
+        old = read_plan({**snap, "steps": open_steps})
         if not old or not old[0].steps or old[0].steps[0].action["type"] == "attack":
             return  # whom she fought then may not be there, or was too much for her
-        lost = str(seen.get("lost_before") or "")
-        self.plan, self._who = old[0], self._who or str(rows[-1].get("who") or "")
+        self.plan = old[0]
         self.plan.strategy = " ".join(f"{lost} {self.plan.strategy}".split())
         self.plan.journal, self.plan.turn, self._wish = self._journal(), turn - FRESH, (
             f"she goes on from an earlier save. {lost}".strip())
@@ -698,8 +1106,10 @@ class RtPilot(SituationController):
         self._take_vision()
         if not self._began:
             self._go_on(seen, turn)
+        self._sync_expedition(seen, turn)
         # Only between two moves: a walk that is under way belongs to the plan before.
         self._take_plan(turn, seen)
+        self._sync_expedition(seen, turn)
         self._keep_place()
         s.plan_buys = {str(x.action["item"]): x.action.get("count") or 1 for x in (
             self.plan.open if self.plan else ()) if x.action["type"] == "buy" and x.action.get("item")}
@@ -860,6 +1270,16 @@ class RtPilot(SituationController):
         return goes and _shop(menu) and self._patience > 0 and (
             self.planning is not None or self._wish == OFFER)
 
+    def _doubt_signature(self, seen: dict[str, Any]) -> tuple[Any, ...] | None:
+        if not (self.plan and self.plan.open):
+            return None
+        first = self.plan.open[0]
+        idx = self.plan.steps.index(first)
+        working = ((seen.get("your_goals") or {}).get("working_on") or {}).get("goal")
+        basis = str(working or self.plan.goal or "")
+        cell = commitment.norm_cell(self.session.cur.get("cell_id"))
+        return (self.plan.turn, idx, M.same(first.action), first.tries, first.cut, cell, self._stage(), basis)
+
     def _in_doubt(self, seen: dict[str, Any], turn: int, move: M.Move, choice: Choice) -> bool:
         """Whether to stay here until the plan is there. What she can do on the spot goes on."""
         doubted = choice.says.get("new_plan", 0) >= UNSURE
@@ -873,8 +1293,13 @@ class RtPilot(SituationController):
         if move.key == "wait":  # nothing is left to do here, whatever the plan says
             self._wish = self._wish or NO_MOVE
             return False
-        if doubted and self._doubts < DOUBTS and self.plan and self.plan.open and self._foes():
-            return False  # whom to strike she decides herself. The way goes on when they are dead (AI-715)
+        if doubted and self.plan and self.plan.open:
+            sig = self._doubt_signature(seen)
+            if sig is not None and sig == getattr(self, "_last_doubt_sig", None):
+                return False
+            if self._doubts < DOUBTS:
+                return False
+            self._last_doubt_sig = sig
         if doubted:
             self._wish = NOT_FIT
             if choice.sure >= SURE:
@@ -1073,9 +1498,20 @@ class RtPilot(SituationController):
         self._pages = self._pages + 1 if kind in M.PAGES and not result.get("inventory_change") else 0
         face, before = M.face(seen), self._left
         self._left = face
-        rows = M.listed(seen, plan=steps, quests=quests, unasked=unasked, allowed=allowed, wanted=wanted,
-                        lost=self._pages > PAGES, emptied=loot.emptied(s), victims=self._victims(seen),
-                        in_vain=self.last_action if face and face == before else None)
+        listed_seen = (
+            {
+                **seen,
+                "expedition_active": True,
+                "hammers_carried": belongings.item_count(s.cur.get("possessions") or {}, 0xC) > 0,
+            }
+            if getattr(self, "expedition", None) is not None and in_world
+            else seen
+        )
+        rows = M.listed(
+            listed_seen, plan=steps, quests=quests, unasked=unasked, allowed=allowed, wanted=wanted,
+            lost=self._pages > PAGES, emptied=loot.emptied(s), victims=self._victims(seen),
+            in_vain=self.last_action if face and face == before else None,
+        )
         if kind == "dialogue" and seen["menu"].get("options") and not talk.more(
                 s, seen["menu"], getattr(talk._memory(s), "_speaker", None)):
             rows = [row for row in rows if row.action["type"] != "ask"]  # they have said it all (AI-778)
@@ -1663,7 +2099,42 @@ class RtPilot(SituationController):
                 x.state = "done"
                 self.since_plan.append(f"{said(x.action)} -> done in the talk")
 
+    def _is_aside_step(self, step: Step | None, seen: dict[str, Any] | None = None) -> bool:
+        """Whether `step` is an optional side job inside an active expedition that skips cleanly."""
+        if step is None or getattr(self, "expedition", None) is None:
+            return False
+        kind = step.action.get("type")
+        if kind not in commitment.ASIDE_STEPS:
+            return False
+        obs = self.session.cur or {}
+        if (seen or {}).get("over_encumbered") or obs.get("over_encumbered"):
+            return False
+        if (seen or {}).get("disarmed") or (obs.get("body") or {}).get("disarmed"):
+            return False
+        if kind == "loot" and (ref := step.action.get("ref")):
+            norm_ref = commitment.norm_cell(ref)
+            for row in (*(seen or {}).get("nearby", ()), *P.nearby_raw(obs)):
+                if isinstance(row, dict) and commitment.norm_cell(row.get("ref")) == norm_ref:
+                    if row.get("quest_item") or row.get("take_it"):
+                        return False
+        if self.plan is not None and step in self.plan.steps:
+            idx = self.plan.steps.index(step)
+            later_needs = [
+                x.needs.casefold() for x in self.plan.steps[idx + 1:] if x.state == "open" and x.needs
+            ]
+            if later_needs:
+                if kind == "buy" and (item := str(step.action.get("item") or "").strip().casefold()):
+                    if any(item in n or n in item for n in later_needs):
+                        return False
+                elif kind in ("loot", "gather", "brew", "buy"):
+                    return False
+        return True
+
     def _fails(self, step: Step, why: str) -> None:
+        if self._is_aside_step(step):
+            step.state = "done"
+            self.since_plan.append(f"{said(step.action)} -> skipped aside ({why})")
+            return
         step.state = "failed"
         self.since_plan.append(f"{said(step.action)} -> {why}")
         self._wish = f"{FAILED}{said(step.action)} ({why})"
@@ -1687,7 +2158,9 @@ class RtPilot(SituationController):
         target = self._what(move, seen) if target is None else str(target)
         return kind, target.casefold(), stage
 
-    def _observe_result(self, what: str, kind: str, result: ActionResult, turn: int) -> ActionResult:
+    def _observe_result(
+        self, what: str, kind: str, result: ActionResult, turn: int, *, aside: bool = False
+    ) -> ActionResult:
         s, obs = self.session, self.session.cur
         key, self._key = self._key, None
         self._origin = None
@@ -1743,9 +2216,9 @@ class RtPilot(SituationController):
         self._strikes[key] = strike
         if len(self._strikes) > 32:
             self._strikes.pop(next(iter(self._strikes)))
-        if decision.request_plan:
+        if decision.request_plan and not aside:
             self._wish = self._wish or decision.failure_summary
-        if not decision.request_vision or self.quarantine.remaining(*key):
+        if aside or not decision.request_vision or self.quarantine.remaining(*key):
             return result
         self.quarantine.fail(*key, reason=_label(result))
         self._publish()
@@ -1816,7 +2289,7 @@ class RtPilot(SituationController):
         )
         self._wish = (
             f"stuck loop ({alert.dry_turns} decisions without progress: {alert.top_summary}): "
-            "diagnose the obstacle or switch to a different quest"
+            "diagnose the obstacle and change the way without abandoning the quest"
         )
         if (
             getattr(s.opt, "driver_images", False)
@@ -2009,7 +2482,8 @@ class RtPilot(SituationController):
             receipt = ActionResult(ActionStatus.IMPOSSIBLE, ActionCause.HAZARD,
                                    effect=receipt.effect, detail=receipt.detail)
         move_target = self._key[1] if self._key else ""
-        receipt = self._observe_result(what, kind, receipt, turn)
+        is_aside = self._is_aside_step(step)
+        receipt = self._observe_result(what, kind, receipt, turn, aside=is_aside)
         world = getattr(self.session, "world", None)
         place = (
             str(world.place(self.session.cur.get("cell_id")) or "")
@@ -2073,6 +2547,7 @@ class RtPilot(SituationController):
         elif success or end == "choice" and step.action.get("topic"):  # she has asked: the answer is next
             step.state = "done"
             self.plan.went_on = turn
+            self._doubts, self._last_doubt_sig = 0, None
             if self._wish in (NOT_FIT, NO_MOVE):
                 self._wish = None  # that was about the way to this step, and here she is
             follows = next(iter(self.plan.open), None) if self.plan else None
@@ -2081,6 +2556,10 @@ class RtPilot(SituationController):
                 follows.state = "done"  # `onward` asked them on arrival
         elif receipt.status is ActionStatus.INTERRUPTED:
             step.cut += 1
+        elif is_aside:
+            step.state = "done"
+            self.since_plan.append(f"{said(step.action)} -> skipped aside ({end})")
+            return
         else:
             step.tries += 1
             self._wish = f"{FAILED}{said(step.action)} ({end})"
@@ -2089,8 +2568,12 @@ class RtPilot(SituationController):
             # wayshrine that she had picked from two, and the next plan dropped the trip.
             step.tries, step.looked = step.tries - step.looked, 0
         if step.tries >= TRIES or step.cut >= CUT_SHORT:
-            step.state, step.until = "failed", self._only_waits(receipt)
-            self._wish = f"{FAILED}{said(step.action)} ({end})"
+            if is_aside:
+                step.state = "done"
+                self.since_plan.append(f"{said(step.action)} -> skipped aside ({end})")
+            else:
+                step.state, step.until = "failed", self._only_waits(receipt)
+                self._wish = f"{FAILED}{said(step.action)} ({end})"
 
     def _only_waits(self, receipt: ActionResult) -> Until | None:
         """What would make this step work, when that is known: the hour at which they open or come, the thing
@@ -2143,10 +2626,12 @@ class RtPilot(SituationController):
             return
         if not (why := self._why_plan(seen, turn)):
             return
+        self._sync_expedition(seen, turn)
         s, self._wish = self.session, None
         if refresh := getattr(s, "planner_view", None):
             seen = refresh(seen)
         past = s._recent()
+        on_q = self._on_quest()
         about = {
             **_worth_telling(seen, past),
             "why_you_are_asked": why,
@@ -2156,8 +2641,24 @@ class RtPilot(SituationController):
                 self._listened, (*(seen.get("heard") or ()), *(seen.get("recent_speech_and_notices") or ())),
                 MOST_SPOKEN)) else {}),
             **({"looked_up": read} if (read := self._still_true()) else {}),
-            **({"quest_under_way": self.focus.quest} if self._on_quest() else {}),
+            **({"quest_under_way": self.focus.quest} if on_q and self.focus else {}),
+            **({"doubt_scope": f"keep quest {self.focus.quest}: only adjust steps"}
+               if why == NOT_FIT and on_q and self.focus else {}),
         }
+        if self.expedition is not None:
+            ways = self._open_ways(
+                self.expedition.region_cells, self.expedition.milestone or self.expedition.quest
+            )
+            about["expedition"] = {
+                "id": self.expedition.id,
+                "quest": self.expedition.quest,
+                "kind": self.expedition.kind,
+                "root_cell": self.expedition.root_cell,
+                "milestone": self.expedition.milestone,
+                "untried_ways": ways["untried"],
+                **({"way_left": ways["way_left"]} if ways.get("way_left") else {}),
+                **({"way_back_later": ways["way_back_later"]} if ways.get("way_back_later") else {}),
+            }
         if storage := stash.brief(s):
             about["your_stash"] = storage
         if places := revisits.told(s):
@@ -2170,6 +2671,18 @@ class RtPilot(SituationController):
         strategy, self._asked = self.plan.strategy if self.plan else "", (turn, why, self._journal())
         self._were_open = self.plan.open if self.plan else []
         self._asked_in, self._asked_at = s.cur.get("cell_id"), self._clock()
+        pos = s.cur.get("pos")
+        self._asked_z = (
+            float(pos[2])
+            if isinstance(pos, list | tuple) and len(pos) >= 3 and isinstance(pos[2], int | float)
+            else None
+        )
+        self._asked_step_idx = self._find_asked_step_idx(why)
+        locked = skills.locked_target(s.cur)
+        self._asked_locked_ref = str(locked.get("ref") or "") if isinstance(locked, dict) else (
+            str(locked) if locked else None
+        )
+        self._asked_shut_doors = frozenset(str(r) for r in levers.doors_off(s))
         self._in_a_talk = (seen.get("menu") or {}).get("kind") == "dialogue"
         recent = [_without_counts(row) for row in past]
         job = PlanJob(self.minds.planner, recent, strategy, about, turn)
@@ -2198,27 +2711,214 @@ class RtPilot(SituationController):
             return f"she is stalled: {str(seen['stalled'])[:200]}"
         return "the plan is old" if turn - max(plan.turn, plan.went_on) >= PLAN_OLD else None
 
+    def _find_asked_step_idx(self, why: str) -> int | None:
+        if self.plan is None or not self.plan.steps:
+            return None
+        if why.startswith(FAILED):
+            tail = why[len(FAILED):]
+            for idx, st in enumerate(self.plan.steps):
+                if tail.startswith(f"{said(st.action)} (") or tail == said(st.action):
+                    return idx
+            for idx in range(len(self.plan.steps) - 1, -1, -1):
+                if self.plan.steps[idx].state == "failed" or self.plan.steps[idx].tries:
+                    return idx
+        for idx, st in enumerate(self.plan.steps):
+            if st.state == "open":
+                return idx
+        return len(self.plan.steps) - 1
+
+    def _stale_premise_cleared(self, why: str, seen: dict[str, Any] | None) -> str | None:
+        if not (why.startswith(FAILED) or why.startswith("she is stalled:")):
+            return None
+        obs = self.session.cur or {}
+        if transit := self._lift_in_transit(obs):
+            return f"lift_in_transit:{transit.get('dir') or 'moving'}"
+        pos = obs.get("pos")
+        if (
+            self._asked_z is not None
+            and isinstance(pos, list | tuple)
+            and len(pos) >= 3
+            and isinstance(pos[2], int | float)
+        ):
+            body = obs.get("body") or {}
+            falling = bool(obs.get("long_fall") or (body.get("fall_time") or 0) > 0.5)
+            swimming = bool(body.get("swimming") or body.get("underwater"))
+            same_cell = not self._asked_in or (
+                commitment.norm_cell(obs.get("cell_id")) == commitment.norm_cell(self._asked_in)
+            )
+            if same_cell and not falling and not swimming and abs(float(pos[2]) - self._asked_z) >= (
+                    commitment.Z_SHIFT_CLEAR):
+                return f"floor_changed:{self._asked_z:.1f}->{float(pos[2]):.1f}"
+        step: Step | None = None
+        if (
+            self.plan is not None
+            and self._asked_step_idx is not None
+            and 0 <= self._asked_step_idx < len(self.plan.steps)
+        ):
+            step = self.plan.steps[self._asked_step_idx]
+        if step is not None:
+            kind = step.action.get("type")
+            if kind in GOES and (place := str(step.action.get("query") or "")) and self._is_there(
+                    seen or {}, place):
+                return "target_reached"
+            if kind == "go_to" and (ref := str(step.action.get("ref") or "")):
+                if self._was_the_way_out(step.action):
+                    return "door_crossed"
+                if ref in self._asked_shut_doors and ref not in levers.doors_off(self.session):
+                    return "gate_opened"
+                for row in (seen or {}).get("nearby") or ():
+                    if (
+                        isinstance(row, dict)
+                        and commitment.norm_cell(row.get("ref")) == commitment.norm_cell(ref)
+                        and not row.get("unreachable")
+                        and not row.get("no_way")
+                        and (row.get("dist") or math.inf) <= 250.0
+                        and any(tag in why for tag in ("lift_away", "out_of_reach", "wrong_floor", "no_path"))
+                    ):
+                        return "target_reachable"
+            if (step.until is Until.SAFE or "hostile_near" in why or "enemies_near" in why) and not (
+                    self._foes()):
+                return "enemies_cleared"
+        if self._asked_locked_ref:
+            now_locked = skills.locked_target(obs)
+            if not now_locked:
+                target_view = (seen or {}).get("target")
+                if isinstance(target_view, dict) and target_view.get("door_state") == "open":
+                    return "door_opened"
+                if "locked" in why:
+                    return "door_opened"
+        return None
+
     def _on_quest(self) -> bool:
         """Whether the quest she is on still binds her."""
-        if self.focus is None or not self.focus.holds(quest_log.current(self.session)) or self._foes() or (
-                quest_spots.silent(self.session, self.focus.quest)) or quest_news.stuck(
-                    self.session, self.focus.quest) or revisits.holds_back(self.session, self.focus.quest):
+        if (
+            self.focus is None
+            or not self.focus.holds(quest_log.current(self.session))
+            or quest_spots.silent(self.session, self.focus.quest)
+            or quest_news.stuck(self.session, self.focus.quest)
+            or revisits.holds_back(self.session, self.focus.quest)
+        ):
             return False
-        return not any(x.state == "failed" and not x.until for x in (self.plan.steps if self.plan else ()))
-
-    def _strays(self, reply: Any, why: str) -> bool:
-        """The new plan leaves the quest, and nothing shows why. The old one stands until the next."""
-        journal = quest_log.current(self.session)
-        quest = focus.serves(reply, journal)
-        waits = next((x.until for x in (self.plan.steps if self.plan else ()) if x.until), None)
-        if why != MOVED_ON and (waits or not why.startswith(FAILED)) and self._on_quest() and (
-                self.focus.strays(quest, journal)):
-            self._wish, self._plan_after = f"{focus.STAY}{self.focus.quest}" + (
-                f". It only waits for this: {FOR[waits]}" if waits else ""), 0.0
+        if getattr(self, "expedition", None) is not None:
             return True
-        if quest and (self.focus is None or self.focus.quest != quest or not self.focus.holds(journal)):
-            self.focus = focus.Focus(quest, journal[quest])
+        return not any(
+            x.state == "failed" and not x.until and not self._is_aside_step(x)
+            for x in (self.plan.steps if self.plan else ())
+        )
+
+    def _leave_evidence(self) -> dict[str, bool]:
+        waits = {x.until for x in (self.plan.steps if self.plan else ()) if x.until}
+        causes = {r.cause for _, r in self.lately if isinstance(r, ActionResult)}
+        untils = {r.until for _, r in self.lately if isinstance(r, ActionResult) and r.until}
+        obs = self.session.cur or {}
+        hp, full = obs.get("hp"), obs.get("max_hp") or (obs.get("possessions") or {}).get("max_hp")
+        low_hp = isinstance(hp, int | float) and isinstance(full, int | float) and full > 0 and (
+            hp < 0.45 * full
+        )
+        no_heal = bool(low_hp and care.no_heal_now(self.session))
+        return {
+            "had_wait_later": Until.LATER in (waits | untils) or ActionCause.TIME in causes,
+            "had_shut": Until.OPEN in (waits | untils) or ActionCause.SHUT in causes,
+            "combat_deficit": ActionCause.TOO_STRONG in causes,
+            "no_healing": no_heal,
+            "alignment_refused": ActionCause.REFUSED in causes,
+        }
+
+    def _strays(self, reply: Any, why: str, *, turn: int = 0) -> bool:
+        """Verify whether `reply` leaves the active quest/expedition without a game-verified reason."""
+        journal = quest_log.current(self.session)
+        exp = getattr(self, "expedition", None)
+        raw_quest = reply.get("quest") if isinstance(reply, dict) else None
+        quest = (
+            focus.serves(reply, journal)
+            if isinstance(raw_quest, str) and raw_quest.strip()
+            else None
+        )
+        waits = next((x.until for x in (self.plan.steps if self.plan else ()) if x.until), None)
+        journal_moved = why == MOVED_ON or (self.focus is not None and not self.focus.holds(journal))
+        guard_applies = not journal_moved and self._on_quest() and (
+            exp is not None or waits is not None or not why.startswith(FAILED)
+        )
+        if guard_applies and self.focus is not None:
+            departs, depart_why = (
+                commitment.step_leaves_expedition(reply, exp, self.session, journal=journal)
+                if exp is not None
+                else (self.focus.strays(quest, journal), "quest_changed")
+            )
+            if not departs and self.focus.strays(quest, journal):
+                departs, depart_why = True, "quest_changed"
+            if departs:
+                ways = (
+                    self._open_ways(exp.region_cells, exp.milestone or exp.quest)
+                    if exp is not None
+                    else {"untried": [], "way_left": None, "way_back_later": None}
+                )
+                waits_text = FOR.get(waits, str(waits)) if waits else ""
+                verdict = self.focus.admit_leave(
+                    leaves_spec=reply.get("leaves") if isinstance(reply, dict) else None,
+                    expedition=exp,
+                    journal=journal,
+                    journal_moved=journal_moved,
+                    session=self.session,
+                    obs=self.session.cur,
+                    untried_ways=ways["untried"],
+                    way_left=ways.get("way_left"),
+                    way_back_later=ways.get("way_back_later"),
+                    waits_text=waits_text,
+                    depart_why=depart_why,
+                    player_level=self._player_level(),
+                    **self._leave_evidence(),
+                )
+                if not verdict.allowed:
+                    self._wish, self._plan_after = verdict.message, 0.0
+                    if exp is not None:
+                        commitment.store_session_expedition(self.session, exp)
+                    self._emit_commitment(
+                        "reject_leave",
+                        turn,
+                        untried_ways=ways["untried"],
+                        reason=f"{depart_why}:{verdict.reason}",
+                        way_left=ways.get("way_left") or "",
+                        way_back_later=ways.get("way_back_later") or "",
+                    )
+                    self._keep_state()
+                    return True
+                event = "surrender" if verdict.surrender else "close"
+                old_exp = exp
+                if exp is not None:
+                    self._dismissed_expedition = commitment.dismiss_expedition(self.session, exp)
+                    self.expedition = None
+                    commitment.store_session_expedition(self.session, None)
+                    errands.protect_expedition(self.session, active=False)
+                self._emit_commitment(
+                    event,
+                    turn,
+                    quest=old_exp.quest if old_exp else self.focus.quest,
+                    expedition_id=old_exp.id if old_exp else None,
+                    site=old_exp.root_cell if old_exp else "",
+                    phase=old_exp.kind if old_exp else "",
+                    untried_ways=ways["untried"],
+                    reason=verdict.reason,
+                )
+        resolved = focus.serves(reply, journal)
+        if resolved and (self.focus is None or self.focus.quest != resolved or not self.focus.holds(journal)):
+            self.focus = focus.Focus(resolved, journal[resolved])
         return False
+
+    def _should_check_strays(self, reply: Any, plan: Plan, wants: list[dict[str, Any]]) -> bool:
+        if plan.steps:
+            return True
+        if not isinstance(reply, dict):
+            return False
+        has_leaves = reply.get("leaves") is not None
+        raw_q = str(reply.get("quest") or "").strip()
+        exp = getattr(self, "expedition", None)
+        foc = getattr(self, "focus", None)
+        active_q = exp.quest if exp is not None else (foc.quest if foc is not None else "")
+        explicit_other_quest = bool(raw_q and active_q and raw_q.casefold() != active_q.casefold())
+        if wants:
+            return has_leaves or explicit_other_quest
+        return exp is not None or has_leaves or explicit_other_quest
 
     def _news(self) -> Any:
         """Which quests she has, and how often one moved on. The text of what a talk itself brought is read a
@@ -2281,8 +2981,41 @@ class RtPilot(SituationController):
             self._record_planner_issue(issue, turn=turn, seen=seen)
         plan, wants, errand = new
         self._took = [*self._took[-4:], d.latency_s]
-        if plan.steps and self._strays(d.reply, why):
+        if cleared := self._stale_premise_cleared(why, seen):
+            if (
+                self.plan is not None
+                and self._asked_step_idx is not None
+                and 0 <= self._asked_step_idx < len(self.plan.steps)
+            ):
+                old_step = self.plan.steps[self._asked_step_idx]
+                if cleared in ("target_reached", "door_crossed"):
+                    old_step.state = "done"
+                else:
+                    old_step.state = "open"
+                    old_step.tries = 0
+                    old_step.cut = 0
+                    old_step.until = None
+                step_key = self._move_key(M.Move("", "", old_step.action, "plan"), seen or {}, self._stage())
+                self._strikes.pop(step_key, None)
+                self.quarantine.success(*step_key)
+            self._wish = None
+            self.since_plan.append(
+                f"dropped stale recovery plan ({cleared}): premise of '{why}' cleared"
+            )
+            self._log("plans.jsonl", {
+                "epoch": self.planner.epoch,
+                "turn": asked,
+                "taken_over": turn,
+                "why": why,
+                "event": "stale_premise_dropped",
+                "reason": cleared,
+            })
+            self._emit_commitment("stale_premise_dropped", turn, reason=cleared, blocker=why)
+            self._keep_state()
             return
+        if self._should_check_strays(d.reply, plan, wants) and self._strays(d.reply, why, turn=turn):
+            return
+        self._doubts, self._last_doubt_sig = 0, None
         plan.clock = self._asked_at
         plan.turn, plan.journal, self._patience = turn, journal, min(
             max(PATIENCE[0], SLOWER * median(self._took)), PATIENCE[1])
