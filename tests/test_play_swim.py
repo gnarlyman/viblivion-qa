@@ -219,3 +219,36 @@ def test_she_swims_in_at_the_mouth(monkeypatch) -> None:
     assert result["outcome"] == "arrived", (result, s.pos)
     assert min(p[1] for p in seen) < at(0, -400)[1]
     assert not [p for p in seen if p[1] > at(0, -390)[1] and -600 < p[2] < -455]  # never through the roof
+
+
+def test_the_nearest_air_is_out_at_the_mouth_of_a_tunnel() -> None:
+    from vibqa.play.nav import dive
+
+    water = dive.Water(_tunnel(), 2)
+    way = water.air(at(0, -40, -684))
+    assert way[-1][1] < at(0, -400)[1] and way[-1][2] == -102.0
+    assert way[-1][1] > at(0, -500)[1]  # and no farther than that
+    assert len(water.air(at(0, -600, -650))) == 1  # nothing over her: straight up
+    assert dive.Water(solid.Surfaces(np.array([*_box(-900, -900, 900, 900, -760, -700)], float), 0.0, 0.0,
+                                     900.0), 2).air([0.0, 0.0, -650.0]) is None  # no water there
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_from_under_a_ledge_she_comes_up_beside_it(known, monkeypatch) -> None:
+    # vanilla_new_evil_025 pushed against a ledge of Fort Nikel, with the open water 45 beside her.
+    x, y = at(0, 0)[:2]
+
+    class Ledge(Flooded):
+        roof = property(lambda self: -300 if self.pos[1] > y - 60 else math.inf, lambda self, value: None)
+
+    bed, ledge = _box(-900, -900, 900, 900, -760, -700), _box(-900, -60, 900, 900, solid.BODY - 300, 50)
+    faces = np.array([*bed, *ledge], float)
+    faces[:, :, 0] += x
+    faces[:, :, 1] += y
+    ground = solid.Surfaces(faces, x, y, 900.0, swim=0.0)
+    monkeypatch.setattr(footing, "_surfaces", lambda *_, **__: ground if known else None)
+    s = Ledge(level=0, z=-360)
+    result = skills.surface(s)
+    assert result["outcome"] == ("surfaced" if known else "ceiling"), (result, s.pos)
+    if known:
+        assert s.pos[1] < y - 60 and s.body["breath"] == 25.0
