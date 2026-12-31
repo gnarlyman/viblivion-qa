@@ -22,3 +22,5 @@ Good characters may let Herdir question Anya when the story has no other way. Th
 
 ## Second cause
 The planner looked the whole entry up and planned the alley meeting (stage 60) while the quest stood at Anya (stage 40). Later steps are now told as "cannot happen before `now` is done", and lying in wait for a later meeting is refused with the step that comes first.
+
+2026-12-30 17:18, `batch1_good_180` (Elara), live with #308: tried the kind way with Anya first, then let Herdir question Anya, heard who recruited Anya, and went on to Ma`zaddha. Verified live for this step. `batch1_knight` (Urzara) got the code at 17:19 (`batch1_knight_172`).
