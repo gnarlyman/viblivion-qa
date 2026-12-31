@@ -51,6 +51,7 @@ class Place(NamedTuple):
     cell: int
     person: bool = False
     later: bool = False  # switched off until its quest puts it there
+    put: tuple[int, ...] = ()  # (quest, its stage) from which on a script puts the thing in here
 
 
 class Way(NamedTuple):
@@ -167,6 +168,17 @@ def _under(stack: list[str], quest: str, own: bool) -> tuple[str, int, tuple[tup
     return (thing, max(1, count), asks) if thing or own else None
 
 
+def _put_by(script: str) -> Iterable[tuple[str, str, str, int]]:
+    """(chest, thing, quest, its stage) for what this script puts into a chest once that quest is so far.
+    Without a stage it only puts back what she had, or gives something to somebody."""
+    for stack, line in quest_spots._under(script):
+        if put := _PUTS.search(line):
+            at = [(name, int(n)) for name, op, n in quest_spots._STAGE.findall(" && ".join(stack))
+                  if op in ("==", ">=")]
+            if len(at) == 1:
+                yield put[1], put[2], *at[0]
+
+
 def _collections(goods: dict[str, tuple[int, str, int]], kept: set[int],
                  scripts: dict[int, str], quests: dict[str, tuple[int, int]]
                  ) -> Iterable[tuple[int, int, str, int, tuple[tuple[str, int], ...]]]:
@@ -242,7 +254,7 @@ def index(master: Path, plugins: Iterable[str | Path] | None = None,
 
 @lru_cache(maxsize=2)
 def _index(files: tuple[Path, ...], signature: str, cache_dir: Path | None) -> QuestData:
-    path = cache_dir / f"quest_data_{signature}_v1.json" if cache_dir else None
+    path = cache_dir / f"quest_data_{signature}_v2.json" if cache_dir else None
     if path and path.is_file():
         try:
             return _restore(json.loads(path.read_text(encoding="utf-8")))
@@ -308,6 +320,11 @@ def _load(source: quest_spots.Records) -> QuestData:
             has[form] = E._zstr(row.get(b"FULL", b"")).strip(), {
                 struct.unpack_from("<I", data)[0] for kind, data in rows
                 if kind == b"CNTO" and len(data) == 8}, tag in PEOPLE
+    late: dict[str, set[tuple[int, int, int]]] = {}  # (thing, quest, stage) by the chest's name
+    for script in scripts.values():
+        for chest, thing, quest, stage in _put_by(script):
+            if thing in goods and quest in quests:
+                late.setdefault(chest, set()).add((goods[thing][0], quests[quest][0], stage))
     wanted: dict[int, list[Any]] = {}
     for name, (form, script) in quests.items():
         for _, thing, count, stage, asks in read(scripts.get(script, ""), name):
@@ -350,7 +367,7 @@ def _load(source: quest_spots.Records) -> QuestData:
     places = _places(source, forms, holders,
                      {chest: mine for chest, things in puts.items()
                       if (mine := {goods[thing][0] for thing in things if thing in goods} & forms)},
-                     {base: name for base, (name, _, person) in has.items() if not person})
+                     {base: name for base, (name, _, person) in has.items() if not person}, late)
     needs = {}
     for quest, rows in wanted.items():
         things = tuple(Thing(P.fmt_id(form), name, count, stage, asks, tuple(places.get(form, ())),
@@ -431,7 +448,8 @@ def _said(source: quest_spots.Records) -> set[Line]:
 
 
 def _places(source: quest_spots.Records, forms: set[int], holders: dict[int, tuple[str, set[int], bool]],
-            puts: dict[str, set[int]], chests: dict[int, str]) -> dict[int, list[Place]]:
+            puts: dict[str, set[int]], chests: dict[int, str],
+            late: dict[str, set[tuple[int, int, int]]]) -> dict[int, list[Place]]:
     """Where these things lie, and the placed chests and people that have one. A quest can put its thing into
     a chest itself: Jeanne's Manual of Spellcraft is a book of its own, and the data has it only in a room for
     tests. rt_shara_09 took the map to another copy, at Cloud Ruler Temple (AI-569)."""
@@ -448,12 +466,16 @@ def _places(source: quest_spots.Records, forms: set[int], holders: dict[int, tup
             continue
         base = struct.unpack("<I", row[b"NAME"])[0]
         name, mine, person = holders.get(base) or (chests.get(base, ""), {base} & forms, False)
+        place = Place(P.fmt_id(fid), name, struct.unpack_from("<3f", row[b"DATA"]), cell, person,
+                      bool(flags & OFF))
         if base in chests and b"EDID" in row:
-            mine = mine | puts.get(E._zstr(row[b"EDID"]).lower(), set())
+            called = E._zstr(row[b"EDID"]).lower()
+            mine = mine | puts.get(called, set())
+            for form, *at in sorted(late.get(called, ())):
+                if form in forms and form not in mine:
+                    out.setdefault(form, []).append(place._replace(put=tuple(at)))
         for form in mine:
-            out.setdefault(form, []).append(
-                Place(P.fmt_id(fid), name, struct.unpack_from("<3f", row[b"DATA"]), cell, person,
-                      bool(flags & OFF)))
+            out.setdefault(form, []).append(place)
 
     return {form: [place for place in places if int(place.ref, 16) not in shops]
             for form, places in out.items()}
@@ -488,6 +510,19 @@ def waiting(session: Any, title: str) -> list[Thing]:
     return ahead
 
 
+def _places_now(session: Any, thing: Thing) -> tuple[Place, ...]:
+    """Where it lies by now. What a script has put into a chest since is there, and nowhere else: Teekeeus
+    locks Fingers of the Mountain away in his room, and vanilla_new_evil_026 was sent for it to Cloud Top, to
+    the burnt body it had come from. Of two such chests it is the one of the later stage: who got the book."""
+    if not any(place.put for place in thing.places):
+        return thing.places
+    stages = quest_spots._stages(session)
+    put = [place for place in thing.places if place.put and stages.get(place.put[0], -1) >= place.put[1]]
+    last = max((place.put[1] for place in put), default=None)
+    return tuple(place for place in put if place.put[1] == last) or tuple(
+        place for place in thing.places if not place.put)
+
+
 def _sooner(stands: tuple[Needs, int], thing: Thing) -> bool:
     """Whether another step comes before the one with this thing. The Armor of Tiber Septim is stage 80 of
     "Blood of the Divines", behind a barrier that falls at 56, when the last of four cursed Blades is dead.
@@ -511,12 +546,13 @@ def _known(session: Any, title: str) -> list[tuple[Thing, Place]]:
     """Where to get them, when that is only a few places she can get to."""
     out = []
     for thing in waiting(session, title):
-        rows = _look(session, title, thing.places) if len(thing.places) <= MOST else []
+        places = _places_now(session, thing)
+        rows = _look(session, title, places) if len(places) <= MOST else []
         here = P.fmt_id(P.parse_hex_id(session.cur["cell_id"]))
         near = {row["ref"] for row in rows
                 if row.get("can_approach") or row.get("getting_there") or row.get("cell") == here}
         if 0 < len(near) <= KNOWN:
-            out += [(thing, p) for p in thing.places if p.ref in near]
+            out += [(thing, p) for p in places if p.ref in near]
     return out
 
 
@@ -572,7 +608,7 @@ def before_her(session: Any, ref: str) -> bool:
     return any(place.ref == ref and not place.holder and (_hers(session, place) and not place.later
                                                           or steals(session, title))
                for _, title, _ in quest_spots.open_stages(session)
-               for thing in waiting(session, title) for place in thing.places)
+               for thing in waiting(session, title) for place in _places_now(session, thing))
 
 
 def mark(session: Any, view: dict[str, Any]) -> None:
@@ -643,8 +679,8 @@ def rows(session: Any, title: str) -> list[dict[str, Any]]:
 
 def holders(session: Any, title: str) -> set[str]:
     """Those who alone have a thing that this quest waits for."""
-    return {place.holder for thing in waiting(session, title)
-            if all(p.person and p.holder for p in thing.places) for place in thing.places}
+    each = [_places_now(session, thing) for thing in waiting(session, title)]
+    return {place.holder for places in each if all(p.person and p.holder for p in places) for place in places}
 
 
 def named(session: Any, name: str) -> str:

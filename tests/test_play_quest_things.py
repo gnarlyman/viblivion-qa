@@ -10,6 +10,7 @@ from vibqa.play import world as W
 
 QUEST, GEM, DRAWERS, ORE, BOSS, GUILD = 0x2D410, 0x3C7FC, 0x884D, 0x4000, 0x5000, 0x22296
 HALL, CAVE = 0x6917, 0x7000
+FIRST = 0x224E1
 ALTER = """scn MG02Script
 begin gamemode
 if getstage MG02 == 80
@@ -46,11 +47,11 @@ def _says(form, script, *conditions):
     return _rec(b"INFO", form, *rows, _text(b"SCTX", script))
 
 
-def _master(path, talk="setstage Other 5", conditions=(), flags=0, stages="", hall=()):
+def _master(path, talk="setstage Other 5", conditions=(), flags=0, stages="", hall=(), script=""):
     path.write_bytes(
         _rec(b"TES4", 0)
         + _group(b"SCPT", 0, _rec(b"SCPT", 0x10, _text(b"SCTX", ALTER)),
-                 _rec(b"SCPT", 0x11, _text(b"SCTX", ON_ADD)))
+                 _rec(b"SCPT", 0x11, _text(b"SCTX", ON_ADD)), _rec(b"SCPT", 0x12, _text(b"SCTX", script)))
         + _group(b"SLGM", 0, _rec(b"SLGM", GEM, _text(b"EDID", "BlackSoulGem"),
                                   _text(b"FULL", "Black Soul Gem")))
         + _group(b"MISC", 0, _rec(b"MISC", ORE, _text(b"EDID", "Ore"), _text(b"FULL", "Madness Ore"),
@@ -61,7 +62,8 @@ def _master(path, talk="setstage Other 5", conditions=(), flags=0, stages="", ha
         + _group(b"CREA", 0, _rec(b"CREA", 0x101, _text(b"FULL", "Ogre Chief"),
                                   _sub(b"CNTO", _id(ORE) + _id(1))))
         + _group(b"QUST", 0, _rec(b"QUST", QUEST, _text(b"EDID", "MG02"), _sub(b"SCRI", _id(0x10)),
-                                  _text(b"FULL", TITLE), _text(b"SCTX", stages)))
+                                  _text(b"FULL", TITLE), _text(b"SCTX", stages)),
+                 _rec(b"QUST", FIRST, _text(b"EDID", "MG01"), _text(b"FULL", "Fingers of the Mountain")))
         + _group(b"DIAL", 0, _rec(b"DIAL", 0x200),
                  _group(_id(0x200), 7, _says(0x201, talk, *conditions)))
         + _group(_id(HALL), 6, _placed(b"REFR", DRAWERS, 0x100, (10.0, 20.0, 30.0), flags), *hall)
@@ -231,6 +233,27 @@ def test_what_its_quest_puts_into_a_chest_is_found_there(tmp_path):
     # A merchant's chest is out of reach, and what is in it is for sale.
     owner = _placed(b"ACHR", 0x8860, 0x101, (0.0, 0.0, 0.0), 0, _sub(b"XMRC", _id(DRAWERS)))
     assert places("c", **{**PUT, "hall": [*PUT["hall"], owner]}) == [desk]
+
+
+def test_what_a_script_has_put_into_a_chest_since_is_there_and_nowhere_else(tmp_path):
+    """Teekeeus or Earana locks the book away, whoever was given it. vanilla_new_evil_026 was sent for it to
+    the burnt body on Cloud Top, where it had been once (AI-1071)."""
+    script = ("begin gamemode\nif getstage MG01 == 100\nJeanneDesk.additem BlackSoulGem 1\nendif\n"
+              "if getstage MG01 == 200\nif box == 1\nHerBox.additem BlackSoulGem 1\nendif\nendif\nend")
+    box = _placed(b"REFR", 0x8851, 0x102, (90.0, 0.0, 0.0), 0, _text(b"EDID", "HerBox"))
+    needs = quest_things.load(_master(tmp_path / "a.esm", script=script, hall=[*PUT["hall"], box]))
+    for before, at in ((None, DRAWERS), (50, DRAWERS), (100, DESK), (200, 0x8851)):
+        session = _session(needs, rank=1)
+        session.world._owners = {}
+        rows = session.saved_journal.entries if before is None else (
+            *session.saved_journal.entries, (FIRST, before, 0))
+        session.saved_journal = quest_log.SavedJournal(rows, QUEST)
+        assert [row["ref"] for row in quest_things.rows(session, TITLE)] == [f"{at:08X}"], before
+        assert bool(quest_things.kept_in(session, f"{at:08X}"))
+    # What it only puts back, or gives to her, says nothing of where the thing lies.
+    back = "begin gamemode\nif player.getitemcount BlackSoulGem == 1\nJeanneDesk.additem BlackSoulGem 1\nend"
+    needs = quest_things.load(_master(tmp_path / "b.esm", script=back, **PUT | {"stages": ""}))
+    assert all(p.ref != f"{DESK:08X}" for t in needs[QUEST].things for p in t.places)
 
 
 def test_the_name_of_the_thing_leads_to_the_quests_own_copy(tmp_path):
