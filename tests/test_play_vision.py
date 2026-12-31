@@ -454,6 +454,49 @@ def test_a_trial_is_borne_without_a_blow(monkeypatch, more, outcome, looks):
     assert not any(turn.lines for turn in s.sent)
 
 
+def _dive(monkeypatch, *, air=lambda s: False, away=(), ends=None):
+    """On the bed of the bay, beside her teacher."""
+    s = _bear(near=False, blow=0.0, ends=ends)
+    s.walks = 0
+    s.cur |= {"pos": [0.0, 0.0, -1100.0], "body": {"underwater": 1, "breath": 30.0}}
+
+    def nearby(obs):
+        gone = len(s.sent) in away and s.walks < away.index(len(s.sent)) + 1
+        return [{"ref": "0003C166", "type": "NPC_", "dead": 0, "hostile": 0, "dist": 500.0 if gone else 90.0}]
+
+    def go_to(session, ref, **how):
+        assert ref == "0003C166" and how["following"]
+        s.walks += 1
+        return {"outcome": "stationary", "steps": 3, "frames": 60}
+
+    monkeypatch.setattr(skills.P, "nearby_raw", nearby)
+    monkeypatch.setattr(skills, "_find", lambda obs, ref: nearby(obs)[0])
+    monkeypatch.setattr(skills, "_submerged", lambda obs: True)
+    monkeypatch.setattr(skills, "swims", lambda obs: True)
+    monkeypatch.setattr(skills, "_hostiles", lambda obs, near: set())
+    monkeypatch.setattr(skills, "go_to", go_to)
+    monkeypatch.setattr(skills, "surface", lambda s: {"outcome": "surfaced", "steps": 5, "frames": 100})
+    monkeypatch.setattr(skills.breath, "ends", lambda session, obs: air(s))
+    return s
+
+
+def test_a_trial_under_water_is_borne_beside_the_teacher(monkeypatch):
+    # batch1_knight_204: "hp_low" at full health, three times, because she swam. The trial takes six minutes.
+    s = _dive(monkeypatch, ends=365)
+    assert skills.endure(s)["outcome"] == "menu_opened" and len(s.sent) == 365 and not s.walks
+    s = _dive(monkeypatch, away=[20, 200], ends=365)
+    assert skills.endure(s)["outcome"] == "menu_opened" and s.walks == 2
+    assert skills.endure(_dive(monkeypatch))["outcome"] == "time_limit"
+
+
+def test_with_nothing_to_breathe_there_she_comes_up(monkeypatch):
+    out = skills.endure(_dive(monkeypatch, air=lambda s: len(s.sent) >= 12))
+    assert (out["outcome"], out["steps"]) == ("low_breath", 17)
+    s = _bear(near=False)
+    monkeypatch.setattr(skills, "_submerged", lambda obs: False)
+    assert skills.endure(s)["outcome"] == "entered_liquid"  # at the surface: not too hurt for it
+
+
 @pytest.mark.parametrize("how", ["unseen", "endure"])
 def test_only_the_new_drivers_may_say_how_to_listen(how):
     reply = {"action": {"type": "listen", how: True}, "why": "w", "note": "n"}

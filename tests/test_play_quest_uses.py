@@ -159,6 +159,40 @@ def test_a_scroll_in_her_pack_that_works_on_herself_is_read(monkeypatch, effects
         assert not quest_uses.castable(s, "Reverse Invisibility")  # it is used up
 
 
+@pytest.mark.parametrize("sign, outcome", [
+    ("mp", "cast"), ("effect", "cast"), (None, "cast_unconfirmed")])
+def test_her_own_spell_is_cast_on_herself(monkeypatch, sign, outcome):
+    """batch1_knight_203: Buoyancy was refused. Water Breathing worked ten times, and each time the one scroll
+    of that name in the pack was counted and was still there."""
+    from vibqa.play import combat_magic
+
+    s, hands = _gifted(), []
+    s.cur["mp"] = 200.0
+    s.cur["possessions"] = {"spells": [{"id": "0x111"}, {"id": "0x222"}], "selected_spell": "0x777",
+                            "items": [{"id": "0x333", "count": 1}]}
+    kind = {"kind": "spell", "effects": [{"range": "self", "hostile": False}]}
+    s.magic = SimpleNamespace(describe=lambda form: {
+        "00000111": {"name": "Water Breathing", **kind},
+        "00000333": {"name": "Water Breathing", "kind": "scroll"},
+        "00000222": {"name": "Flare", "kind": "spell", "effects": [{"range": "target", "hostile": True}]},
+        "00000777": {"name": "Own", "kind": "spell"}}.get(form, {}))
+    monkeypatch.setattr(combat_magic, "select", lambda s, name, *, power=False, scroll=False: (
+        hands.append((name, scroll)) or (True, 1, 1)))
+    step = s.step
+
+    def spend(turn, kind):
+        if sign == "mp":
+            s.cur["mp"] -= 20.0
+        elif sign == "effect":
+            s.cur["possessions"]["effects"] = [{"active": True, "spell_id": "0x111"}]
+        return step(turn, kind)
+
+    s.step = spend
+    assert quest_uses.castable(s, "water breathing") and not quest_uses.castable(s, "Flare")
+    assert quest_uses.cast(s, "Water Breathing")["outcome"] == outcome
+    assert hands == [("Water Breathing", False), ("Own", False)]
+
+
 def test_a_reward_is_not_waited_for():
     # "Manipulate Weather" at the end of the Shivering Isles: no entry speaks of it.
     s = _gifted(says="")
