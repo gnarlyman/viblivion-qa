@@ -59,3 +59,23 @@ With both on her she took 54 % off one zombie for 74 health. Alone with it at 22
 **What the fight layer has to answer:** a pursuer that came through the door alone is the fight to take, there and
 then. A retreat that does not shake it off costs health and wins nothing, so after one of those the choice is between
 fighting and leaving for good. A step of the plan does not lead back to the enemies she has just left.
+
+### Brienne, Howling Cave: two deaths in a row from the same two enemies (2026-12-31, build 415)
+
+| Session | Started from | Decisions | Death |
+|---|---|---|---|
+| `vanilla_new_good_043` | - | 437 | turn 437, two Dread Zombies (`FF0033C5`, `FF0033C6`) |
+| `vanilla_new_good_044` | `043_t28418`, a save taken with both zombies close by | about 25 | the same two zombies |
+| `vanilla_new_good_045` | `043_t27261`, one save further back, chosen by the career itself | playing | left the cave area at 346 health, fast travelled to Skingrad |
+
+What the records show (`situation/choices.jsonl`):
+
+- 044, turns 8-23: health went from 143 to 14. The character chose the door between the two cave halves 5 times (turns 12, 14, 16, 18, 23) and "Get away from" 3 times (10, 11, 21, each time `danger`). The offers themselves said that a zombie follows through the door and that one side is a dead end.
+- The only attack in 044 (turn 9) ended `hopeless`: the offer said the zombie healed as fast as it was hurt with this weapon.
+- 043, turns 425-433: "Get away from" 5 times while health fell from 226 to 136; the first attack came at 38 health (turn 435).
+- Both times the way out to The West Weald (about 250 m) was tried once and broken off by `hp_drop`: 044 turn 8, 043 turn 437.
+
+Two questions for the fight layer plan:
+
+1. When an enemy cannot be killed with what is in hand and follows through doors, short retreats only cost health. The one useful move is to leave for good, early, and to keep going when hit.
+2. A save taken with enemies close by leads straight back into the same death. The career's step back to an older save worked, at the price of one more death.
