@@ -80,6 +80,41 @@ def test_a_turn_on_the_spot_is_one_step_that_the_thing_can_follow():
     assert len(pushed) < turn.frames
 
 
+@pytest.mark.parametrize("rests", [False, True])
+def test_a_thing_that_lies_against_something_is_turned_off_it(rests):
+    # The second brazier in Chatterhall: the torch lay at a post, 50 units from its place, and she waited for
+    # it to come nearer until the time was up.
+    box = zones.Zone((-2717.0, -4421.6, 506.9), (47.7, 47.7, 22.3), 0.0, False)
+    cur = {"mode": 1, "pos": [-2608.0, -4520.0, 446.0], "rot": [math.radians(25.0), math.radians(26.0), 0.0],
+           "eye": 119.0, "frames_run": 15}
+    held, post, turns = 141.0, [-2572.0, -4446.0, 531.0], []
+
+    def place():
+        eye, (down, yaw, _) = carry._eye(cur), cur["rot"]
+        flat = held * math.cos(down)
+        at = [eye[0] + flat * math.sin(yaw), eye[1] + flat * math.cos(yaw), eye[2] - held * math.sin(down)]
+        if rests and abs(P.wrap180(math.degrees(yaw) - 26.0)) < 20.0:
+            at = post
+        cur["nearby"] = [{**row(TORCH, "MISC"), "pos": at}]
+        if not math.dist(at[:2], box.pos[:2]) < 45.0:
+            cur["nearby"].append(row(FIRST))
+
+    def step(turn, kind):
+        moved = [line.split() for line in turn.lines if "mouse_move" in line]
+        for axis, i, one in ((1, 2, P.look_counts(90.0, 0.0)[0]), (0, 3, P.look_counts(0.0, 90.0)[1])):
+            cur["rot"][axis] += math.radians(90.0 * sum(int(m[i]) for m in moved) / one)
+        turns.append(sum(int(m[2]) for m in moved))
+        place()
+        return cur
+
+    place()
+    s = SimpleNamespace(seq=3, cur=cur, step=step, carried={TORCH: {FIRST: box}},
+                        nav=SimpleNamespace(for_cell=lambda _: None))
+    run = carry._Run(s, TORCH, {FIRST: box})
+    run.held = held
+    assert run._to(box, FIRST, [cur["pos"], list(box.pos)]) is None and len(turns) < 12
+
+
 def test_carrying_is_a_walk_for_the_guard_at_the_edges():
     """Next to a step of 90 units the step back to arm's length was taken from her (lab_carry11)."""
     assert "carry" in edges.WALKS
