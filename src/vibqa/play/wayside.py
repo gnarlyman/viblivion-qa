@@ -11,6 +11,7 @@ one trip spends no more than SPEND on all of them.
 
 from __future__ import annotations
 
+import contextlib
 import math
 from typing import Any
 
@@ -28,6 +29,7 @@ ARM = 100.0  # units: she takes a thing from this far, so nobody has to stand on
 PATH, STEP = 64.0, 40.0  # units beside the path network that count as ground, looked at every so many units
 RISE = 0.35  # up or down for each unit onward: gentle ground, where no network tells
 COUNTRY = 700.0  # units without any network: open country
+SPOT_SKIP_MOVE = 45.0  # units moved within the same cell before re-probing an unchanged empty wayside
 
 
 def plants(session: Any, obs: dict[str, Any], *, reach: float = math.inf) -> list[dict[str, Any]]:
@@ -101,6 +103,18 @@ def _clear_of(trap: list[float], pos: list[float], goal: list[float]) -> bool:
     return math.dist(trap[:3], [p + t * d for p, d in zip(pos, delta, strict=False)]) > TRAP
 
 
+def _spot_cache(session: Any) -> dict[str, Any]:
+    cache = getattr(session, "_wayside_spot_cache", None)
+    if isinstance(cache, dict):
+        return cache
+    cache = getattr(session, "wayside_spot_cache", None)
+    if not isinstance(cache, dict):
+        cache = {}
+        with contextlib.suppress(AttributeError, TypeError):
+            session.wayside_spot_cache = cache
+    return cache
+
+
 def spot(session: Any, obs: dict[str, Any], tried: set[str],
          goal: list[float] | None = None) -> dict[str, Any] | None:
     """The nearest thing worth a few steps aside, now that she is beside it. What lies at the goal is no stop:
@@ -110,8 +124,63 @@ def spot(session: Any, obs: dict[str, Any], tried: set[str],
         return air
     if not pos or yaw is None or (obs.get("body") or {}).get("swimming"):
         return None
+    loot._picks_found(session)
+    loot_refs: set[str] = set()
+    plant_refs: set[str] = set()
+    for row in P.nearby_raw(obs):
+        ref = row["ref"]
+        if ref in tried:
+            continue
+        rtype = row["type"]
+        is_plant = rtype == "FLOR" and not row["destroyed"]
+        is_loot = (
+            rtype == "CONT"
+            or (rtype in ("NPC_", "CREA") and row["dead"])
+            or rtype in loot.LOOSE
+            or rtype == "BOOK"
+        )
+        if not (is_loot or is_plant):
+            continue
+        rpos = row.get("pos")
+        if not rpos or abs(rpos[2] - pos[2]) > loot.FLOOR:
+            continue
+        gap = math.dist(pos[:3], rpos[:3])
+        if gap > ASIDE or (goal and math.dist(goal[:3], rpos[:3]) <= ARM):
+            continue
+        if gap > BESIDE and abs(P.bearing_deg(pos, yaw, rpos)) < AHEAD:
+            continue
+        if is_loot:
+            loot_refs.add(ref)
+        if is_plant:
+            plant_refs.add(ref)
+    if not loot_refs and not plant_refs:
+        return None
+    cand_refs = frozenset(loot_refs | plant_refs)
+    inv_sig = loot.inventory_sig(session, obs)
+    gate_sig = (
+        len(getattr(session, "gate_toggles", None) or ()),
+        len(getattr(session, "gathered_plants", None) or ()),
+    )
+    memo = _spot_cache(session)
+    if (
+        memo.get("empty") is True
+        and memo.get("cell_id") == obs.get("cell_id")
+        and memo.get("inv_sig") == inv_sig
+        and memo.get("gate_sig") == gate_sig
+        and math.dist(pos[:3], memo["pos"]) < SPOT_SKIP_MOVE
+        and cand_refs <= memo["cand_refs"]
+    ):
+        return None
+    if loot_refs:
+        try:
+            found_loot = loot.places(session, obs=obs, reach=ASIDE, only_refs=loot_refs)
+        except TypeError:
+            found_loot = loot.places(session, obs=obs, reach=ASIDE)
+    else:
+        found_loot = []
+    found_plants = plants(session, obs, reach=ASIDE) if plant_refs else []
     near = []
-    for row in loot.places(session, obs=obs, reach=ASIDE) + plants(session, obs, reach=ASIDE):
+    for row in found_loot + found_plants:
         gap = math.dist(pos[:3], row["pos"][:3])
         if (row["ref"] in tried or gap > ASIDE or abs(row["pos"][2] - pos[2]) > loot.FLOOR
                 or goal and math.dist(goal[:3], row["pos"][:3]) <= ARM):
@@ -120,12 +189,29 @@ def spot(session: Any, obs: dict[str, Any], tried: set[str],
             continue
         near.append((gap, row["ref"], row))
     if not near:
+        memo.update(
+            empty=True,
+            cell_id=obs.get("cell_id"),
+            pos=(float(pos[0]), float(pos[1]), float(pos[2])),
+            inv_sig=inv_sig,
+            gate_sig=gate_sig,
+            cand_refs=cand_refs,
+        )
         return None
     traps = [h["pos"] for h in hazards.nearby(session, obs, limit=ASIDE + TRAP)]  # Harrada and Spiddal strike
     for _, _, row in sorted(near, key=lambda n: n[:2]):
         if (all(_clear_of(t, pos[:3], row["pos"][:3]) for t in traps) and footing(session, obs, row["pos"])
                 and not skills.shut_door_between(session, obs, row["pos"], reach=ASIDE)):
+            memo.clear()
             return row
+    memo.update(
+        empty=True,
+        cell_id=obs.get("cell_id"),
+        pos=(float(pos[0]), float(pos[1]), float(pos[2])),
+        inv_sig=inv_sig,
+        gate_sig=gate_sig,
+        cand_refs=cand_refs,
+    )
     return None
 
 

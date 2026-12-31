@@ -86,6 +86,7 @@ class ChapterWriter:
         session: Path,
         *,
         interval_s: float = 1800,
+        max_bytes: int = 128 * 1024 * 1024,
         capacity: int = 128,
         subprocess_pack: bool = False,
         clock: Callable[[], float] = time.monotonic,
@@ -93,6 +94,8 @@ class ChapterWriter:
     ):
         if not math.isfinite(interval_s) or interval_s <= 0:
             raise ValueError("positive chapter duration required")
+        if not isinstance(max_bytes, int) or max_bytes <= 0:
+            raise ValueError("positive chapter byte limit required")
         self._subprocess_pack = subprocess_pack
         self.root = Path(session) / "chapters"
         self.root.mkdir(parents=True, exist_ok=True)
@@ -103,7 +106,7 @@ class ChapterWriter:
                 counters = SessionCounters(**metadata(last)["counters"])
         self.turns = TurnRing(capacity, counters=counters)
         self.counters = self.turns.counters
-        self.interval_s, self.clock = interval_s, clock
+        self.interval_s, self.max_bytes, self.clock = interval_s, max_bytes, clock
         self._lock = threading.Lock()
         self._work = threading.Condition(self._lock)
         self._pending: deque[Path] = deque()
@@ -112,6 +115,7 @@ class ChapterWriter:
         self._pack_error: Exception | None = None
         self._closed = False
         self._files: dict[str, Any] = {}
+        self._bytes = dict.fromkeys(STREAMS, 0)
         self.current: Path | None = None
 
     def _open(self, now: float):
@@ -121,6 +125,7 @@ class ChapterWriter:
         self._start = now
         self._started_at = time.time()
         self._counts = dict.fromkeys(STREAMS, 0)
+        self._bytes = dict.fromkeys(STREAMS, 0)
         self._hashes = {s: hashlib.sha256() for s in STREAMS}
         self._first = self._last = None
         self.current = folder
@@ -139,14 +144,21 @@ class ChapterWriter:
                 raise ValueError("closed chapter writer")
             now = self.clock()
             try:
-                if self.current and now - self._start >= self.interval_s:
-                    self._seal(now)
+                if self.current:
+                    over_bytes = self._bytes["turns"] >= self.max_bytes or (
+                        stream == "turns"
+                        and self._counts["turns"] > 0
+                        and self._bytes["turns"] + len(data) > self.max_bytes
+                    )
+                    if now - self._start >= self.interval_s or over_bytes:
+                        self._seal(now)
                 if not self.current:
                     self._open(now)
                 if self._files[stream].write(data) != len(data):
                     raise OSError("short chapter write")
                 self._hashes[stream].update(data)
                 self._counts[stream] += 1
+                self._bytes[stream] += len(data)
                 if turn is not None:
                     self._first = turn if self._first is None else min(self._first, turn)
                     self._last = turn if self._last is None else max(self._last, turn)
@@ -308,6 +320,31 @@ def _retry_busy(operation, *args):
         except PermissionError:
             time.sleep(delay)
     return operation(*args)
+
+
+def publish_snapshot(path: Path, data: bytes, *, retry: bool = False) -> bool:
+    """Atomically publish a live JSON snapshot, skipping on Windows reader lock unless `retry`."""
+    dst = Path(path)
+    tmp = dst.with_name(f".{dst.name}.{os.getpid()}.tmp")
+    try:
+        try:
+            tmp.write_bytes(data)
+        except FileNotFoundError:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_bytes(data)
+        if retry:
+            _retry_busy(os.replace, tmp, dst)
+        else:
+            try:
+                os.replace(tmp, dst)
+            except PermissionError:
+                return False
+    except OSError:
+        return False
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+    return True
 
 
 def _verify(fp, path, receipt, *, copy=None):

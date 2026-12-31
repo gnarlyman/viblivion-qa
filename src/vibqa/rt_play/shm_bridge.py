@@ -17,11 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 from PIL import Image
 
 from vibqa.live.frames import (
-    BGRA_FORMATS,
     CONTROL_SIZE,
     DATA_GEN,
     PIXEL_OFFSET,
@@ -512,6 +510,8 @@ class LiveVideoTap:
         self._slots = 0
         self._stride = 0
         self._last_seq = 0
+        self._last_high_qpc = 0
+        self._own_until = 0
         self.qpc_freq = host_qpf()
         if _k32 is not None and self.pid > 0:
             self._try_open()
@@ -551,14 +551,31 @@ class LiveVideoTap:
             return
         now = host_qpc()
         cur_until = ctypes.c_int64.from_address(self._ctl + WANT_UNTIL).value
+        cur_fps = ctypes.c_int32.from_address(self._ctl + WANT_FPS).value
+        cur_max_h = ctypes.c_int32.from_address(self._ctl + WANT_MAX_HEIGHT).value
         fps, max_h = adaptive_video_target(active_sessions)
-        # Only set resolution/FPS when no WebUI streamer currently holds an active lease.
-        if cur_until <= now:
+        grace_qpc = int(5.0 * self.qpc_freq)
+        if (cur_max_h > max_h or cur_fps > fps) and cur_until != self._own_until and cur_until > 0:
+            self._last_high_qpc = max(self._last_high_qpc, cur_until)
+        high_until = max(
+            self._last_high_qpc,
+            cur_until if (cur_max_h > max_h or cur_fps > fps) and cur_until != self._own_until else 0,
+        )
+        protect_higher = (cur_max_h > max_h or cur_fps > fps) and (
+            cur_until > now or (high_until > 0 and (now - high_until) < grace_qpc)
+        )
+        if not protect_higher:
             ctypes.c_int32.from_address(self._ctl + WANT_FPS).value = fps
             ctypes.c_int32.from_address(self._ctl + WANT_MAX_HEIGHT).value = max_h
+        else:
+            if cur_fps < fps:
+                ctypes.c_int32.from_address(self._ctl + WANT_FPS).value = fps
+            if cur_max_h < max_h:
+                ctypes.c_int32.from_address(self._ctl + WANT_MAX_HEIGHT).value = max_h
         target_until = now + int(seconds * self.qpc_freq)
         if target_until > cur_until:
             ctypes.c_int64.from_address(self._ctl + WANT_UNTIL).value = target_until
+            self._own_until = target_until
 
     def poll_jpeg(
         self,
@@ -606,15 +623,10 @@ class LiveVideoTap:
             return None
         self._last_seq = seq
 
-        arr = np.frombuffer(raw, dtype=np.uint8).reshape((h, row_stride))[:, : w * 4].reshape((h, w, 4))
-        if fmt in BGRA_FORMATS:
-            rgb = arr[:, :, [2, 1, 0]]
-        elif fmt in RGBA_FORMATS:
-            rgb = arr[:, :, :3]
-        else:
-            rgb = arr[:, :, [2, 1, 0]]
-
-        im = Image.fromarray(rgb, mode="RGB")
+        raw_mode = "RGBX" if fmt in RGBA_FORMATS else "BGRX"
+        im = Image.frombuffer("RGB", (w, h), raw, "raw", raw_mode, row_stride, 1)
+        if im.mode != "RGB":
+            im = im.convert("RGB")
         if max_model_height and h > max_model_height:
             new_w = max(2, int(round(w * max_model_height / h)) & ~1)
             im = im.resize((new_w, max_model_height), Image.Resampling.BILINEAR)
