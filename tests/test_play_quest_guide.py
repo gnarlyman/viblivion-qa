@@ -188,6 +188,19 @@ def test_parts_in_any_order_are_to_do_until_each_is_done(monkeypatch, done, now,
     assert quest_guide.consult(s, "Ghosts of Vitharn")["walkthrough_entry"]["now"]  # nothing known: as before
 
 
+@pytest.mark.parametrize("done, now, gone", [
+    ({30, 40}, ["Done: the corpses are found. Still to do: Kill every troll"], ["Tell Drarana", "Find the"]),
+    ({30, 35}, ["Done: every troll is dead. Still to do: Find the"], ["Tell Drarana", "Kill every"]),
+    ({30, 35, 40}, ["Tell Drarana Thelis"], ["Kill every", "Find the"]),
+])
+def test_when_all_parts_are_over_only_what_comes_after_them_is_left(monkeypatch, done, now, gone):
+    # batch1_knight_195 went back into Swampy Cave 18 times after the last troll was dead.
+    entry = entry_of("Mystery at Harlun's Watch")
+    monkeypatch.setattr(quest_guide.quest_log, "progress_now", lambda s: {0x3571B: (frozenset(done), {})})
+    text = quest_guide.brief(session(entry, max(done)))["Mystery at Harlun's Watch"]
+    assert all(part in text for part in now) and not any(part in text for part in gone)
+
+
 @pytest.mark.parametrize("done, wants", [
     ({20}, False), ({20, 80, 130}, True), ({20, 95, 130}, False)])
 def test_an_open_step_that_only_an_unseen_hand_can_do_is_known(monkeypatch, done, wants):

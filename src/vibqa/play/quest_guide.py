@@ -199,7 +199,7 @@ def _as_it_stands(session: Any, entry: dict[str, Any], stage: int | None) -> dic
         return entry
     still = [{**step, "at": [stage]} for step in parts if _span(step)[1] not in done[0]]
     if not still:
-        return entry
+        return {**entry, "steps": [step for step in entry["steps"] if step not in parts]}
     ahead = [step for step in entry["steps"] if step not in parts and _span(step)[0] > stage]
     over = [step["any_order"] for step in parts if _span(step)[1] in done[0]]
     if over:
@@ -586,7 +586,7 @@ def quests(master: Path, plugins: esm_names.Plugins = None) -> list[tuple[int, s
     out = []
     for _, form, record in esm_names.records(esm_names.active(master, plugins)[0], {b"QUST"}):
         row = dict(esm_names._subrecords(record))
-        quest = quest_log._read_quest(record)
+        quest = quest_log._read_quest(record, form)
         if quest and any(text for _, text in quest.entries):
             out.append((form, esm_names._zstr(row.get(b"EDID", b"")), quest.title))
     return out
