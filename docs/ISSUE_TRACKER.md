@@ -510,7 +510,7 @@
 
 ---
 
-## Open AI Play Issues (338)
+## Open AI Play Issues (339)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1344,6 +1344,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1101](issues/AI-1101/README.md)** | AI play | **OPEN** | A door that speaks instead of opening counts as opened, and crouching before it ends the session as stalled | - |
 | **[AI-1102](issues/AI-1102/README.md)** | AI play | **OPEN** | A search by a quest's name led to what the quest has yet to bring | - |
 | **[AI-1103](issues/AI-1103/README.md)** | AI play | **OPEN** | A carried scroll could not be used outside of a fight | - |
+| **[AI-1104](issues/AI-1104/README.md)** | AI play | **OPEN** | follow went after a swimmer until the character drowned | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
