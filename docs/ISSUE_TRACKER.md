@@ -506,7 +506,7 @@
 
 ---
 
-## Open AI Play Issues (326)
+## Open AI Play Issues (327)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1328,6 +1328,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1089](issues/AI-1089/README.md)** | AI play | FIXED (#383, seen live in batch1_knight_197 step 25) | Charm gives up on a person who sits still: the fade of the closed magic menu passes for a changed target | #383 |
 | **[AI-1090](issues/AI-1090/README.md)** | AI play | IN SOAK (#384, unverified live) | Both stand and wait: whoever follows the player passes for the one who leads (Modryn Oreyn in Atatar) | #384 |
 | **[AI-1091](issues/AI-1091/README.md)** | AI play | IN SOAK (#386, seen in the game lab, unverified live) | Fort Bulwark: Elara turns back shortly before the handle in the dart area and is led out over the raised drawbridge | PR #386 |
+| **[AI-1092](issues/AI-1092/README.md)** | AI play | **OPEN** | Lava cave: Brienne reaches the exit door twice and is led back to the shore, then goes on jumping under the lava | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
