@@ -23,7 +23,11 @@ kept from it a hundred times (AI-795).
 The side of a rock that is too steep to walk on is no floor either. Veyra stepped onto the shoulder of the
 one in the Forbidden Grotto, twice, and there every key was free: 200 units farther down it was over, and she
 fell into the lava (AI-894). Whoever stands on such a place goes back to the floor, and nowhere else that is
-deep. A walk is left alone there: it follows a path, and of ten such steps in 37,000 none led to a fall."""
+deep. A walk is left alone there: it follows a path, and of ten such steps in 37,000 none led to a fall.
+
+Whoever runs over an edge flies on. Mograsha ran after a mage, 100 units above a ledge with a way back up,
+flew over that ledge and slid down the rock behind it into a hole nobody gets out of. So there must be a way
+back from where she comes down at a run, too."""
 
 from __future__ import annotations
 
@@ -47,6 +51,8 @@ GAP = 3  # columns without a floor that she runs across
 OUT = 12  # and so many are looked at for the ground below: under a cliff that leans over there is none
 BESIDE, LONG = 40.0, 450.0  # units: a path so near has ground under it, and how long its pieces may be
 MARGIN = 40.0  # to stop in, in a fight
+BY_WALL = 2  # columns: a floor on the map ends so far from a wall
+RUN, PULL = lava.PACE * P.SHIM_FPS, 530.0  # units a second, and how much faster she falls with each: measured
 BESIDE_HER = 35.0  # degrees off her way: so near an edge on that side she slides over it, or is pushed
 DEEP = 10_000.0  # below her. A chasm of 2,000 units was no drop to a look of 1,500 (AI-789)
 STOPPED = 40  # steps that a stop at an edge counts for why a walk got stuck
@@ -163,6 +169,30 @@ def fall(floors: solid.Surfaces, pos: list[float], heading: float, reach: float,
     return (z - below[2], below) if open_at >= GAP and below is not None else (0.0, None)
 
 
+def landing(floors: solid.Surfaces, pos: list[float], z: float, heading: float) -> list[float] | None:
+    """Where she comes down when she runs from her floor at `z` over the edge that way. None: on nothing that
+    holds her, or on nothing that is known."""
+    ux, uy = math.sin(math.radians(heading)), math.cos(math.radians(heading))
+    feet, aloft = z, 0
+    for n in range(1, floors.n):
+        x, y = pos[0] + ux * n * solid.GRAIN, pos[1] + uy * n * solid.GRAIN
+        if (at := floors.column(x, y)) is None:
+            return None
+        here = floors.heights(x, y)
+        if not aloft and (on := [h for h in here if z - solid.STEP <= h <= z + solid.STEP]):
+            z = feet = max(on)
+            continue
+        aloft += 1
+        before, feet = feet, z - PULL / 2 * (aloft * solid.GRAIN / RUN) ** 2
+        if on := [h for h in here if feet <= h <= before + solid.STEP]:
+            return [x, y, max(on)]
+        if floors._blocked(*at, feet):  # against a wall, and down along it
+            under = floors._near([x, y, feet], 0.0, solid.FALL, BY_WALL)
+            i, j, h = max(under, key=lambda at: at[2], default=(0, 0, 0.0))
+            return floors.spot(i, j, h) if under else None
+    return None
+
+
 def stopped(session: Any) -> bool:
     """Whether an edge was what kept her from going on a moment ago."""
     return session.seq - getattr(session, "_edge_stop", -STOPPED) < STOPPED
@@ -235,8 +265,16 @@ def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile, kind: str | None =
             return True
         if hot is not None and low and down > LOW and low[2] < hot - lava.WADE:
             return True  # no fall into lava is a short one (AI-894)
-        return down > most and not (
-            down <= solid.FALL and FORWARD in keys and low and _back_up(session, floors, low, obs["pos"]))
+        if down <= most:
+            return False
+        if (FORWARD not in keys or down > solid.FALL or not low
+                or not _back_up(session, floors, low, obs["pos"])):
+            return True
+        if not (own := floors._near(obs["pos"], FEET, feet, 1)):
+            return False  # from the side of a rock she goes back to the floor
+        flown = landing(floors, obs["pos"], own[0][2], way)
+        return flown is None or own[0][2] - flown[2] > solid.FALL or not _back_up(
+            session, floors, flown, obs["pos"])
 
     if hop:  # its keys are pressed one after another
         left = {k for k in pressed if not over({k}, lava.PACE * _held_for(turn, k) + MARGIN)}
