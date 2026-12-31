@@ -513,7 +513,7 @@
 
 ---
 
-## Open AI Play Issues (357)
+## Open AI Play Issues (358)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1366,6 +1366,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1120](issues/AI-1120/README.md)** | AI play | **SOAKING (merged #421, 7dd61370)** | A good plan is thrown away because a locked door 'opened' or a 'lift' moves | gnarlyman/viblivion-qa#421, 7dd61370 |
 | **[AI-1121](issues/AI-1121/README.md)** | AI play | IN SOAK (#423, unverified live) | A door that no walk gets to stays untried and keeps her in the cave | #423 |
 | **[AI-1122](issues/AI-1122/README.md)** | AI play | **OPEN** | A thing of the plan that is out of sight is never gone to, and the session stalls | - |
+| **[AI-1123](issues/AI-1123/README.md)** | AI play | **OPEN** | The search shows containers she has just searched, and she goes back to them | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
