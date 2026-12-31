@@ -20,3 +20,20 @@
 2. **Preparation asks for nothing new.** After three deaths in one place the part is set aside for `prepare_kvatch`. Its targets are fixed numbers from a level 8 character (Blade 46, 176 health + 18 for each time set aside). Session 034 began at 95 of 100, mended armor, brewed a few potions, was "ready" and went back. Nothing asks whether she could now win the fight that killed her, though `prospects` can price it (128 s, about 1,050 health). `career.py` must not change for now (H-528).
 
 Nothing is built yet.
+
+## 2026-12-31: Veyrala's death in Benirus Manor (`vanilla_new_evil_049`, build 415)
+Two ghosts in the basement, health 265 -> 0. What the trace shows (`duel_trace.jsonl`, `strikes`):
+
+| blow | damage at the start of the manor | damage at the end |
+|---|---|---|
+| tap | 6.4 | 2.5 |
+| lunge | 33 | 12 |
+| power | 36 | 12–14 |
+
+- **Tapping only.** In the last fight 75 of 79 blows were taps. One power blow or lunge did as much as four taps.
+- **Stamina used up.** It stood at 15–40 for the whole last stretch, and damage falls with it. The taps kept it there.
+- **The blade wore down** over about 380 blows in the manor and was never mended in between.
+- **No end to a lost fight.** In 5,491 frames Veyrala went from 200 health to 0, and the ghost from 206 to 103. The result says "losing" only after the death.
+- **Leaving was cut short before that.** For 20 decisions (230–249) Veyrala walked to the door upstairs and was stopped by `hp_drop` or `hostile_near` each time, 16 to 52 m from it. Only one of those walks ran past enemies.
+
+For the fight layer plan: choose blows by damage per stamina and time, let stamina come back, and compare both health bars during the fight, not after it.
