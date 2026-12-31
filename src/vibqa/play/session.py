@@ -147,6 +147,7 @@ from vibqa.play import (
     tracker,
     trip,
     truce,
+    turning,
     vision,
     whereabouts,
     work_history,
@@ -1781,10 +1782,12 @@ class PlaySession:
                         self.master, self.cache = esm, sessions_root(self.cfg) / "_cache"
                         self.dialogue_gates = dialogue_gates.catalog(esm, plugins)
                         self.gate_ends = quests.locations.gates
+                        self.statues = turning.load(esm, plugins)
                         if self.node and self.quest_catalog:
                             self.saved_journal = quest_log.snapshot(
                                 Path(self.node["save"]), expected_sha256=self.node.get("save_sha256"),
-                                ends=self.gate_ends, states=levers.load(esm, plugins).states)
+                                ends=self.gate_ends, states=levers.load(esm, plugins).states,
+                                turned=turning.refs(self))
                         self.apparel = apparel.load(esm, plugins)
                         self.holders = contents.load(esm, plugins)
                         self.bodies = bodies.load(esm, plugins)
@@ -1803,6 +1806,7 @@ class PlaySession:
                         self.levers = rooms.add(self.nav, self.levers, rooms.load(
                             self.nav, self.world, esm, self.cache, plugins))
                         levers.learn(self)
+                        turning.learn(self)
                         ledges.add(self.nav, ledges.load(self.nav, esm, self.cache, plugins))
                         jumps.add(self.nav, jumps.load(self.nav, esm, self.cache, plugins))
                         drawn.add(self.nav)
@@ -1996,8 +2000,10 @@ class PlaySession:
                 if self.quest_catalog:
                     self.saved_journal = quest_log.snapshot(
                         earned, expected_sha256=node.get("save_sha256"), ends=self.gate_ends,
-                        states=getattr(getattr(self, "levers", None), "states", None))
+                        states=getattr(getattr(self, "levers", None), "states", None),
+                        turned=turning.refs(self))
                     levers.learn(self)
+                    turning.learn(self)
                 self.quest_updates.saved(journal, self.saved_journal, self.quest_catalog)
             # A player-created potion gets its effect profile from the save
             # that defines it. Do not rely on a name or require a new session.
@@ -2554,6 +2560,7 @@ class PlaySession:
             whereabouts.observe(self, before, after)  # AI-383: who has left through a door
             recharge.observe(self, after, before)  # AI-898: a weapon whose magic has run out
             levers.observe(self, before, text)  # AI-382: which gate a lever opened
+            turning.observe(self, before, text)
             attackers.observe(self, after)  # AI-352: who is attacking us
             if stash.keeps(self):  # AI-364
                 stash.observe(self, before, after, action)
@@ -3739,6 +3746,7 @@ class PlaySession:
                 continue
             norm_ref = P.fmt_id(P.parse_hex_id(row.get("ref"))) or ""
             row.update(levers.row_note(self, norm_ref, base=bases.get(norm_ref)))
+            row.update(turning.note(self, norm_ref))
             name = str(row.get("name") or "")
             if vision.is_road_sign(name):
                 row.update(name=f"Road sign: {name}", signpost=True,
@@ -5518,6 +5526,8 @@ class PlaySession:
             return lambda: refusal
         if typ in ("go_to", "activate") and (refusal := self._road_sign_target(action)):
             return lambda: refusal
+        if typ == "activate" and turning.left(self, handle := skills._target_ref(self.cur)) is not None:
+            return lambda: turning.work(self, handle)
         if typ == "activate" and (
             refusal := PlaySession._blind_activation(self, action)
             or PlaySession._bed_blocked_by_foes(self, action)
@@ -5835,6 +5845,8 @@ class PlaySession:
                 self.survey_cell = self.cur.get("cell_id")
                 self.survey = vision.survey(self, action["query"])
                 result = {"outcome": "searched", "count": len(self.survey), "frames": 0, "steps": 0}
+                for hit in self.survey:
+                    hit.update(turning.note(self, hit.get("ref")))
                 if PlaySession._mark_destroyed(self, self.survey):
                     result["destroyed_note"] = PlaySession.DESECRATED_ALTARS
                 if note := PlaySession._cure_spell_note(self, action["query"], self.survey):

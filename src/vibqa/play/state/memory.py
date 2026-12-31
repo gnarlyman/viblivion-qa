@@ -49,6 +49,7 @@ class WorldMemory:
     land_gates: dict[int, tuple[Any, ...]] = field(default_factory=dict)
     gate_ends: dict[tuple[str, int], int] = field(default_factory=dict)
     came_in: Cell = None
+    turned: dict[str, tuple[float, int | None]] = field(default_factory=dict)  # the angle, and since when
     gates_by_ref: tuple[Any, dict[str, Any]] | None = None
     reached: tuple[tuple, tuple[set, set]] | None = None
     left_locked: dict[str, tuple[float, float, str]] = field(default_factory=dict)

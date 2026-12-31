@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from collections import Counter
+from collections.abc import Container
 from dataclasses import dataclass, field
 from pathlib import Path
 from struct import error as StructError
+from struct import unpack_from
 from typing import Any
 
 from vibqa.compare.ess_diff import (
@@ -56,6 +59,7 @@ class SavedJournal:
     progress: dict[int, tuple[frozenset[int], dict[int, float]]] = field(
         default_factory=dict, compare=False, repr=False)
     gates: dict[int, bool] = field(default_factory=dict, compare=False, repr=False)  # whether they stand open
+    angles: dict[int, float] = field(default_factory=dict, compare=False, repr=False)  # of statues
 
 
 CUT_AT = 300  # characters from which on a line of the screen may be cut off
@@ -461,6 +465,13 @@ def _gates(save: Any, states: dict[int, tuple[int, int, int]]) -> dict[int, bool
     return out
 
 
+def _angles(save: Any, turned: Container[int]) -> dict[int, float]:
+    """How these things are turned. One that nothing has moved is not in a save."""
+    return {rec.form_id: math.degrees(unpack_from("<f", rec.data, 24)[0]) for rec in save.change_records
+            if rec.form_type == _REFR and rec.form_id in turned and rec.flags & _MOVED
+            and len(rec.data) >= 28}
+
+
 _MOVED, _FORM_FLAGS, _DESTROYED, _OFF = 0xC, 0x1, 0x2000, 0x800
 
 
@@ -486,9 +497,10 @@ def _destroyed(marked: dict[int, int]) -> frozenset[int]:
 
 def snapshot(save_path: Path, *, expected_sha256: str | None = None,
              ends: dict[int, int] | None = None,
-             states: dict[int, tuple[int, int, int]] | None = None) -> SavedJournal | None:
+             states: dict[int, tuple[int, int, int]] | None = None,
+             turned: Container[int] = ()) -> SavedJournal | None:
     """Read one archived save. The caller supplies earned provenance or its recorded digest. `ends`: see
-    `quest_spots.gate_ends`. `states`: see `levers.Levers`."""
+    `quest_spots.gate_ends`. `states`: see `levers.Levers`. `turned`: see `turning.refs`."""
     try:
         if expected_sha256 is not None:
             with save_path.open("rb") as stream:
@@ -511,6 +523,7 @@ def snapshot(save_path: Path, *, expected_sha256: str | None = None,
             return None
         closed, progress = _closed(save, ends or {}), _progress(save)
         marked, gates = _marked(save), _gates(save, states or {})
+        angles = _angles(save, turned)
     except (OSError, ValueError, IndexError, OverflowError, StructError):
         return None
     script_only = frozenset(
@@ -522,7 +535,7 @@ def snapshot(save_path: Path, *, expected_sha256: str | None = None,
         if rec.form_type == 59 and rec.flags & CHANGE_QUEST_FLAGS and rec.data and rec.data[0] & COMPLETED)
     return SavedJournal(tail["quest_log"], tail["active_quest"], script_only, done, closed,
                         _destroyed(marked), frozenset(r for r, flags in marked.items() if not flags & _OFF),
-                        progress, gates)
+                        progress, gates, angles)
 
 
 def _entry_text(quest: Quest, stage: int, item: int) -> str | None:

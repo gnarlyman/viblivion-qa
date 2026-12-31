@@ -335,6 +335,9 @@ def _chores(seen: dict[str, Any]) -> list[Move]:
 GATE = ("opened_by", "stands_open", "no_switch")  # what `levers.row_note` says of one
 
 
+TURNS = ": its statue does not face the right way yet"  # see `turning.note`
+
+
 def _lock(seen: dict[str, Any]) -> str | None:
     """What it means to open the locked door before her, "" when it would be burglary, None when it is not
     locked or she has the key. "" too for a gate, which only its switch moves, and for a switch that has
@@ -440,7 +443,8 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_h
                      {"type": "loot", "ref": ref}, "here")]
     if ref == at_hand and (row.get("quest_item") or kind == "ACTI" and name and not row.get("used")
                            and not any(row.get(k) for k in GATE)):
-        opens = f": it opens the {row['opens']}" if row.get("opens") else ""
+        opens = f": it opens the {row['opens']}" if row.get("opens") else (
+            TURNS if row.get("pulls_left") else "")
         return [Move(f"use_{key}", f"Use {called} now, it is right before her{opens}", {"type": "activate"},
                      "here")]
     if row.get("quest_item"):
@@ -454,7 +458,11 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_h
             Move(f"use_{key}", f"Walk to {called}, {_far(row)}, and use it: it opens the {row['opens']}",
                  {"type": "go_to", "ref": ref}, "here")]
     if kind == "ACTI" and name:
-        return [Move(f"use_{key}", f"Walk to {called}, {_far(row)}", {"type": "go_to", "ref": ref}, "here")]
+        if "stands_right" in row or row.get("pulls_left") == 0:
+            return []  # a statue is turned by its handle, and that one is done
+        turns = ", and use it" + TURNS if row.get("pulls_left") else ""
+        return [Move(f"use_{key}", f"Walk to {called}, {_far(row)}{turns}",
+                     {"type": "go_to", "ref": ref}, "here")]
     return []
 
 
