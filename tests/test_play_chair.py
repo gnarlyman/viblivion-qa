@@ -8,6 +8,7 @@ import pytest
 
 from vibqa.play import navgrid, preparation, seats, session, skills, v3, vision, world
 from vibqa.play import protocol as P
+from vibqa.play.nav import NoWay, Way
 
 STOOL = {
     "ref": "00002000", "type": "FURN", "name": "Stool", "pos": [60, 85, 0], "cell": "00001000",
@@ -158,6 +159,19 @@ def test_a_seat_that_cannot_be_used_is_followed_by_the_next(monkeypatch):
     assert seats.sit(s)["outcome"] == "no_free_seat" and len(tried) == seats.SEATS_TRIED
     s.world = SimpleNamespace(seats=lambda cell: [])
     assert seats.sit(s) == {**seats.sit(s), "outcome": "no_free_seat", "steps": 0}
+
+
+def test_a_seat_below_the_balcony_is_hers_if_she_can_walk_down_to_it(monkeypatch):
+    # vanilla_new_evil_039 and vanilla_new_good_015 came in above the sponsor's chair.
+    s, tried = _bar(monkeypatch, near=[("00032A17", [10, 0, 5])])
+    s.cur["pos"] = [300, 60, 300]
+    assert seats.sit(s)["outcome"] == "no_free_seat" and not tried  # no map: only what is level with her
+    door = SimpleNamespace(ref=0xB1)
+    ways = {0: NoWay("cut_off", -300), 120: Way(((door, None),), 900, 80, 900, 900),
+            240: Way((), 500, 500, 500, 500), 360: Way((), 620, 620, 620, 620)}
+    monkeypatch.setattr(seats.ask, "way", lambda session, obs, cell, at: ways[at[0]])
+    assert [row["ref"] for row in seats.free(s, "00032A17")] == ["00000B03", "00000B04"]
+    assert seats.sit(s, "00032A17")["outcome"] == "seated" and tried == ["00000B03"]
 
 
 def test_what_ends_the_walk_to_the_seat_is_told(monkeypatch):

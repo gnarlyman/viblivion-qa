@@ -10,6 +10,7 @@ from typing import Any
 from vibqa.play import protocol as P
 from vibqa.play import skills, talk, vision
 from vibqa.play.combat.movement import WalkResult
+from vibqa.play.nav import Way, ask
 
 SEAT_RANGE = 1200.0
 SEAT_TAKEN = 50.0  # somebody this near its middle is on it
@@ -28,8 +29,19 @@ def _taken(session: Any, seat: dict[str, Any]) -> bool:
         for r in P.nearby_raw(session.cur))
 
 
+def _on_foot(session: Any, seat: dict[str, Any]) -> bool:
+    """Whether she can walk to this seat without a door. The sponsor's chair stands below the balcony that
+    one of the two doors opens onto: two characters were told there that no seat is known."""
+    obs = session.cur
+    found = ask.way(session, obs, P.parse_hex_id(obs.get("cell_id")), seat["pos"])
+    if found is None:  # no map to ask: what is level with her feet
+        return abs(seat["pos"][2] - obs["pos"][2]) <= SEAT_FLOOR
+    return isinstance(found, Way) and not found.steps
+
+
 def free(session: Any, ref: str | None = None) -> list[dict[str, Any]]:
-    """Free seats on this floor, the nearest first: to `ref` if that person is here, or else to her."""
+    """Free seats she can walk to, the nearest first: to `ref` if that person is here, or else to her. Those
+    on another floor than theirs come last."""
     obs, world = session.cur, getattr(session, "world", None)
     cell, pos = P.fmt_id(P.parse_hex_id(obs.get("cell_id"))), obs.get("pos")
     if not cell or not pos or not hasattr(world, "seats"):
@@ -38,8 +50,8 @@ def free(session: Any, ref: str | None = None) -> list[dict[str, Any]]:
     rows = [
         s for s in world.seats(cell)
         if s["ref"] != ref and math.dist(s["pos"][:2], pos[:2]) <= SEAT_RANGE
-        and abs(s["pos"][2] - pos[2]) <= SEAT_FLOOR and not _taken(session, s)]
-    return sorted(rows, key=lambda s: math.dist(s["pos"], whom))
+        and not _taken(session, s) and _on_foot(session, s)]
+    return sorted(rows, key=lambda s: (abs(s["pos"][2] - whom[2]) > SEAT_FLOOR, math.dist(s["pos"], whom)))
 
 
 def _talk(session: Any, ref: str | None, sat: dict[str, Any]) -> dict[str, Any]:
@@ -67,7 +79,8 @@ def sit(session: Any, ref: str | None = None) -> dict[str, Any]:
     rows = free(session, ref)
     if not rows:
         return {"outcome": "no_free_seat", "steps": 0, "frames": 0,
-                "hint": "No free seat is known here. If someone asked you to sit, look for one."}
+                "hint": "No free seat that you can walk to is known here. If someone asked you to sit, "
+                        "look for one."}
     for seat in rows[:SEATS_TRIED]:
         out = vision.approach(session, {**seat, "can_approach": True})
         steps, frames = steps + out["steps"], frames + out["frames"]
