@@ -77,6 +77,20 @@ def test_a_quest_only_heard_of_out_here_is_not_under_way(monkeypatch):
     assert afoot.quest(s, s.cur) is None
 
 
+def test_a_quest_that_goes_on_in_this_cave_comes_before_errands_in_town(monkeypatch):
+    """Behind the gate the goals still named a smith and a shop, as no journal had moved yet (AI-1099)."""
+    s = _shara(monkeypatch)
+    monkeypatch.setattr(afoot, "expedition", lambda session, obs: {
+        "quest": "Dagon Shrine", "kind": "dungeon", "root_cell": HALL} if obs["cell_id"] == HALL else None)
+    assert _states(s, s.cur)["alchemy"]["state"] == "open"
+    rows = _states(s, {"cell_id": HALL})
+    assert "Dagon Shrine" in rows["quests"]["goal"] and rows["alchemy"]["why"] == afoot.AFTER
+    _moved(s)  # what the journal says goes before what lies around here
+    assert afoot.quest(s, {"cell_id": HALL})["title"] == CASTLE
+    monkeypatch.setattr(afoot.quest_spots, "silent", lambda session, title: "nothing came of it")
+    assert afoot.quest(s, {"cell_id": HALL}) is None  # a quest at a standstill holds nobody (AI-1114)
+
+
 def test_after_a_death_here_getting_stronger_is_the_better_idea(monkeypatch):
     s = _shara(monkeypatch)
     s.saved_stats["level"] = 6
