@@ -204,9 +204,8 @@ def test_at_a_watched_door_she_crouches_until_nobody_looks(monkeypatch):
         return out and out["action"]
 
     press, wait = {"type": "press", "key": "sneak"}, {"type": "wait", "ms": 500}
-    assert turn(sneaking=0) == press
-    # The eye shows the time before for a moment: she waits, whatever it says. And again if somebody comes.
-    assert turn(sneaking=1, detected=1) == wait and turn("unseen", sneaking=1, detected=3) == wait
+    # One action crouches and waits, whatever the eye says. And again if somebody comes.
+    assert turn(sneaking=0) == wait and turn("unseen", sneaking=1, detected=3) == wait
     assert turn("unseen", sneaking=1, detected=1) == {"type": "activate"} and plan["next"] == "pick"
     # However it ends, she stands up before the next move is hers (vanilla_new_evil_021 fought crouched).
     monkeypatch.setattr(onward, "_step", lambda s, seen: None)
@@ -216,9 +215,9 @@ def test_at_a_watched_door_she_crouches_until_nobody_looks(monkeypatch):
     assert onward.step(s, seen)["action"] == press and onward.step(s, seen) is None
     # Somebody never looks away, or an enemy comes: she gives it up.
     for outcome in ("watched", "interrupted"):
-        plan = {"door": DOOR, "next": "hide", "hid": 2}
+        plan = {"door": DOOR, "next": "hide", "hid": 1}
         assert turn(outcome, sneaking=1, detected=3) is None
-    plan = {"door": DOOR, "next": "hide", "hid": 1}
+    plan = {"door": DOOR, "next": "hide", "hid": 0}
     assert [turn("unseen", sneaking=1, detected=3) for _ in range(4)] == [wait] * onward.HIDES + [None]
     monkeypatch.setattr(onward.vision, "shop_shut", lambda s, ref: "It opens at 9.")
     assert not onward._only_watched(s, s.cur, seen, DOOR)  # to wait costs nothing
@@ -235,18 +234,22 @@ def test_the_wait_at_a_watched_door_is_one_action_with_an_end(monkeypatch):
     eyes: list[int] = []
 
     def step(turn, kind):
-        s.cur["body"] = {"sneaking": 1, "detected": eyes.pop(0) if eyes else 3}
+        if any("key_down" in line for line in turn.lines):
+            s.cur["body"] = {"sneaking": 1 - s.cur["body"]["sneaking"]}
+            return s.cur
+        s.cur["body"] = {**s.cur["body"], "detected": eyes.pop(0) if eyes else 3}
         return {**s.cur, "frames_run": turn.frames}
 
-    s.step, s.cur["body"], s.cur["mode"], s.cur["hp"] = step, {"sneaking": 1}, 1, 50.0
+    s.step, s.cur["body"], s.cur["mode"], s.cur["hp"] = step, {"sneaking": 0}, 1, 50.0
     assert onlookers.door(s) is None  # any other wait is what it says
     s.onward_state.plan = {"door": DOOR, "next": "hide"}
     assert onlookers.door(s) == DOOR
     eyes[:] = [3] * 40 + [1, 3, 2, 1, 2]
     assert onlookers.at_door(s, DOOR) == {"outcome": "unseen", "steps": 45, "frames": 45 * onlookers.LOOK}
-    assert not onlookers.in_vain(s, DOOR)
+    assert not onlookers.in_vain(s, DOOR) and s.cur["body"]["sneaking"] == 1
     out = onlookers.at_door(s, DOOR)
     assert out["outcome"] == "watched" and out["frames"] == onlookers.PATIENCE
+    assert s.cur["body"]["sneaking"] == 0  # in vain: she stands up again, all in one action
     assert "another hour" in out["hint"]
     seen = {"target": {"name": "Door", "lock_prompt": "Average"}}
     target = {"type": "DOOR", "ref": DOOR, "name": "Door", "crime_warning": True, "lock_prompt": "Average"}

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import levers, loot, onward, told
+from vibqa.play import levers, loot, onward, told, vision
 from vibqa.play.soak.chapters import TurnRing
 
 DOOR, BASE = "0004D779", "0018D140"
@@ -83,6 +83,25 @@ def test_a_door_is_tried_again_after_hours_also_when_only_the_last_records_are_k
     for _ in range(8):  # so much later that the use of the door is no longer among them
         s.turns.append({"actor": "skill", "action": {"type": "walk"}, "before": {}})
     assert told.refusal(s) is None
+
+
+def test_a_refusal_that_names_somebody_tells_their_hours(monkeypatch):
+    """Elara was told that Agarmir is home, and waited for him until an hour at which he is home too."""
+    asked = []
+
+    def day_of(session, name):
+        asked.append(name)
+        return {"where": ["20-08 Agarmir's House"], "hint": "until 8:00"} if name == "Agarmir" else None
+
+    monkeypatch.setattr(vision, "day_of", day_of)
+    s = session(base="00001234")
+    for _ in range(2):
+        use(s)
+        assert told.note(s, "It appears that Agarmir is home, and the door is barred from the inside.") == (
+            "Agarmir: 20-08 Agarmir's House. until 8:00")
+    assert told.refusal(s)["hint"].startswith("Agarmir: ") and asked[-1] == "Agarmir"
+    s.turns.append({"actor": "model", "action": {"type": "wait_hour"}, "before": {}})
+    assert told.refusal(s) is None  # he may have gone out
 
 
 def test_what_a_script_asks_for():

@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from vibqa.play.nav.outside import Island
     from vibqa.play.nav.plan import Atlas, Reach
 
-_VERSION = 45
+_VERSION = 46
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -966,7 +966,7 @@ class World:
 
     def schedule(
         self, name: str, hour: float | None, stages: dict[int, int] | None = None,
-        script_only: frozenset[int] = frozenset(),
+        script_only: frozenset[int] = frozenset(), most: int = 4,
     ) -> dict | None:
         """Daily package locations, ordered by time match then original package order."""
         key = _words(name)
@@ -1015,7 +1015,7 @@ class World:
             return None
         options.sort(key=lambda item: (item[0], not item[1]))
         out = {
-            "name": person.name, "possible_places": [v for _, _, v in options[:4]],
+            "name": person.name, "possible_places": [v for _, _, v in options[:most]],
             "source": "Daily schedules only. Conditions, travel and other plans may override them. "
                       "Check the journal and survey for a live sighting.",
         }
@@ -1880,17 +1880,19 @@ def _given(script: str) -> set[str]:
 def _daily_package(subs: dict[bytes, bytes]) -> tuple | None:
     """A daily window with a specific place, never a guessed object-type target. A package for any hour is the
     whole day: what they do when nothing before it in their list applies. The Countess of Anvil is in her
-    rooms then, and rt_life_14 looked for her in the empty hall and gave up (AI-632)."""
+    rooms then, and rt_life_14 looked for her in the empty hall and gave up (AI-632). One for certain days of
+    the week is a place on some days: Agarmir goes to the market from Monday to Friday, and without that he
+    seemed never to leave his house."""
     schedule, place = subs.get(b"PSDT", b""), subs.get(b"PLDT", b"")
     if len(schedule) != 8 or len(place) != 12:
         return None
     month, day, date, start, duration = struct.unpack("<bbBbi", schedule)
     kind, location, _ = struct.unpack("<iIi", place)
-    conditional = b"CTDA" in subs or b"CTDT" in subs
+    conditional = b"CTDA" in subs or b"CTDT" in subs or day != -1
     if start == -1 and not conditional:
         start, duration = 0, 24
     if (
-        (month, day, date) != (-1, -1, 0) or not 0 <= start < 24 or not 0 < duration <= 24
+        (month, date) != (-1, 0) or not 0 <= start < 24 or not 0 < duration <= 24
         or kind not in (0, 1, 3) or (kind != 3 and not location)
     ):
         return None

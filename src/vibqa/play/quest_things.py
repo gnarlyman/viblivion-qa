@@ -730,12 +730,13 @@ def rows(session: Any, title: str) -> list[dict[str, Any]]:
     if not known:
         return []
     before = {r["ref"] for r in P.nearby_raw(session.cur)}  # what she sees has come
-    return [{**{k: v for k, v in row.items() if k != "there"},
+    out = [{**{k: v for k, v in row.items() if k != "there"},
              "take": known[row["ref"]][0].name, **({} if row["ref"] in hers else {"theft": UNSEEN}),
              **({"from": holder} if (holder := known[row["ref"]][1].holder) else {}),
              **({"there": "only once its quest has got that far"} if row["ref"] not in before and (
                  row.get("there") or known[row["ref"]][1].later) else {})}
             for row in _look(session, title, [p for _, p in known.values()])]
+    return sorted(out, key=lambda row: "there" in row)  # to what is there now, however far
 
 
 def holders(session: Any, title: str) -> set[str]:

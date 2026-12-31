@@ -34,7 +34,8 @@ def test_daily_cell_and_reference_schedules_are_conditional_leads(tmp_path):
         sample = SimpleNamespace(world=atlas, cur={"game_hour": 1.2})
         leads = vision.schedule_hint(sample, "path to living Mira")
         assert leads["name"] == "Mira Vale"
-        first, second = leads["possible_places"]
+        first, second, third = leads["possible_places"]
+        assert third["place"] == "Other" and third["conditional"]  # on one day of the week
         assert first["place"] == "Port" and first["hours"] == "22:00-03:00"
         assert first["conditional"] and "ref" not in first and "dead" not in first
         assert second["place"] == "Old Inn" and second["hours"] == "08:00-14:00"

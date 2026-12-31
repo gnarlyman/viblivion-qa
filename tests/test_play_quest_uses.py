@@ -123,6 +123,42 @@ def test_what_a_quest_gave_her_to_cast_is_cast(monkeypatch):
     assert quest_uses.to_cast(s, "Summon Haskill")  # and may be done again
 
 
+@pytest.mark.parametrize("effects, reads", [
+    ([], True),  # a script: "Reverse Invisibility" of the quest in Aleswell
+    ([{"range": "self", "hostile": False}], True),  # Water Breathing
+    ([{"range": "target", "hostile": True}], False)])
+@pytest.mark.parametrize("works", [True, False])
+def test_a_scroll_in_her_pack_that_works_on_herself_is_read(monkeypatch, effects, reads, works):
+    """batch1_neutral_203 carried what makes the people of Aleswell visible again, and neither `cast` nor
+    `wear` took it."""
+    from vibqa.play import combat_magic
+
+    s, hands = _gifted(), []
+    item = {"id": "0x0003001B", "count": 1}
+    s.cur["possessions"] = {**(s.cur.get("possessions") or {}), "items": [item], "selected_spell": "0x777"}
+    s.magic = SimpleNamespace(describe=lambda form: {
+        "0003001B": {"name": "Reverse Invisibility", "kind": "scroll", "effects": effects},
+        "00000777": {"name": "Own", "kind": "spell"}}.get(form, {}))
+    monkeypatch.setattr(combat_magic, "select", lambda s, name, *, power=False, scroll=False: (
+        hands.append((name, scroll)) or (True, 1, 1)))
+    step = s.step
+
+    def spend(turn, kind):
+        item["count"] -= works and not s.sent
+        return step(turn, kind)
+
+    s.step = spend
+    assert quest_uses.castable(s, "reverse invisibility") is reads
+    out = quest_uses.cast(s, "Reverse Invisibility")
+    if not reads:
+        assert out["outcome"] == "no_confirmed_spell" and not s.sent
+        return
+    assert out["outcome"] == ("cast" if works else "cast_unconfirmed")
+    assert hands == [("Reverse Invisibility", True), ("Own", False)]
+    if works:
+        assert not quest_uses.castable(s, "Reverse Invisibility")  # it is used up
+
+
 def test_a_reward_is_not_waited_for():
     # "Manipulate Weather" at the end of the Shivering Isles: no entry speaks of it.
     s = _gifted(says="")

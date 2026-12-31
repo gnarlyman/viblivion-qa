@@ -231,6 +231,15 @@ def test_what_a_quest_puts_there_for_her_is_no_theft(tmp_path):
     assert "there" not in quest_things.rows(session, TITLE)[0]  # it has come: she sees it
 
 
+def test_to_what_is_there_now_before_what_the_quest_has_yet_to_bring(tmp_path, monkeypatch):
+    """Elara looked for "No Stone Unturned" and was led to the inn where the notes lie once they are found.
+    They lay in a cave far away."""
+    session = _session(quest_things.load(_master(tmp_path / "a.esm")))
+    row = quest_things.rows(session, TITLE)[0]
+    monkeypatch.setattr(quest_things, "_look", lambda *_: [{**row, "there": "later"}, {**row, "i": 1}])
+    assert ["there" in r for r in quest_things.rows(session, TITLE)] == [False, True]
+
+
 def test_the_body_that_has_it_comes_before_the_place_the_quest_leads_to(tmp_path, monkeypatch):
     """batch1_knight_192 killed the goblin boss with the Jade Amulet, went on to where the quest had led, and
     left the mine without it (AI-1074)."""

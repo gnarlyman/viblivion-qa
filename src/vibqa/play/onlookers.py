@@ -33,9 +33,11 @@ def until(watched: Callable[[], bool], step: Callable[[], Any], looks: int) -> b
 
 
 def at_door(session: Any, door: str) -> dict[str, Any]:
-    """Wait crouched before this door. Two guards in the street of Agarmir's house looked away for a second
-    now and then. In waits of half a second each that counted as getting nowhere, and ended two sessions."""
+    """Crouch before this door until nobody looks, and stand up again when that is in vain. Two guards in
+    the street of Agarmir's house looked away for a second now and then. In waits of half a second each that
+    counted as getting nowhere, and ended two sessions. So did crouching and standing up as moves."""
     start, steps, frames = session.cur, 0, 0
+    skills.crouch(session, True)
 
     def step() -> bool:
         nonlocal steps, frames
@@ -47,10 +49,11 @@ def at_door(session: Any, door: str) -> dict[str, Any]:
 
     clear = until(lambda: bool(alignment.watcher(session)), step, PATIENCE // LOOK)
     out = {"steps": steps, "frames": frames}
-    if clear is None:
-        return {"outcome": BROKEN, **out}
     if clear:
         return {"outcome": UNSEEN, **out}
+    skills.crouch(session, False)
+    if clear is None:
+        return {"outcome": BROKEN, **out}
     who = alignment.watcher(session) or "somebody"
     onward_state(session).watched[door] = quest_spots._hours(session)
     return {"outcome": WATCHED, **out, "hint": f"{who} looked on all the while. {OTHER_HOUR}"}
@@ -60,10 +63,9 @@ OTHER_HOUR = "Do something else and come back at another hour: fewer people are 
 
 
 def door(session: Any) -> str | None:
-    """The door she crouches at now, until nobody looks on."""
+    """The door before which she waits now, until nobody looks on."""
     plan = onward_state(session).plan or {}
-    return plan["door"] if plan.get("next") == "hide" and (session.cur.get("body") or {}).get(
-        "sneaking") == 1 else None
+    return plan["door"] if plan.get("next") == "hide" else None
 
 
 def in_vain(session: Any, door: str | None) -> bool:
