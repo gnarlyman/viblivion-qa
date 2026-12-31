@@ -501,7 +501,7 @@
 
 ---
 
-## Open AI Play Issues (311)
+## Open AI Play Issues (312)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1308,6 +1308,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1074](issues/AI-1074/README.md)** | AI play | IN SOAK (#368, unverified live) | The body that has what a quest waits for is not told from any other | #368 |
 | **[AI-1075](issues/AI-1075/README.md)** | AI play | **OPEN** | Death in Howling Cave: caught in the open by five and staggered without end | - |
 | **[AI-1076](issues/AI-1076/README.md)** | AI play | IN SOAK (#369, seen in lab_arch3, unverified live) | A swimmer held up by a low arch does not dive under it | #369 |
+| **[AI-1077](issues/AI-1077/README.md)** | AI play | **OPEN** | A swimmer going straight down counts as stuck and drowns | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
