@@ -1326,7 +1326,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1087](issues/AI-1087/README.md)** | AI Play / Gathering & Goal Tracking | IN SOAK (#382, f96e9a6f; verified in lab_ai1087_1, live handover pending) | Surplus foraging & gather ground_outside dungeon ejections when healing potions are stocked, plus afoot hiding live external QSTA targets | PR #382 (f96e9a6f) · AI-1086 · AI-1083 · batch1_knight_195 · lab_ai1087_1 |
 | **[AI-1088](issues/AI-1088/README.md)** | AI play | IN SOAK (#381, seen in the game lab, unverified live) | Things that the game has taken away still block the way: the stairs below the pillar of Vahtacen | PR #381 |
 | **[AI-1089](issues/AI-1089/README.md)** | AI play | FIXED (#383, seen live in batch1_knight_197 step 25) | Charm gives up on a person who sits still: the fade of the closed magic menu passes for a changed target | #383 |
-| **[AI-1090](issues/AI-1090/README.md)** | AI play | **OPEN** | Both stand and wait: whoever follows the player passes for the one who leads (Modryn Oreyn in Atatar) | - |
+| **[AI-1090](issues/AI-1090/README.md)** | AI play | IN SOAK (#384, unverified live) | Both stand and wait: whoever follows the player passes for the one who leads (Modryn Oreyn in Atatar) | #384 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
