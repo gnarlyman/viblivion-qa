@@ -1355,7 +1355,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1110](issues/AI-1110/README.md)** | AI play | IN SOAK (#411, lab verified) | Stuck in Anvil's harbour: the way ashore was farther than the search looks | #411 |
 | **[AI-1111](issues/AI-1111/README.md)** | AI play | IN SOAK (#414, unverified live) | A trial under water ended at once, and her own spells did not count as cast | PR #414 |
 | **[AI-1112](issues/AI-1112/README.md)** | AI play | IN SOAK (#416, unverified live) | To a deck or roof she took only the first of several doors | PR #416 |
-| **[AI-1113](issues/AI-1113/README.md)** | AI play | **OPEN** | Sessions that start from the stored catalogs know no great gate, no floors and no crossings | - |
+| **[AI-1113](issues/AI-1113/README.md)** | AI play | IN SOAK (#415, unverified live) | Sessions that start from the stored catalogs know no great gate, no floors and no crossings | PR #415 |
 | **[AI-1114](issues/AI-1114/README.md)** | AI play | **OPEN** | A quest at a standstill is known, but still told first and followed | - |
 | **[AI-1115](issues/AI-1115/README.md)** | AI play | **OPEN** | Backing off in a fight goes over a ledge, and the crack below has no way out | - |
 

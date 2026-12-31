@@ -27,3 +27,6 @@ The facts are kept on the path grids themselves (`NavGrid.facts`), and are store
 
 ## Open
 Not yet seen in a career. Probably had a part in other rows about planes and floors since 01:24 on 2026-12-31 (AI-1099, `wrong_floor`, `node_on_other_floor`): look at them again once sessions run with this fix.
+
+## 2026-12-31: merged (#415), lab
+Lab `lab_gate1` from Mograsha's save `vanilla_new_knight_032_t26337`, loaded from the stored bundle: through the open War Gate to The Tower Portal 0004BD3D, arrived. Not yet seen in a career.
