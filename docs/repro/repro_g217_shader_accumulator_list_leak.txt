@@ -1,0 +1,33 @@
+@repro G-217 Shader accumulator BSFadeGroup node pool leak on faded actors
+@fps 60
+player.PositionCell 0 -900 -250 180 TestingHall
+@wait load
+tgm
+tai
+player.SetAngle X 4
+player.SetAngle Z 180
+@view third
+player.SetActorAlpha 0.5
+@ref n1 = player.PlaceAtMe 00015E9E 1 220 0
+@ref n2 = player.PlaceAtMe 00015E9E 1 240 0
+@ref n3 = player.PlaceAtMe 00015E9E 1 260 0
+@ref n4 = player.PlaceAtMe 00015E9E 1 280 0
+@ref n5 = player.PlaceAtMe 00015E9E 1 300 0
+@ref n6 = player.PlaceAtMe 00015E9E 1 320 0
+@ref n7 = player.PlaceAtMe 00015E9E 1 340 0
+@ref n8 = player.PlaceAtMe 00015E9E 1 360 0
+@ref n9 = player.PlaceAtMe 00015E9E 1 380 0
+@ref n10 = player.PlaceAtMe 00015E9E 1 400 0
+$n1.SetActorAlpha 0.5
+$n2.SetActorAlpha 0.5
+$n3.SetActorAlpha 0.5
+$n4.SetActorAlpha 0.5
+$n5.SetActorAlpha 0.5
+$n6.SetActorAlpha 0.5
+$n7.SetActorAlpha 0.5
+$n8.SetActorAlpha 0.5
+$n9.SetActorAlpha 0.5
+$n10.SetActorAlpha 0.5
+@wait 20s
+@screenshot g217_after
+@expect player.GetAV Health > 0
