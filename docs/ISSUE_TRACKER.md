@@ -413,7 +413,7 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (79)
+## Open Harness / QA / Oracle Issues (80)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -501,6 +501,7 @@
 | ~~**[H-526](issues/H-526/README.md)**~~ | Harness / QA Issue (WebUI Live Video) | FIXED (PR #286, 2b18bc99; :8770 reloaded onto web-2b18bc99 and verified listening/200 OK with ?v= cache-buster) | Windows ProactorEventLoop WinError 64 closes :8770 listening socket (killing all Live video WebSockets) and immutable frame URLs collide across restarted session IDs | PR #286 (2b18bc99) |
 | **[H-527](issues/H-527/README.md)** | Harness | FIXED (PR #374) | Git Bash's timeout can end a running game | PR #374 |
 | **[H-528](issues/H-528/README.md)** | Harness / Career Supervisor | **OPEN** | career._upgrade_supervisor os.execve crashes with 0xC0000005 on Windows CPython 3.13 | - |
+| **[H-529](issues/H-529/README.md)** | Harness / Live Twitch Broadcaster | **OPEN** | Twitch broadcaster drops 6.5%-9% of frames due to synchronous NVENC delay=0, 1 Hz Pillow sidebar rebuilds, CPU scaling/swizzle churn, and blocking RTMPS mux | - |
 
 ---
 
