@@ -501,7 +501,7 @@
 
 ---
 
-## Open AI Play Issues (306)
+## Open AI Play Issues (307)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1303,6 +1303,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1069](issues/AI-1069/README.md)** | AI play | IN SOAK (#364, unverified live) | A walk to a pull rope goes straight at it, into the rock | PR #364 |
 | **[AI-1070](issues/AI-1070/README.md)** | AI play | IN SOAK (#365, unverified live) | A door is promised to be picked with too few lockpicks for it | PR #365 |
 | **[AI-1071](issues/AI-1071/README.md)** | AI play | **OPEN** | A quest's thing is looked for where it was, not in the chest its script put it into | - |
+| **[AI-1072](issues/AI-1072/README.md)** | AI play | **OPEN** | A chest is given up when the crosshair slips off it as the key is pressed | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
