@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (270)
+## Open AI Play Issues (271)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1266,6 +1266,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1033](issues/AI-1033/README.md)** | AI play | IN SOAK (#335, unverified live) | The journal sends the character on, and the old plan keeps them in the fight | #335 |
 | **[AI-1034](issues/AI-1034/README.md)** | AI play | IN SOAK (#336, unverified live) | A quick dagger without charge is held over a better sword with its magic | #336 |
 | **[AI-1035](issues/AI-1035/README.md)** | AI play | IN SOAK (#337, unverified live) | A stair that is open in the save counts as shut and blocks every way out | #337 |
+| **[AI-1036](issues/AI-1036/README.md)** | AI play | **OPEN** | A plan asked for before a door leads back through it | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
