@@ -28,3 +28,9 @@ To see live: Veyra lights the braziers and takes the amulet from the crux in Mil
 **2026-12-30, `batch1_neutral_179` (incidents 178 and 181):** in Milchar, `carry 00018D96` (Ritual Torch) slipped 4 times and once was not held. The same carry worked in the labs with the newer play DLL. This game process (PID 19352) was started with the older one, which cannot hold a carried object long enough, and a session handover does not replace the DLL. Not a new fault. It can only be checked live after Veyra's game process has been started afresh. The early `loot` of the frozen Crux (`locked`, twice) followed a failed carry both times. Veyra has since left Milchar for another quest.
 
 **2026-12-30, `batch1_neutral_181` (incident 186):** same cause. The game process (PID 19352, started 06:49) runs shim `1e02ffd17b10`, from before the carry fix. `carry 00018D96` slipped 6 times and was not held once, then the harness gave the torch up for the session. Even so, later plans asked for it 9 more times (`target_given_up`, 0 frames each), although the answer said "Drop it from your plan". That second part is AI-1002: the reason for a failure does not reach later plans.
+
+**2026-12-30, `batch1_knight_180`: solved in a live career.** Urzara's game was started at 20:26 with the new play DLL (`e49ccd64`). The third `carry 00018D96` (turn 269) lit all three braziers in 850 frames, `loot 0001904B` gave the Amulet of Disintegration, and it was handed to Ahjazda.
+
+The first two goes (turns 261 and 263, about 150 s each) failed for a fault of our own: at the second brazier the torch lay against something, 50 units from its place. She waited for it to come nearer before she turned, and it could only come free by a turn. She stood still for 500 steps (about two minutes) in each. Fix: what did not come nearer while she waited is turned off its obstacle.
+
+Veyra (`batch1_neutral_189`, old DLL) still loses hold of the torch (`slipped` three times, `too_late` once).
