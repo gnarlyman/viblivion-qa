@@ -300,7 +300,7 @@ class _Run:
 
     def _to(self, box: zones.Zone, trigger: str, way: list[list[float]]) -> str | None:
         """Run there with it, until its trigger has gone."""
-        i, still, there, last = 1, 0, 0, None
+        i, still, there, last, waited = 1, 0, 0, None, False
         for _ in range(STEPS):
             obs = self.session.cur
             if obs.get("mode") != 1:
@@ -309,7 +309,8 @@ class _Run:
                 return None
             pos, eye, gap = obs["pos"], _eye(obs), self._gap(obs)
             # A thing still in her hold comes nearer to its place while she stands.
-            self.away = self.away + 1 if gap > WALKS and gap > self.last - 2.0 else 0
+            rests = gap > self.last - 2.0
+            self.away = self.away + 1 if gap > WALKS and rests else 0
             self.last = gap
             if self.away >= 6:
                 return "slipped"
@@ -328,8 +329,13 @@ class _Run:
             stands = beyond < STOPS or abs(off) > STANDS or gap > WALKS
             if stands:
                 turns = abs(off) <= STANDS or gap < SWINGS
-                step = self._spin(off if turns else 0.0, tilt, back=beyond < -STOPS)
+                # What did not come nearer while she waited lies against something, and only a turn takes it
+                # off that. batch1_knight_180 waited 500 steps for it before a brazier, twice.
+                free = max(-STANDS, min(STANDS, off)) if waited and rests and gap <= WALKS else 0.0
+                turn = off if turns else free
+                step, waited = self._spin(turn, tilt, back=beyond < -STOPS), not turn
             else:
+                waited = False
                 step = walk_step(self.session.seq, max(-TURN, min(TURN, off)), max(-TILT, min(TILT, tilt)),
                                  run=beyond > SLOWS and gap < RUNS, frames=TICK)
             still = still + 1 if last and dist_xy(last, pos) < 8.0 and not stands else 0
