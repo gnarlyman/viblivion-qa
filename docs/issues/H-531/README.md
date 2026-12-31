@@ -51,3 +51,31 @@ Module: `src/vibqa/play/decision_stats.py` -> `session.decision_stats` (duck-typ
 | **Team 1 (`@agy-lead`, `qa-codex-scen`, Carbon High)** | `src/vibqa/play/decision_stats.py`, `src/vibqa/play/wayside.py`, `src/vibqa/play/loot.py`, `src/vibqa/play/ipc/video.py`, `src/vibqa/rt_play/shm_bridge.py`, `src/vibqa/play/session.py`, `src/vibqa/play/soak/chapters.py`, `src/vibqa/rt_play/broker.py`, `tests/test_decision_stats.py`, `tests/test_play_wayside_perf.py` |
 | **Team 3 (`@codex-lead`, `qa-codex-1`)** | `src/vibqa/web/ai.py`, `src/vibqa/play/store.py`, `src/vibqa/play/situation_v1/watch.py`, `src/vibqa/rt_play/ledger.py`, `src/vibqa/rt_play/doings.py`, `src/vibqa/web/ai_soak.py`, `tests/test_web_ai_perf.py` |
 | **Team 2 (`@claude-lead`, `qa-claude-1`)** | `src/vibqa/rt_play/pilot.py`, `src/vibqa/play/situation_v1/runner.py`, `src/vibqa/play/situation_v1/reflex.py`, `src/vibqa/play/companions.py`, `src/vibqa/web/static/views/ai_decisions.js`, `src/vibqa/web/static/views/ai.js`, `src/vibqa/web/static/views/ai_panels.js`, `src/vibqa/web/static/views/ai_watch.js`, `src/vibqa/web/static/styles.css` |
+
+## Resolution & Live Verification (`2026-12-31T19:01Z`, `fca0946b`)
+
+All four `H-531` PRs merged cleanly to `gnarlyman/viblivion-qa:main` with **0 changes** to `tools/vib_shim/**` or `checkpoints._CHECKED_BY`:
+- **PR `#390`** (`e4063161`, Codex): bounded `4 Hz` WebUI polling (`304` in `4.61 ms` live on `:8770`), O(1) incremental `ledger`/`doings`, `reverse_lines` tailing, `decision_stats`/`decision_health` API + pre-handover fallback synthesizer.
+- **PR `#391`** (`1c4ed259`, Claude): lookahead plan ordering when `onward` begins last step (targeting the `8.4%` fleet standing-still time), `quest_log` + `snapshot`/`holdings` change-gated caching, unreachable cross-floor `companion_attacked` walk guard, and `session.decision_stats` hooks.
+- **PR `#392`** (`15559ffe`, Claude): per-card decision telemetry strip, watch-page header strip, and `Decision & Loop Telemetry` panel (`Decisions` tab).
+- **PR `#393`** (`fca0946b`, Antigravity / Carbon): `DecisionStatsCollector` (`0.99 us/step`), `wayside`/`loot` geometric pre-filter + O(1) `_is_book` + `_can_hold_cache` (`581.57 ms -> 7.0 us` on `dz > 100`, `1.07 ms` warm), non-blocking `TurnVideo.capture` + `8.11 ms` `Image.frombuffer` + `1080p` Twitch SHM protection, `with shared_seed(earned):` checkpoint fast-path, `tracker` dedupe, non-blocking `publish_snapshot`, `128 MB` `ChapterWriter` rotation, and `max_cli_workers = 6`.
+
+### Verification
+- `ruff check src tests`: passed (`All checks passed!`)
+- Integrated `pytest -q` (9 `H-531` test suites): `422 passed in 16.43s`
+- `vibqa play replay-gate`: `Replay 32/32 cases, 4/4 controls, 0.292s`
+- Live `:8770` WebUI rolled onto `E:\ViblivionQA\runtime\web-fca0946b` (`chat_service` `PID 28780` and `vibqa.live.twitch` `PID 27384` untouched)
+- Zero-downtime handover across all 6 soak careers (`PIDs 9400, 19352, 20232, 23576, 25408, 33584` all kept alive — **0 engine restarts**)
+- Playwright `tools/ui_check.py` on live `:8770` (`ai`, `ai?all=1`, `ai?s=vanilla_new_knight_031`, `ai?s=vanilla_new_evil_045`, `settings`): `0` console/page errors (`E:\ViblivionQA\reviews\h531-live-8770\ui_report.json`)
+- Twitch (`PID 27384`): `87.7 min` uptime, `157,859` frames sent, **`0` dropped frames**, `30.0 fps`, `p95 = 9.69 ms` (`mux_queue_depth = 0`)
+
+### Post-Handover Live Telemetry (`decision-stats/1`)
+- **Mograsha (`vanilla_new_knight_031`, The Chaos Stronghold / Sigillum Sanguis):** Carry continuity **`99%` (`4/267` dropped)**, decision `gap_frames` **`2–4`** (was `27–51`), `Observation` **`0 ms / 0 ms`** (was `584 ms`), `Picture` **`0 ms / 14 ms`** (was `98 ms`), `Overhead` **`16 ms / 31 ms`**, `Duty cycle` **`74%`** (`87.3%` excl. think pauses; was `29.3%`), `1.25` avg non-think gap frames/step.
+- **Elara (`batch1_good_203`):** Carry **`99.1%` (`3/317` dropped)**, `Observation` **`0 ms`**, `Duty` **`77–80%`**, `Think` **`1.5%`**.
+- **Urzara (`batch1_knight_198`):** Carry **`97.8%` (`1/45` dropped)**, `ex_think` duty **`92.6%`**.
+
+### Follow-Up Items Exposed by New Telemetry (Out of Scope for `H-531` Closeout)
+1. `vanilla_new_evil_045` (Bravil escorting `Kud-Ei`): `obs_p95 = 455.6 ms`, `carry_drops = 28/112` (`54.6%` duty) — separate `obs_build` hotspot to profile.
+2. `batch1_knight_198`: `obs_p95 = 262.4 ms`, `think_pause_pct = 50.1%` driven by `gpt-6.3-astra` `~9.4 s` planner latency.
+3. Minor UI quirk observed in Playwright capture: switching directly from `#ai?s=vanilla_new_knight_031` to `#ai?s=vanilla_new_evil_045` and clicking `Decisions` highlighted the tab without opening the drawer on `ui_decisions_vanilla_new_evil_045.png` (worked cleanly on `vanilla_new_knight_031`).
+4. Note: Veyrala's black subtitle text visible in `ui_decisions_vanilla_new_evil_045.png` is `G-219`, already fixed & certified in Build `#411` (`vanilla_new_evil` still runs Build `#408` to avoid restarting live engines).
