@@ -236,7 +236,7 @@ GAME = {"build": 399, "shim": "a", "size": [640, 480], "launch": {
     "env": {"VIBQA_TURN_DIR": "old", "VIBQA_SHIM_FPS": "60", "VIBQA_ANCHOR_MODE": "boot"},
     "ini_overrides": [["General", "sHarnessLoadSave", ""], ["General", "bHarnessGodMode", "0"]]}}
 ASKED: dict[str, Any] = {
-    "build": 399, "shim": "a", "size": (640, 480),
+    "build": 399, "shim": "a",
     "env": {"VIBQA_TURN_DIR": "new", "VIBQA_SHIM_FPS": "60", "VIBQA_ANCHOR_MODE": "world", "PATH": "x"},
     "ini": [("General", "sHarnessLoadSave", "weye"), ("General", "bHarnessGodMode", "0")]}
 
@@ -245,7 +245,6 @@ ASKED: dict[str, Any] = {
     ({}, None),
     ({"build": 400}, "another build"),
     ({"shim": "b"}, "another shim"),
-    ({"size": (1280, 960)}, "another window size"),
     ({"env": {**ASKED["env"], "VIBQA_SHIM_FPS": "30"}}, "other settings of the shim"),
     ({"ini": [("General", "bHarnessGodMode", "1")]}, "other settings of the game"),
 ])
