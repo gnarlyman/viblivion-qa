@@ -501,7 +501,7 @@
 
 ---
 
-## Open AI Play Issues (298)
+## Open AI Play Issues (299)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1295,6 +1295,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1061](issues/AI-1061/README.md)** | AI play | IN SOAK (#356, unverified live) | A fight with the lesser weapon to spare the level is not watched | PR #356 |
 | **[AI-1062](issues/AI-1062/README.md)** | AI play | **OPEN** | A chase in a fight runs into the area of a trap that fires again and again | - |
 | **[AI-1063](issues/AI-1063/README.md)** | AI Play Issue (viblivion-qa) | IN SOAK (PR #357) | Other quests advancing wipe silent/broken quest_calls, and async planner engine_bug dedupe keys split by cell | G-214, PR #340 · PR #357 (cc7b78d4) |
+| **[AI-1064](issues/AI-1064/README.md)** | AI play | **OPEN** | She goes back again and again for a body that has sunk through the ground | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
