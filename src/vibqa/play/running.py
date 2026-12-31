@@ -303,16 +303,18 @@ def waits(note: Path) -> bool:
 
 
 def differs(game: dict[str, Any], *, build: Any, shim: str, env: dict[str, str],
-            ini: list[Any], size: tuple[int, int]) -> str | None:
-    """Why a session cannot go on in this game: what it was started with is not what the session asks for."""
+            ini: list[Any]) -> str | None:
+    """Why a session cannot go on in this game: what it was started with is not what the session asks for.
+
+    Its window is no reason, whatever was asked for: a session goes by what the game draws. The stream moved
+    on from one career to another. Each asked for the size of the other then, and lost a sound game for it,
+    one of them after 17 hours."""
     if game.get("handover_version", 1) != HANDOVER_VERSION:
         return "another version of the hand-over"
     if game.get("build") != build:
         return "another build"
     if game.get("shim") != shim:
         return "another shim"
-    if tuple(game.get("size") or ()) != size:
-        return "another window size"
 
     def lasting(e: dict[str, str]) -> dict[str, str]:
         return {k: v for k, v in e.items() if k.startswith(("VIBQA_", "TES4_")) and k not in OWN_ENV}

@@ -120,7 +120,7 @@ def test_asking_reaches_the_session_that_plays(tmp_path: Path) -> None:
 
 def test_another_version_of_the_hand_over_needs_a_new_game(tmp_path: Path) -> None:
     game = {"build": 1, "shim": "a", "size": [1, 1], "handover_version": running.HANDOVER_VERSION + 1}
-    asked: dict[str, Any] = {"build": 1, "shim": "a", "size": (1, 1), "env": {}, "ini": []}
+    asked: dict[str, Any] = {"build": 1, "shim": "a", "env": {}, "ini": []}
     assert running.differs(game, **asked) == "another version of the hand-over"
     assert running.differs({**game, "handover_version": running.HANDOVER_VERSION}, **asked) is None
     (tmp_path / "parked.json").write_text(json.dumps({"v": running.HANDOVER_VERSION + 1}))

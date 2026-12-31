@@ -2284,7 +2284,7 @@ class PlaySession:
         # A seeded lab has a real save even without a career node. Only New Game starts at boot.
         why = "no save to load" if self.fresh or not self.seed_save().is_file() else running.differs(
             game, build=self.build.get("id"), shim=_sha256_file(self.cfg.shim_dll), env=self._env(),
-            ini=self._ini_overrides(), size=self.ordered)
+            ini=self._ini_overrides())
         if why is None and not running.alive(game):
             why = "it is gone"
         if why is not None:

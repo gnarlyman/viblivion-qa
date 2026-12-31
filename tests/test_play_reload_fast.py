@@ -45,7 +45,7 @@ def test_keep_parked_process_and_upgrade_only_changed_supervisor(tmp_path, monke
 
 def test_only_music_setting_is_ignored():
     game = dict(build=1, shim="x", size=[800, 600], handover_version=running.HANDOVER_VERSION)
-    args = dict(build=1, shim="x", size=(800, 600), env={})
+    args = dict(build=1, shim="x", env={})
     assert not running.differs(game, ini=[("Audio", "bMusicEnabled", 0)], **args)
     assert running.differs(game, ini=[("Other", "bMusicEnabled", 0)], **args)
     assert running.differs(game, ini=[("Audio", "bSoundEnabled", 0)], **args)
