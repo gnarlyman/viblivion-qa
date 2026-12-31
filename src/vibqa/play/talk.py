@@ -545,7 +545,8 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
             if rises and dead():  # slain while she was on the way
                 continue
             if walk["outcome"] != "arrived":
-                return end(walk["outcome"], hint=walk.get("hint") or "You did not get to them.")
+                return end(walk["outcome"], hint=walk.get("hint") or "You did not get to them.", **{
+                    k: walk[k] for k in ("via_ref", "via_leads_to", "door_chain") if walk.get(k)})
             if dead():  # it only shows from near, or they died on the way
                 break
             if to_charm == ref and not charmed:

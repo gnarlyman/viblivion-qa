@@ -674,6 +674,8 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     if plan["next"] == "unlock" or (plan["next"], last.get("outcome")) in (("follow", "lost"), ("ask", "left")
             ) and whereabouts.left(session, plan["whom"]):  # through a door, before her eyes
         return _look(plan)
+    if plan["next"] == "ask" and last.get("via_ref"):
+        plan["next"] = "walk"  # they stand on another floor or a deck: first through that door
     if plan["next"] in ("follow", "ask"):
         # shara_after_068 asked for Earana at seven in the evening, and three times stood at her locked room.
         if last.get("outcome") == "locked_door" and plan["to"] and (
@@ -738,7 +740,7 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return _look(plan)  # a balcony door. The next look leads to another one of the same place
     if plan["next"] == "walk" and (via := last.get("via_ref")) and via not in plan["floors"]:
         plan["floors"].append(via)
-        plan["next"] = "climb"
+        plan.update(next="climb", bound=ask.bound_for(session, obs, plan["whom"] or plan["asked"].get("ref")))
         return {"action": {"type": "go_to", "ref": via}, "why": "this door leads to its floor"}
     if plan["next"] == "walk" and last.get("outcome") == "stuck" and _round_about(session, obs, plan):
         return {**_look(plan), "why": "no walk got to that door: another one leads there too"}
@@ -759,10 +761,13 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
                 plan["unlocked"] = plan["floors"][-1]  # "Door opened with Ulrich Leland's Key." It opens now
                 return {"action": {"type": "wait", "ms": 1500}, "why": "the door opens"}
             return None  # it did not open
-        if not plan["to"] and (doors := ask.pending(session, obs)) and doors[0]["ref"] not in (
-                plan["floors"]):
+        if plan.get("bound"):
+            ask.head_for(session, plan["bound"])
+        if (plan.get("bound") or not plan["to"]) and (doors := ask.pending(session, obs)) and (
+                doors[0]["ref"] not in plan["floors"]):
             # Two or three doors can lie between two floors. rt_shara_39 took the first one and then looked in
-            # the Rending Halls for a door of the Flesh Spire (AI-653).
+            # the Rending Halls for a door of the Flesh Spire. Urzara went into a lighthouse for a man on its
+            # deck, and had forgotten him behind the door.
             plan["floors"].append(doors[0]["ref"])
             plan["next"] = "climb"
             return {"action": {"type": "go_to", "ref": doors[0]["ref"]}, "why": "the next door to its floor"}

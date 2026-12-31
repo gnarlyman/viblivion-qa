@@ -292,6 +292,25 @@ def test_door_after_door_to_a_floor_three_doors_away(monkeypatch):
     assert onward.decide(s, seen("cell_changed"), "")[0]["action"] == want
 
 
+def test_a_man_on_a_deck_is_not_forgotten_behind_the_first_door(monkeypatch):
+    # Urzara asked for Ulfgar on the lighthouse, went in below, and out again by another door, nine times.
+    man, first, second, spot = "0000BC82", "00035D3B", "00035DB6", (0x3C, [90, 0, 1700])
+    row = {"ref": f"0x{man}", "type": "NPC_", "name": "Ulfgar", "ft": 40, "pos": spot[1]}
+    s, bound = player(obs=world(nearby=[row]), name_of=lambda *_: "Ulfgar"), []
+    monkeypatch.setattr(onward.ask, "bound_for", lambda s, obs, ref: spot if ref == man else None)
+    monkeypatch.setattr(onward.ask, "head_for", lambda s, spot: bound.append(spot))
+    monkeypatch.setattr(onward.ask, "pending", lambda s, obs: [{"ref": second}] if bound else None)
+    onward.asked(s, {"type": "ask", "ref": man}, s.cur)
+    other = seen("wrong_floor")
+    other["last"]["result"]["via_ref"] = first
+    assert onward.decide(s, other, "")[0]["action"] == {"type": "go_to", "ref": first}
+    s.cur = world(target=first)
+    assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+    s.cur = world(SHOP)
+    assert onward.decide(s, seen("cell_changed"), "")[0]["action"] == {"type": "go_to", "ref": second}
+    assert bound == [spot]
+
+
 @pytest.mark.parametrize("dist, takes", [(90, True), (900, False)])
 def test_the_thing_of_a_quest_is_taken_from_where_she_stands(dist, takes):
     """rt_shara_10 stood before Jeanne's desk, looked past it, and went away again (AI-575)."""
