@@ -9,3 +9,5 @@
 **Fix:** a door that the game gives as open or opening is not locked, whatever the screen says. And being let in at one door counts once per trip.
 
 **Seen in** the stack and the local variables of the hanging process (`py-spy`), and in the last recorded turns 8862 to 8865.
+
+**Seen since (2026-12-30, `batch1_knight_180`, turns 5 to 9):** Urzara came to the same door, opened it with the Cylarne Key and went through to Aurmazl Kaneh. The door being opened by somebody else at that very moment has not come up again.
