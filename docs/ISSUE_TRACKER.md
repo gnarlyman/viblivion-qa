@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (266)
+## Open AI Play Issues (267)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1262,6 +1262,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1029](issues/AI-1029/README.md)** | AI play | **OPEN** | Nothing leads a chasing creature on: she outruns the one she should bring | - |
 | **[AI-1030](issues/AI-1030/README.md)** | AI play | IN SOAK (#332, unverified live) | She goes back to an enemy she cannot beat: told too late, a look becomes a walk, and an escape leads to him | #332 |
 | **[AI-1031](issues/AI-1031/README.md)** | AI play | IN SOAK (#333, unverified live) | She looks again for a thing she has already found and given away | #333 |
+| **[AI-1032](issues/AI-1032/README.md)** | AI play | **OPEN** | A game lost while the character lives begins again an hour before | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
