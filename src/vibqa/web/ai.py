@@ -162,19 +162,21 @@ def _written(p: Path) -> bool:
         return False
 
 
-def _awaited(d: Path, name: str) -> Path | None:
+async def _awaited(d: Path, name: str) -> Path | None:
     """The file of this picture. In real time a turn names its picture before it is converted: the page asks
     for it at once, and got nothing for 211 of the 258 turns of rt_life_15 (AI-640)."""
-    until = time.monotonic() + FRAME_WAIT_S
-    while True:
+    def probe():
         p = _local_file(d.parent, d.name, "frames", name)
         if p is None and name.endswith(".png"):
-            # The journals call every picture .png. Most are .webp (H-520).
             p = _local_file(d.parent, d.name, "frames", name[:-3] + "webp")
-        if (p and _written(p) or time.monotonic() >= until
-                or not store.is_active(d)):
+        return p, (p and _written(p)) or not store.is_active(d)
+
+    until = time.monotonic() + FRAME_WAIT_S
+    while True:
+        p, ready = await asyncio.to_thread(probe)
+        if ready or time.monotonic() >= until:
             return p
-        time.sleep(0.05)
+        await asyncio.sleep(0.05)
 
 
 def _newest_frame(d: Path, frame: Any) -> Any:
@@ -696,13 +698,53 @@ def _incidents_list(root: Path, sid: str) -> list[dict[str, Any]]:
     return rows
 
 
+@lru_cache(maxsize=128)
+def _anomaly_count(path: Path, sig: tuple[int, int]) -> int:
+    try:
+        with path.open("rb") as stream:
+            return sum(chunk.count(b"\n") for chunk in iter(lambda: stream.read(1 << 16), b""))
+    except OSError:
+        return 0
+
+
+def _tail_rows(path: Path, count: int) -> list[dict]:
+    """Read only the newest complete records, including rows spanning several buffers."""
+    from vibqa.play.soak.chapters import reverse_lines
+
+    result = []
+    try:
+        with path.open("rb") as stream:
+            for line in reverse_lines(stream):
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(item, dict):
+                    result.append(item)
+                    if len(result) == count:
+                        break
+    except OSError:
+        pass
+    return result[::-1]
+
+
+def _window(d: Path) -> int:
+    # Invalidate immediately on completion, even during the last live window.
+    return -1 if (d / "result.json").exists() else int(time.monotonic() / 1.5)
+
+
+@lru_cache(maxsize=64)
+def _rt_snapshot_cached(d: Path, window: int) -> dict[str, Any] | None:
+    return _rt_snapshot(d)
+
+
 def _rt_snapshot(d: Path) -> dict[str, Any] | None:
     fdir = d / "flight_log"
     if not fdir.is_dir():
         return None
     telem = journal.last_line(fdir / "telemetry_10hz.jsonl")
     recent_decs = (
-        journal.read_lines(fdir / "decisions.jsonl")[-12:]
+        _tail_rows(fdir / "decisions.jsonl", 12)
         if (fdir / "decisions.jsonl").is_file()
         else []
     )
@@ -974,27 +1016,20 @@ def _live_equipment_cached(
     path_str: str, sig: tuple[int, int], wear: tuple[tuple[str, float | None], ...],
     made: apparel.Catalog | None,
 ) -> dict[str, Any] | None:
-    """Tail-read the last 128 KB of turns.jsonl to extract live equipped weapons & armor from the game."""
+    """Tail-read a bounded window of turns.jsonl to extract live equipped weapons & armor from the game."""
     p = Path(path_str)
-    size = sig[1]
-    if size <= 0:
+    if sig[1] <= 0:
         return None
     try:
         if p.suffix == ".xz":
-            data = _packed_tail(p, sig)
-            size = len(data)
-            raw = data[-131072:]
+            raw = _packed_tail(p, sig)
         else:
             with p.open("rb") as f:
-                f.seek(max(0, size - 131072))
-                raw = f.read(131072)
-        chunk = raw.decode("utf-8", errors="replace")
+                f.seek(max(0, sig[1] - watch.TAIL))
+                raw = f.read(watch.TAIL)
     except OSError:
         return None
-    lines = chunk.splitlines()
-    # Skip potentially partial first line if we seeked mid-file
-    if size > 131072 and lines:
-        lines = lines[1:]
+    lines = raw.decode("utf-8", errors="replace").splitlines()
     pos_data: dict[str, Any] | None = None
     turn_num: int | None = None
     for raw_line in reversed(lines):
@@ -1085,16 +1120,27 @@ def _live_equipment_cached(
     }
 
 
-def _live_equipment(
-    d: Path, wear: dict[str, float | None], made: apparel.Catalog | None,
+@lru_cache(maxsize=64)
+def _equipment_window(
+    p: Path, wear: tuple, made: apparel.Catalog | None, window: int | tuple,
 ) -> dict[str, Any] | None:
-    p = _turn_path(d)
-    if not p:
-        return None
     sig = _sig(p)
     if sig == (0, 0):
         return None
-    return _live_equipment_cached(str(p), sig, tuple(wear.items()), made)
+    return _live_equipment_cached(str(p), sig, wear, made)
+
+
+def _live_equipment(d: Path, wear: dict[str, float | None], made: apparel.Catalog | None):
+    path = _turn_path(d)
+    if not path:
+        return None
+    return _equipment_window(path, tuple(wear.items()), made, _tail_key(d, path))
+
+
+def _tail_key(d: Path, path: Path):
+    if path.name == "turns.tail.jsonl" and (window := _window(d)) >= 0:
+        return window
+    return _sig(path)
 
 
 @lru_cache(maxsize=1)
@@ -1140,13 +1186,24 @@ class _Same:
         return isinstance(other, _Same) and other.key == self.key
 
 
+@lru_cache(maxsize=32)
+def _live_watch(path: Path, last: _Same, master: Path | None, root: Path):
+    return _watched(path, _sig(path), last, master, root)
+
+
 def _situation_now(d: Path, mo: dict[str, Any], master: Path | None) -> tuple[dict | None, dict[str, Any]]:
     """The situation as of the last step of the game, and what that step says of the surroundings. The session
     writes the model down for its decisions only, and a whole fight is one of them (AI-775)."""
-    snapshot, path = _situation_snapshot(d), _turn_path(d)
+    snapshot, path = _situation_snapshot(d, _window(d)), _turn_path(d)
     try:
-        last = _Same(mo, _sig(d / "events.jsonl"))
-        seen = _watched(path, _sig(path), last, master, d.parent) if path else None
+        seen = None
+        if path:
+            key = _tail_key(d, path)
+            if isinstance(key, int):
+                seen = _live_watch(path, _Same(mo, (key, -1)), master, d.parent)
+            else:
+                last = _Same(mo, _sig(d / "events.jsonl"))
+                seen = _watched(path, key, last, master, d.parent)
     except (KeyError, TypeError, ValueError):  # a record of an older shim
         seen = None
     if seen is None:
@@ -1161,7 +1218,8 @@ def _situation_now(d: Path, mo: dict[str, Any], master: Path | None) -> tuple[di
     }, seen["now"]
 
 
-def _situation_snapshot(d: Path) -> dict | None:
+@lru_cache(maxsize=64)
+def _situation_snapshot(d: Path, window: int = 0) -> dict | None:
     """What the session wrote last: the situation model's belief, forecast, reflex verdict, and anomalies.
     None for Classic."""
     sdir = d / "situation"
@@ -1172,7 +1230,8 @@ def _situation_snapshot(d: Path) -> dict | None:
     forecast = journal.last_line(sdir / "forecasts.jsonl")
     decision = journal.last_line(sdir / "decisions.jsonl")
     reflex = journal.last_line(sdir / "reflex.jsonl")
-    anomalies = journal.read_lines(sdir / "anomalies.jsonl") if (sdir / "anomalies.jsonl").is_file() else []
+    log = sdir / "anomalies.jsonl"
+    anomalies = _tail_rows(log, 5)
     if not any((belief, forecast, decision, anomalies)):
         return None
     return {
@@ -1181,7 +1240,7 @@ def _situation_snapshot(d: Path) -> dict | None:
         "forecast": forecast,
         "decision": decision,
         "reflex": reflex,
-        "anomaly_count": len(anomalies),
+        "anomaly_count": _anomaly_count(log, _sig(log)),
         "anomalies": anomalies[-5:],
     }
 
@@ -1416,13 +1475,13 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             _sig(d / "flight_log" / "decisions.jsonl"),
             _sig(d / "incidents"),
         )
-        turns_sig = (str(path), _sig(path)) if (path := _turn_path(d)) else None
+        turns_sig = (str(path), _tail_key(d, path)) if (path := _turn_path(d)) else None
         if card["active"]:
             card.update(live_state.video_state(artifacts_root, sid, st))
         card["decisions"] = calls.of(sid)
         recordings = live_state.recordings(artifacts_root, sid)
         incidents = _incidents_list(root, sid)
-        rt_snap = _rt_snapshot(d)
+        rt_snap = _rt_snapshot_cached(d, _window(d))
         situation, now_seen = _situation_now(d, mo, master)
         mo = {**mo, **now_seen}
         body = {
@@ -1482,18 +1541,22 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         }
         tag = _etag(
             sid, _status_sig(d), _sig(d / "events.jsonl"), _sig(d / "result.json"), review_sig, sit_sig,
-            rt_sig, len(incidents), turns_sig, body["character"], plan, card["vitals"], card["frame"],
+            rt_sig, len(incidents), turns_sig, body["timeline_url"], body["character"], plan,
+            card["vitals"], card["frame"],
             card.get("video"), card.get("recording"), recordings, since, limit, card["decisions"]
         )
         return _json(request, body, tag)
 
     @app.get("/api/ai/sessions/{sid}/frames/{name}")
-    def ai_frame(sid: str, name: str, w: int | None = None) -> Response:
+    async def ai_frame(sid: str, name: str, w: int | None = None) -> Response:
         if not re.fullmatch(r"t[0-9]{4,6}\.(?:png|webp)", name):
             raise HTTPException(404, "Frame not found")
-        p = _awaited(session_dir(sid), name)
+        p = await _awaited(await asyncio.to_thread(session_dir, sid), name)
         if p is None:
             raise HTTPException(404, "Frame not found")
+        return await asyncio.to_thread(frame_response, p, w)
+
+    def frame_response(p: Path, w: int | None) -> Response:
         # A frame file is written once and never changes: the browser may keep it.
         headers = {"Cache-Control": "private, max-age=86400, immutable", "X-Content-Type-Options": "nosniff"}
         if w is None:

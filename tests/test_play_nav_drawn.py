@@ -13,6 +13,10 @@ from vibqa.play.navgrid import NavGrid
 
 MASTER = Path("C:/Program Files (x86)/Steam/steamapps/common/Oblivion/Data/Oblivion.esm")
 CACHE = Path("E:/ViblivionQA/ai_sessions/_cache")
+try:
+    HAS_GAME = MASTER.is_file() and CACHE.is_dir()
+except OSError:
+    HAS_GAME = False
 
 
 class _Nav:
@@ -34,7 +38,7 @@ def test_a_line_becomes_a_path_of_its_own_once():
     assert nav.grid.near(1300, 14, 50.0)
 
 
-@pytest.mark.skipif(not (MASTER.is_file() and CACHE.is_dir()), reason="needs the game")
+@pytest.mark.skipif(not HAS_GAME, reason="needs the game")
 def test_there_is_a_floor_under_every_step():
     for cell, lines in drawn.LINES.items():
         placed = solid.load(MASTER, CACHE)

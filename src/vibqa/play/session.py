@@ -8,15 +8,18 @@ kills it if it does not quit, writes a terminal result.json and removes the sand
 from __future__ import annotations
 
 import contextlib
+import copy
 import gc
 import hashlib
 import json
 import math
 import os
+import pickle
 import random
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -28,6 +31,7 @@ from datetime import UTC, datetime
 from functools import cached_property, partial
 from itertools import islice
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from vibqa import probe_saves
@@ -456,6 +460,122 @@ def new_session_id() -> str:
     return datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + os.urandom(2).hex()
 
 
+def _catalogs(esm: Path, plugins: list[Path], cache: Path) -> SimpleNamespace:
+    """Build a clean world. No observations, player saves or session callbacks belong in this graph."""
+    data = SimpleNamespace()
+    data.names_index = load_index(esm, cache, plugins)
+    data.quest_records = dict(QuestIndex.load_data_dir(esm.parent, plugins).records)
+    data.quests = quest_log.catalog(esm, plugins)
+    data.nav = navgrid.load(esm, cache, plugins)
+    data.world = world.load(esm, cache, plugins)
+    data.world.evil = affiliations.evil(esm, plugins)
+    data.lands = lands.load(esm, plugins)
+    data.trap_areas = traps.load(esm, plugins)
+    data.magic = magic.catalog(esm, plugins)
+    data.supplies = supply_lists.SupplyLists.load(esm, data.magic, plugins)
+    data.training = advancement.training(esm, plugins)
+    data.commerce = commerce.catalog(esm, plugins)
+    quests = quest_things.index(esm, plugins, cache)
+    data.quest_items = set(quests.items)
+    data.quest_names = set(quests.names)
+    data.goods_names = commerce.goods_names(esm, plugins)
+    data.weights = commerce.weights(esm, plugins)
+    data.shelves = shelves.load(esm, plugins)
+    data.quest_spots = quests.locations.spots
+    data.guides = guides.load(esm, plugins)
+    data.quest_aims = quests.locations.aims
+    data.quest_targets = quest_targets.load(esm, plugins)
+    data.quest_things = quests.needs
+    data.quest_uses = quest_uses.load(esm, plugins)
+    data.hearsay = hearsay.load(esm, plugins)
+    data.quest_sides = alignment.load(esm, plugins)
+    data.small_talk = smalltalk.load(esm, plugins)
+    data.told_topics = smalltalk.load_told(esm, plugins)
+    data.door_asks = told.load(esm, plugins)
+    data.door_seals = told.load_seals(esm, plugins)
+    data.door_holds = told.load_holds(esm, plugins)
+    data.keys_lying = locks.load(esm, plugins)
+    data.staffs = staffs.load(esm, plugins)
+    data.partners = partner.load(esm, plugins)
+    data.books = books.load(esm, plugins)
+    data.outlaws = keeper.outlaws(esm, plugins)
+    data.ground = ground.load(esm, cache, plugins)
+    # Cache static height tests. Bind the live footing callback after deserialization.
+    data.world.hanging(data.nav, data.ground, None)
+    data.dialogue_gates = dialogue_gates.catalog(esm, plugins)
+    data.gate_ends = quests.locations.gates
+    data.statues = turning.load(esm, plugins)
+    data.apparel = apparel.load(esm, plugins)
+    data.holders = contents.load(esm, plugins)
+    data.bodies = bodies.load(esm, plugins)
+    data.lairs = foes.load(esm, plugins)
+    data.enemies = foes.enemies(esm, plugins)
+    data.tempers = foes.tempers(esm, plugins)
+    data.unfeeling = immunity.load(esm, plugins)
+    data.poisons = poisons.load(esm, plugins)
+    data.creatures = bestiary.load(esm, plugins)
+    data.levers = levers.load(esm, plugins)
+    data.carried = carry.load(esm, plugins)
+    floorroute.gated(data.nav, data.levers.walls)
+    crossings.add(data.nav, data.world,
+                  crossings.load(data.nav, data.world, esm, cache, plugins))
+    data.levers = rooms.add(data.nav, data.levers, rooms.load(
+        data.nav, data.world, esm, cache, plugins))
+    ledges.add(data.nav, ledges.load(data.nav, esm, cache, plugins))
+    jumps.add(data.nav, jumps.load(data.nav, esm, cache, plugins))
+    drawn.add(data.nav)
+    outside.add(data.nav, data.world, outside.load(
+        data.nav, data.world, esm, cache, plugins))
+    data.free_gear = free_gear.load(esm, plugins)
+    data.bonus_gear = bonuses.load(esm, plugins)
+    data.sigil_stones = sigil.load(esm, plugins)
+    data.soul_gems = recharge.load(esm, plugins)
+    data.gem_values = recharge.values(esm, plugins)
+    data._stash_places = stash.load(esm, plugins)
+
+    # World uses an anonymous factory for the nested index. Use its picklable equivalent.
+    from collections import defaultdict
+
+    data.world._by_type.default_factory = partial(defaultdict, list)
+    return data
+
+
+def _preflight_bundle(esm: Path, plugins: list[Path], cache: Path) -> SimpleNamespace:
+    """Only the local, private sessions cache is trusted to hold Python objects."""
+    from vibqa.play import esm_names
+
+    files = esm_names.load_order(esm, plugins)
+    digest = hashlib.sha256(esm_names.signature(files).encode())
+    digest.update(sys.implementation.cache_tag.encode())
+    package = Path(__file__).parent
+    for path in sorted(package.rglob("*.py")):
+        digest.update(path.relative_to(package).as_posix().encode())
+        digest.update(path.read_bytes())
+    target = cache / f"preflight_bundle_v1_{digest.hexdigest()[:24]}.pkl"
+    # A collection during reconstruction scans the entire graph several times.
+    enabled = gc.isenabled()
+    try:
+        gc.disable()
+        with target.open("rb") as stream:
+            return pickle.load(stream)
+    except (OSError, pickle.PickleError, EOFError, ImportError, AttributeError, ValueError, TypeError):
+        pass
+    finally:
+        if enabled:
+            gc.enable()
+    data = _catalogs(esm, plugins, cache)
+    try:
+        cache.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=cache) as scratch:
+            tmp = Path(scratch) / target.name
+            with tmp.open("wb") as stream:
+                pickle.dump(data, stream, protocol=pickle.HIGHEST_PROTOCOL)
+            tmp.replace(target)
+    except (OSError, pickle.PickleError, AttributeError, TypeError) as exc:
+        print(f"Preflight cache unavailable: {exc}", file=sys.stderr)
+    return data
+
+
 def sessions_root(cfg: AppConfig) -> Path:
     # `<artifacts_root>/play` is already a manual-play install, so sessions live under ai_sessions/.
     return cfg.artifacts_root / "ai_sessions"
@@ -869,13 +989,17 @@ class PlaySession:
                     )
                     self.completed_quests = list(self.clean_origin.get("completed_quests", []))
                     self._saved_completions = len(self.completed_quests)
-                    self.saved_stats = advancement.snapshot(Path(self.node["save"]))
-                    self.saved_wear = probe_saves.worn_health(Path(self.node["save"]))
-                    self.saved_whole = probe_saves.worn_whole(Path(self.node["save"]))
-                    self.saved_spare = probe_saves.spare_health(Path(self.node["save"]))
-                    self.broken_items = probe_saves.broken_gear(Path(self.node["save"]))
-                    self.saved_charge = recharge.saved(Path(self.node["save"]))
-                    self.saved_souls = recharge.souls(Path(self.node["save"]))
+                    from vibqa.compare.ess_diff import shared_seed
+
+                    seed = Path(self.node["save"])
+                    with shared_seed(seed):
+                        self.saved_stats = advancement.snapshot(seed)
+                        self.saved_wear = probe_saves.worn_health(seed)
+                        self.saved_whole = probe_saves.worn_whole(seed)
+                        self.saved_spare = probe_saves.spare_health(seed)
+                        self.broken_items = probe_saves.broken_gear(seed)
+                        self.saved_charge = recharge.saved(seed)
+                        self.saved_souls = recharge.souls(seed)
                     self.initial_level = self.saved_stats.get("level")
                     self.initial_stats = self.saved_stats
                     self._load_fight_memory()
@@ -1175,6 +1299,24 @@ class PlaySession:
             return
         self._skill_phase = "journal"
         self.quest_updates.shown(world_map.read_quests(self)["entries"])
+
+    def _add_goals(self, obs: dict, visible: dict, *, preview: bool = False) -> None:
+        if visible.get("mode") == "game":
+            self._goal_stash = stored = stash.summary(self, obs, visible)
+            if stored:
+                visible["stash"] = stored
+            if not preview:
+                visible["readiness"] = preparation.view(self, obs, stored)
+        if not preview:
+            visible["your_goals"] = tracker.view(self, obs, getattr(self, "_goal_stash", None))
+
+    def planner_view(self, visible: dict) -> dict:
+        """Refresh expensive context only when the planner actually requests it during a fight."""
+        if ("your_goals" not in visible and preparation.active(self.goal) and self._entered_world
+                and visible.get("mode") == "game"):
+            visible = dict(visible)
+            self._add_goals(self.cur, visible)
+        return visible
 
     def _model_obs(
         self, obs: dict[str, Any], turn: int, last: dict[str, Any] | None,
@@ -1597,17 +1739,8 @@ class PlaySession:
             visible["tcl_enabled"] = bool(getattr(self, "tcl_enabled", False))
         if preparation.active(self.goal) and self._entered_world:
             afoot.note(self, obs)
-            if visible.get("mode") == "game":
-                self._goal_stash = stored = stash.summary(self, obs, visible)
-                if stored:
-                    visible["stash"] = stored
-            # They take half of the time of a look, and only a choice needs them. The look after an action is
-            # for the record: Elara stood there for seconds under attack (AI-960).
-            if visible.get("mode") == "game" and decision_turn is None:
-                visible["readiness"] = preparation.view(self, obs, self._goal_stash)
-            # In menus too: a plan made over the map without these facts was wrong (nat_01_h).
-            if decision_turn is None:
-                visible["your_goals"] = tracker.view(self, obs, getattr(self, "_goal_stash", None))
+            if not skills._hostiles(obs, skills.HOSTILE_NEAR) or visible.get("mode") != "game":
+                PlaySession._add_goals(self, obs, visible, preview=decision_turn is not None)
             if errand := errands.view(self):
                 visible["your_errand"] = errand
         if self.new_game and self._entered_world:
@@ -1740,106 +1873,57 @@ class PlaySession:
             if esm.is_file():  # without it only the goal's reviewed names are shown
                 plugins = self.plugins = sandbox_plugins(
                     esm.parent, self.cfg.sandbox_config_dir / "Plugins.txt")
-                self.names_index = load_index(esm, sessions_root(self.cfg) / "_cache", plugins)
-                if self.opt.senses >= 3 or self.opt.decision_mode == "rt-play":
-                    self.quest_index = QuestIndex.load_data_dir(esm.parent, plugins)
+                cache = sessions_root(self.cfg) / "_cache"
+                if self.opt.senses >= 3 and self.new_game:
+                    data = _preflight_bundle(esm, plugins, cache)
+                    self.master, self.cache = esm, cache
+                    self.quest_index = QuestIndex(data.quest_records)
                     self.quest_updates.index = self.quest_index
-                    self.quest_catalog = quest_log.SessionCatalog(
-                        quest_log.catalog(esm, plugins), self.quest_updates)
-                if self.opt.senses >= 3:  # pathgrid routes for go_to {marker}
-                    self.nav = navgrid.load(esm, sessions_root(self.cfg) / "_cache", plugins)
-                    if self.new_game:
-                        self.world = world.load(esm, sessions_root(self.cfg) / "_cache", plugins)
-                        self.world.evil = affiliations.evil(esm, plugins)
-                        self.lands = lands.load(esm, plugins)
-                        self.world.ranks = lambda: (self.saved_stats or {}).get("faction_ranks") or {}
-                        self.world.lost = partial(whereabouts.lost, self)
-                        self.trap_areas = traps.load(esm, plugins)
-                        if risk := falls.apply_retry(self, sessions_root(self.cfg)):
-                            self.manifest["prior_fall"] = risk
-                        self.magic = magic.catalog(esm, plugins)
-                        if self.goal.get("self_directed"):
-                            self.supply_lists = supply_lists.SupplyLists.load(esm, self.magic, plugins)
-                        if self.node:
-                            self.magic = self.magic.with_saved_potions(Path(self.node["save"]))
-                        self.training = advancement.training(esm, plugins)
-                        self.commerce = commerce.catalog(esm, plugins)
-                        quests = quest_things.index(esm, plugins, sessions_root(self.cfg) / "_cache")
-                        self.quest_items = set(quests.items)
-                        self.quest_names = set(quests.names)
-                        self.goods_names = commerce.goods_names(esm, plugins)
-                        self.weights = commerce.weights(esm, plugins)
-                        self.shelves = shelves.load(esm, plugins)
-                        self.quest_spots = quests.locations.spots
-                        self.guides = guides.load(esm, plugins)
-                        self.quest_aims = quests.locations.aims
-                        self.quest_targets = quest_targets.load(esm, plugins)
-                        self.quest_things = quests.needs
-                        self.quest_uses = quest_uses.load(esm, plugins)
-                        self.hearsay = hearsay.load(esm, plugins)
-                        self.quest_sides = alignment.load(esm, plugins)
-                        self.small_talk = smalltalk.load(esm, plugins)
-                        self.overheard = smalltalk.Overheard(
-                            smalltalk.load_told(esm, plugins), self.small_talk)
-                        self.door_asks = told.load(esm, plugins)
-                        self.door_seals = told.load_seals(esm, plugins)
-                        self.door_holds = told.load_holds(esm, plugins)
-                        self.keys_lying = locks.load(esm, plugins)
-                        self.staffs = staffs.load(esm, plugins)
-                        self.partners = partner.load(esm, plugins)
-                        self.books = books.load(esm, plugins)
-                        self.outlaws = keeper.outlaws(esm, plugins)
-                        self.ground = ground.load(esm, sessions_root(self.cfg) / "_cache", plugins)
-                        self.master, self.cache = esm, sessions_root(self.cfg) / "_cache"
-                        self.dialogue_gates = dialogue_gates.catalog(esm, plugins)
-                        self.gate_ends = quests.locations.gates
-                        self.statues = turning.load(esm, plugins)
-                        if self.node and self.quest_catalog:
-                            self.saved_journal = quest_log.snapshot(
-                                Path(self.node["save"]), expected_sha256=self.node.get("save_sha256"),
-                                ends=self.gate_ends, states=levers.load(esm, plugins).states,
-                                turned=turning.refs(self))
-                        self.apparel = apparel.load(esm, plugins)
-                        self.holders = contents.load(esm, plugins)
-                        self.bodies = bodies.load(esm, plugins)
-                        self.eyes = self._eyes(Path(self.node["save"])) if self.node else None
-                        self.lairs = foes.load(esm, plugins)
-                        self.enemies = foes.enemies(esm, plugins)
-                        self.tempers = foes.tempers(esm, plugins)
-                        self.unfeeling = immunity.load(esm, plugins)
-                        self.poisons = poisons.load(esm, plugins)
-                        bestiary.use(bestiary.load(esm, plugins))
-                        self.levers = levers.load(esm, plugins)
-                        self.carried = carry.load(esm, plugins)
-                        floorroute.gated(self.nav, self.levers.walls)
-                        crossings.add(self.nav, self.world,
-                                      crossings.load(self.nav, self.world, esm, self.cache, plugins))
-                        self.levers = rooms.add(self.nav, self.levers, rooms.load(
-                            self.nav, self.world, esm, self.cache, plugins))
-                        levers.learn(self)
-                        turning.learn(self)
-                        ledges.add(self.nav, ledges.load(self.nav, esm, self.cache, plugins))
-                        jumps.add(self.nav, jumps.load(self.nav, esm, self.cache, plugins))
-                        drawn.add(self.nav)
-                        outside.add(self.nav, self.world, outside.load(
-                            self.nav, self.world, esm, self.cache, plugins))
-                        self.world.atlas.walk_on(self.nav)
-                        self.world.atlas.walk_on(self.nav, walks.load(
-                            self.world.atlas.open_lands, self.world.files, self.cache,
-                            world._VERSION, navgrid.NAV_VERSION, crossings.VERSION, outside.VERSION,
-                            solid_map.VERSION))
-                        self.world.hanging(self.nav, self.ground, partial(footing.in_reach, self))
-                        self.free_gear = free_gear.load(esm, plugins)
-                        self.bonus_gear = bonuses.load(esm, plugins)
-                        self.sigil_stones = sigil.load(esm, plugins)
-                        self.soul_gems = recharge.load(esm, plugins)
-                        self.gem_values = recharge.values(esm, plugins)
-                        if self.node:
-                            made_gear.adopt(self, made_gear.from_save(
-                                Path(self.node["save"]), self.magic._bases))
-                        # What the first look around needs. She stood 12 s in the running game for it.
-                        self._stash_places = stash.load(esm, plugins)
-                        self._walk_the_map()
+                    self.quest_catalog = quest_log.SessionCatalog(data.quests, self.quest_updates)
+                    self.overheard = smalltalk.Overheard(data.told_topics, data.small_talk)
+                    bestiary.use(data.creatures)
+                    for name, value in vars(data).items():
+                        if name not in ("quest_records", "quests", "told_topics", "creatures", "supplies"):
+                            setattr(self, name, value)
+                    self.world.ranks = lambda: (self.saved_stats or {}).get("faction_ranks") or {}
+                    self.world.lost = partial(whereabouts.lost, self)
+                    if risk := falls.apply_retry(self, sessions_root(self.cfg)):
+                        self.manifest["prior_fall"] = risk
+                    if self.goal.get("self_directed"):
+                        self.supply_lists = data.supplies
+                    if self.node:
+                        self.magic = self.magic.with_saved_potions(Path(self.node["save"]))
+                    if self.node and self.quest_catalog:
+                        self.saved_journal = quest_log.snapshot(
+                            Path(self.node["save"]), expected_sha256=self.node.get("save_sha256"),
+                            ends=self.gate_ends, states=self.levers.states,
+                            turned=turning.refs(self))
+                    self.eyes = self._eyes(Path(self.node["save"])) if self.node else None
+                    levers.learn(self)
+                    turning.learn(self)
+                    self.world.atlas.walk_on(self.nav)
+                    self.world.atlas.walk_on(self.nav, walks.load(
+                        self.world.atlas.open_lands, self.world.files, self.cache,
+                        world._VERSION, navgrid.NAV_VERSION, crossings.VERSION, outside.VERSION,
+                        solid_map.VERSION))
+                    self.world._stands = partial(footing.in_reach, self)
+                    from vibqa.play.ui.holdings import Records
+
+                    Records(self)
+                    if self.node:
+                        made_gear.adopt(self, made_gear.from_save(
+                            Path(self.node["save"]), self.magic._bases))
+                    # What the first look around needs. She stood 12 s in the running game for it.
+                    self._walk_the_map()
+                else:
+                    self.names_index = load_index(esm, sessions_root(self.cfg) / "_cache", plugins)
+                    if self.opt.senses >= 3 or self.opt.decision_mode == "rt-play":
+                        self.quest_index = QuestIndex.load_data_dir(esm.parent, plugins)
+                        self.quest_updates.index = self.quest_index
+                        self.quest_catalog = quest_log.SessionCatalog(
+                            quest_log.catalog(esm, plugins), self.quest_updates)
+                    if self.opt.senses >= 3:  # pathgrid routes for go_to {marker}
+                        self.nav = navgrid.load(esm, sessions_root(self.cfg) / "_cache", plugins)
             # The world stays for the whole session. Each time Python looked through it for garbage the
             # game ran on for half a second with nobody at the controls, and the keys went up.
             gc.collect()
@@ -1998,6 +2082,15 @@ class PlaySession:
             self._ck_parent = node["node_id"]
             if self.new_game:
                 earned = checkpoints.nodes_root(sessions_root(self.cfg)) / self._ck_parent / "save.ess"
+                seed = self.sandbox / "Saves" / "weye.ess"
+                if not seed.exists() and earned.is_file():
+                    # The running game must see the slot in its Load menu before the first adoption.
+                    try:
+                        tmp = seed.with_suffix(".ess.tmp")
+                        shutil.copyfile(earned, tmp)
+                        tmp.replace(seed)
+                    except OSError as exc:
+                        print(f"Could not seed the handover slot: {exc}", file=sys.stderr)
                 whereabouts.saved(self, earned)
                 self.saved_wear = probe_saves.worn_health(earned)
                 self.saved_whole = probe_saves.worn_whole(earned)
@@ -3621,6 +3714,9 @@ class PlaySession:
         dropped = [
             key for key in worn_before
             if key in carried and carried[key].get("equipped") is False
+            and (carried[key].get("health") == 0 or (
+                carried[key].get("health") is None
+                and (not hasattr(self, "broken_items") or key in self.broken_items)))
             and not (staff and P.FORM_TYPES.get(carried[key].get("ft")) == "WEAP")
         ]
         if not dropped:
@@ -5151,6 +5247,23 @@ class PlaySession:
                 return checkpoints.interaction_target(rec, self.cur, self._sampled_targets)
         return None
 
+    def _decision_obs(self, turn: int, last: dict | None, preview: tuple | None) -> dict:
+        """Reuse the last real-time observation until another shim step or a world replacement."""
+        if not preview or preview[0] != self.seq or preview[1] is not self.cur:
+            return self._model_obs(self.cur, turn, last)
+        # The journal owns its copy. Skills record their composite stop reason instead of the
+        # last shim step's, and the driver annotates the next decision in place.
+        mobs = copy.deepcopy(preview[2])
+        mobs["stop_reason"] = str(self.cur.get("stop_reason", ""))
+        if "arrow_reserve" in mobs:
+            care.arrow_reserve(self, self.cur)
+        if (preparation.active(self.goal) and self._entered_world
+                and not skills._hostiles(self.cur, skills.HOSTILE_NEAR)):
+            stored = getattr(self, "_goal_stash", None)
+            mobs["readiness"] = preparation.view(self, self.cur, stored)
+            mobs["your_goals"] = tracker.view(self, self.cur, stored)
+        return mobs
+
     def _play(self) -> str:
         """The model loop. Returns the end reason."""
         self.state = "playing"
@@ -5163,6 +5276,7 @@ class PlaySession:
         if self.new_game and self._entered_world:
             self.peak_hp = max(self.peak_hp, self.cur.get("hp") or 0)
         last: dict[str, Any] | None = None
+        preview = None
         model_turn = 0
         while True:
             self._honour_control()
@@ -5172,7 +5286,8 @@ class PlaySession:
             self._read_moved_quests()
             if over := self._game_over():
                 return over
-            mobs = self._model_obs(self.cur, model_turn, last)
+            mobs = self._decision_obs(model_turn, last, preview)
+            preview = None
             if self.trail:
                 self.breadcrumb = self.trail.offer(self.cur, mobs)
                 if self.breadcrumb:
@@ -5305,6 +5420,9 @@ class PlaySession:
                 ):
                     self._progress_event = "alchemy_product"
             rec["model_obs_after"] = self._model_obs(after_obs, model_turn + 1, last, decision_turn=rec)
+            if (self.opt.decision_mode == "rt-play"
+                    and rec["model_obs_after"].get("mode") == "game" and not self.guide and not self.trail):
+                preview = self.seq, self.cur, rec["model_obs_after"]
             if (
                 self.new_game and preparation.develops(self.goal)
                 and (bed := checkpoints.ready_bed(rec, self.cur, self.saved_stats))
@@ -6152,7 +6270,7 @@ class PlaySession:
         if isinstance(self.turns, TurnRing):
             # Writer counters reflect committed rows at seal time. The live ring also
             # includes the current decision while its postconditions are being gathered.
-            self._chapters = ChapterWriter(self.dir, capacity=1)
+            self._chapters = ChapterWriter(self.dir, capacity=128, subprocess_pack=True)
         self.state = "starting"
         self._status(force=True)
         meter = running.Meter(self.dir / "proc_metrics.jsonl", self._game_now)
@@ -6334,38 +6452,52 @@ class PlaySession:
                 result["result_write_error"] = str(exc)
             self.state = "finished"
             self._status(force=True, stop_reason=stop_reason)
+            defer = parked and "result_write_error" not in result
             if self._chapters:
                 try:
-                    self._chapters.close()
+                    self._chapters.close(defer_pack=defer)
                 except OSError as exc:
                     self._chapter_error = str(exc)
                 if self._chapter_error:
                     result["chapter_error"] = self._chapter_error
                     print(f"Could not seal {self.id}: {self._chapter_error}", file=sys.stderr)
             self._report_crashes(stop_reason, game)
-            # The timeline is the after-the-fact record, rendered once (the WebUI is the live view).
-            try:
-                render_timeline(
-                    self.dir,
-                    {
-                        **result,
-                        "state": self.state,
-                        "goal_text": self.goal.get("goal_text"),
-                        "turn": result["model_turns"],
-                        "t_ms": result["virtual_ms"],
-                        "latest_frame": self._latest_frame(),
-                    },
-                    self.turns,
-                    refresh=False,
-                )
-            except OSError:
-                pass
-            for j in self._journals.values():
-                j.close()
-            try:  # where the time went, next to the record it is read from (AI-578)
-                review.write(self.dir)
-            except (OSError, ValueError, KeyError, TypeError) as exc:
-                print(f"Could not review {self.id}: {exc!r}", file=sys.stderr)
+            if defer:
+                for j in self._journals.values():
+                    j.close()
+                try:
+                    packing.start_worker("--finalize", self.dir)
+                except OSError:
+                    try:
+                        packing.finalize(self.dir)
+                    except packing.FAILED as exc:
+                        print(f"Could not finalize {self.id}: {exc!r}", file=sys.stderr)
+            else:
+                # The timeline is the after-the-fact record, rendered once (the WebUI is the live view).
+                try:
+                    render_timeline(
+                        self.dir,
+                        {
+                            **result,
+                            "state": self.state,
+                            "goal_text": self.goal.get("goal_text"),
+                            "turn": result["model_turns"],
+                            "t_ms": result["virtual_ms"],
+                            "latest_frame": self._latest_frame(),
+                        },
+                        self.turns,
+                        refresh=False,
+                    )
+                except OSError:
+                    pass
+                for j in self._journals.values():
+                    j.close()
+                try:  # where the time went, next to the record it is read from (AI-578)
+                    review.write(self.dir)
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    print(f"Could not review {self.id}: {exc!r}", file=sys.stderr)
+        if defer:
+            return result
         if (
             self.opt.sample_interactions and self.node and self.quest_catalog and self.nodes
             and self.driver.name in PLAYED_BY_MODEL and preparation.develops(self.goal)

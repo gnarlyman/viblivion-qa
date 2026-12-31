@@ -87,11 +87,13 @@ class ChapterWriter:
         *,
         interval_s: float = 1800,
         capacity: int = 128,
+        subprocess_pack: bool = False,
         clock: Callable[[], float] = time.monotonic,
         counters: SessionCounters | None = None,
     ):
         if not math.isfinite(interval_s) or interval_s <= 0:
             raise ValueError("positive chapter duration required")
+        self._subprocess_pack = subprocess_pack
         self.root = Path(session) / "chapters"
         self.root.mkdir(parents=True, exist_ok=True)
         self._number = max((int(d.name) for d in self.root.iterdir() if d.name.isdecimal()), default=0)
@@ -187,7 +189,7 @@ class ChapterWriter:
             f.close()
         self._files.clear()
 
-    def _seal(self, now):
+    def _seal(self, now, *, defer=False):
         folder = self.current
         if folder is None:
             return None
@@ -213,6 +215,9 @@ class ChapterWriter:
             tmp = folder / "seal.tmp"
             journal.write_once(tmp, meta)
             tmp.rename(folder / SEAL)
+            if defer:
+                self.current = None
+                return folder
             self._pending.append(folder)
             if self._packer is None:
                 self._stopping = False
@@ -236,7 +241,14 @@ class ChapterWriter:
                     return
                 folder = self._pending.popleft()
             try:
-                _pack_chapter(folder)
+                if self._subprocess_pack:
+                    from vibqa.play.packing import start_worker
+
+                    worker = start_worker("--chapter", folder)
+                    if worker.wait():
+                        raise OSError(f"Chapter worker failed for {folder}")
+                else:
+                    _pack_chapter(folder)
             except Exception as exc:
                 # A failed compression leaves the raw seal readable. Finish
                 # the rest of the queue and report the first failure at drain.
@@ -270,12 +282,14 @@ class ChapterWriter:
             if wait:
                 self._drain()
 
-    def close(self):
+    def close(self, *, defer_pack=False):
         try:
             with self._lock:
                 if not self._closed:
                     self._closed = True
-                    self._seal(self.clock())
+                    self._seal(self.clock(), defer=defer_pack)
+                    if defer_pack and self._packer is None and self.turns:
+                        self._detach_tail()
         finally:
             self._drain()
 
@@ -337,7 +351,7 @@ def _pack_chapter(folder: Path):
     # Sync all originals before packing or retiring any of them. Windows
     # requires a writable handle for FlushFileBuffers.
     for name, receipt in info["streams"].items():
-        if receipt["bytes"]:
+        if receipt["bytes"] and "packed_bytes" not in receipt:
             with (folder / f"{name}.jsonl").open("r+b") as raw:
                 os.fsync(raw.fileno())
     packed = []
@@ -568,17 +582,23 @@ class TurnHistory:
                     continue
                 source = verified_stream(folder, "turns", metadata(folder), reverse=True)
             with source as stream:
-                pos = stream.seek(0, os.SEEK_END)
-                tail = b""
-                while pos:
-                    size = min(65536, pos)
-                    pos -= size
-                    stream.seek(pos)
-                    tail, *lines = (stream.read(size) + tail).split(b"\n")
-                    if not pos:
-                        lines.insert(0, tail)
-                    for line in reversed(lines):
-                        if line:
-                            row = json.loads(line)
-                            if row["turn"] < first:
-                                yield row
+                for line in reverse_lines(stream):
+                    row = json.loads(line)
+                    if row["turn"] < first:
+                        yield row
+
+
+def reverse_lines(stream):
+    """Newest first without reading an entire live hardlink into memory."""
+    pos = stream.seek(0, os.SEEK_END)
+    tail = b""
+    while pos:
+        size = min(65536, pos)
+        pos -= size
+        stream.seek(pos)
+        tail, *lines = (stream.read(size) + tail).split(b"\n")
+        if not pos:
+            lines.insert(0, tail)
+        for line in reversed(lines):
+            if line:
+                yield line

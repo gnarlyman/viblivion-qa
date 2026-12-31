@@ -138,7 +138,7 @@ def test_launch_and_stop(launch):
     stop = "/api/ai/sessions/" + sid + "/stop"
     assert c.post(stop).status_code == 403
     assert c.post(stop, headers={**HEADERS, "Host": "qa.example"}).is_success  # through a reverse proxy
-    assert (mailbox / "stop").read_text().strip() == "stop"
+    assert not (mailbox / "stop").exists()
     assert json.loads((mailbox.parent / "control.jsonl").read_bytes())["cmd"] == "stop"
 
 

@@ -448,6 +448,19 @@ def last_state(session_dir: Path) -> dict[str, Any]:
     """The last observation of a session in which she was alive. With her death the game clears who was after
     her: Shara was told of "no enemy near: a fall, a trap or water" where five of the Mythic Dawn had killed
     her, and turned back at that door with three of them beaten (shara_after_040)."""
+    from vibqa.play.soak.chapters import reverse_lines
+
+    try:
+        with (session_dir / "turns.tail.jsonl").open("rb") as tail:
+            for line in reverse_lines(tail):
+                try:
+                    after = json.loads(line).get("after")
+                except (ValueError, AttributeError):
+                    continue
+                if isinstance(after, dict) and after.get("cell_id") is not None and after.get("hp") != 0:
+                    return after
+    except OSError:
+        pass
     out: dict[str, Any] = {}
     with journal.open_lines(session_dir / "turns.jsonl") as stream:
         for line in stream:
@@ -739,7 +752,7 @@ def kept_game(home: Path, result: dict[str, Any] | None = None, cfg: Any = None)
     """The game the last session left running, written down for the next one (AI-880). One that nobody goes on
     with is told to quit: of an earlier run of this career, or after a session that did not leave its own."""
     note = home / "game.json"
-    if (result or {}).get("stop_reason") == NO_RESULT and running.waits(note):
+    if (result is None or result.get("stop_reason") == NO_RESULT) and running.waits(note):
         return note  # that session broke before it took the game over
     left = (result or {}).get("running") or {}
     if left.get("parked"):
@@ -793,6 +806,24 @@ def _runs(note: Path) -> bool:
     return pid != os.getpid() and probe_process(pid) == ("alive", begun)
 
 
+def _upgrade_supervisor(old: Path, code: Path, source: Path, released: str | None,
+                        env: dict[str, str], program: list[str], args: Any, played: int) -> None:
+    """Resume from the saved career state, without replaying initial node or build overrides."""
+    module = Path("src/vibqa/play/career.py")
+    if (old == code or not (code / module).is_file()
+            or (old / module).read_bytes() == (code / module).read_bytes()):
+        return
+    cmd = [*program, "play", "career", args.name]
+    if args.sessions is not None:
+        cmd += ["--sessions", str(args.sessions - played)]
+    # Keep tracking releases in the checkout, not the immutable copy we are switching to.
+    child = {**env, "VIBQA_CAREER_SOURCE": str(source), "VIBQA_CAREER_RELEASE": released or ""}
+    try:
+        os.execve(sys.executable, cmd, child)
+    except OSError as exc:
+        print(f"Supervisor upgrade deferred: {exc}", file=sys.stderr)
+
+
 def run(cfg: Any, args: Any) -> int:
     from vibqa.play.esm_names import load_index
     from vibqa.play.session import sessions_root
@@ -802,6 +833,7 @@ def run(cfg: Any, args: Any) -> int:
     if not args.show and not alone(home):
         raise SystemExit(f"{args.name} is being played already. Stop that session first (vibqa play stop).")
     state = load(home)
+    resume_source = os.environ.pop("VIBQA_CAREER_SOURCE", "")
     if args.show:
         print(json.dumps(state, indent=1))
         return 0
@@ -832,12 +864,17 @@ def run(cfg: Any, args: Any) -> int:
             state.update(node=args.from_node, tries={})
         if args.part and args.part != state["part"]:
             _enter(state, args.part)
-        state["failures"] = 0
+        if not resume_source:
+            state["failures"] = 0
         state["alignment"] = alignment.given(args.alignment, state.get("alignment") or _saved(
             root, state["node"]), _usual(state["character"])).key
     character = json.loads((CHARACTERS / f"{state['character']}.json").read_text(encoding="utf-8"))
     source = Path(__file__).resolve().parents[3]
-    released, code = release(source), snapshot(home, source)
+    if resume_source:
+        released, code = os.environ.pop("VIBQA_CAREER_RELEASE", "") or None, source
+        source = Path(resume_source)
+    else:
+        released, code = release(source), snapshot(home, source)
     shim = keep_shim(home, cfg.shim_dll)
     env = environment(home, code, shim)
     program = [sys.executable, "-m", "vibqa"]
@@ -869,9 +906,12 @@ def run(cfg: Any, args: Any) -> int:
             except (OSError, ValueError, TypeError):
                 pass
         if played:
+            previous = code
             code, released = newer(home, source, code, released,
                                    lambda copy: loads(copy, environment(home, copy, shim)))
             env = environment(home, code, shim)
+            if game and previous != code and running.waits(game):
+                _upgrade_supervisor(previous, code, source, released, env, program, args, played)
         if state["part"] == PARTS[0] and state["node"] and outside(
                 checkpoints.lineage(root, state["node"]), lambda nid: about(root, nid)):
             _enter(state, upcoming(PARTS[0], proven(state["node"])))
@@ -914,5 +954,4 @@ def run(cfg: Any, args: Any) -> int:
         played += 1
         if what == "halt":
             break
-    kept_game(home, cfg=cfg)
     return 0

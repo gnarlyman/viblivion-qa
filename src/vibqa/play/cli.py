@@ -287,10 +287,12 @@ def add_play_parser(sub: Any) -> None:
         ("status", "Print the current status (or the result once finished)"),
         ("pause", "Pause before the next model turn"),
         ("resume", "Resume a paused session"),
-        ("stop", "Stop the session (mid-turn too)"),
+        ("stop", "Stop the session at a control boundary"),
     ):
         p = psub.add_parser(name, help=hlp)
         p.add_argument("session_id")
+        if name == "stop":
+            p.add_argument("--kill-game", action="store_true", help="Also ask the shim to quit mid-turn")
 
     act = psub.add_parser("act", help="Answer the pending turn of an external-driver session")
     act.add_argument("session_id")
@@ -362,9 +364,11 @@ def _control(d: Path, cmd: str) -> None:
         fh.write((json.dumps(line) + "\n").encode("utf-8"))
 
 
-def request_stop(d: Path) -> None:
-    """Request normal teardown, including when the shim is in the middle of a turn."""
+def request_stop(d: Path, *, kill_game: bool = False) -> None:
+    """Leave a reusable game alive unless the operator explicitly requests a hard stop."""
     _control(d, "stop")
+    if not kill_game:
+        return
     for mb in d.glob("mailbox*"):
         if mb.is_dir() and not (mb / "stop").exists():
             (mb / "stop").write_text("stop\n", encoding="ascii")
@@ -928,7 +932,7 @@ def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
         print(json.dumps({"session_id": args.session_id, "cmd": cmd}))
         return 0
     if cmd == "stop":
-        request_stop(d)
+        request_stop(d, kill_game=args.kill_game)
         print(json.dumps({"session_id": args.session_id, "cmd": "stop"}))
         return 0
     if cmd == "act":

@@ -1257,7 +1257,8 @@ def refresh_survey(session: Any, visible: dict) -> None:
     """Carry the query across an exterior boundary or a route leg, never its old options."""
     cell = session.cur.get("cell_id")
     cached = getattr(session, "survey", None)
-    if cell != session.survey_cell:
+    moved = cell != session.survey_cell
+    if moved:
         first = cached[0] if cached else {}
         via = first.get("getting_there") or {}
         world = session.world
@@ -1267,13 +1268,22 @@ def refresh_survey(session: Any, visible: dict) -> None:
         )):
             session.survey_query = None
             session.survey = []
+            session.survey_cache_key = None
             return
         session.survey_cell = cell
-    if cell == session.survey_cell and cached and skills._hostiles(session.cur, skills.HOSTILE_NEAR):
-        visible["survey_query"] = session.survey_query
-        visible["survey"] = compact(cached)
-        return
-    session.survey = survey(session, session.survey_query)
+    world = getattr(session, "world", None)
+    pos = tuple(int(v // 128) for v in (session.cur.get("pos") or ())[:3])
+    revision = getattr(world, "barred_rev", None)
+    if revision is None:
+        revision = frozenset(getattr(world, "barred", ()) or ())
+    key = session.survey_query, cell, pos, revision
+    previous = getattr(session, "survey_cache_key", None)
+    # An explicit survey already populated the hits before the first combat tick.
+    fresh_hits = (previous is None and cached and not moved
+                  and skills._hostiles(session.cur, skills.HOSTILE_NEAR))
+    if not fresh_hits and (cached is None or moved or key != previous):
+        session.survey = survey(session, session.survey_query)
+    session.survey_cache_key = key
     visible["survey_query"] = session.survey_query
     visible["survey"] = compact(session.survey)
     if not session.survey:

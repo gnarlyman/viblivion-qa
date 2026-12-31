@@ -1988,6 +1988,8 @@ class RtPilot(SituationController):
         if not (why := self._why_plan(seen, turn)):
             return
         s, self._wish = self.session, None
+        if refresh := getattr(s, "planner_view", None):
+            seen = refresh(seen)
         past = s._recent()
         about = {
             **_worth_telling(seen, past),

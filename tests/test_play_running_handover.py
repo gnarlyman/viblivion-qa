@@ -45,12 +45,14 @@ def test_a_stopped_session_leaves_its_game(tmp_path: Path, monkeypatch: pytest.M
     monkeypatch.setattr(running, "park", lambda mailbox, place, proc: asked.append(place) or True)
     s = _session(tmp_path)
     assert s._leave_running("stopped") and asked == [s.sandbox]
-    assert not s._leave_running("error")
+    for cause in ("error", "driver_error", "driver_timeout", "driver_invalid"):
+        assert s._leave_running(cause)
+    assert not s._leave_running("game_exited")
     s.opt.keep_game = False
     assert not s._leave_running("stopped")
     s.opt.keep_game = True
-    (s.mailbox / "stop").write_text("stop\n")  # `vibqa play stop`: the game quits on this
-    assert not s._leave_running("stopped") and len(asked) == 1
+    (s.mailbox / "stop").write_text("stop\n")  # `vibqa play stop --kill-game`: the game quits on this
+    assert not s._leave_running("stopped") and len(asked) == 5
 
 
 def test_the_hand_over_waits_for_the_next_save(tmp_path: Path) -> None:
