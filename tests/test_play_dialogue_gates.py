@@ -360,3 +360,49 @@ def test_a_refusal_that_ends_the_talk_is_known(tmp_path):
     for score, out in ((None, {"Gather Clues": 60}), (59, {"Gather Clues": 60}), (60, {})):
         assert rude.turned_away("Orgnolf Hairy-Legs", {}, score) == out
     assert gates(0x10).turned_away("Orgnolf Hairy-Legs", {}, 20) == {}  # he only says no
+
+
+def _volanaro(tmp_path, body_health):
+    """The deal about J'skar: an excuse at 50, the offer at 70, and the stage set two answers later."""
+    quest, him, jskar, okay, prank = 0x2CBC8, 0x2D01F, 72, 74, 75
+    mine, own = _cond(72, 1, him, op=0), _sub(b"QSTI", struct.pack("<I", quest))
+    at_ten = own + mine + _cond(58, 10, quest, op=0)
+
+    def person(ref, health):
+        data = bytes(21) + struct.pack("<H", health) + bytes(10)
+        return _rec(b"NPC_", ref, _full("Volanaro") + _sub(b"DATA", data))
+
+    def then(tag, topic):
+        return _sub(tag, struct.pack("<I", topic))
+
+    path = tmp_path / "Prank.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"NPC_", person(0xA09A, body_health), person(him, 106))
+        + _group(
+            0, b"DIAL",
+            _rec(b"DIAL", jskar, _full("J'skar")), _group(
+                7, jskar,
+                _rec(b"INFO", 80, at_ten + _cond(76, 70) + then(b"TCLT", okay)),
+                _rec(b"INFO", 81, at_ten + _cond(76, 50) + then(b"NAME", jskar)),
+                _rec(b"INFO", 82, own + mine)),
+            _rec(b"DIAL", okay, _full("Okay. What is it?")), _group(
+                7, okay, _rec(b"INFO", 83, own + mine + then(b"NAME", prank))),
+            _rec(b"DIAL", prank, _full("Prank")), _group(
+                7, prank, _rec(b"INFO", 84, own + mine + _script("SetStage MG06Bruma 20"))))
+        + _group(0, b"QUST", _rec(b"QUST", quest, _sub(b"EDID", b"MG06Bruma\0"))))
+    dialogue_gates._catalog.cache_clear()
+    return dialogue_gates.catalog(path), quest
+
+
+def test_the_answer_that_opens_the_way_counts_not_the_excuse_before_it(tmp_path):
+    """vanilla_new_evil_024 was liked at more than 50, asked Volanaro six times, and heard the excuse."""
+    gates, quest = _volanaro(tmp_path, body_health=0)
+    assert gates.gated("Volanaro", {quest: 10}, 55) == {"J'skar": 70}
+    # Once that stage is set, no answer opens anything new.
+    assert gates.gated("Volanaro", {quest: 20}, 55) == {}
+
+
+def test_a_body_of_the_same_name_takes_nothing_from_the_living(tmp_path):
+    assert _volanaro(tmp_path, body_health=0)[0].opens == {"volanaro": {"J'skar": 50}}
+    assert not _volanaro(tmp_path, body_health=106)[0].opens

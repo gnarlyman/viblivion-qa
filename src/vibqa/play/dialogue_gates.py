@@ -47,6 +47,7 @@ _GET_IS_ID = 72
 _GET_DISPOSITION = 76
 _COMPARE = (operator.eq, operator.ne, operator.gt, operator.ge, operator.lt, operator.le)
 _GOODBYE = 1  # among the flags of an answer
+_HEALTH = 21  # where the attributes of a person have it
 _MOD_DISPOSITION = re.compile(r"(?<![\w.])moddisposition\s+player\s+(-?\d+)", re.I)
 _SET_STAGE = re.compile(r"\bsetstage\b", re.I)
 _PAYS = re.compile(r"\bremoveitem\s+(?:gold001|0*f)\b[\s,]+(\d+)", re.I)
@@ -68,6 +69,7 @@ class Reply:
     quest: int = 0  # whose answer it is: that of a quest that is over is not given any more
     gold: int = 0  # it takes from the player
     to: int | None = None  # the stage it sets of its own quest
+    way: int | None = None  # the stage that is set by what she can ask or say only after this answer
     ends: bool = False  # the talk is over with it
     choices: tuple[str, ...] = ()  # what she can say to it, casefolded
 
@@ -126,15 +128,17 @@ class Gates:
 
         The answer that moves the quest counts, where there is one. Soris Arenim has three refusals, for 30,
         50 and less, and sells the staff at 70. life_01_038 asked him five times at 41 and 59, and was told
-        each time that he liked it well enough (AI-485)."""
+        each time that he liked it well enough (AI-485). So does the one that opens the way to it: Volanaro
+        has an excuse at 50, and at 70 he offers a deal, and the stage is set two answers later."""
         out, stages = {}, stages or {}
         for topic, needs in self.opens.get(speaker.casefold(), {}).items():
             rows, found, onward = self._said(speaker, topic), [], []
             for reply in rows:
                 if reply.needs is not None and reply.fits(stages, 100) is not False:
                     found.append(reply.needs)
-                    if reply.moves and not reply.loss and reply.quest in stages and (
-                            reply.to is None or reply.to > stages[reply.quest]):
+                    to = reply.to if reply.moves else reply.way
+                    if (reply.moves or reply.way) and not reply.loss and reply.quest in stages and (
+                            to is None or to > stages[reply.quest]):
                         onward.append(reply.needs)
                 if reply.fits(stages, score):
                     break
@@ -264,7 +268,7 @@ class Gates:
 def catalog(esm_path: Path, plugins: E.Plugins = None) -> Gates:
     """Only direct conditions count: a GetIsID speaker, GetDisposition > or >= a literal, no OR.
 
-    A name shared by several NPC records is ambiguous and is left out of speaker keys.
+    A name shared by several living people is ambiguous and is left out of speaker keys.
     """
     return _catalog(*E.active(Path(esm_path), plugins))
 
@@ -276,16 +280,20 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
     gates: dict[tuple[int, int], int] = {}
     replies: dict[int, list[tuple[int | None, Reply, list[tuple[str, str]]]]] = {}
     said_back: dict[int, list[tuple[int, ...]]] = {}  # the choices of each reply, in the same order
+    opened: dict[int, list[tuple[int, ...]]] = {}  # and the topics that she can ask about from then on
     quests: dict[str, int] = {}
     steps: list[tuple[int, int, dict[int, list[tuple[int, float]]], list[tuple[str, str]]]] = []
     starters: list[
         tuple[int | None, int, dict[int, list[tuple[int, float]]], list[tuple[str, str]], list[str]]
     ] = []
     for kind, form, record in E.records(paths, {b"NPC_", b"QUST"}):
-        tag = b"FULL" if kind == b"NPC_" else b"EDID"
-        if name := next((E._zstr(v) for t, v in E._subrecords(record) if t == tag), ""):
+        row = dict(E._subrecords(record))
+        if name := E._zstr(row.get(b"FULL" if kind == b"NPC_" else b"EDID", b"")):
             if kind == b"NPC_":
-                names[form] = name
+                # Who has no health is a body from the start. Volanaro and three more of the mages in Bruma
+                # have one, for a later quest, and nobody heard what the living Volanaro wants to be asked.
+                if row.get(b"DATA", b"")[_HEALTH:_HEALTH + 2] != b"\0\0":
+                    names[form] = name
             else:
                 quests[name.casefold()] = form
     for kind, _, topic, record in E.talk(paths):
@@ -324,6 +332,8 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
         owner = next((v for t, v in fields if t == b"QSTI" and len(v) >= 4), None)
         said_back.setdefault(topic, []).append(tuple(
             struct.unpack_from("<I", v)[0] for t, v in fields if t == b"TCLT" and len(v) >= 4))
+        opened.setdefault(topic, []).append(tuple(
+            struct.unpack_from("<I", v)[0] for t, v in fields if t == b"NAME" and len(v) >= 4))
         replies.setdefault(topic, []).append((speaker if plain else None, Reply(
             at=tuple((quest, *c) for quest, rows in at.items() for c in rows) if plain else (),
             needs=needs if plain else None, items=tuple(items) if plain else (),
@@ -353,6 +363,23 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
         name = names.get(form, "").casefold()
         return name if name and len(owners[name]) == 1 else None
 
+    def sets_own(reply: Reply, sets: list[tuple[str, str]]) -> int | None:
+        return max((int(n) for name, n in sets if quests.get(name.casefold()) == reply.quest), default=None)
+
+    def way(topic: int, n: int) -> int | None:
+        """The stage that this person sets in answer to what this answer of theirs opens."""
+        speaker, reply, _ = replies[topic][n]
+        seen, ahead, found = {topic}, [*said_back[topic][n], *opened[topic][n]], []
+        while speaker is not None and ahead:
+            if (after := ahead.pop()) in seen:
+                continue
+            seen.add(after)
+            for m, (who, answer, sets) in enumerate(replies.get(after, ())):
+                if who == speaker and answer.quest == reply.quest and not answer.loss:
+                    found.append(sets_own(answer, sets))
+                    ahead += [*said_back[after][m], *opened[after][m]]
+        return max((to for to in found if to is not None), default=None)
+
     opens: dict[str, dict[str, int]] = {}
     for (speaker, topic), needs in gates.items():
         if (who := speaker_key(speaker)) and (title := topics.get(topic)) and needs <= 100:
@@ -367,9 +394,10 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
                 form in held for back in said_back[topic] for form in back):
             continue
         # One name for several people names nobody: what they say is left out, as in `opens`.
-        named = [(speaker_key(speaker), replace(reply, choices=back, to=max(
-            (int(n) for name, n in sets if quests.get(name.casefold()) == reply.quest), default=None)))
-            for (speaker, reply, sets), back in zip(rows, choices, strict=True)]
+        named = [(speaker_key(speaker), replace(
+            reply, choices=back, to=sets_own(reply, sets),
+            way=way(topic, n) if reply.needs is not None else None))
+            for n, ((speaker, reply, sets), back) in enumerate(zip(rows, choices, strict=True))]
         said[title] = (*said.get(title, ()),
                        *(replace(reply, who=who) for who, reply in named if who is not None))
     moves: dict[tuple[str, str], list] = {}

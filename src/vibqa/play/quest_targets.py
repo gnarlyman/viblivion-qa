@@ -175,11 +175,28 @@ def settled(session: Any) -> dict[str, str]:
     return out
 
 
+def _named_by(name: str, others: set[str]) -> set[str]:
+    """The words that mean this person: the last part of the name. If somebody else has it too, it means
+    nobody, and any part that is theirs alone does."""
+    words = _WORDS.findall(name.casefold())
+    shared = {w for other in others - {name} for w in _WORDS.findall(other.casefold())}
+    if words and words[-1] not in shared:
+        return {words[-1]}
+    return {w for w in words if len(w) > 2} - shared
+
+
 def done_with(session: Any, text: str) -> list[tuple[str, str]]:
-    """(name, title) of those among them whom this text names, if only by the last part of the name."""
-    said = _WORDS.findall(text.casefold())
-    return [(name, title) for name, title in settled(session).items()
-            if _WORDS.findall(name.casefold())[-1:] and _WORDS.findall(name.casefold())[-1] in said]
+    """(name, title) of those among them whom this text names, if only by the part that others call them by.
+
+    In "Ghosts of Vitharn" everybody is called "...'s Ghost". batch1_good_191 set out to give Althel her
+    arrows, and heard that Desideratus Annius' Ghost had given all that was wanted."""
+    if not (over := settled(session)):
+        return []
+    said, titles = set(_WORDS.findall(text.casefold())), {title.casefold() for title in over.values()}
+    targets = getattr(session, "quest_targets", None) or {}
+    known = {who[0] for form, quest in session.quest_catalog.items() if quest.title.casefold() in titles
+             for ref, _ in targets.get(form, ()) if (who := session.world.person(ref))}
+    return [(name, title) for name, title in over.items() if said & _named_by(name, known)]
 
 
 def given(session: Any, title: str) -> str:

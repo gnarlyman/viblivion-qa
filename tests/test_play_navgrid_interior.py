@@ -410,6 +410,31 @@ def test_a_short_walk_outdoors_that_meets_a_wall_takes_the_street_round_it(known
         assert out["outcome"] == "stuck"
 
 
+def test_the_way_to_somebody_on_a_wall_does_not_end_below_them() -> None:
+    """lab_rise2: Althel stands on the wall of Vitharn. The way up passes below, and goes on by a ramp."""
+    pts = [(1000.0, -900.0, 700.0), (1000.0, 0.0, 700.0), (1600.0, 0.0, 700.0), (1600.0, 600.0, 950.0),
+           (1000.0, 600.0, 950.0), (1000.0, 200.0, 950.0)]
+    grid = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1, 3], [2, 4], [3, 5], [4]])
+
+    class Wall(_Room):
+        new_game = True
+
+        def step(self, tf, kind):
+            obs = super().step(tf, kind)
+            x, y = obs["pos"][:2]
+            up = obs["pos"][2] > 900 or y > 590
+            obs["pos"][2] = 950.0 if up else 700.0 + (250.0 * max(0.0, y) / 600.0 if x > 1500 else 0.0)
+            obs["target"] = obs.get("target") if up else None
+            return obs
+
+    room = Wall(grid, interior=False)
+    room.cur["pos"] = [1000.0, -900.0, 700.0]
+    room.cur["nearby"] = [{"ref": "0x" + NPC, "ft": 35, "pos": [1000.0, 100.0, 950.0]}]
+    out = skills.go_to(room, NPC)
+    assert out["outcome"] == "arrived" and room.cur["pos"][2] == 950.0, out
+    assert max(p[0] for p in room.path) > 1500  # by the ramp
+
+
 def test_a_sack_on_the_floor_below_is_not_reached_from_above() -> None:
     """AI-384 life_01_011: a storage sack 179 below her feet counted as arrived, and eight aims missed."""
     pts = [(0.0, 0.0, 914.0), (-150.0, 0.0, 914.0), (-150.0, 200.0, 735.0), (0.0, 60.0, 735.0)]

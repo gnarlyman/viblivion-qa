@@ -1946,10 +1946,16 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             and not swims(obs) and abs(eye_z(obs) - ent["pos"][2]) > PICK_DIST)
         if out_of_height:
             landing = ent["pos"]
+        # Outdoors somebody may stand on a wall, and the way up may pass right below. In Vitharn it goes on
+        # for 2,000 units from there, round by a ramp, and lab_rise2 stopped at the foot of the wall.
+        way_goes_on = (
+            ent["type"] in ("NPC_", "CREA") and bool(w.points) and not swims(obs)
+            and abs(obs["pos"][2] - ent["pos"][2]) >= OFF_LEVEL
+            and abs(w.points[-1][2] - ent["pos"][2]) < OFF_LEVEL)
         # Outdoors the game's data says where one stands before a load door, and a roof or a terrace may lie
         # over it. All but 7 of 3,904 arrivals were within 150 of that height.
         other_floor = (
-            (w.indoors or out_of_height or ent["type"] == "DOOR" and approach and not way)
+            (w.indoors or out_of_height or way_goes_on or ent["type"] == "DOOR" and approach and not way)
             and getattr(session, "new_game", False)
             and landing is not None and abs(obs["pos"][2] - landing[2]) > PICK_DIST
         )

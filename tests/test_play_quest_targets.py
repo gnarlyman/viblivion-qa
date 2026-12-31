@@ -3,6 +3,7 @@
 import struct
 from types import SimpleNamespace
 
+import pytest
 from test_play_world import _full, _group, _rec, _sub
 
 from vibqa.play import errands, quest_guide, quest_log, quest_spots, quest_targets, tracker
@@ -142,6 +143,20 @@ def test_an_errand_and_a_step_to_somebody_who_has_promised_are_over(tmp_path):
     assert "hint" not in errands.view(s)
     s = _session(tmp_path, {10}, _stash={"errand": {"text": "Ask Umbranox.", "decisions": 1}})
     assert quest_targets.settled(s) == {} and "hint" not in errands.view(s)
+
+
+@pytest.mark.parametrize("text, names", [
+    ("Althel's Ghost", []), ("Desideratus Annius' Ghost", ["Desideratus Annius' Ghost"]),
+    ("Bring the doll to Desideratus", ["Desideratus Annius' Ghost"]), ("Ask the Ghost", []),
+    ("Hloval Dreth's Ghost", ["Hloval Dreth's Ghost"])])
+def test_a_word_that_several_people_share_means_none_of_them(monkeypatch, text, names):
+    people = {1: "Althel's Ghost", 2: "Desideratus Annius' Ghost", 3: "Hloval Dreth's Ghost"}
+    s = SimpleNamespace(quest_catalog={9: SimpleNamespace(title="Ghosts of Vitharn")},
+                        quest_targets={9: tuple((ref, ()) for ref in people)},
+                        world=SimpleNamespace(person=lambda ref: (people[ref], "")))
+    monkeypatch.setattr(quest_targets, "settled", lambda session: {
+        people[2]: "Ghosts of Vitharn", people[3]: "Ghosts of Vitharn"})
+    assert [name for name, _ in quest_targets.done_with(s, text)] == names
 
 
 def test_a_target_that_the_quest_s_own_variable_rules_out_is_none(tmp_path):
