@@ -31,6 +31,7 @@ from vibqa.play import (
     keeper,
     kit,
     locks,
+    onlookers,
     poisons,
     potions,
     preparation,
@@ -299,11 +300,20 @@ class _Search(menus.Clicks):
     def menu(self) -> dict[str, Any]:
         return _menu(self.s)
 
-    def open(self) -> bool:
+    def open(self, ref: str, risky: bool = False) -> bool:
         """Whether its list is there. What the game says first is clicked away: to open it can move a quest
-        on. vanilla_new_good_020 took that news for a refusal, and left the Mundane Amulet in the chest."""
+        on. vanilla_new_good_020 took that news for a refusal, and left the Mundane Amulet in the chest.
+
+        The list comes at once. Without it, and with the crosshair elsewhere, she had not stood still yet:
+        vanilla_new_evil_026 slid five units on, pressed above the lid, and gave the chest up."""
         self.tries = 0
         self.step({"type": "activate"}, "loot_open")
+        if self.s.cur.get("mode") == 1 and skills._target_ref(self.s.cur) != ref:
+            walk = _walk_to(self.s, ref, risky)
+            self.steps += walk.get("steps", 0)
+            self.frames += walk.get("frames", 0)
+            if self.s.cur.get("mode") == 1 and skills._target_ref(self.s.cur) == ref:
+                self.step({"type": "activate"}, "loot_open")
         for _ in range(OPEN_WAITS + LOCK_TRIES):
             menu = _menu(self.s)
             if menu.get("kind") == "lockpick" and self.unlock():
@@ -340,15 +350,18 @@ class _Search(menus.Clicks):
         anyone cry thief. Without that reading: nobody alive in sight."""
         if not _sneaking(self.s.cur):
             self.step({"type": "press", "key": "sneak"}, "hide")
-        unseen = 0
-        for _ in range(HIDE_WAITS):
-            self.step(None, "hide", 12)
-            if not _sneaking(self.s.cur) or self.s.cur.get("mode") != 1:
-                continue
+
+        def step() -> bool:
+            self.step(None, "hide", onlookers.LOOK)
+            return True
+
+        def watched() -> bool:
             level = (self.s.cur.get("body") or {}).get("detected")
-            unseen = unseen + 1 if (level in HIDDEN if level in range(4) else _alone(self.s)) else 0
-            if unseen >= 3:  # the eye still shows the last time she crouched for a moment
-                return True
+            return not _sneaking(self.s.cur) or self.s.cur.get("mode") != 1 or not (
+                level in HIDDEN if level in range(4) else _alone(self.s))
+
+        if onlookers.until(watched, step, HIDE_WAITS):
+            return True
         self.stand_up()
         return False
 
@@ -1151,7 +1164,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
                           if (t := str(line).strip().casefold()) in P.LOCK_PROMPTS), None)
             if row["type"] != "CONT" or not (
                     skills.key_held(session, obs, row["ref"]) or can_pick(session, level, needed=run.needed)
-                    ) or not run.open():
+                    ) or not run.open(row["ref"], risky):
                 why, run.locked = "locked", False
         elif row["type"] in NAMED:
             fresh = books.worth(session, row["base"]) if row["type"] == "BOOK" else None
@@ -1165,7 +1178,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
                 why = "not picked up"
                 if session.cur.get("mode") == 2:
                     run.close()  # something else opened in its place
-        elif not run.open():
+        elif not run.open(row["ref"], risky):
             why, run.locked = "locked" if run.locked else "did not open", False
         if row["type"] not in ("NPC_", "CREA"):
             owned = owned + 1 if why == "owned" else 0

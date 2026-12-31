@@ -423,7 +423,8 @@ def test_a_lock_menu_is_closed_and_the_chest_left(monkeypatch):
     monkeypatch.setattr(skills, "menu_select", lambda session, i: picked.append(i) or {
         "outcome": "clicked", "steps": 1, "frames": 1})
     run = loot._Search(s)
-    assert run.open() is False and run.locked and picked == [1]  # never Auto Attempt: Security is a major
+    # Never Auto Attempt: Security is a major.
+    assert run.open("000000C1") is False and run.locked and picked == [1]
 
 
 def test_naming_a_searched_place_does_not_search_it_again():
@@ -511,6 +512,31 @@ def test_a_chest_that_only_says_something_is_shut_and_no_lockpick_changes_that(m
     assert locks.still_shut(s, "000000D1") == out["hint"]
     frozen.clear()  # the puzzle is solved
     assert loot.loot(s, "000000D1")["took"] == {"Gold": 1} and locks.still_shut(s, "000000D1") is None
+
+
+def test_the_key_that_met_the_wall_above_the_lid_is_pressed_again(monkeypatch):
+    """vanilla_new_evil_026 slid on for five units before the chest of Teekeeus. The crosshair was on the
+    room behind it, nothing opened, and the search for the book was given up."""
+    s, log = _world(monkeypatch, {"000000D1": [GOLD]}, kinds={"000000D1": "CONT"})
+    step, at, presses = s.step, {"ref": "000000D1"}, []
+
+    def slipped(turn, kind):
+        if kind == "loot_open":
+            presses.append(at["ref"])
+            if len(presses) == 1:
+                at["ref"] = "00028029"
+                return {"frames_run": 180}
+        return step(turn, kind)
+
+    def aim(session, ref, go=skills.go_to):
+        at["ref"] = ref
+        return go(session, ref)
+
+    s.step = slipped
+    monkeypatch.setattr(skills, "go_to", aim)
+    monkeypatch.setattr(skills, "_target_ref", lambda obs: at["ref"])
+    out = loot.loot(s, "000000D1")
+    assert out["took"] == {"Gold": 1} and "skipped" not in out and presses == ["000000D1"] * 2
 
 
 def test_the_news_that_comes_as_a_chest_opens_is_no_refusal(monkeypatch):
