@@ -32,6 +32,7 @@ from vibqa.play import (
     quest_spots,
     smalltalk,
     smashers,
+    sunken,
     trip,
 )
 from vibqa.play import protocol as P
@@ -1383,6 +1384,8 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
     """Walk to `ref` until it is the activate target; at a friendly person, put the weapon away (AI-348)."""
     if not following and lava.sunk(session, session.cur, (_find(session.cur, ref) or {}).get("pos")):
         return {"outcome": "out_of_reach", "steps": 0, "frames": 0, "hint": lava.SUNK_HINT}
+    if not following and sunken.gone(session, ref):
+        return {"outcome": "out_of_reach", "steps": 0, "frames": 0, "hint": sunken.HINT}
     if not following and (burnt := lava.first(session)):
         return burnt
 

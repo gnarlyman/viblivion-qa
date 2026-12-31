@@ -1187,7 +1187,8 @@ class RtPilot(SituationController):
                 not row.get("no_way") for row in (
                     *quest_spots.rows(s, title), *quest_uses.rows(s, title), *hearsay.rows(s, title),
                     *quest_spots.rows(s, title, quest_spots.aiming)))]
-        return [title for title in self._led[1] if not quest_spots.silent(s, title)]
+        return [title for title in self._led[1] if not (
+            quest_spots.silent(s, title) or quest_things.locked_away(s, title))]
 
     def _waits(self) -> bool:
         """A plan is on its way, and of the old one nothing is left, or only what rests on a step that has

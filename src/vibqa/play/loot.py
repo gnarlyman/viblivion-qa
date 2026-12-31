@@ -39,6 +39,7 @@ from vibqa.play import (
     quest_uses,
     shed,
     skills,
+    sunken,
     v3,
 )
 from vibqa.play import protocol as P
@@ -879,7 +880,8 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
     if ref:  # however far: she named it. shara_after_061 was told that the body with the key was not there
         return [r for r in rows if r["ref"] == ref and ref not in _stores(session)]
     all_rows = [r for r in rows if r["dist"] <= max(reach, REACH)]
-    rows = [r for r in all_rows if r["dist"] <= reach and not deadly.holds(session, r.get("pos"))]
+    rows = [r for r in all_rows if r["dist"] <= reach and not deadly.holds(session, r.get("pos"))
+            and not (r["dead"] and sunken.gone(session, r["ref"]))]
     # Nobody robs a dead person who was no enemy before the eyes of others. shara_after_048 went through the
     # pockets of the victim beside his widow and a guard, and was told that the next time is a crime (AI-441).
     foes = getattr(getattr(session, "gains", None), "foes", ())
