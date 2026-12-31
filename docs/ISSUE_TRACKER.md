@@ -1367,7 +1367,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1121](issues/AI-1121/README.md)** | AI play | IN SOAK (#423, unverified live) | A door that no walk gets to stays untried and keeps her in the cave | #423 |
 | **[AI-1122](issues/AI-1122/README.md)** | AI play | IN SOAK (PR #425, ba8b55fd) | A thing of the plan that is out of sight is never gone to, and the session stalls | PR #425, ba8b55fd |
 | **[AI-1123](issues/AI-1123/README.md)** | AI play | IN SOAK (#424, unverified live) | The search shows containers she has just searched, and she goes back to them | #424 |
-| **[AI-1124](issues/AI-1124/README.md)** | AI play | **OPEN** | A place that killed the character twice may not be left: the quest check does not know the deaths | - |
+| **[AI-1124](issues/AI-1124/README.md)** | AI play | IN SOAK (PR #426, 5fec4bde) | A place that killed the character twice may not be left: the quest check does not know the deaths | PR #426, 5fec4bde |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
