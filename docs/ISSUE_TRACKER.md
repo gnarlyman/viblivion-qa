@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (292)
+## Open AI Play Issues (293)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1288,6 +1288,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1055](issues/AI-1055/README.md)** | AI play | IN SOAK (healing on the run, unverified live); open: blows of many different enemies | A run past enemies goes on while a necromancer and what they summon take her health from 203 to 78 | - |
 | **[AI-1056](issues/AI-1056/README.md)** | AI play | IN SOAK (#352, unverified live) | The route planner does not know a lock that is only on the far side of a door | PR #352 |
 | **[AI-1057](issues/AI-1057/README.md)** | AI play | IN SOAK (#353, unverified live) | A quest in the cellar is no reason to open the locked front door | PR #353 |
+| **[AI-1058](issues/AI-1058/README.md)** | AI play | **OPEN** | No character can open a lock with a spell or a scroll | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
