@@ -226,7 +226,8 @@ def test_someone_who_speaks_up_on_the_last_frame_of_a_step_ends_the_walk(walker)
     assert out["outcome"] == "menu_opened" and len(asked) == 6, out
 
 
-def test_the_map_is_looked_at_again_once_she_is_away_from_the_fight():
+@pytest.mark.parametrize("past", [False, True])
+def test_the_map_is_looked_at_again_once_she_is_away_from_the_fight(past):
     # The game refuses it while an enemy is after her. shara_after_006 then walked the whole 88,000 units.
     from vibqa.play import trip
 
@@ -244,7 +245,7 @@ def test_the_map_is_looked_at_again_once_she_is_away_from_the_fight():
             return walk(tf, kind)
 
         world.step = step
-        out = _go(world, "travel", (0, 9000))
+        out = trip.errand(world, lambda world=world: _go(world, "travel", (0, 9000)), past_enemies=past)
         gone = math.dist(world.cur["pos"][:2], at(0, 0)[:2])
         assert out["outcome"] == trip.MAP_AGAIN and least <= gone < least + 300, out
     world = World(grid=network(_line((0, 0), (0, 9000), 30)))
