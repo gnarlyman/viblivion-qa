@@ -1234,7 +1234,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1002](issues/AI-1002/README.md)** | AI Play / Planner | IN SOAK (#307, unverified live); the carry case is open | Characters go back to a person for something that cannot work yet | #307 |
 | **[AI-1003](issues/AI-1003/README.md)** | AI Play / Combat and walking | IN SOAK (#304, unverified live) | Wedged in a niche off the paths: walks fail and the attackers count as unreachable | #304 |
 | ~~**[AI-1004](issues/AI-1004/README.md)**~~ | Harness / AI Play Issue (viblivion-qa) | **FIXED ([PR #305](https://github.com/gnarlyman/viblivion-qa/pull/305), 20a8617a)** — verified on recorded batch1_neutral_182 mt=47/52 + 251 tests incl. replay-gate + ruff | PlaySession._inert_activation locks out quest-gated activators after pre-stage-advance tries | PR #305 · batch1_neutral_182 |
-| **[AI-1005](issues/AI-1005/README.md)** | AI Play / Planner, quest guide | **OPEN** | The plan runs ahead of the quest: Urzara waits for the alley meeting of The Lady of Paranoia before Anya has talked | - |
+| **[AI-1005](issues/AI-1005/README.md)** | AI Play / Planner, quest guide | IN SOAK (#308, unverified live) | The plan runs ahead of the quest: Urzara waits for the alley meeting of The Lady of Paranoia before Anya has talked | #308 |
 | **[AI-1006](issues/AI-1006/README.md)** | AI play: talks and menus | **OPEN** | A shop opened by asking for it by name is shut at once, and the spell shop cannot be left (session stalled) | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
