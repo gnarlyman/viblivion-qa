@@ -1797,6 +1797,68 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
   .aiw-panel { border-top: 0; border-left: 1px solid var(--border); }
 }
 
+/* ---- Decision and loop statistics (views/ai_decisions.js) ---- */
+/* The badge names the layer; its color only helps to find it again. */
+.aid-badge { --layer: var(--text-3); flex: none; display: inline-block; padding: 0 6px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--layer) 45%, transparent); background: color-mix(in srgb, var(--layer) 16%, transparent); color: var(--text); font-size: 11px; font-weight: 600; line-height: 16px; letter-spacing: 0.03em; white-space: nowrap; }
+.aid-badge.is-plan { --layer: var(--violet); }
+.aid-badge.is-decision { --layer: var(--accent); }
+.aid-badge.is-arbiter { --layer: #f472b6; }
+.aid-badge.is-reflex { --layer: #fb923c; }
+.aid-badge.is-skill { --layer: #2dd4bf; }
+.aid-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--text-3); }
+.aid-dot.is-ok { background: var(--emerald); }
+.aid-dot.is-warn { background: var(--amber); }
+.aid-dot.is-bad { background: var(--coral); }
+/* One line of 20px: a sign that does not fit falls into the next one, which is not shown. */
+.aid-signs { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 0 12px; height: 20px; overflow: hidden; font-size: 12.5px; line-height: 20px; color: #98a3b6; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.aid-signs b { color: #cdd4e0; font-weight: 600; }
+.aid-signs .aid-dot + .aid-badge { margin-left: -4px; }
+.aiw-facts > .aid-signs { justify-content: flex-start; gap: 0 10px; margin-top: 6px; }
+/* A narrow column has no room for all signs in one line. The width decides, not the words: nothing moves. */
+@container (max-width: 460px) { .aiw-facts > .aid-signs { height: 40px; } }
+@media (max-width: 460px) { .aiw-facts > .aid-signs { height: 40px; } }
+.ai-health { display: block; }
+.ai-health:empty { display: none; }
+.aid-intent { display: block; height: 20px; overflow: hidden; color: #cdd4e0; font-size: 13px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+
+.aiw-panel-body .aid-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 6px; color: #cdd4e0; }
+.aid-words b { color: #98a3b6; font-weight: 400; }
+.aid-mind { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.aid-lines { margin: 6px 0 0; }
+.aid-lines > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--surface-3); }
+.aid-lines dt { color: #b4bdcc; }
+.aid-lines dd { min-width: 0; margin: 0; color: var(--text); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.aid-lines small { color: #98a3b6; font-size: inherit; font-weight: 400; }
+.aid-span { display: flex; gap: 2px; margin-bottom: 6px; padding: 2px; border-radius: 8px; background: var(--surface-3); }
+.aiw .aid-span button { flex: 1; height: 32px; border: 0; border-radius: 6px; background: transparent; color: #b4bdcc; font-weight: 600; }
+.aiw .aid-span button:hover { color: #fff; }
+.aiw .aid-span button[aria-pressed="true"] { background: rgba(76, 194, 255, 0.16); color: #9adcff; }
+.aid-meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 12px 18px; }
+.aid-meter { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; align-content: start; gap: 4px 8px; }
+.aid-meter b { color: var(--text); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.aid-meter .ai-meter, .aid-meter small { grid-column: 1 / -1; }
+.aid-meter small { color: #98a3b6; font-size: 12px; font-variant-numeric: tabular-nums; }
+.aid-times { width: 100%; margin-top: 12px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.aid-times th, .aid-times td { padding: 5px 0 5px 12px; border-bottom: 1px solid var(--surface-3); text-align: right; white-space: nowrap; }
+.aid-times th:first-child { padding-left: 0; font-weight: 400; text-align: left; }
+.aid-times thead th { color: #98a3b6; font-size: 12.5px; font-weight: 400; }
+.aid-times td { color: var(--text); font-weight: 600; }
+.aid-layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px 24px; }
+.aid-layers h4 { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0; color: var(--text); font-size: 13px; font-weight: 600; }
+.aid-layers h4 > span { display: flex; gap: 4px; }
+.aid-layers ul + h4, .aid-lines + h4 { margin-top: 10px; color: #98a3b6; font-weight: 400; }
+.aid-why { margin: 2px 0 0; padding: 0; list-style: none; }
+.aid-why li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.aid-why span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aid-why b { flex: none; color: var(--text); font-weight: 600; }
+.aid-log { margin: 0; padding: 0; list-style: none; }
+.aid-log li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 3px 8px; padding: 8px 0; border-bottom: 1px solid var(--surface-3); }
+.aid-log li > b { overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.aid-took { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.aid-log p { grid-column: 1 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.aid-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 14px; color: #98a3b6; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+/* ---- end of the statistics ---- */
+
 /* Full screen: the picture takes the whole height, the controls move under the turns. */
 .ai-full .app-nav, .ai-full .aiw-top, .ai-full .aiw-more, .ai-full .aiw-panel { display: none; }
 .ai-full .app-shell { grid-template-columns: minmax(0, 1fr) auto; }

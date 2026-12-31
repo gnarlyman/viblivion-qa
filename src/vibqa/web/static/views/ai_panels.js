@@ -3,11 +3,12 @@
 
 import { esc } from "../api.js";
 
+import { decisionsPanel } from "./ai_decisions.js";
 import { clock, size } from "./ai_video.js";
 import { PURPOSES, ago, count, duration, money, pace, recordingHref, sessionHref, titled, vitalsHtml } from "./ai_shared.js";
 import { VERDICTS, capital, didWords, placeWords, plain, resultWords, stopWords } from "./ai_words.js";
 
-export const PANELS = ["Goals", "Character", "Lifetime", "Gear", "Tactics", "Incidents", "Guide", "Run"];
+export const PANELS = ["Goals", "Decisions", "Character", "Lifetime", "Gear", "Tactics", "Incidents", "Guide", "Run"];
 
 const toned = (text, tone) => `<span${tone ? ` class="tone-text-${tone}"` : ""}>${esc(text)}</span>`;
 const number = (v) => (Number.isFinite(v) ? v.toLocaleString() : String(v ?? "–"));
@@ -580,6 +581,7 @@ function callsPart(c) {
 export function panelParts(name, d, ctx) {
   switch (name) {
     case "Goals": return goalsPanel(d);
+    case "Decisions": return decisionsPanel(d);
     case "Character": return characterPanel(d);
     case "Lifetime": return lifetimePanel(d, ctx.lifetime, ctx.lifeError);
     case "Gear": return gearPanel(d);

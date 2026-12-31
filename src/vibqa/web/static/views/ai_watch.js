@@ -3,6 +3,7 @@
 
 import { emptyState, esc } from "../api.js";
 
+import { DECISIONS_TITLE, chooseSpan, livePill } from "./ai_decisions.js";
 import { PANELS, panelParts, turnExtras } from "./ai_panels.js";
 import { ACTIVE_URL, ago, askAgain, characterHtml, chipHtml, compassHtml, count, getIfChanged, lastBodies, liveWords, pace, playingWords, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals, whenGone } from "./ai_shared.js";
 import { clock, liveView, prepareVideo } from "./ai_video.js";
@@ -306,7 +307,7 @@ export async function renderWatch(root, sid) {
       isRt && data.observation?.visited_cells ? `<span>${esc(data.observation.visited_cells)} cells visited</span>` : "",
       incCount > 0 ? `<span class="tone-text-warn">${esc(incCount)} QA incident${incCount === 1 ? "" : "s"}</span>` : "",
       s.decisions ? `<span title="How often the decision model was asked, and what it read">${count(s.decisions.calls)} decision calls${pace(s.decisions) ? `, ${pace(s.decisions)}` : ""}, ${count(s.decisions.tokens)} tokens</span>` : "",
-    ].join("")}</p>`);
+    ].join("")}</p>${livePill(data)}`);
     setHtml(now.querySelector(".aiw-details"), past ? pastDetails(past) : "");
     // Vitals and place are of this moment, not of the earlier turn on show: its details take their room.
     now.classList.toggle("is-past", !!past);
@@ -353,8 +354,9 @@ export async function renderWatch(root, sid) {
     page.classList.toggle("has-panel", !!panel);
     panelEl.hidden = !panel;
     if (!panel) return;
-    setText(panelEl.querySelector("h2"), panel);
-    panelEl.setAttribute("aria-label", panel);
+    const heading = panel === "Decisions" ? DECISIONS_TITLE : panel;
+    setText(panelEl.querySelector("h2"), heading);
+    panelEl.setAttribute("aria-label", heading);
     if (panelBody.dataset.shows !== panel) {
       panelBody.replaceChildren();
       panelBody.dataset.shows = panel;
@@ -489,6 +491,7 @@ export async function renderWatch(root, sid) {
     full: fullScreen,
     record: () => view.record(),
     close: () => openPanel(panel),
+    span: (el) => { chooseSpan(el.dataset.span); paintPanel(); panelBody.querySelector("[data-span][aria-pressed=true]")?.focus(); },
     ask: () => { ask.open = true; paintPanel(); panelBody.querySelector("[data-do=keep]")?.focus(); },
     keep: () => { ask.open = false; paintPanel(); panelBody.querySelector("[data-do=ask]")?.focus(); },
     stop: stopRun,
@@ -512,7 +515,7 @@ export async function renderWatch(root, sid) {
     }
     const el = event.target.closest("[data-do], button[data-panel], .aiw-turn");
     if (!el) return;
-    if (el.dataset.do) actions[el.dataset.do]?.();
+    if (el.dataset.do) actions[el.dataset.do]?.(el);
     else if (el.dataset.panel !== undefined) { if (el.dataset.panel || panel) openPanel(el.dataset.panel || panel); }
     else choose(el.dataset.turn);
   });
