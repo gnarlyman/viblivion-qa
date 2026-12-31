@@ -14,3 +14,6 @@
 - Going to somebody again and again while already beside them (AI-1107).
 - The session is judged stalled while a trial runs.
 - `follow` got stuck under water at 72987, -19175, -1015 (205, turns 8 and 11).
+
+## 2026-12-31: merged (#414), lab
+Lab `lab_trial2` (build 407): 20,325 frames under water with the breath spell renewed, "You have passed your test", "Quest completed: Alteration Training". Not yet seen in a career.

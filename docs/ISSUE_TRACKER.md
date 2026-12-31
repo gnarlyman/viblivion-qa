@@ -1353,7 +1353,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-1108](issues/AI-1108/README.md)**~~ | AI Play / Loot & Menus (Harness) | FIXED in PR #406 (9b8e650b) — awaiting next career handover | loot.pick_up and loot.close hammer Tab 5x on loose-stack QuantityMenu (1016) instead of clicking Ok/Cancel | gnarlyman/viblivion-qa#406 |
 | **[AI-1109](issues/AI-1109/README.md)** | AI play | IN SOAK (#409, unverified live) | A good character waited in somebody's home, ignored two warnings to leave, and killed the owner who then attacked | #408 · #409 |
 | **[AI-1110](issues/AI-1110/README.md)** | AI play | IN SOAK (#411, lab verified) | Stuck in Anvil's harbour: the way ashore was farther than the search looks | #411 |
-| **[AI-1111](issues/AI-1111/README.md)** | AI play | **OPEN** | A trial under water ended at once, and her own spells did not count as cast | - |
+| **[AI-1111](issues/AI-1111/README.md)** | AI play | IN SOAK (#414, unverified live) | A trial under water ended at once, and her own spells did not count as cast | PR #414 |
 | **[AI-1112](issues/AI-1112/README.md)** | AI play | **OPEN** | To a deck or roof she took only the first of several doors | - |
 | **[AI-1113](issues/AI-1113/README.md)** | AI play | **OPEN** | Sessions that start from the stored catalogs know no great gate, no floors and no crossings | - |
 | **[AI-1114](issues/AI-1114/README.md)** | AI play | **OPEN** | A quest at a standstill is known, but still told first and followed | - |
