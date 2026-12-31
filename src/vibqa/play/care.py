@@ -6,7 +6,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import combat_magic, danger, engagement, foes, potions, reach, skills, v3
+from vibqa.play import combat_magic, danger, engagement, foes, potions, reach, skills, trip, v3
 from vibqa.play import protocol as P
 from vibqa.play.combat import combat_memory
 from vibqa.play.ui import menus
@@ -503,18 +503,23 @@ AWAKE = 0.9  # of full magicka: with less, a heal on the way would take what the
 
 
 def heals_on_the_go(session: Any, obs: dict[str, Any], *, now: bool = False) -> bool:
-    """Whether the spell she has ready heals her, with nobody about. `now`: and with magicka to spare."""
+    """Whether the spell she has ready heals her, with nobody about. `now`: and with magicka to spare.
+
+    On a run past enemies somebody is always about, and a cast does not slow her down. vanilla_new_good_019
+    ran for four minutes with 162 magicka and this spell ready, went from 203 health to 78, and died."""
+    run = trip.rushing(session)
     book, magic = obs.get("possessions") or {}, getattr(session, "magic", None)
     hp, full, mp, most = obs.get("hp"), book.get("max_hp"), obs.get("mp"), book.get("max_mp")
     if not all(map(_number, (hp, full, mp, most))) or not magic or not 0 < hp < full - 1:
         return False
-    if now and mp < AWAKE * most:
+    if now and not run and mp < AWAKE * most:
         return False
-    if obs.get("fade_lock") or (obs.get("body") or {}).get("sneaking") or risk(obs, UNDER_FIRE) or (
-            combat_magic.silenced(obs)):
+    if obs.get("fade_lock") or (obs.get("body") or {}).get("sneaking") or (
+            risk(obs, 0.0 if run else UNDER_FIRE) or combat_magic.silenced(obs)):
         return False
     spell = magic.describe(book.get("selected_spell") or "")
-    return spell.get("kind") == "spell" and restores_health(spell.get("effects"))
+    return spell.get("kind") == "spell" and restores_health(spell.get("effects")) and (
+        mp >= ((spell.get("stats") or {}).get("magicka_cost") or 0.0))
 
 
 def on_the_go(session: Any, turn: P.TurnFile) -> P.TurnFile:
