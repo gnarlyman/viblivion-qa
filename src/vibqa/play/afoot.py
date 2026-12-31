@@ -139,13 +139,35 @@ def open_ways(session: Any, cells: Iterable[str], target: str | None = None) -> 
     cell, plan = P.parse_hex_id(obs.get("cell_id")), ask.atlas(session, obs)
     if plan is None or not obs.get("pos") or cell not in plan.world._cells:
         return None
-    shut = {ref: locks.still_shut(session, ref) or "it is shut, and nothing is known that opens it"
-            for ref in levers.doors_off(session)} | told.shut(session)
+    shut = _out_of_reach(session) | {
+        ref: locks.still_shut(session, ref) or "it is shut, and nothing is known that opens it"
+        for ref in levers.doors_off(session)} | told.shut(session)
     found = untried.doors(plan, (cell, obs["pos"]), cells, ledger(session), shut)
     title = next((name for name, entry in quest_log.current(session).items() if target and (
         name == target or " ".join(entry.split()).startswith(target))), None)
     return {"untried": found.untried, "way_left": _way_on(session, obs, title) if title else None,
             "way_back_later": next(iter(found.later), None)}
+
+
+def _out_of_reach(session: Any) -> dict[str, str]:
+    """The doors that her walks did not get to, and why. The portal to the Grove of Reflection stands right
+    behind a locked door. Veyra could not leave the cave while it was told as untried."""
+    from vibqa.play import skills
+
+    out, where = {}, getattr(session, "stuck_where", None) or {}
+    for ref in getattr(session, "stuck_targets", None) or ():
+        door = session.world._by_ref.get(P.parse_hex_id(ref))
+        if door is None or door.kind != "DOOR":
+            continue
+        ends = where.get(ref) or [[]]
+        walks = skills.given_up(session, ref, "DOOR", ends[-1][:3] or None)
+        if walks and len(ends[-1]) > 3:
+            before = session.world._by_ref.get(P.parse_hex_id(ends[-1][3]))
+            name = session.world._name(before) if before else "a door"
+            out[ref] = f"it is behind {name} {ends[-1][3]}, and that is locked"
+        elif walks > 1:
+            out[ref] = f"{walks} walks did not get to it"
+    return out
 
 
 def _way_on(session: Any, obs: dict[str, Any], title: str) -> str | None:

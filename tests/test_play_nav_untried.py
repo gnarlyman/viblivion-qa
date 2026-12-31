@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from vibqa.play import afoot, levers, navgrid, onward, quest_log, quest_spots, revisits, told, vision
+from vibqa.play import afoot, levers, navgrid, onward, quest_log, quest_spots, revisits, skills, told, vision
 from vibqa.play import world as W
 from vibqa.play.nav import ask, untried
 
@@ -242,3 +242,20 @@ def test_who_looks_for_the_plane_she_stands_in_is_told_the_doors_left(her, monke
     assert vision.is_here(her, "Wastes") == vision.HERE != vision.is_here(her, "Tower")
     _came_back(her, monkeypatch, CITY)
     assert vision.ways_instead(her, "Tamriel") == [] and not vision.itself(her, "")
+
+
+@pytest.mark.parametrize("ends, why", [
+    ([[1.0, 2.0, 3.0, "00000040"]], "it is behind Door to Tower 00000040, and that is locked"),
+    ([[1.0, 2.0, 3.0]] * 2, "2 walks did not get to it"), ([[1.0, 2.0, 3.0]], None)])
+def test_a_door_that_no_walk_got_to_is_not_told_as_untried(her, monkeypatch, ends, why):
+    """The Mages Guild Portal 000411D1 behind the Root Door 00018D71 (batch1_neutral_208)."""
+    monkeypatch.setattr(levers, "doors_off", lambda s: set())
+    monkeypatch.setattr(told, "shut", lambda s: {})
+    monkeypatch.setattr(skills, "_lets_by", lambda s, door, pos: False)
+    her.stuck_targets, her.stuck_where = {"00000030": len(ends)}, {"00000030": ends}
+    out = onward.open_ways(her, ["00000002", "00000004"])
+    assert ("Door to Deep Hall 00000030" in out["untried"]) == (why is None)
+    assert out["way_back_later"] == (why and f"Door to Deep Hall 00000030: {why}")
+    monkeypatch.setattr(skills, "_lets_by", lambda s, door, pos: True)  # that door is open now
+    if len(ends[0]) > 3:
+        assert "Door to Deep Hall 00000030" in onward.open_ways(her, ["00000002", "00000004"])["untried"]
