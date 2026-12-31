@@ -1286,7 +1286,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1053](issues/AI-1053/README.md)** | AI play | IN SOAK (#350, unverified live) | ask gives up on a person whom the quest brings back to life, and stays below one who stands on a wall | #350 |
 | **[AI-1054](issues/AI-1054/README.md)** | AI play | IN SOAK (#350, unverified live) | What Volanaro wants to be asked was unknown: a dead body has the same name, and the excuse at 50 hid the deal at 70 | #350 |
 | **[AI-1055](issues/AI-1055/README.md)** | AI play | IN SOAK (healing on the run, unverified live); open: blows of many different enemies | A run past enemies goes on while a necromancer and what they summon take her health from 203 to 78 | - |
-| **[AI-1056](issues/AI-1056/README.md)** | AI play | **OPEN** | The route planner does not know a lock that is only on the far side of a door | - |
+| **[AI-1056](issues/AI-1056/README.md)** | AI play | IN SOAK (#352, unverified live) | The route planner does not know a lock that is only on the far side of a door | PR #352 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
