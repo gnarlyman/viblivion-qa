@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (248)
+## Open AI Play Issues (249)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1244,6 +1244,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1011](issues/AI-1011/README.md)** | AI Play | IN SOAK (#314, #316, #317; verified live: statues solved in batch1_neutral_185, shield recovered in batch1_neutral_186) | Loses count of the handle pulls at the statues of Fort Bulwark | #314 · #316, #317 |
 | **[AI-1012](issues/AI-1012/README.md)** | AI Play | IN SOAK (#318, unverified live) | Loot leaves the quest's thing in the chest and calls a chest that a script refills already searched | #318 |
 | **[AI-1013](issues/AI-1013/README.md)** | AI Play | IN SOAK (#319, unverified live) | Does not see that a puzzle is solved: old failed walks still count and nothing says that the last chest is served | #319 |
+| **[AI-1014](issues/AI-1014/README.md)** | AI play | **OPEN** | Lies in wait in the wrong place and does not look at whom it waits for (A Rat Problem) | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
