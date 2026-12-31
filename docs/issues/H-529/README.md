@@ -21,3 +21,21 @@
 ## Prototype Verification Targets
 - 3-thread decoupled pipeline (Control/Overlay thread -> Real-Time Pacing/Encode thread -> Bounded Async RTMPS Mux thread) + NVENC `nv12`/`p4`/`ll`/`high`/`bf=2`/`bufsize=bitrate` + pre-opened codecs + `NORMAL_PRIORITY_CLASS`.
 - Prototype measurements on this host: `640x480->1440x1080 @ 30fps`: `4.22 ms` p50 / `7.59 ms` p95 / `10.28 ms` max (`0/90` dropped); `1440x1080 @ 60fps`: `4.69 ms` p50 / `5.72 ms` p95 / `6.94 ms` max (`0/180` dropped).
+
+## Resolution — PR #380 (`1d866380`, merged to `main`)
+Implemented the 3-thread decoupled NVENC/NV12 broadcast pipeline (`src/vibqa/live/twitch.py`, `src/vibqa/live/overlay.py`, `src/vibqa/web/twitch_settings.py`, `src/vibqa/web/static/views/settings.js`, `tests/test_twitch_broadcaster.py`, `tests/test_twitch_settings_web.py`):
+
+- **Unit & Lint:** `58 passed`, `ruff check src tests` clean.
+- **WebUI (`#settings`):** Isolated `vibqa serve` + Playwright `tools/ui_check.py settings` passed with `0` console/page errors; visually verified `ui_settings.png`.
+- **4×30s Real-Hardware NVENC SHM Soaks (`i9-13900KF`, `RTX 4090`, 6 live `Oblivion64.exe` games):**
+
+| Run (30s `.flv`, `h264_nvenc`) | Eff FPS | Dropped Gaps | Max DTS Gap | Video / Audio kbps | Keyframe Interval | True CPU (1-core) |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline live `PID 8660` (`640x480`, 30fps) | ~27.3 | 8.96% real | >100 ms | ~5700 / 160 | drifted | 88.0% (26.7% kern) |
+| `vanilla_new_knight` (`1388x1041`, 30fps) | **30.03** | **0** | **34 ms** | **6020 / 160** | **2000–2000 ms** | **28.9%** (3.1% kern) |
+| `vanilla_new_knight` (`1388x1041`, 60fps) | **60.03** | **0** | **17 ms** | **6003 / 160** | **2000–2000 ms** | **52.2%** (4.0% kern) |
+| `batch1_good` (`640x480`, 30fps) | **30.03** | **0** | **34 ms** | **6119 / 160** | **2000–2000 ms** | **20.0%** (3.8% kern) |
+| `batch1_good` (`640x480`, 60fps) | **60.03** | **0** | **17 ms** | **6006 / 160** | **2000–2000 ms** | **35.1%** (6.5% kern) |
+
+- All 4 soaks verified `mono_v=True`, `mono_a=True`, `neg_v=0`, `neg_a=0`, and visually inspected decoded `.png` frames.
+- **Live Rollout:** Currently running live `vibqa.live.twitch` (`PID 8660`) left untouched; rollover onto `1d866380` pending explicit coordinator/user approval.
