@@ -33,3 +33,5 @@ The original script takes the creature once it is within 768 units of her. Only 
 so no code for it now.
 
 **Merged:** #420 (518c79d1). Not seen in a live career yet.
+
+**Seen live, 2026-12-31 (`batch1_neutral_208`):** "Taxonomy of Obsession" was put aside after 160 decisions. Veyra went to the Museum of Oddities and then on with "Understanding Madness" (turn 205).
