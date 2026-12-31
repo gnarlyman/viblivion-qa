@@ -20,6 +20,7 @@ from vibqa.play import (
     shelves,
     skills,
     told,
+    turning,
     whereabouts,
 )
 from vibqa.play import protocol as P
@@ -794,7 +795,7 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
             for hit in hits]
     # The number is the place in the list. shara_after_027 paid for a room, asked for option 5, and was led to
     # two strangers' doors: the beds had been sorted after they were numbered.
-    return [{**hit, "i": i} for i, hit in enumerate(
+    return [{**hit, **turning.note(session, hit.get("ref")), "i": i} for i, hit in enumerate(
         _best_first(_beds(session, hits), P.is_interior(session.cur)))]
 
 
@@ -1357,10 +1358,13 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "shut_off",
                 "no_way",
                 "note",
+                "pulls_left",
+                "stands_right",
+                "turned_by",
             )
             if k in hit
         }
-        if hit.get("ref") and not hit["static"]:
+        if hit.get("ref") and (not hit["static"] or "pulls_left" in hit):  # four handles have one name
             row["ref"] = hit["ref"]
         if hit.get("cell_name") and (
             hit.get("possible_services") or hit.get("skill") or hit.get("mapped_supply") or hit.get("seen")
