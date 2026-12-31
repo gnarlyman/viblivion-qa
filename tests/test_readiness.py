@@ -138,3 +138,31 @@ def test_a_waiting_level_is_read_from_the_oldest_row_and_never_put_off():
 
 def test_nothing_read_is_unknown():
     assert readiness.level_plan({}) == {"state": "unknown"}
+
+
+def test_own_life_counts_looted_healing_potions_and_marks_plenty():
+    # AI-1087: prepare_kvatch insists on home-brewed 0xFF potions, whereas own_life counts looted bottles too.
+    assert not _ready(goal="prepare_kvatch", potions={"00000021": 20})["ready"]
+    rep = _ready(goal="own_life", potions={"00000021": 20})
+    assert rep["ready"] and rep["needs"]["potions"]["met"]
+    half = _ready(goal="own_life", potions={"00000021": 10})
+    assert half["ready"]  # 10 bottles restoring 500 health meet LIFE_POTIONS / LIFE_POTION_HEALTH
+    worn = ["00000001", "00000002", "00000003", "00000004", "00000005", "00000006", "00000008"]
+    obs = {"possessions": dict(
+        items=[dict(id=f, ft=20, count=1, equipped=True) for f in worn]
+        + [dict(id="FF000001", ft=40, count=163), dict(id="0000000C", ft=27, count=25)],
+        items_complete=True, spells_complete=True,
+        spells=[dict(id="000A9822"), dict(id="000A97A7")],
+        max_hp=435.0, carry_weight=210.0, carry_capacity=252.0)}
+    s = SimpleNamespace(
+        apparel=apparel.Catalog(ARMOR, WEAPONS), magic=SimpleNamespace(describe=lambda f: FORMS.get(f, {})),
+        saved_stats={"skills": {"Restoration": 50, "Blade": 100, "Heavy Armor": 100, "Alteration": 25}},
+        saved_wear=dict.fromkeys(worn, 95.0), saved_whole=set(),
+        training=SimpleNamespace(durability={f: ("ARMO", "x", 100, False) for f in (*ARMOR, *WEAPONS)},
+                                 schools={"REHE": "Restoration", "SHLD": "Alteration"},
+                                 spell_min_skill={"000A9822": 25}),
+        opt=SimpleNamespace(goal="own_life"))
+    assert readiness.potions_plenty(s, obs)
+    sig1 = readiness.need_signature(s, obs)
+    obs["possessions"]["carry_weight"] = 211.0  # +/-1 weight or gold jitter does not change need_signature
+    assert readiness.need_signature(s, obs) == sig1

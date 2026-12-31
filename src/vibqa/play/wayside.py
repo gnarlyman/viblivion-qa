@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from vibqa.play import belongings, breath, gather, hazards, loot, preparation, skills
+from vibqa.play import belongings, breath, errands, gather, hazards, loot, preparation, readiness, skills
 from vibqa.play import protocol as P
 from vibqa.play.state.memory import world_memory
 
@@ -41,7 +41,11 @@ def plants(session: Any, obs: dict[str, Any], *, reach: float = math.inf) -> lis
     if not rows:
         return []
     held = belongings._ingredient_counts(obs.get("possessions") or {})
-    useful = preparation.useful_ingredients(session)
+    saturated = readiness.potions_plenty(session, obs) and not preparation.mind_short(session)
+    sought = errands.things(session) if saturated else set()
+    if saturated and not sought:
+        return []
+    useful = sought if saturated else preparation.useful_ingredients(session)
     picked = {gather._key(r) for r in getattr(session, "gathered_plants", None) or ()}
     rows = [r for r in rows if gather._key(r["ref"]) not in picked
             and (kind := harvests[r["base"]][0]) in names and names[kind][0] in useful

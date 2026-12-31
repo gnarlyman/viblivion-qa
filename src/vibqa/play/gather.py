@@ -13,19 +13,26 @@ import dataclasses
 import math
 from typing import Any
 
-from vibqa.play import belongings, hazards, preparation, skills, trip, world_map
+from vibqa.play import afoot, belongings, errands, hazards, preparation, readiness, skills, trip, world_map
 from vibqa.play import protocol as P
 from vibqa.play.state import world_memory
 from vibqa.play.ui.memory import ui_memory
 
 GATHER_RADIUS = 2500.0  # loaded plants within this distance are visited
+OPP_RADIUS = 1200.0  # opportunistic nearby sweep radius when potions are already stocked or in own_life
 HINTS = {
     **dict.fromkeys(("no_plants", "none_left"), "No unpicked wild plants are loaded nearby."),
     "no_room": "You can carry nothing more: one more thing and you cannot walk. First sell, store or drop "
                "what you do not use.",
 }
+SATURATED_HINT = ("You already carry plenty of healing potions and need no gathering trip. "
+                  "Leave foraging alone and go on with your quests.")
+BUDGET_HINT = ("You have already made several gathering trips without brewing a new batch. "
+               "Brew what pairs in your pack, buy cheap food from an innkeeper, or go on with a quest.")
 PICK_CLEAR = 900.0  # no hostile this near while a plant is picked
 GATHER_MAX = 12  # plants per action, so the model regains control regularly
+OPP_MAX = 5  # plants per opportunistic sweep
+GATHER_TRIP_CAP = 3  # consecutive overland gathering-ground walks before pausing further trips
 # Frames walked in a row for things never reached before a sweep ends. In Leyawiin the plants behind a garden
 # wall cost life_01_007 about 370 each, six times.
 LOST_WALK = 600
@@ -43,8 +50,28 @@ GROUND_WALK_MAX = 30000.0  # a ground farther than this, from where the map sets
 GROUND_PROGRESS = 200.0  # a gather walk that closes less than this is stuck
 
 
+def _forage_budget(session: Any, only: str | None) -> str:
+    """Classify gathering scope so stocked / questing characters never leave dungeons for herbs (AI-1087)."""
+    if (only or "").strip():
+        return "quest_or_named"
+    obs = getattr(session, "cur", None) or {}
+    if readiness.potions_plenty(session, obs) and not preparation.mind_short(session):
+        return "saturated"
+    if (readiness.own_life(session)
+            or (preparation.potions_met(session) and not preparation.mind_short(session))
+            or afoot.quest(session, obs) is not None):
+        return "opportunistic"
+    return "campaign_stock"
+
+
+def _in_dungeon(session: Any) -> bool:
+    """Inside a non-city interior (cave, mine, ruin, gate tower): never walk outside just to pick herbs."""
+    obs = getattr(session, "cur", None) or {}
+    return P.is_interior(obs) and afoot.in_city(session, obs) is False
+
+
 def gather(session: Any, only: str | None = None) -> dict[str, Any]:
-    """Sweep loaded plants; when none are left, walk on to the next healing-plant ground.
+    """Sweep loaded plants; when none are left, walk on to the next healing-plant ground if genuinely needed.
 
     DeepSeek v15bn (`20261218_213003_ee58`) was told to "travel to Near Gottshaw Inn" while
     standing at Gottshaw Inn, and called gather nine more times on the swept ground. The place
@@ -53,11 +80,41 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
 
     A ground belongs to what was asked for. The Mandrake that batch1_knight_136 had asked for by name was in
     her pack already, and "gather" beside Camp Ales took her back across the province to where it grows
-    (AI-954).
+    (AI-954). In own_life or once healing potions are stocked, gather stays strictly local and never ejects
+    from dungeons or travels to far grounds (AI-1087).
     """
     if (wish := (only or "").strip().casefold()) != getattr(session, "gather_wish", ""):
         session.gather_wish, session.gather_ground = wish, None
-    res = _sweep(session, only)
+    mode = _forage_budget(session, only)
+    obs = getattr(session, "cur", None) or {}
+    pot_now = readiness.healing_stock(session, obs)[0] if readiness.items_read(obs) else None
+    if only or (pot_now is not None and pot_now > getattr(session, "gather_last_potions", pot_now)):
+        session.gather_trips = 0
+    if pot_now is not None:
+        session.gather_last_potions = pot_now
+
+    if mode == "saturated":
+        session.gather_ground = None
+        quest_flora = errands.things(session)
+        if not quest_flora:
+            return {"outcome": "no_plants", "steps": 0, "frames": 0, "plants_visited": 0,
+                    "harvested": 0, "gained": {}, "visited": [], "hint": SATURATED_HINT}
+        res = _sweep(session, only, radius=OPP_RADIUS, limit=OPP_MAX, allowed_names=quest_flora,
+                     skip_next_ground=True)
+        if not res.get("plants_visited") and res.get("outcome") == "no_plants":
+            res["hint"] = SATURATED_HINT
+        return res
+
+    if mode == "opportunistic":
+        session.gather_ground = None
+        return _sweep(session, only, radius=OPP_RADIUS, limit=OPP_MAX, skip_next_ground=True)
+
+    dungeon_bound = mode == "campaign_stock" and _in_dungeon(session)
+    res = _sweep(session, only, skip_next_ground=True) if dungeon_bound else _sweep(session, only)
+    if dungeon_bound:
+        session.gather_ground = None
+        res.pop("next_ground", None)
+        return res
     ground = _still_ahead(session, res, only) or res.get("next_ground")
     # life_01 and onward_try called it seven times on slopes where every plant was out of reach. life_01 also
     # asked for two mushrooms beside the road to Cloud Top, and the next ground was a map journey to Kvatch.
@@ -73,6 +130,10 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
                     "Nothing left to pick here. ", "")).strip()}
     if not ground or res["outcome"] != "no_plants" and not beyond:
         return res
+    if mode == "campaign_stock" and getattr(session, "gather_trips", 0) >= GATHER_TRIP_CAP:
+        session.gather_ground = None
+        res.pop("next_ground", None)
+        return {**res, "outcome": "no_plants", "hint": BUDGET_HINT}
     if went := _by_map(session, ground):
         res["steps"] += went.get("steps", 0)
         res["frames"] += went.get("frames", 0)
@@ -132,6 +193,8 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
         res.pop("next_ground", None)
         return res
     session.gather_ground = None
+    if mode == "campaign_stock":
+        session.gather_trips = getattr(session, "gather_trips", 0) + 1
     ui_memory(session).swept_grounds.append(list(ground["pos"]))
     again = _sweep(session, only)
     again.update({k: res[k] for k in ("walked_to_ground", "took_the_map_to") if k in res})
@@ -218,7 +281,10 @@ def _walled(session: Any, plants: list[tuple]) -> list[tuple]:
     return [plant for plant in plants if not behind(plant[3]["pos"])]
 
 
-def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dict[str, Any]:
+def _sweep(session: Any, only: str | None = None, ref: str | None = None, *,
+           radius: float = GATHER_RADIUS, limit: int = GATHER_MAX,
+           allowed_names: set[str] | frozenset[str] | None = None,
+           skip_next_ground: bool = False) -> dict[str, Any]:
     one = _key(ref) if ref else None
     obs = session.cur
     if int(obs.get("mode", 1) or 0) != 1:
@@ -227,13 +293,16 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
     names = getattr(getattr(session, "magic", None), "ingredients", {}) or {}
     picked = world_memory(session).gathered_plants
     wanted = only.strip().casefold() if only else None
+    allowed_cf = {n.casefold() for n in allowed_names} if allowed_names is not None else None
     weights = getattr(session, "weights", None) or {}
-    enough = preparation.glut(session) | {
-        k for k in names if weights.get(k, 0.0) > preparation.TOO_HEAVY} if not only else set()
+    held_counts = belongings._ingredient_counts(obs.get("possessions") or {})
+    glut_ids = {fid for fid, n in held_counts.items() if fid in names and n >= preparation.GLUT}
+    enough = (preparation.glut(session) | glut_ids | {
+        k for k in names if weights.get(k, 0.0) > preparation.TOO_HEAVY}) if not only else set()
     start_hp = obs.get("hp")
-    before = belongings._ingredient_counts(obs.get("possessions") or {})
+    before = dict(held_counts)
     visited, harvested, steps, frames, lost, outcome = [], 0, 0, 0, 0, "done"
-    while len(visited) < GATHER_MAX and lost < LOST_WALK:
+    while len(visited) < limit and lost < LOST_WALK:
         obs = session.cur
         if skills._hostiles(obs, skills.HOSTILE_NEAR):
             outcome = "hostile_near"
@@ -250,12 +319,15 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
             if one and _key(row["ref"]) != one:
                 continue
             kind, name = harvests[row["base"]]
+            ingr_name = (names.get(kind) or ("",))[0]
+            if allowed_cf is not None and not {name.casefold(), ingr_name.casefold()} & allowed_cf:
+                continue
             if kind in enough or belongings.full(obs, weights.get(kind, 0.0)):
                 continue
-            if wanted and not belongings._named(wanted, [name, (names.get(kind) or ("",))[0]]):
+            if wanted and not belongings._named(wanted, [name, ingr_name]):
                 continue
             dist = math.dist(obs["pos"][:3], row["pos"][:3])
-            if dist <= GATHER_RADIUS:
+            if dist <= radius:
                 plants.append((dist, row["ref"], name, row))
         if plants and not one:
             behind = hazards.trapped(session, obs, [row for *_, row in plants])
@@ -322,7 +394,8 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
         for fid in after if after[fid] > before.get(fid, 0)
     }
     extra = {}
-    if not one and outcome in ("no_plants", "none_left") and (ground := _next_ground(session, only)):
+    if not one and not skip_next_ground and outcome in ("no_plants", "none_left") and (
+            ground := _next_ground(session, only)):
         # DeepSeek v15bk (`20261218_205320_faeb`) called gather 12 more times in the same spot
         # after it came back empty; name the next place to go instead.
         extra["next_ground"] = ground
