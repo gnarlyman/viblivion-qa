@@ -507,7 +507,7 @@
 
 ---
 
-## Open AI Play Issues (329)
+## Open AI Play Issues (330)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1332,6 +1332,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1092](issues/AI-1092/README.md)** | AI play | IN SOAK (#387, door seen in the game lab, unverified live) | Lava cave: Brienne reaches the exit door twice and is led back to the shore, then goes on jumping under the lava | PR #387 |
 | **[AI-1093](issues/AI-1093/README.md)** | AI play | **OPEN** | Arrest menu: the answers carry no consequences, and Veyrala resists two guards who kill them | - |
 | **[AI-1094](issues/AI-1094/README.md)** | AI play | **OPEN** | The same place is visited again and again for a quest that does not move | - |
+| **[AI-1095](issues/AI-1095/README.md)** | AI play | **OPEN** | A thing named by its reference is not found, and the character walks out of the building instead | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
