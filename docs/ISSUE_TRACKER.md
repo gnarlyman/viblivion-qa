@@ -510,7 +510,7 @@
 
 ---
 
-## Open AI Play Issues (341)
+## Open AI Play Issues (342)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1347,6 +1347,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1104](issues/AI-1104/README.md)** | AI play | IN SOAK (#403, dive lab-verified, unverified in a live career) | follow went after a swimmer until the character drowned | #403 |
 | **[AI-1105](issues/AI-1105/README.md)** | AI play | **OPEN** | After the lock menu closes, a locked door looked like an ordinary closed one | - |
 | **[AI-1106](issues/AI-1106/README.md)** | AI play | **OPEN** | Wedged in a rock crevice after a wait on a slope, 30 decisions without a step | - |
+| **[AI-1107](issues/AI-1107/README.md)** | AI play | **OPEN** | travel to somebody already at hand counts as success and is chosen again and again | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
