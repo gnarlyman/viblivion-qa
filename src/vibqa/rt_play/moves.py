@@ -314,20 +314,58 @@ def found(seen: dict[str, Any]) -> list[dict[str, Any]]:
         row for row in rows if not row.get("shut_off")][:SURVEYED]
 
 
+def _expedition_active(seen: Mapping[str, Any]) -> bool:
+    if seen.get("expedition_active") or seen.get("expedition"):
+        return True
+    goals = seen.get("your_goals")
+    return bool(isinstance(goals, Mapping) and goals.get("expedition"))
+
+
+def _hammers_carried(seen: Mapping[str, Any]) -> bool:
+    if isinstance(seen.get("hammers_carried"), bool):
+        return bool(seen["hammers_carried"])
+    needs = (seen.get("readiness") or {}).get("needs")
+    if isinstance(needs, Mapping) and isinstance(needs.get("hammers"), Mapping):
+        if (needs["hammers"].get("have") or 0) > 0:
+            return True
+    items = (seen.get("possessions") or {}).get("items") or ()
+    return any(
+        isinstance(i, Mapping)
+        and str(i.get("id") or "").lstrip("0xX") == "C"
+        and (i.get("count") or 0) > 0
+        for i in items
+    )
+
+
 def _chores(seen: dict[str, Any]) -> list[Move]:
     """What an open goal says to do, and the pack when something in it needs a hand."""
+    in_expedition = _expedition_active(seen)
+    safe = not (seen.get("situation") or {}).get("hostiles") and not any(
+        isinstance(r, Mapping) and r.get("hostile") and not r.get("dead")
+        for r in seen.get("nearby") or ()
+    )
+    can_repair_here = safe and _hammers_carried(seen)
     goals = seen.get("your_goals") or {}
     out = []
     for row in [goals.get("working_on"), *(goals.get("open") or ())]:
         for what in dict.fromkeys(CHORES.findall(str((row or {}).get("how") or ""))):
+            if in_expedition and not (what == "repair" and can_repair_here):
+                continue
             out.append(Move(f"{what}_now", f"{what.capitalize()} now, in one action, for the goal "
                             f"\"{row['goal']}\"", {"type": what}, "goal"))
     if seen.get("over_encumbered"):  # first, because she cannot take a step
         text = f"{LIGHTEN}. You carry too much and cannot walk"
-        return [Move("lighten", text, {"type": "drop"}, "here"),
-                Move("open_pack", "Open your pack and choose yourself what to give up, only if the action "
-                     "above was not enough", {"type": "press", "key": "inventory"}, "here"), *out]
-    if useless := (seen.get("ballast") or {}).get("items"):
+        pack = [
+            Move("lighten", text, {"type": "drop"}, "here"),
+            Move("open_pack", "Open your pack and choose yourself what to give up, only if the action "
+                 "above was not enough", {"type": "press", "key": "inventory"}, "here"),
+            *out,
+        ]
+        if in_expedition and seen.get("broken_gear"):
+            pack.append(Move("open_pack_broken", "Open your pack: something you wear is broken",
+                             {"type": "press", "key": "inventory"}, "here"))
+        return pack
+    if not in_expedition and (useless := (seen.get("ballast") or {}).get("items")):
         out.append(Move("lighten", f"Drop what is heavy and of no use any more, in one action: "
                         f"{', '.join(useless)}", {"type": "drop"}, "here"))
     if seen.get("broken_gear"):

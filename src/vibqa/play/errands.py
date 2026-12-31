@@ -40,6 +40,49 @@ _ASKS = re.compile(r"\b(?:need(?:s|ed)?|bring(?:ing)?|offering|collect|gather|ac
 MOST_OF_IT = 20
 SHORTEST = 4  # letters. "Ale" and "Oar" are words of a sentence more often than things
 TEXTS = 500  # remembered: what each of them names
+_TOWN_CHORE_ERRAND = re.compile(
+    r"\b(?:practice\s+(?:weapon|dagger|blade|sword)|weak\s+weapon|iron\s+dagger|"
+    r"stash\s+withdraw|withdraw\s+from\s+stash|fighters\s+guild\s+tower|"
+    r"buy\s+(?:\d+\s+)?(?:repair\s+)?hammers?|sell\s+(?:spare|loot|unused)|"
+    r"sleep\s+(?:to\s+)?level\s+up|train\s+restoration)\b",
+    re.IGNORECASE,
+)
+
+
+def _active_expedition(state: dict[str, Any]) -> dict[str, Any] | None:
+    exp = state.get("expedition")
+    return exp if isinstance(exp, dict) and str(exp.get("quest") or "").strip() else None
+
+
+def _clobbers_expedition(session: Any, text: str, exp: dict[str, Any]) -> bool:
+    quest = str(exp.get("quest") or "").strip()
+    if _TOWN_CHORE_ERRAND.search(text):
+        return True
+    try:
+        from vibqa.play import quest_log
+
+        open_titles = list(quest_log.current(session))
+    except Exception:
+        open_titles = []
+    low = text.casefold()
+    if quest.casefold() not in low and any(
+        title.casefold() != quest.casefold() and title.casefold() in low
+        for title in open_titles
+    ):
+        return True
+    return False
+
+
+def protect_expedition(session: Any, *, active: bool) -> None:
+    """Pin or release the active expedition's errand backup in `ledger(session)`."""
+    state = ledger(session)
+    if active:
+        if (kept := state.get("errand")) and "expedition_errand" not in state:
+            state["expedition_errand"] = dict(kept)
+    else:
+        saved = state.pop("expedition_errand", None)
+        if state.get("errand") is None and isinstance(saved, dict) and saved.get("text"):
+            state["errand"] = dict(saved)
 
 
 def take(session: Any, said: Any) -> str | None:
@@ -47,10 +90,27 @@ def take(session: Any, said: Any) -> str | None:
     state = ledger(session)
     text = " ".join(said.split()[:MOST_WORDS]) if isinstance(said, str) else ""
     kept = state.get("errand")
+    exp = _active_expedition(state)
+    if exp is not None and kept and "expedition_errand" not in state and not _clobbers_expedition(
+        session, str(kept.get("text") or ""), exp
+    ):
+        state["expedition_errand"] = dict(kept)
     if text.casefold().strip(" .\"'") in OVER:
+        if exp is not None:
+            saved = state.get("expedition_errand")
+            if isinstance(saved, dict) and saved.get("text"):
+                state["errand"] = dict(saved)
+            return None
+        state.pop("expedition_errand", None)
         return "done" if state.pop("errand", None) else None
     if text and text != (kept or {}).get("text"):
+        if exp is not None and _clobbers_expedition(session, text, exp):
+            if kept:
+                kept["decisions"] += 1
+            return None
         state["errand"] = {"text": text, "decisions": 0}
+        if exp is not None:
+            state["expedition_errand"] = dict(state["errand"])
         return text
     if kept:
         kept["decisions"] += 1

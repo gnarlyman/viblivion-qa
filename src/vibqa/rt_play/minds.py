@@ -34,7 +34,7 @@ from vibqa.play.codex_driver import CodexCliDriver
 from vibqa.play.drivers import ClaudeCliDriver, Decision, DecisionRequest
 from vibqa.play.session import sessions_root
 from vibqa.play.situation_v1.context import PREPARATION_PROMPT
-from vibqa.rt_play import ledger
+from vibqa.rt_play import commitment, ledger
 from vibqa.rt_play.providers import image_blocks, ordered_frames
 
 # Models that answer without writing: where, the name of the key, and how a text and a picture are sent.
@@ -179,7 +179,7 @@ answer arrives she has played on for ten seconds or so. So write steps that stay
 places and things, never "the door on the left".
 
 `strategy`: at most 70 words for the decision model: what she is after now and why, what to answer in the talk
-or menu that is coming, what to leave alone, and when to break off.
+or menu that is coming, what to leave alone, and how to handle local blockers without abandoning the quest.
 `steps`: the next 2 to 8 moves in order, each one an action she can carry out, with `why` (at most 20 words).
 A step that waits for a menu, such as `sell`, comes after the step that opens it.
 `needs`, with a step: the name of the one thing she must carry for it to make sense, such as the stone that
@@ -189,10 +189,20 @@ after your steps, or at once when you leave `steps` empty because she can begin 
 `who`: in your first answer, at most 45 words that the decision model reads before every choice, in place of
 her goals: who she is, how she fights and heals, what she never does.
 `errand` and `goal`: see below.
-`quest`: the title of the quest that the steps serve, as her log writes it. Leave it out for chores.
-`quest_under_way`, where you see it, is the quest she is on. Stay with it until its journal entry moves, a
-step of it has failed, or danger forbids it. When a plan no longer fits, write a better one for the same
-quest. When the quest has to wait for an hour of the day, use `wait_hour`.
+`quest`: the title of the quest that the steps serve, as her log writes it. Always name it while
+`quest_under_way` or `expedition` holds; leave it out for chores only when no quest holds her.
+`quest_under_way`, where you see it, is the quest she is on. Stay with it until its journal entry moves or a
+verified `leaves` reason proves she must pause it. A failed step is no reason to abandon the quest: when a
+plan or route fails, write a better plan for the same quest using `expedition.untried_ways` (considering
+`way_left` vs `way_back_later`). `"unreachable"` is for the harness to prove, not for you to conclude from
+one failed step. Optional `aside` side jobs (`repair`, `loot`, `gather`, `brew`, `buy`, `sell`, `heal`,
+`recover_magicka`) inside a quest plan skip cleanly if unavailable without failing the quest plan. When the
+quest has to wait for an hour of the day, use `wait_hour`.
+`leaves` (optional, null or omitted while staying with the quest/expedition): required whenever `steps` or
+`goal` leave `quest_under_way` or exit an active `expedition` region (`fast_travel`, town `stash`, or travel
+outside the site). Pass `{"reason": "journal" | "needs_thing" | "needs_hour" | "too_strong" |
+"no_way_left" | "compass", "about": "<item, ref, hour, or fact>"}`; the harness verifies it against game
+data and refuses unverified departures.
 
 Actions for `steps`:
 - `travel {"query"}` goes to a person, a thing, a building or a place by its name, through doors and over
@@ -204,7 +214,9 @@ Actions for `steps`:
   or a fight cannot be won. They may come after her. So to get away name a place outside or a town, never one
   deeper in: there are more of them there. With `"outside": true` she stops before the door of a building and
   stays out, for somebody or something in front of it. Without it she goes in. A bed, rented or free:
-  `"query": "bed"`. To rent one, `ask` the innkeeper with `"topic": "Bed"` first and say yes.
+  `"query": "bed"`. To rent one, `ask` the innkeeper with `"topic": "Bed"` first and say yes. Never write a
+  separate step to activate a lift switch: `travel` or `go_to` to the destination above or below calls and
+  rides the lift automatically, and toggling a switch manually sends an arrived lift away.
 - `fast_travel {"query"}` leaves the building and goes to a town or place she has found before.
 - `survey {"query"}` looks for a thing, a kind of thing or a person near and far ("bed", "Glow Dust").
 - `ask {"query"}` goes to a person by name and asks about everything. With `ref` instead it is somebody
@@ -254,13 +266,23 @@ that step before you leave, also for gear, gains or readiness: she would only ha
 people over by itself, with persuasion, a Charm and gold. Never put it off for the sake of a level.
 An enemy left behind is no unfinished business. Do not repeat a
 step that `recent` shows failing: find out why, or go another way about it. When she is `stalled`, change the
-approach.
+way, not the aim.
 `suspected_issue` (optional, leave out or null when play is normal): only when `recent`, `journal` or `nearby`
 proves a clear contradiction (for example an NPC refusing a quest topic despite meeting disposition, a missing
 quest item after its trigger, or a door/script failing three times), report `{"kind": "engine_bug" |
 "harness_or_ai_bug", "summary": "<one factual sentence>", "ref": "<FormID or NPC/place>"}` while still
 choosing a sensible workaround in `steps`.
 """ + PREPARATION_PROMPT.replace("With every\n    reply, put in `goal`", "Put in `goal`")
+
+_LEAVES_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "reason": {"type": "string", "enum": list(commitment.LEAVE_REASONS)},
+        "about": {"type": "string"},
+    },
+    "required": ["reason", "about"],
+    "additionalProperties": False,
+}
 
 PLAN_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -297,6 +319,7 @@ PLAN_SCHEMA: dict[str, Any] = {
         "errand": {"type": "string"},
         "quest": {"type": "string"},
         "goal": {"type": "string"},
+        "leaves": {"anyOf": [_LEAVES_SCHEMA, {"type": "null"}]},
         "suspected_issue": {
             "type": "object",
             "properties": {
@@ -339,12 +362,26 @@ def closed_plan() -> dict[str, Any]:
     whole = PLAN_SCHEMA["properties"]
     step = whole["steps"]["items"]
     fields = step["properties"]["action"]["properties"]
-    actions = [{"type": "object", "required": ["type", *keys], "properties": {
-        "type": {"type": "string", "enum": list(kinds)}, **{k: fields[k] for k in keys}}}
-        for keys, kinds in SHAPES]
+    actions = [
+        {
+            "type": "object",
+            "required": ["type", *keys],
+            "properties": {
+                "type": {"type": "string", "enum": list(kinds)},
+                **{k: fields[k] for k in keys},
+            },
+            "additionalProperties": False,
+        }
+        for keys, kinds in SHAPES
+    ]
     steps = {"type": "array", "items": {**step, "properties": {**step["properties"],
                                                                "action": {"anyOf": actions}}}}
-    return {**PLAN_SCHEMA, "properties": {**{k: v for k, v in whole.items() if k != "steps"}, "steps": steps}}
+    top_props = {
+        k: (_LEAVES_SCHEMA if k == "leaves" else v)
+        for k, v in whole.items()
+        if k != "steps"
+    }
+    return {**PLAN_SCHEMA, "properties": {**top_props, "steps": steps}}
 
 
 class PlannerMind:

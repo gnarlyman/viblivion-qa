@@ -61,16 +61,38 @@ def test_a_doubt_does_not_change_the_quest(on_quest, why):
     assert p.plan.steps[0].action["query"] == "Thoronir" and p._wish is None
 
 
-def test_a_planner_that_insists_gets_its_way(on_quest):
-    _, p, _ = on_quest(_plan(PILGRIM), _plan(PILGRIM))
+def test_a_planner_that_insists_gets_its_way(on_quest, monkeypatch):
+    """With open untried ways, 1-turn turned_down does not auto-pass; surrender requires 2 prior refusals."""
+    _, p, _ = on_quest(_plan(PILGRIM), _plan(PILGRIM), _plan(PILGRIM))
+    p.expedition = pilot.commitment.Expedition(
+        quest=FENCE, entry=JOURNAL[FENCE], kind="city_interior", root_cell="00012345"
+    )
+    monkeypatch.setattr(
+        p,
+        "_open_ways",
+        lambda cells, target=None: {
+            "untried": ["Shop Cellar 000475F4"],
+            "way_left": "12m",
+            "way_back_later": "95m",
+        },
+    )
     ask(p, 5, pilot.NOT_FIT)
+    assert p.focus.quest == FENCE and "not tried: Shop Cellar 000475F4" in (p._wish or "")
     ask(p, 6)
-    assert p.focus.quest == PILGRIM and p.plan.steps[0].action["query"] == "Anvil"
+    assert p.focus.quest == FENCE and p.expedition is not None  # 2nd unverified try still refused!
+    ask(p, 7)
+    assert p.focus.quest == PILGRIM and p.expedition is None and p.plan.steps[0].action["query"] == "Anvil"
 
 
-@pytest.mark.parametrize("release", ["journal", "failed", "closed", "foes"])
-def test_what_sets_her_free(on_quest, monkeypatch, release):
+@pytest.mark.parametrize(
+    "release, freed",
+    [("journal", True), ("closed", True), ("failed", False), ("foes", False)],
+)
+def test_what_sets_her_free(on_quest, monkeypatch, release, freed):
     _, p, journal = on_quest(_plan(PILGRIM))
+    p.expedition = pilot.commitment.Expedition(
+        quest=FENCE, entry=JOURNAL[FENCE], kind="city_interior", root_cell="00012345"
+    )
     if release == "journal":
         journal[FENCE] = "Thoronir met somebody."
     elif release == "closed":
@@ -80,7 +102,14 @@ def test_what_sets_her_free(on_quest, monkeypatch, release):
     else:
         monkeypatch.setattr(p, "_foes", lambda *a: [{"ref": "1"}])
     ask(p, 5, pilot.NOT_FIT)
-    assert p.focus.quest == PILGRIM
+    assert (p.focus.quest == PILGRIM) is freed
+
+
+def test_omitted_quest_does_not_silently_bypass_focus(on_quest):
+    _, p, journal = on_quest(_plan(None, {"type": "fast_travel", "query": "Chorrol"}))
+    assert p.focus.strays(None, journal) is True
+    ask(p, 5, pilot.LAST_STEP)
+    assert p.focus.quest == FENCE and p.plan.steps[0].action["type"] == "wait_hour"
 
 
 def test_a_quest_that_the_game_broke_lets_her_go_once_a_second_plan_says_so(on_quest):
@@ -96,8 +125,8 @@ def test_a_quest_that_the_game_broke_lets_her_go_once_a_second_plan_says_so(on_q
     assert p.focus.quest == PILGRIM and p.plan.steps[0].action["query"] == "Anvil"
 
 
-def test_a_chore_keeps_the_quest(on_quest):
-    _, p, _ = on_quest(_plan(None, {"type": "repair"}))
+def test_a_named_in_place_step_keeps_the_quest(on_quest):
+    _, p, _ = on_quest(_plan(FENCE, {"type": "repair"}))
     ask(p, 5, pilot.LAST_STEP)
     assert p.focus.quest == FENCE and p.plan.steps[0].action["type"] == "repair"
 
