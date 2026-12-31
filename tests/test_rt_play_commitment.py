@@ -1171,3 +1171,108 @@ def test_ai1120_stairs_height_delta_never_triggers_lift_or_floor_changed_without
     p._asked_locked_ref = None
     assert p._lift_in_transit(s.cur) is None
     assert p._stale_premise_cleared(why, {}) is None
+
+
+# --- 13. AI-1122 out-of-sight `go_to` refs & un-offerable plan steps ---
+
+def test_ai1122_out_of_sight_go_to_becomes_travel_by_ref_and_advances_to_loot(flying):
+    """batch1_knight_207: rejoin_path moved Urzara away from clam bed 000A7ACE."""
+    clam = {"ref": "000A7ACE", "type": "CONT", "name": "Clams", "dist": 120.0}
+    s, p = flying(life._Mind("plan_1", "plan_1", "plan_1"))
+    s.world = SimpleNamespace(
+        _placed={0x000A7ACE: object()},
+        _person_record=lambda _rid: None,
+        placed_name=lambda ref: "Clams" if ref == "000A7ACE" else None,
+    )
+    s.name_of = lambda _ref, _base: None
+    go_clam = pilot.Step({"type": "go_to", "ref": "000A7ACE", "past_enemies": True}, "reach clams")
+    loot_clam = pilot.Step({"type": "loot", "ref": "000A7ACE"}, "take pearl")
+    p.plan = pilot.Plan("Gather fifth pearl.", [go_clam, loot_clam], turn=1, journal=p._journal())
+
+    # Out of sight: rewritten to travel {"query": "000A7ACE", "past_enemies": True} standing for go_clam
+    reply, _ = p.consult({"nearby": []}, 1, "", nearby_refs=set())
+    assert reply["action"] == {"type": "travel", "query": "000A7ACE", "past_enemies": True}
+    assert "Clams" in reply["why"]
+    assert p._stands_for[M.same(reply["action"])] is go_clam
+
+    # Container arrival completes go_clam directly so loot runs next turn
+    s.cur = {**s.cur, "nearby": [clam]}
+    p._hear({"last": {"action": "travel", "result": {"outcome": "arrived"}}})
+    p._judge(2)
+    assert go_clam.state == "done"
+
+    reply2, _ = p.consult({"nearby": [clam]}, 2, "", nearby_refs={"000A7ACE"})
+    assert reply2["action"] == {"type": "loot", "ref": "000A7ACE"}
+
+    # Unactivated nearby ACTI gets one final go_to pass on arrived, then marks done
+    handle = {"ref": "0003CE98", "type": "ACTI", "name": "Turn Handle", "dist": 120.0}
+    s.world._placed[0x0003CE98] = object()
+    go_acti = pilot.Step({"type": "go_to", "ref": "0003CE98"}, "pull handle")
+    p.plan = pilot.Plan("Open gate.", [go_acti], turn=1, journal=p._journal())
+    r_acti, _ = p.consult({"nearby": []}, 3, "", nearby_refs=set())
+    assert r_acti["action"] == {"type": "travel", "query": "0003CE98"}
+    s.cur = {**s.cur, "nearby": [handle]}
+    p._hear({"last": {"action": "travel", "result": {"outcome": "arrived"}}})
+    p._judge(4)
+    assert go_acti.state == "open" and go_acti.cut == 1
+    r_final, _ = p.consult({"nearby": [handle]}, 4, "", nearby_refs={"0003CE98"})
+    assert r_final["action"] == {"type": "go_to", "ref": "0003CE98"}
+    p._hear({"last": {"action": "go_to", "result": {"outcome": "arrived"}}})
+    p._judge(5)
+    assert go_acti.state == "done"
+
+
+@pytest.mark.parametrize(
+    "action, expected_fragment",
+    [
+        ({"type": "loot", "ref": "000A7ACE"}, "not in nearby"),
+        ({"type": "go_to", "ref": "FF002C47"}, "not in nearby"),
+        ({"type": "go_to", "ref": "00DEADBE"}, "not in nearby"),
+        ({"type": "loot", "query": "Clams"}, "query"),
+    ],
+)
+def test_ai1122_unofferable_plan_step_fails_with_reason_and_wakes_planner(
+    flying, action, expected_fragment
+):
+    bad_plan = _plan_reply(None, {"type": "survey", "query": "Clam Bed"})
+    s, p = flying(life._Mind("plan_1"), life._Planner(bad_plan))
+    s.world = SimpleNamespace(
+        _placed={0x000A7ACE: object()},
+        _person_record=lambda _rid: None,
+        placed_name=lambda _ref: None,
+    )
+    bad_step = pilot.Step(action, "try bad step")
+    follow_up = pilot.Step({"type": "survey", "query": "Clam Bed"}, "fallback")
+    p.plan = pilot.Plan("Do step.", [bad_step, follow_up], turn=1, journal=p._journal())
+    try:
+        p.consult({"nearby": []}, 3, "", nearby_refs=set())
+    except pilot.P.Overtaken:
+        pass
+    assert bad_step.state == "failed"
+    assert any(expected_fragment in msg for msg in p.since_plan)
+    assert p.planning is not None and p.planning.done.wait(3)
+    assert p.minds.planner.asked[-1].startswith(pilot.FAILED)
+    assert expected_fragment in p.minds.planner.asked[-1]
+    assert any(expected_fragment in msg for msg in p.minds.planner.told[-1]["since_that_plan"])
+
+
+def test_ai1122_negative_guards_menu_open_and_later_step_do_not_fail_prematurely(flying):
+    s, p = flying(life._Mind("plan_1"))
+    loot_step = pilot.Step({"type": "loot", "ref": "000A7ACE"}, "take pearl")
+    travel_step = pilot.Step({"type": "travel", "query": "Clam Bed"}, "find bed")
+    # Open menu must not fail in-world steps
+    p.plan = pilot.Plan("Open.", [travel_step, loot_step], turn=1, journal=p._journal())
+    p.consult({"menu": {"kind": "container", "options": []}}, 1, "", nearby_refs=set())
+    assert travel_step.state == "open" and loot_step.state == "open"
+
+    # Loot behind an open go_to (even with cut=1) must not fail before arrival
+    go_step = pilot.Step({"type": "go_to", "ref": "000A7ACE"}, "reach bed", cut=1)
+    s.world = SimpleNamespace(
+        _placed={0x000A7ACE: object()},
+        _person_record=lambda _rid: None,
+        placed_name=lambda _ref: None,
+    )
+    p.plan = pilot.Plan("Reach and loot.", [go_step, loot_step], turn=1, journal=p._journal())
+    reply, _ = p.consult({"nearby": []}, 2, "", nearby_refs=set())
+    assert reply["action"] == {"type": "travel", "query": "000A7ACE"}
+    assert go_step.state == "open" and loot_step.state == "open"

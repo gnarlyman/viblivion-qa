@@ -1162,11 +1162,11 @@ class RtPilot(SituationController):
         self._keep_place()
         s.plan_buys = {str(x.action["item"]): x.action.get("count") or 1 for x in (
             self.plan.open if self.plan else ()) if x.action["type"] == "buy" and x.action.get("item")}
+        allowed = self._allowed(seen, nearby_refs, n_markers, n_options)
         if not seen.get("menu"):
-            self._settle(seen)
+            self._settle(seen, allowed)
         if not self._diagnosing and not (self._detour and self._may_detour(seen)):
             self._wake_planner(seen, turn)
-        allowed = self._allowed(seen, nearby_refs, n_markers, n_options)
         rows = self._moves(seen, allowed)
         self._take_vision()
         if move := self._visual_move(seen, rows, allowed):
@@ -1450,19 +1450,36 @@ class RtPilot(SituationController):
                  n_options: int | None) -> M.Allowed:
         s = self.session
 
-        def allowed(action: dict[str, Any]) -> dict[str, Any] | None:
+        def check(action: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
             reply = {"action": action, "why": "", "note": ""}
             try:
                 belongings.check_transfer_action(seen, reply)
                 if preparation.active(s.goal):
                     stash.check_action(s, s.cur, seen, reply)
-                return P.validate_reply(
-                    reply, senses=s.opt.senses, nearby_refs=refs, clean=s.new_game,
-                    n_results=len(seen.get("survey") or ()), menu_kind=s._menu_kind_for(reply, seen),
-                    n_markers=n_markers, n_options=n_options)["action"]
-            except P.ActionError:
-                return None
+                menu_kind = s._menu_kind_for(reply, seen)
+                if (
+                    menu_kind is None
+                    and getattr(s, "new_game", False)
+                    and not seen.get("menu")
+                    and isinstance(action, Mapping)
+                    and action.get("type") == "fast_travel"
+                ):
+                    menu_kind = "map"
+                return (
+                    P.validate_reply(
+                        reply, senses=s.opt.senses, nearby_refs=refs, clean=s.new_game,
+                        n_results=len(seen.get("survey") or ()), menu_kind=menu_kind,
+                        n_markers=n_markers, n_options=n_options,
+                    )["action"],
+                    None,
+                )
+            except P.ActionError as exc:
+                return None, str(exc)
 
+        def allowed(action: dict[str, Any]) -> dict[str, Any] | None:
+            return check(action)[0]
+
+        allowed.why = lambda action: check(action)[1]  # type: ignore[attr-defined]
         return allowed
 
     def _moves(self, seen: dict[str, Any], allowed: M.Allowed) -> list[M.Move]:
@@ -1484,18 +1501,9 @@ class RtPilot(SituationController):
         waiting = self._waits()
         first = next(iter(self.plan.open), None) if self.plan else None
         for x in self.plan.open if self.plan and not (in_world and waiting) else ():
-            action, how = self._meant(x, seen) if in_world else (x.action, "")
-            if in_world and (whom := self._elsewhere(action, allowed)):
-                # The day jailor was at work, and she woke the night jailor, who had the same name and
-                # could not let her in (AI-839).
-                many = getattr(getattr(s, "world", None), "how_many", lambda name: 1)(whom) > 1
-                action = {"type": "travel", "query": action["ref"] if many else whom}
-                how = f", who is {whom}: go there"
+            action, how = self._in_world_step(x, seen, allowed, dealer) if in_world else (x.action, "")
             if in_world and x is urged and action["type"] in RUNS and self._foes() and not heels.no_run(s):
                 action, how = {**action, "past_enemies": True}, f"{how}, with no stop for a fight"
-            if dealer and action["type"] == dealer["for"]:
-                action = {"type": "ask", "ref": dealer["ref"]}
-                how = f", with {dealer['name']}: walk there and talk"
             if not in_world and (row := _counter(
                     action, seen["menu"], allowed, market.the_spell(s, x.action.get("item")))) and (
                     action["type"] != "repair" or preparation.mending(s, sound=100)[0]):
@@ -1515,6 +1523,16 @@ class RtPilot(SituationController):
             if in_world and x is not first and (self._in_vain(x, seen) or action["type"] in GOES and (
                     self._is_there(seen, str(action.get("query") or "")))):
                 continue  # 24 clicks to look for something to repair, on the way to other things (AI-556)
+            if (
+                in_world
+                and not steps
+                and allowed(action) is None
+                and (bad := self._unofferable_in_world(x, seen, allowed, dealer))
+            ):
+                self._fails(x, bad)
+                if x.state == "failed":
+                    break
+                continue
             if action is not x.action:
                 self._stands_for[M.same(action)] = x
                 wants.add(action.get("query"))
@@ -1812,11 +1830,93 @@ class RtPilot(SituationController):
             return None
         return self.session.name_of(action["ref"], None)
 
-    def _settle(self, seen: dict[str, Any]) -> dict[str, Any] | None:
+    def _elsewhere_ref(self, action: dict[str, Any], allowed: M.Allowed) -> str | None:
+        """Formatted static FormID when a `go_to` target ref is out of sight (AI-1122)."""
+        if action.get("type") != "go_to" or "ref" not in action or "marker" in action or allowed(action):
+            return None
+        rid = P.parse_hex_id(action["ref"])
+        if rid is None or rid <= 0 or rid >= 0xFF000000:
+            return None
+        world = getattr(self.session, "world", None)
+        if (
+            world is not None
+            and isinstance(getattr(world, "_placed", None), Mapping)
+            and callable(person_rec := getattr(world, "_person_record", None))
+            and rid not in world._placed
+            and person_rec(rid) is None
+        ):
+            return None
+        return P.fmt_id(rid)
+
+    def _in_world_step(
+        self,
+        x: Step,
+        seen: dict[str, Any],
+        allowed: M.Allowed,
+        dealer: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], str]:
+        s = self.session
+        action, how = self._meant(x, seen)
+        if dealer and action["type"] == dealer["for"]:
+            action = {"type": "ask", "ref": dealer["ref"]}
+            how = f", with {dealer['name']}: walk there and talk"
+        if whom := self._elsewhere(action, allowed):
+            # The day jailor was at work, and she woke the night jailor, who had the same name and
+            # could not let her in (AI-839).
+            many = getattr(getattr(s, "world", None), "how_many", lambda name: 1)(whom) > 1
+            action = {"type": "travel", "query": action["ref"] if many else whom}
+            how = f", who is {whom}: go there"
+        elif away_ref := self._elsewhere_ref(action, allowed):
+            world = getattr(s, "world", None)
+            label = getattr(s, "name_of", lambda _r, _b: None)(away_ref, None) or (
+                getattr(world, "placed_name", lambda _r: None)(away_ref)
+            )
+            action = {
+                "type": "travel",
+                "query": away_ref,
+                **({"past_enemies": True} if action.get("past_enemies") else {}),
+            }
+            how = f" ({label}): travel there" if label else ": travel there"
+        return action, how
+
+    def _unofferable_in_world(
+        self,
+        x: Step,
+        seen: dict[str, Any],
+        allowed: M.Allowed,
+        dealer: dict[str, Any] | None = None,
+    ) -> str | None:
+        if not callable(why_not := getattr(allowed, "why", None)):
+            return None
+        action, _ = self._in_world_step(x, seen, allowed, dealer)
+        if allowed(action) is not None:
+            return None
+        if action.get("type") in ("sell", "buy"):
+            try:
+                P.validate_reply(
+                    {"action": action, "why": "", "note": ""},
+                    senses=self.session.opt.senses,
+                    clean=self.session.new_game,
+                    menu_kind="container",
+                )
+            except P.ActionError as exc:
+                return str(exc)
+            if any(
+                isinstance(r, Mapping)
+                and r.get("type") == "NPC_"
+                and not r.get("dead")
+                and not r.get("hostile")
+                for r in seen.get("nearby") or ()
+            ):
+                return None
+        return why_not(action) or "step cannot be offered here"
+
+    def _settle(self, seen: dict[str, Any], allowed: M.Allowed | None = None) -> dict[str, Any] | None:
         """Close the steps that have nothing left to do, and say who would buy from her here. "Travel to
         Borba's" was the next step of someone who stood in Borba's, and "sell" came after it with nothing
         left to sell: she went in and out of the shop three times (AI-541)."""
         steps = self.plan.open if self.plan else []
+        has_open_before = False
         for n, x in enumerate(steps):
             kind, place = x.action["type"], str(x.action.get("query") or "")
             then = steps[n + 1].action if n + 1 < len(steps) else {}
@@ -1848,8 +1948,21 @@ class RtPilot(SituationController):
                     return {**left[0], "for": kind}
                 if near:
                     self._fails(x, f"{near[0]['name']} has no more of it")
+                    if x.state == "failed":
+                        break
+                    continue
+            if (
+                allowed is not None
+                and not has_open_before
+                and (bad := self._unofferable_in_world(x, seen, allowed))
+            ):
+                self._fails(x, bad)
+                if x.state == "failed":
+                    break
+                continue
             if kind != "heal":  # that can be done anywhere, and she may be where the step after it leads
                 break
+            has_open_before = True
         return None
 
     def _done_with(self, x: Step) -> tuple[str, str] | None:
@@ -2521,6 +2634,29 @@ class RtPilot(SituationController):
                     return replace(row, source="vision")
         return None
 
+    def _needs_final_go_to(
+        self, step: Step, kind: str, end: str, seen: dict[str, Any] | None = None
+    ) -> bool:
+        if step.action["type"] != "go_to" or kind != "travel":
+            return True
+        if end != "arrived" or step.cut > 0 or not (ref := step.action.get("ref")):
+            return False
+        norm_ref = commitment.norm_cell(ref)
+        rows = (
+            *((seen or {}).get("nearby") or ()),
+            *P.nearby_raw(self.session.cur),
+            *(self.session.cur.get("nearby") or ()),
+        )
+        return any(
+            isinstance(row, Mapping)
+            and commitment.norm_cell(row.get("ref")) == norm_ref
+            and (
+                row.get("type") in ("DOOR", "ACTI")
+                or P.FORM_TYPES.get(row.get("form_type") or row.get("ft")) in ("DOOR", "ACTI")
+            )
+            for row in rows
+        )
+
     def _judge(self, turn: int = 0, seen: dict[str, Any] | None = None) -> None:
         """How the last choice ended, with what `onward` made of it. "Travel Vidkun" was done when he was
         found in the data, and nobody noticed that the walk to him got stuck (AI-533)."""
@@ -2599,7 +2735,8 @@ class RtPilot(SituationController):
             return
         cut = step.cut
         if kind in ("travel", "go_to") and step.action["type"] != kind and (
-                success and end in ("arrived", "at_door", "done") and not self._spoke):
+                success and end in ("arrived", "at_door", "done") and not self._spoke) and (
+                self._needs_final_go_to(step, kind, end, seen)):
             # She has come to the person or the chest, or through the last door before them, and not done yet
             # what for. rt_shara_16 stood in her guild tower twice, and left again with all of it (AI-604).
             step.cut += 1
@@ -2615,7 +2752,7 @@ class RtPilot(SituationController):
             step.tries, step.looked = step.tries + 1, step.looked + 1
         elif kind == "travel" and end == "travelled" and not self._at_the_mark(step):
             step.cut += 1  # the map took her near it, and something stopped her there
-        elif step.action["type"] in GOES and success and (
+        elif step.action["type"] in (*GOES, "go_to") and success and (
                 onward_state(self.session).told.get("not_there_yet")):
             step.cut += 1  # through a door or two on the way there, and stopped behind it (AI-731)
         elif step.action["type"] == "ask" and self._spoke not in (None, step.action.get("ref", self._spoke)):
