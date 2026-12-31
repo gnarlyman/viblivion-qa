@@ -477,31 +477,27 @@ class AdmissionLock:
 
 def tail_events(d: Path, *, since: int = -1, limit: int = 40) -> list[dict[str, Any]]:
     """The last `limit` lines of `events.jsonl` with model_turn > since. Reads only the file's tail."""
-    p = d / "events.jsonl"
+    from .soak.chapters import reverse_lines
+
+    last = last_event(d) if since >= 0 else None
+    if limit <= 0 or (last and isinstance(last.get("model_turn"), int) and last["model_turn"] <= since):
+        return []
+    out = []
     try:
-        size = p.stat().st_size
+        with (d / "events.jsonl").open("rb") as stream:
+            for line in reverse_lines(stream):
+                try:
+                    event = json.loads(line)
+                    if not isinstance(event, dict) or "model_turn" not in event:
+                        continue
+                    turn = int(event["model_turn"])
+                except (TypeError, ValueError):
+                    continue
+                if turn <= since:
+                    break
+                out.append(event)
+                if len(out) == limit:
+                    break
     except OSError:
         return []
-    chunk = min(size, 64 * 1024)
-    out: list[dict[str, Any]] = []
-    with p.open("rb") as fh:
-        while True:
-            fh.seek(size - chunk)
-            raw = fh.read(chunk)
-            lines = raw.split(b"\n")
-            if chunk < size:
-                lines = lines[1:]  # first line may be cut
-            out = []
-            for ln in lines:
-                if not ln.strip():
-                    continue
-                try:
-                    ev = json.loads(ln)
-                except ValueError:
-                    continue
-                if int(ev.get("model_turn", -1)) > since:
-                    out.append(ev)
-            if len(out) >= limit or chunk >= size or (out and int(out[0].get("model_turn", 0)) <= since + 1):
-                break
-            chunk = min(size, chunk * 4)
-    return out[-limit:]
+    return out[::-1]

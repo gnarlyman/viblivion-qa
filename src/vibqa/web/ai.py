@@ -29,12 +29,15 @@ import threading
 import time
 from collections import Counter, OrderedDict
 from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from vibqa.live import state as live_state
@@ -120,7 +123,24 @@ def _json(request: Request, body: dict[str, Any], tag: str) -> Response:
     headers = {"ETag": tag, "Cache-Control": "no-cache"}
     if request.headers.get("if-none-match") == tag:
         return Response(status_code=304, headers=headers)
-    return JSONResponse(body, headers=headers)
+    try:
+        return JSONResponse(body, headers=headers)
+    except ValueError as exc:
+        if "Out of range float" not in str(exc):
+            raise
+        # Legacy telemetry can contain infinite estimates. Pay for a walk
+        # only on that exceptional path and leave the cached source untouched.
+        return JSONResponse(_finite(body), headers=headers)
+
+
+def _finite(value):
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite(v) for v in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
 
 
 def _sig(p: Path) -> tuple[int, int]:
@@ -615,7 +635,7 @@ def _turn(row: Any) -> int:
 def _now(d: Path) -> dict[str, Any] | None:
     """The turn a live session is in: the action being played, or that the model is choosing one. None when
     the session does not log its decisions (Classic): then only the finished turns are known."""
-    decision = journal.last_line(d / "situation" / "decisions.jsonl")
+    decision = _latest(d / "situation" / "decisions.jsonl", _sig(d / "situation" / "decisions.jsonl"))
     if isinstance(decision, dict):
         last = store.last_event(d) or {}
         done = _turn(last)
@@ -728,13 +748,13 @@ def _tail_rows(path: Path, count: int) -> list[dict]:
     return result[::-1]
 
 
-def _window(d: Path) -> int:
-    # Invalidate immediately on completion, even during the last live window.
-    return -1 if (d / "result.json").exists() else int(time.monotonic() / 1.5)
+@lru_cache(maxsize=128)
+def _latest(path: Path, sig: tuple):
+    return journal.last_line(path) if sig[1] else None
 
 
 @lru_cache(maxsize=64)
-def _rt_snapshot_cached(d: Path, window: int) -> dict[str, Any] | None:
+def _rt_snapshot_cached(d: Path, signature: tuple) -> dict[str, Any] | None:
     return _rt_snapshot(d)
 
 
@@ -786,10 +806,11 @@ def _rt_outcome_headline(res: dict[str, Any]) -> str:
     return " · ".join(p for p in parts if p)
 
 
-def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[str, Any] | None:
+def _card(d: Path, *, details: bool = False, active_only: bool = False,
+          status: dict | None = None) -> dict[str, Any] | None:
     """What a session tile shows: the current status line, the newest event's observation, result.json and
     the manifest label."""
-    st = _current_status(d)
+    st = status if status is not None else _current_status(d)
     if not isinstance(st, dict):
         return None
     active = store.is_active(d, st)
@@ -830,6 +851,7 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
     )
     card: dict[str, Any] = {
         "session_id": sid,
+        "decision_health": st.get("decision_health"),
         "active": active,
         "state": state,
         "label": opts.get("label") or man_dict.get("label") or None,
@@ -1017,28 +1039,9 @@ def _live_equipment_cached(
     made: apparel.Catalog | None,
 ) -> dict[str, Any] | None:
     """Tail-read a bounded window of turns.jsonl to extract live equipped weapons & armor from the game."""
-    p = Path(path_str)
-    if sig[1] <= 0:
-        return None
-    try:
-        if p.suffix == ".xz":
-            raw = _packed_tail(p, sig)
-        else:
-            with p.open("rb") as f:
-                f.seek(max(0, sig[1] - watch.TAIL))
-                raw = f.read(watch.TAIL)
-    except OSError:
-        return None
-    lines = raw.decode("utf-8", errors="replace").splitlines()
     pos_data: dict[str, Any] | None = None
     turn_num: int | None = None
-    for raw_line in reversed(lines):
-        if not raw_line.strip():
-            continue
-        try:
-            rec = json.loads(raw_line)
-        except json.JSONDecodeError:
-            continue
+    for rec in reversed(_turn_rows(Path(path_str), sig)):
         for key in ("after", "before"):
             obs = rec.get(key)
             if isinstance(obs, dict):
@@ -1120,27 +1123,29 @@ def _live_equipment_cached(
     }
 
 
-@lru_cache(maxsize=64)
-def _equipment_window(
-    p: Path, wear: tuple, made: apparel.Catalog | None, window: int | tuple,
-) -> dict[str, Any] | None:
-    sig = _sig(p)
-    if sig == (0, 0):
-        return None
-    return _live_equipment_cached(str(p), sig, wear, made)
-
-
 def _live_equipment(d: Path, wear: dict[str, float | None], made: apparel.Catalog | None):
-    path = _turn_path(d)
-    if not path:
-        return None
-    return _equipment_window(path, tuple(wear.items()), made, _tail_key(d, path))
+    if path := _turn_path(d):
+        return _live_equipment_cached(str(path), _tail_key(d, path), tuple(wear.items()), made)
+    return None
+
+
+@lru_cache(maxsize=16)
+def _legacy_tail_sig(path: Path, bucket: int):
+    return _sig(path)
 
 
 def _tail_key(d: Path, path: Path):
-    if path.name == "turns.tail.jsonl" and (window := _window(d)) >= 0:
-        return window
+    # Only legacy readers without a status stream need a sampling window.
+    if path.name == "turns.tail.jsonl" and not _status_path(d) and not (d / "result.json").exists():
+        return _legacy_tail_sig(path, int(time.monotonic() / 1.5))
     return _sig(path)
+
+
+@lru_cache(maxsize=10)
+def _turn_rows(path: Path, sig: tuple) -> list[dict]:
+    if path.suffix == ".xz":
+        return watch.parse_records(_packed_tail(path, sig))
+    return watch.records(path, sig[1])
 
 
 @lru_cache(maxsize=1)
@@ -1157,18 +1162,7 @@ def _watched(path: Path, sig: tuple[int, int], last: _Same, master: Path | None,
     # What the character was shown has the names the game's master file does not: another plugin's people.
     told = {row["ref"]: row["name"] for row in [*(last.value.get("nearby") or ()), last.value.get("target")]
             if isinstance(row, dict) and row.get("ref") and row.get("name")}
-    if path.suffix == ".xz":
-        steps = []
-        raw = _packed_tail(path, sig)
-        for line in raw[:raw.rfind(b"\n") + 1].splitlines():
-            try:
-                seen = json.loads(line).get("after")
-            except (ValueError, AttributeError):
-                continue
-            if isinstance(seen, dict) and seen.get("cell_id") and seen.get("world_frame") is not None:
-                steps.append(seen)
-    else:
-        steps = watch.steps(path, sig[1])
+    steps = watch.observations(_turn_rows(path, sig))
     return watch.look(steps, last.value,
                       lambda ref, base: told.get(ref) or (index.name_of(ref, base) if index else None))
 
@@ -1186,26 +1180,48 @@ class _Same:
         return isinstance(other, _Same) and other.key == self.key
 
 
-@lru_cache(maxsize=32)
-def _live_watch(path: Path, last: _Same, master: Path | None, root: Path):
-    return _watched(path, _sig(path), last, master, root)
+class _Replay(NamedTuple):
+    turns: tuple[Path, tuple[int, int]]
+    event_sig: tuple[int, int]
+    observed: dict | None
 
 
-def _situation_now(d: Path, mo: dict[str, Any], master: Path | None) -> tuple[dict | None, dict[str, Any]]:
-    """The situation as of the last step of the game, and what that step says of the surroundings. The session
-    writes the model down for its decisions only, and a whole fight is one of them (AI-775)."""
-    snapshot, path = _situation_snapshot(d, _window(d)), _turn_path(d)
+class _LiveTurns:
+    """Serve the last complete watch view while refreshing a growing chapter.
+
+    One outstanding replay per viewer-independent path. The published signature
+    also participates in the ETag so the final update survives an idle game.
+    """
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.published = None
+        self.pending = False
+
+    def build(self, turns, last, master):
+        try:
+            seen = _observe(turns, last, master, turns[0].parent.parent)
+            self.published = _Replay(turns, last.key, seen)
+        finally:
+            with self.lock:
+                self.pending = False
+
+    async def schedule(self, pool, turns, last, master):
+        with self.lock:
+            if not self.pending and self.published[:2] != (turns, last.key):
+                self.pending = True
+                pool.submit(self.build, turns, last, master)
+
+
+def _observe(turns, last, master, root):
     try:
-        seen = None
-        if path:
-            key = _tail_key(d, path)
-            if isinstance(key, int):
-                seen = _live_watch(path, _Same(mo, (key, -1)), master, d.parent)
-            else:
-                last = _Same(mo, _sig(d / "events.jsonl"))
-                seen = _watched(path, key, last, master, d.parent)
+        return _watched(*turns, last, master, root) if turns else None
     except (KeyError, TypeError, ValueError):  # a record of an older shim
-        seen = None
+        return None
+
+
+def _situation_now(d: Path, sit_sig: tuple, seen: dict | None):
+    snapshot = _situation_snapshot(d, sit_sig)
     if seen is None:
         return snapshot, {}
     snapshot = snapshot or {"mode": None, "anomaly_count": 0, "anomalies": []}
@@ -1219,7 +1235,7 @@ def _situation_now(d: Path, mo: dict[str, Any], master: Path | None) -> tuple[di
 
 
 @lru_cache(maxsize=64)
-def _situation_snapshot(d: Path, window: int = 0) -> dict | None:
+def _situation_snapshot(d: Path, signature: tuple) -> dict | None:
     """What the session wrote last: the situation model's belief, forecast, reflex verdict, and anomalies.
     None for Classic."""
     sdir = d / "situation"
@@ -1228,7 +1244,7 @@ def _situation_snapshot(d: Path, window: int = 0) -> dict | None:
     meta = store.read_json_cached(sdir / "meta.json") or {}
     belief = journal.last_line(sdir / "beliefs.jsonl")
     forecast = journal.last_line(sdir / "forecasts.jsonl")
-    decision = journal.last_line(sdir / "decisions.jsonl")
+    decision = _latest(sdir / "decisions.jsonl", _sig(sdir / "decisions.jsonl"))
     reflex = journal.last_line(sdir / "reflex.jsonl")
     log = sdir / "anomalies.jsonl"
     anomalies = _tail_rows(log, 5)
@@ -1245,6 +1261,190 @@ def _situation_snapshot(d: Path, window: int = 0) -> dict | None:
     }
 
 
+_DECISION_LOGS = ("choices", "plans", "decisions", "overtaken")
+
+
+def _stats_sig(d):
+    snap = _sig(d / "decision_stats.json")
+    return (snap, *(_sig(d / "situation" / f"{name}.jsonl") for name in _DECISION_LOGS))
+
+
+@lru_cache(maxsize=96)
+def _recent(path, sig):
+    """Small fixed byte and record budgets, even with a torn or oversized last line."""
+    try:
+        with path.open("rb") as stream:
+            stream.seek(max(0, sig[1] - 128 * 1024))
+            data = stream.read(min(sig[1], 128 * 1024))
+    except OSError:
+        return []
+    return watch.parse_records(b"\n".join(data.rsplit(b"\n", 65)[-65:]))[-64:]
+
+
+def _pct(part, total):
+    return round(100 * part / total, 1) if total else None
+
+
+def _percentile(values, q=0.5):
+    known = sorted(v for v in values if isinstance(v, (float, int)) and math.isfinite(v))
+    return round(known[math.ceil(len(known) * q) - 1], 3) if known else None
+
+
+def _loop(rows):
+    frames = gap = settle = carried = drops = 0
+    cadence = []
+    steps = 0
+    for step in reversed(rows):
+        obs = step.get("after") or {}
+        result = step.get("result") or {}
+        total = int(obs.get("frames_run") or result.get("frames_run") or 0)
+        if steps and frames + total > 60 * 60:
+            break
+        steps += 1
+        lost = min(total, int(obs.get("gap_frames") or result.get("gap_frames") or 0))
+        frames += total
+        gap += lost
+        settle += int(obs.get("settle_frames") or result.get("settle_frames") or 0)
+        if total:
+            cadence.append(total * 1000 / 60)
+        if step.get("had_carry") or "\ncarry " in str(step.get("compiled")):
+            carried += 1
+            drops += int(lost >= 6)
+    return dict(steps=steps, controlled_frames=frames - gap, gap_frames=gap, settle_frames=settle,
+                total_frames=frames, duty_cycle_pct=_pct(frames - gap, frames), gap_pct=_pct(gap, frames),
+                cadence_p50_ms=_percentile(cadence), cadence_p95_ms=_percentile(cadence, .95),
+                step_overhead_p50_ms=None, step_overhead_p95_ms=None, obs_build_p50_ms=None,
+                obs_build_p95_ms=None, shot_p50_ms=None, shot_p95_ms=None, log_io_p50_ms=None,
+                log_io_p95_ms=None, carry_steps=carried, carry_drops=drops,
+                carry_continuity_pct=_pct(carried - drops, carried), think_frames=None,
+                stand_by_s=None, think_pause_pct=None)
+
+
+def _ms(row, key="latency"):
+    if (value := row.get(key + "_ms")) is not None:
+        return value
+    if (value := row.get(key + "_s")) is not None:
+        return round(value * 1000, 2)
+    return None
+
+
+def _layers(choices, plans, decisions, overtaken, planner, steps):
+    latencies = [_ms(r) for r in plans]
+    calls = [r for r in choices if r.get("tokens") or r.get("source") == "decision"]
+    waits = [_ms(r, "waited") or _ms(r) for r in calls]
+    hits = sum(r.get("from") == "plan" for r in choices)
+    sources = Counter(r.get("source") for r in decisions)
+    return dict(
+        planner=dict(model=planner, calls=len(plans), errors=sum(bool(r.get("error")) for r in plans),
+                     timeouts=sum("timeout" in str(r.get("error")).lower() for r in plans),
+                     invalidations=None, latency_p50_ms=_percentile(latencies),
+                     latency_p95_ms=_percentile(latencies, .95), queue_wait_p50_ms=None,
+                     tokens_in=None, tokens_out=None, cost_usd=sum(r.get("cost_usd") or 0 for r in plans),
+                     triggers=dict(Counter(r["why"] for r in plans if r.get("why")))),
+        arbiter_situation=dict(total=len(decisions), plan_hits=hits, llm_calls=len(calls),
+                               arbiter_preempts=sources["arbiter"],
+                               plan_hit_rate_pct=_pct(hits, len(choices)),
+                               llm_wait_p50_ms=_percentile(waits), llm_wait_p95_ms=_percentile(waits, .95),
+                               sure_p50=_percentile(r.get("sure") for r in calls),
+                               tokens_in=sum(r.get("tokens") or 0 for r in calls),
+                               cost_usd=sum(r.get("cost_usd") or 0 for r in calls),
+                               overtaken=sum(not r.get("stood_s") for r in overtaken)),
+        overrides=dict(reflex_slices=sources["reflex"], onward_steps=sources["onward"],
+                       skill_steps=sum(r.get("actor") == "skill" for r in steps),
+                       vision_replans=sources["vision"], fallbacks=sources["fallback"]))
+
+
+def _decision(row, choice, mind):
+    action = row.get("action") or choice.get("action") or {}
+    return dict(turn=_turn(row), at=row.get("at") or choice.get("at"), t_ms=row.get("t_ms"),
+                why=row.get("why") or choice.get("text"), layer=row.get("source") or "decision",
+                model=row.get("model") or (mind if choice.get("tokens") else None),
+                latency_ms=_ms(choice) or _ms(row), gap_frames=row.get("gap_frames"),
+                carry_dropped=row.get("carry_dropped"), sure=choice.get("sure", row.get("sure")),
+                action=action, action_label=choice.get("text") or action.get("type"),
+                outcome=row.get("outcome"), frames_run=row.get("frames_run"))
+
+
+def _timestamp(stamp):
+    try:
+        return datetime.fromisoformat(stamp).timestamp()
+    except (TypeError, ValueError, OSError, OverflowError):
+        return None
+
+
+@lru_cache(maxsize=32)
+def _sample(d, status, mode, signatures, turns):
+    """Before a handover we can recover a sample, never unrecorded whole-session timings."""
+    st = status.value
+    choices, plans, decisions, overtaken = [
+        _recent(d / "situation" / f"{name}.jsonl", sig) if sig[1] else []
+        for name, sig in zip(_DECISION_LOGS, signatures, strict=True)]
+    rows = _turn_rows(*turns) if turns else []
+    if not (choices or plans or decisions or rows):
+        return None
+    mind, _, planner = str(st.get("model") or "").partition(" + ")
+    planner = st.get("planner_model") or planner or None
+    by_turn = {_turn(r): r for r in choices}
+    recent = [_decision(r, by_turn.get(_turn(r), {}), mind) for r in (decisions or choices)[-20:]]
+    last = recent[-1] if recent else {}
+    latest = plans[-1] if plans else {}
+    plan = latest.get("plan") or {}
+    tasks = plan.get("steps") or []
+    live = dict(health="sampled", active_layer=last.get("layer"), active_mind=mind, planner_model=planner,
+                intent=last.get("why"), goal=st.get("goal"), errand=plan.get("strategy"),
+                plan_epoch=latest.get("epoch"), plan_open=None, plan_total=len(tasks) or None,
+                planner_inflight=None, planner_wait_ms=None, planner_trigger=latest.get("why"),
+                last_dec_ms=last.get("latency_ms"), last_sure=last.get("sure"))
+    updated = st.get("updated_at") or st.get("at")
+    cutoff = (_timestamp(updated) or 0) - 60
+    window = [r for r in choices if (_timestamp(r.get("at")) or cutoff) >= cutoff]
+    first = _turn(window[0]) if window else st.get("turn") or 0
+    now_ms = st.get("t_ms") or 0
+    stood = [r for r in overtaken if (r.get("t_ms") or 0) >= now_ms - 60000]
+    loop = _loop(rows)
+    loop["stand_by_s"] = sum(r.get("stood_s") or 0 for r in stood)
+    span = round(loop["total_frames"] / 60, 2)
+    layers = _layers(window, [r for r in plans if _turn(r) >= first],
+                     [r for r in decisions if _turn(r) >= first], stood, planner, rows[-loop["steps"]:])
+    session_loop = {key: None for key in loop}
+    session_loop["steps"] = st.get("records")
+    session_layers = {k: dict.fromkeys(v) for k, v in layers.items()}
+    session_layers["planner"].update(model=planner, triggers={})
+    return dict(schema="decision-stats/1", updated_at=updated, decision_mode=mode, live=live,
+                window_60s=dict(span_s=span, loop=loop, layers=layers),
+                session=dict(span_s=st.get("wall_s"), loop=session_loop, layers=session_layers),
+                recent_decisions=recent)
+
+
+def _stats(d, st, mode, sig, turns, status_sig):
+    if sig[0][1]:
+        snapshot = store.read_json_cached(d / "decision_stats.json")
+        if isinstance(snapshot, dict) and snapshot.get("schema") == "decision-stats/1":
+            return snapshot
+    if not any(size for _, size in sig[1:]) and "rt-play" not in (mode, st.get("driver")):
+        return None
+    try:
+        return _sample(d, _Same(st, status_sig), mode, sig[1:], turns)
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return None  # incompatible legacy records must not break the session page
+
+
+def _card_health(stats):
+    live = stats.get("live") or {}
+    loop = (stats.get("window_60s") or {}).get("loop") or {}
+    fields = ("health", "active_layer", "active_mind", "intent", "goal", "plan_open", "plan_total",
+              "planner_inflight", "last_dec_ms")
+    return dict({k: live.get(k) for k in fields}, duty_cycle_60s_pct=loop.get("duty_cycle_pct"),
+                gap_60s_pct=loop.get("gap_pct"), step_cadence_ms=loop.get("cadence_p50_ms"),
+                think_60s_pct=loop.get("think_pause_pct"), carry_drops_60s=loop.get("carry_drops"))
+
+
+def _health(d, st, mode, status_sig):
+    path = _local_file(d.parent, d.name, "turns.tail.jsonl")
+    stats = _stats(d, st, mode, _stats_sig(d), (path, _sig(path)) if path else None, status_sig)
+    return _card_health(stats) if stats else None
+
+
 def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: int = 12,
                        master: Path | None = None) -> None:
     root = (artifacts_root / "ai_sessions").resolve()
@@ -1257,6 +1457,8 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
     app.state.ai_index = index
     calls = ledger.Reader(root / ledger.NAME)
     busy_with = doings.Doings(root)
+    replay = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ai-watch")
+    live_turns = lru_cache(maxsize=16)(lambda path: _LiveTurns())
 
     def count_slots() -> dict[str, Any]:
         v = {**store.slots_in_use(root, db_path, plays=index.active()), "cap": max_total_games}
@@ -1327,11 +1529,14 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
                 if card["active"]:
                     card.update(live_state.video_state(artifacts_root, d.name, _current_status(d) or {}))
                 card["decisions"] = calls.of(d.name)
+                if card["active"] and not card["decision_health"]:
+                    card["decision_health"] = _health(
+                        d, _current_status(d) or {}, card["decision_mode"], st_sig[0])
                 sig.append((
                     d.name, st_sig, _sig(d / "result.json"), card["active"], card["level"],
                     card["character_name"], card["location"],
                     card["vitals"], card["frame"], card.get("video"), card.get("recording"),
-                    card["decisions"],
+                    card["decisions"], card["decision_health"],
                 ))
             hit = {"active": active, "recent": done, "_sig": sig}
             with lock:
@@ -1433,10 +1638,12 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
     def ai_session(request: Request, sid: str, since: int = -1, limit: int = 60) -> Response:
         d = session_dir(sid)
         limit = max(1, min(400, int(limit)))
-        card = _card(d, details=True)
+        status_sig = _status_sig(d)
+        event_sig = _sig(d / "events.jsonl")
+        st = _current_status(d)
+        card = _card(d, details=True, status=st)
         if card is None:
             raise HTTPException(404, "Session not found")
-        st = _current_status(d) or {}
         man = store.read_json_cached(d / "manifest.json") or {}
         res = store.read_json_cached(d / "result.json")
         snapshot = (man.get("options") or {}).get("breadcrumbs")
@@ -1448,7 +1655,53 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         review_sig = _sig(review_path) if review_path else None
         review = store.read_json_cached(review_path) if review_path else None
         since = int(since)
-        events = store.tail_events(d, since=since - 1 if since >= 0 else since, limit=limit + 1)
+        mo = _model_obs(d, st)
+        character = card.pop("_character")
+        wear = character.pop("_wear", {}) if character else {}
+        made = character.pop("_made", None) if character else None
+        plan = card.pop("_plan")
+        sit_sig = tuple(_sig(d / "situation" / name) for name in (
+            "beliefs.jsonl", "decisions.jsonl", "forecasts.jsonl", "reflex.jsonl",
+            "anomalies.jsonl", "meta.json"))
+        stats_sig = _stats_sig(d)
+        rt_sig = (
+            _sig(d / "flight_log" / "telemetry_10hz.jsonl"),
+            _sig(d / "flight_log" / "decisions.jsonl"),
+            _sig(d / "incidents"),
+        )
+        turns_sig = (path, _sig(path)) if (path := _turn_path(d)) else None
+        refresh = None
+        published = turns_sig, event_sig
+        view = None
+        if card["active"]:
+            card.update(live_state.video_state(artifacts_root, sid, st))
+            if turns_sig and path.name == "turns.tail.jsonl" and turns_sig[1][1] > watch.TAIL:
+                view = live_turns(path)
+                prior = view.published
+                if prior is None or prior.turns[1][1] > turns_sig[1][1]:
+                    view.build(turns_sig, _Same(mo, event_sig), master)
+                    prior = view.published
+                published, observed = prior[:2], prior.observed
+                if published != (turns_sig, event_sig):
+                    refresh = BackgroundTask(view.schedule, replay, turns_sig, _Same(mo, event_sig), master)
+        card["decisions"] = calls.of(sid)
+        recordings = live_state.recordings(artifacts_root, sid)
+        incidents = _incidents_list(root, sid)
+        timeline = f"/api/ai/sessions/{sid}/timeline.html" if (d / "timeline.html").is_file() else None
+        tag = _etag(
+            sid, status_sig, event_sig, _sig(d / "result.json"), review_sig, sit_sig,
+            rt_sig, stats_sig, card["active"], incidents, turns_sig, published, timeline, character, plan,
+            card["vitals"], card["frame"],
+            card.get("video"), card.get("recording"), recordings, since, limit, card["decisions"]
+        )
+        if request.headers.get("if-none-match") == tag:
+            response = _json(request, {}, tag)
+            response.background = refresh
+            return response
+        turns_sig, _ = published
+        events = []
+        if since < 0 or _turn(store.last_event(d)) > since:
+            events = store.tail_events(d, since=since - 1 if since >= 0 else since, limit=limit + 1)
         kept = _pictures(d)
         seen = None  # what the model saw before the turn: the observation after the previous one
         for ev in events:
@@ -1464,31 +1717,21 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             )
         # The one before the first is only there for its observation.
         events = [ev for ev in events if _turn(ev) > since][-limit:]
-        mo = _model_obs(d, st)
-        character = card.pop("_character")
-        wear = character.pop("_wear", {}) if character else {}
-        made = character.pop("_made", None) if character else None
-        plan = card.pop("_plan")
-        sit_sig = _sig(d / "situation" / "beliefs.jsonl"), _sig(d / "situation" / "decisions.jsonl")
-        rt_sig = (
-            _sig(d / "flight_log" / "telemetry_10hz.jsonl"),
-            _sig(d / "flight_log" / "decisions.jsonl"),
-            _sig(d / "incidents"),
-        )
-        turns_sig = (str(path), _tail_key(d, path)) if (path := _turn_path(d)) else None
-        if card["active"]:
-            card.update(live_state.video_state(artifacts_root, sid, st))
-        card["decisions"] = calls.of(sid)
-        recordings = live_state.recordings(artifacts_root, sid)
-        incidents = _incidents_list(root, sid)
-        rt_snap = _rt_snapshot_cached(d, _window(d))
-        situation, now_seen = _situation_now(d, mo, master)
+        rt_snap = _rt_snapshot_cached(d, rt_sig)
+        if view is None:
+            observed = _observe(turns_sig, _Same(mo, event_sig), master, d.parent)
+        situation, now_seen = _situation_now(d, sit_sig, observed)
+        stats = _stats(d, st, card["decision_mode"], stats_sig, turns_sig, status_sig)
+        if stats and not card["decision_health"]:
+            card["decision_health"] = _card_health(stats)
         mo = {**mo, **now_seen}
         body = {
             "session": card,
             "recordings": recordings,
             "decision_mode": card["decision_mode"],
-            "equipment": _live_equipment(d, wear, made),
+            "decision_stats": stats,
+            "equipment": (_live_equipment_cached(str(path), turns_sig[1], tuple(wear.items()), made)
+                          if turns_sig else None),
             "situation": situation,
             "rt": rt_snap,
             "incidents": incidents,
@@ -1535,17 +1778,11 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             "events": events,
             "verdict": res if isinstance(res, dict) else None,
             # Rendered once at the end: the page itself is the live view.
-            "timeline_url": (
-                f"/api/ai/sessions/{sid}/timeline.html" if (d / "timeline.html").is_file() else None
-            ),
+            "timeline_url": timeline,
         }
-        tag = _etag(
-            sid, _status_sig(d), _sig(d / "events.jsonl"), _sig(d / "result.json"), review_sig, sit_sig,
-            rt_sig, len(incidents), turns_sig, body["timeline_url"], body["character"], plan,
-            card["vitals"], card["frame"],
-            card.get("video"), card.get("recording"), recordings, since, limit, card["decisions"]
-        )
-        return _json(request, body, tag)
+        response = _json(request, body, tag)
+        response.background = refresh
+        return response
 
     @app.get("/api/ai/sessions/{sid}/frames/{name}")
     async def ai_frame(sid: str, name: str, w: int | None = None) -> Response:
@@ -1633,8 +1870,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
     def ai_usage(request: Request) -> Response:
         """Every call of a decision model, also those of no session (AI-549)."""
         body = calls.summary()
-        body = {**body, "doing": busy_with.summary(
-            s["session"] for s in body["sessions"] if ledger.CHOICE in s["for"])}
+        body = {**body, "doing": busy_with.summary(calls.changed_choices())}
         return _json(request, body, _etag(body))
 
     @app.get("/api/ai/slots")
