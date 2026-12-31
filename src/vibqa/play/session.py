@@ -158,6 +158,7 @@ from vibqa.play import (
     truce,
     turning,
     vision,
+    welcome,
     whereabouts,
     work_history,
     world,
@@ -515,6 +516,7 @@ def _catalogs(esm: Path, plugins: list[Path], cache: Path) -> SimpleNamespace:
     data.partners = partner.load(esm, plugins)
     data.books = books.load(esm, plugins)
     data.outlaws = keeper.outlaws(esm, plugins)
+    data.homes = welcome.load(esm, plugins)
     data.ground = ground.load(esm, cache, plugins)
     # Cache static height tests. Bind the live footing callback after deserialization.
     data.world.hanging(data.nav, data.ground, None)
@@ -1583,6 +1585,8 @@ class PlaySession:
             if visible["mode"] == "game":
                 if with_her := companions.view(self, obs):
                     visible["goes_with_you"] = with_her
+                if welcome.told(self):
+                    visible["told_to_leave"] = welcome.NOTE
                 if shield := combat_magic.protection(self, obs):
                     plan = visible.get("last_checkpoint") or {}
                     shield.update(combat_magic.protection_context(self, shield, plan))

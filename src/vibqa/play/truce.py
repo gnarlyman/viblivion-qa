@@ -22,8 +22,8 @@ ASKS = 5  # times the word is said in one go
 TRIES = 3  # and how often she tries it with the same person
 FAR = 1500.0
 SHIELD = 1  # the right mouse button
-HINT = ("This is somebody who was on her side, and whom her own blow hit. She does not kill them. They have "
-        "not accepted her peace: get away from them.")
+HINT = ("This is no enemy: her own blow hit them, or she stayed in their home. She does not kill them. They "
+        "have not accepted her peace: get away from them.")
 
 
 def due(session: Any, obs: dict[str, Any]) -> str | None:

@@ -19,6 +19,7 @@ import math
 from typing import Any
 
 from vibqa.play import protocol as P
+from vibqa.play import welcome
 from vibqa.play.combat.memory import combat_memory
 
 ATTACKED = "companion_attacked"
@@ -87,6 +88,7 @@ def observe(session: Any, obs: dict[str, Any]) -> set[int]:
             known.pop(ref)
         if ref in known:
             here.add(ref)
+    welcome.observe(session, obs)
     _notice_turned(session, obs, here)
     return here
 
@@ -96,7 +98,9 @@ def _notice_turned(session: Any, obs: dict[str, Any], with_her: set[int]) -> Non
 
     That other one must have stood before her at the last look. Long after she had beaten Sir Gregory, Sir
     Casimir challenged batch1_good_143 and hurt themself on her shield. She took them for a friend and only
-    ran away (AI-951)."""
+    ran away (AI-951).
+
+    So does whoever told her to leave their home, and attacks because she is still there."""
     registry = combat_memory(session).companions
     before, now = registry.friends_hp, {}
     outlaws = getattr(session, "outlaws", None) or ()
@@ -107,16 +111,22 @@ def _notice_turned(session: Any, obs: dict[str, Any], with_her: set[int]) -> Non
             continue
         if row.get("hostile") != 1:
             now[ref] = hp
-        elif ref in before and registry.foe_stood and ref != aim and hp < before[ref] and P.fmt_id(
-                P.parse_hex_id(row.get("base"))) not in outlaws:
+        elif ref in before and P.fmt_id(P.parse_hex_id(row.get("base"))) not in outlaws and (
+                registry.foe_stood and ref != aim and hp < before[ref] or _overstayed(session)):
             registry.turned.add(ref)
     registry.friends_hp = now
     registry.foe_stood = aim is not None and any(
         _ref(r) == aim and r.get("hostile") == 1 and not r.get("dead") for r in people(obs))
 
 
+def _overstayed(session: Any) -> bool:
+    from vibqa.play import alignment
+
+    return welcome.told(session) and alignment.of(session).moral != "evil"
+
+
 def turned(session: Any, obs: dict[str, Any]) -> list[tuple[str, float]]:
-    """Friends who fight her because she hit them, nearest first, with how far they are."""
+    """No enemies, but they fight her: she hit them, or stayed in their home. Nearest first, and how far."""
     known = combat_memory(session).companions.turned
     return sorted(((P.fmt_id(_ref(r)), math.dist(obs["pos"][:3], r["pos"][:3])) for r in people(obs)
                    if _ref(r) in known and r.get("hostile") == 1 and not r.get("dead") and r.get("pos")),

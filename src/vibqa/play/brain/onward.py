@@ -16,6 +16,7 @@ class OnwardState:
     lingered: dict[tuple[str, str, str], int] = field(default_factory=dict)
     did_use: set[tuple[str, tuple]] = field(default_factory=set)
     crouched: bool = False  # for a door that nobody may see her open
+    sent_away: str | None = None  # the room she was told to leave, and set out from
     watched: dict[str, float] = field(default_factory=dict)  # doors where somebody looked on, and the hour
 
 
