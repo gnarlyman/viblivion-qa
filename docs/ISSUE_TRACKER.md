@@ -512,7 +512,7 @@
 
 ---
 
-## Open AI Play Issues (347)
+## Open AI Play Issues (348)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1355,6 +1355,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1110](issues/AI-1110/README.md)** | AI play | IN SOAK (#411, lab verified) | Stuck in Anvil's harbour: the way ashore was farther than the search looks | #411 |
 | **[AI-1111](issues/AI-1111/README.md)** | AI play | **OPEN** | A trial under water ended at once, and her own spells did not count as cast | - |
 | **[AI-1112](issues/AI-1112/README.md)** | AI play | **OPEN** | To a deck or roof she took only the first of several doors | - |
+| **[AI-1113](issues/AI-1113/README.md)** | AI play | **OPEN** | Sessions that start from the stored catalogs know no great gate, no floors and no crossings | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
