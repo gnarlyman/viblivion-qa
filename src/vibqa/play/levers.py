@@ -255,8 +255,14 @@ def _shut_at_first(script: str) -> bool:
 
 def _state(script: str) -> tuple[str, int] | None:
     """The variable that keeps how a gate stands, and its value while the way is free: the one that is set to
-    one value where the script opens the path, and to the other where it shuts it."""
+    one value where the script opens the path, and to the other where it shuts it. One that never shuts again
+    is only asked for that other value, each time the place loads: the stair under the Knights of the Nine
+    Symbol was open in the save, and shut to batch1_good_184 on every way out of the priory."""
     free, barred = set(), set()
+    for line, guards in _guarded(_block(script, "onload")):
+        if line == "disablelinkedpathpoints" and len(guards) == 1 and (
+                m := re.fullmatch(r"(\w+)\s*==\s*([01])", guards[0])):
+            barred.add((m[1], int(m[2])))
     for event in ("onactivate", "gamemode"):
         branches: dict[tuple[str, ...], list[str]] = {}
         for line, guards in _guarded(_block(script, event)):

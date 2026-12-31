@@ -1374,3 +1374,25 @@ def test_observe_live_vertical_pose_and_offgrid_alcove_doors_off():
     levers.observe_live(s, s.cur)
     assert levers.is_open(s, gate) is False
     assert levers.row_note(s, "000405A2") == {"no_switch": True}
+
+
+def test_a_stair_that_opens_once_tells_how_it_stands():
+    """Its script never shuts it again. It only asks for that each time the place loads (AI-1035)."""
+    script = """scn priorydoor
+short open
+begin onload
+if open == 0
+disablelinkedpathpoints
+endif
+end
+begin onactivate
+if open == 0
+if isactionref player == 1
+set open to 1
+playgroup forward 1
+enablelinkedpathpoints
+endif
+endif
+end"""
+    assert levers._state(script) == ("open", 1)
+    assert levers._state(script.replace("if open == 0\ndisable", "if busy == 0\ndisable")) is None
