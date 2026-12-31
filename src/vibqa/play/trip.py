@@ -391,9 +391,10 @@ def new_traps(session: Any, obs: dict[str, Any], grid: Any) -> bool:
     return len(grid.risk) > known
 
 
-def heed(session: Any, obs: dict[str, Any], left: float | None = None) -> dict[str, Any] | None:
+def heed(session: Any, obs: dict[str, Any], left: float | None = None, goal: Any = None
+         ) -> dict[str, Any] | None:
     """Asked at each step of a walk: has something come up that ends this leg? `left` is what is still to go
-    along the planned way."""
+    along the planned way to `goal`."""
     trip = getattr(session, "_trip", None)
     if not trip or obs.get("mode") != 1:
         return None
@@ -408,7 +409,10 @@ def heed(session: Any, obs: dict[str, Any], left: float | None = None) -> dict[s
         return {"outcome": "hostile_near", "hostile": foe, "hint": MET}
     if hurting.turn_back(session):
         return {"outcome": hurting.NAME}
-    if not trip.fit(obs, 0.0) and not traps.paying(session):
+    if traps.within(session):  # that has a price, and nothing else says whether to go on
+        if not traps.paying(session, left, goal):
+            return {"outcome": "hp_drop"}
+    elif not trip.fit(obs, 0.0):
         return {"outcome": "hp_drop"}
     # One who sets out like that has been told.
     if breath.ends(session, obs, left=left) and not trip.breathless:
@@ -439,8 +443,9 @@ def past(session: Any, obs: dict[str, Any], risk: dict[str, Any]) -> bool:
 
     Nor does it end a flight. The way there keeps off every trap it can, and to stop beside one with enemies
     behind her is worse than the trap: batch1_good_147 set out twice from four of them, stood still both
-    times for the darts of the same corridor, and died there."""
-    if getattr(session, "_running_from", None):
+    times for the darts of the same corridor, and died there. Nor does it in the area of a trap that fires at
+    her already: each stop there costs more, and whether she can pay for the walk is asked at each step."""
+    if getattr(session, "_running_from", None) or traps.within(session):
         return not hazards.no_way_past(risk)
     trip = getattr(session, "_trip", None)
     if not trip or trip.busy and not trip.must or hazards.no_way_past(risk) or not trip.fit(obs) or coming(
@@ -586,6 +591,8 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
                 got = walk(lambda at=gate: trip.work(at))
                 if got["outcome"] == levers.OVER:
                     passed.append(f"{got['used']} opened {gate.name}")
+                    if gate := shut(None):  # the next one: a raised bridge does not tell that it is up
+                        continue
                 elif got["outcome"] != levers.SHUT or levers.across(session, where()):  # no way round it
                     out = got
                     break

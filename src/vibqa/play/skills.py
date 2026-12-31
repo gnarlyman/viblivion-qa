@@ -37,7 +37,7 @@ from vibqa.play import (
 )
 from vibqa.play import protocol as P
 from vibqa.play.combat import combat_memory
-from vibqa.play.nav import ask, cleared, dive, near
+from vibqa.play.nav import ask, cleared, dive, near, traps
 from vibqa.play.nav.memory import door_memory, fall_place
 from vibqa.play.nav.motor import (
     CLOSE as CLOSE,
@@ -1831,7 +1831,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                     obs = session.cur
                     w.gains.clear()
                     continue
-            if w.steps and not following and (news := trip.heed(session, obs, w.left(obs))):
+            if w.steps and not following and (news := trip.heed(session, obs, w.left(obs), w.goal)):
                 return done(**news)
             if w.steps and w.points and not w.exact and trip.new_traps(session, obs, grid):
                 w.goal = None
@@ -2862,7 +2862,7 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
             return done("invalid_sample")
         hp = obs.get("hp")
         if not rushing and isinstance(hp0, (int, float)) and isinstance(hp, (int, float)) and (
-                hp < hp0 * (1 - HP_DROP_FRAC)):
+                hp < hp0 * (1 - HP_DROP_FRAC)) and not traps.paying(session, w.left(obs), w.goal):
             return done("hp_drop")
         if watch and (seen := engagement.first_contact(session, obs, contacts, prior)):
             return done("hostile_near", hostile=seen, hint=engagement.CONTACT_HINT)
@@ -2872,7 +2872,7 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
             obs = session.cur
             w.gains.clear()
             continue
-        if w.steps and (news := trip.heed(session, obs, w.left(obs))):
+        if w.steps and (news := trip.heed(session, obs, w.left(obs), w.goal)):
             return done(**news)
         if w.steps and w.points and trip.new_traps(session, obs, grid):
             w.goal = None

@@ -143,6 +143,18 @@ def test_a_gate_is_not_blamed_for_everything():
     assert levers.met(hall, {"outcome": "stuck"}, GOAL).ref == GATE
 
 
+def test_after_the_first_bridge_she_asks_for_the_next_one():
+    """batch1_good_200 lowered one in Fort Bulwark and ran off the edge before the other."""
+    handle = levers.Switch("00000A03", "Turn Handle", (1000.0, 60.0, 90.0))
+    hall = _Hall(NEAR)
+    first = hall.levers.cells[1][0]._replace(hole=True)
+    second = first._replace(ref="00000F01", points=(POINTS[6],), switches=(handle,))
+    hall.levers = levers.Levers({1: (first, second)}, {NEAR.ref: (first,), handle.ref: (second,)})
+    opened = hall.go()["went_on_after"]
+    assert hall.walks == [NEAR.ref, handle.ref, None] and [row.split()[2] for row in opened] == [
+        NEAR.ref, handle.ref]
+
+
 def test_with_the_lever_in_reach_she_does_not_try_to_get_past_the_gate_first():
     # AI-622
     hall = _Hall(NEAR)
