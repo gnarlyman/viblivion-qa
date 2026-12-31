@@ -1260,7 +1260,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1027](issues/AI-1027/README.md)** | AI play | OPEN, minor (for the fight layer plan) | The chase in a fight pushes against an open gate leaf | - |
 | **[AI-1028](issues/AI-1028/README.md)** | AI play | IN SOAK (#331, unverified live) | Running down a steep trail she takes off and lands hard, and forgets the spot | #331 |
 | **[AI-1029](issues/AI-1029/README.md)** | AI play | **OPEN** | Nothing leads a chasing creature on: she outruns the one she should bring | - |
-| **[AI-1030](issues/AI-1030/README.md)** | AI play | **OPEN** | She goes back to an enemy she cannot beat: told too late, a look becomes a walk, and an escape leads to him | - |
+| **[AI-1030](issues/AI-1030/README.md)** | AI play | IN SOAK (#332, unverified live) | She goes back to an enemy she cannot beat: told too late, a look becomes a walk, and an escape leads to him | #332 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
