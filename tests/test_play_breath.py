@@ -162,3 +162,29 @@ def test_the_silenced_cast_nothing(monkeypatch):
     assert combat_magic.select(s, "Buoyancy") == (False, 0, 0)
     assert not combat_magic.silenced({"possessions": {"effects": [
         {**SILENT, "state": "timed", "remaining_s": 0.0}, {**SILENT, "active": False}]}})
+
+
+def _on_the_bed(monkeypatch, air, z=-419.0, **more):
+    """vanilla_new_evil_010, on its way over the Niben."""
+    s = _diver(monkeypatch, air=air, **more)
+    s.cur["cell_id"], s.cur["cflags"], s.cur["pos"] = "00005E0F", 0, [76852.0, -3192.0, z]
+    s.world = SimpleNamespace(water=lambda cell: 0.0)
+    return s
+
+
+@pytest.mark.parametrize("air, z, ends", [(9.0, -419.0, False), (8.2, -419.0, True), (8.2, -200.0, False)])
+def test_under_the_open_sky_she_leaves_in_time_for_the_way_up(monkeypatch, air, z, ends):
+    s = _on_the_bed(monkeypatch, air, z)
+    s.cur["body"]["breath_max"] = 19.3
+    assert breath.ends(s, s.cur, left=5000.0) is ends
+
+
+def test_with_no_time_to_spare_nothing_is_tried_on_the_way_up(monkeypatch):
+    s = _on_the_bed(monkeypatch, 8.0, items=["00000001"], spells=["00000002"])
+    assert breath.ends(s, s.cur, left=5000.0) and not s.log
+
+
+def test_a_spell_that_the_game_refuses_is_not_tried_again(monkeypatch):
+    s = _diver(monkeypatch, spells=["00000002"], works=False)
+    s.cur["hud"] = ["Your Skill level is too low"]
+    assert breath.ends(s, s.cur) and breath.ends(s, s.cur) and s.log == ["cast"]
