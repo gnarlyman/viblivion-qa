@@ -46,6 +46,19 @@ def carried(obs: dict[str, Any], catalog: Any) -> list[dict[str, Any]]:
     return out
 
 
+def _by_its_name(obs: dict[str, Any], catalog: Any, want: set[str]) -> dict[str, Any] | None:
+    """The potion of this very name whose effects nobody can read: a script does what it does. A quest hands
+    one out and waits until it is drunk, and Elara was told that she had no Hist Sap."""
+    for item in ((obs.get("possessions") or {}).get("items") or ()) if want and catalog is not None else ():
+        count = item.get("count")
+        if item.get("ft") != 40 or type(count) is not int or count < 1:
+            continue
+        info = catalog.describe(P.fmt_id(P.parse_hex_id(item.get("id"))) or "") or {}
+        if info.get("kind") == "potion" and not info.get("effects") and _words(info.get("name")) == want:
+            return {"id": item["id"], "name": info["name"], "count": count, "effects": []}
+    return None
+
+
 def _to_eat(obs: dict[str, Any], catalog: Any, want: set[str]) -> dict[str, Any] | None:
     """The ingredient of this very name, or one that cures. Whoever eats one gets its first effect and no
     other (`MagicCaster` stops there), whatever harm the rest would do in a potion."""
@@ -74,7 +87,7 @@ def find(obs: dict[str, Any], catalog: Any, query: Any) -> dict[str, Any] | None
     fits = [p for p in carried(obs, catalog) if want and want <= _words(p["name"]).union(
         *(_words(e) for e in p["effects"]))]
     return min(fits, key=lambda p: (_words(p["name"]) != want, len(p["effects"]), -p["count"]),
-               default=None) or _to_eat(obs, catalog, want)
+               default=None) or _by_its_name(obs, catalog, want) or _to_eat(obs, catalog, want)
 
 
 def infected(obs: dict[str, Any]) -> bool:

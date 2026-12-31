@@ -31,6 +31,7 @@ PEOPLE = {b"NPC_", b"CREA"}
 HOLDERS = {b"CONT"} | PEOPLE
 KNOWN = 3  # places of one thing she can get to. With more of them it lies about everywhere
 MOST = 12  # placed ones of a thing worth looking at. The rooms with everything in them, for tests, count too
+LOOKS = 500  # answers kept: some twenty quests, on the last floors she was on
 GET_STAGE, ITEM_COUNT = 58, 47  # conditions of a line of dialogue
 _OR, _OF_HER, _GLOBAL = 1, 2, 4  # flags of a condition: or the next, of the player, named value
 _NOW_AND_THEN = 0x26  # flags of a line that is not always said: random, once, the last of the random ones
@@ -569,13 +570,25 @@ def _known(session: Any, title: str) -> list[tuple[Thing, Place]]:
     out = []
     for thing in waiting(session, title):
         places = _places_now(session, thing)
-        rows = _look(session, title, places) if len(places) <= MOST else []
-        here = P.fmt_id(P.parse_hex_id(session.cur["cell_id"]))
-        near = {row["ref"] for row in rows
-                if row.get("can_approach") or row.get("getting_there") or row.get("cell") == here}
+        near = _in_reach(session, title, places) if len(places) <= MOST else ()
         if 0 < len(near) <= KNOWN:
             out += [(thing, p) for p in places if p.ref in near]
     return out
+
+
+def _in_reach(session: Any, title: str, places: tuple[Place, ...]) -> frozenset[str]:
+    """Those of them that she can get to. Every step and every chest asks for it, for every open quest: that
+    took 12 of 100 seconds, while she stood still. It is looked up anew once she is on another floor, or a
+    door has opened."""
+    kept, cell = quest_memory(session).in_reach, P.parse_hex_id(session.cur["cell_id"])
+    key = title, places, cell, session.world.atlas.stands_on(cell, session.cur["pos"])
+    if key not in kept:
+        here = P.fmt_id(cell)
+        while len(kept) >= LOOKS:
+            del kept[next(iter(kept))]
+        kept[key] = frozenset(row["ref"] for row in _look(session, title, places) if (
+            row.get("can_approach") or row.get("getting_there") or row.get("cell") == here))
+    return kept[key]
 
 
 def _look(session: Any, title: str, places: Any) -> list[dict[str, Any]]:

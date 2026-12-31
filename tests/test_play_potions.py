@@ -101,6 +101,18 @@ def _herbs():
                               "ingredients": KNOWN_HERBS})
 
 
+def test_a_potion_with_a_script_is_drunk_by_its_own_name_only():
+    """The catalog cannot say what such a one does. A quest waits until the Hist Sap is drunk."""
+    told = {"0003356A": {"name": "Hist Sap", "type": "ALCH", "kind": "potion"},
+            "0003356B": {"name": "Old Wine", "type": "ALCH", "kind": "food"}}
+    obs = {"possessions": {"items": [{"id": form, "ft": 40, "count": 1} for form in told]}}
+    book = SimpleNamespace(describe=told.get, ingredients={})
+    assert potions.find(obs, book, "Hist Sap")["id"] == "0003356A"
+    assert potions.find(obs, book, "hist sap potion")["id"] == "0003356A"
+    assert potions.find(obs, book, "Sap") is None and potions.find(obs, book, "Old Wine") is None
+    assert not potions.carried(obs, book)  # and never by herself
+
+
 def test_an_ingredient_that_cures_first_is_a_cure():
     # batch1_knight_134 went from altar to altar for 2,300 turns. One Mandrake Root ended it (AI-950).
     magic = _herbs()

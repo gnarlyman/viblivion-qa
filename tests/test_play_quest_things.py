@@ -103,6 +103,23 @@ def test_the_scripts_say_which_thing_and_the_data_where_it_is(tmp_path):
     assert [w for w in needs.ways if w.waits(80)] == [quest_things.Way(90, (("==", 80),), f"{GEM:08X}")]
 
 
+def test_what_she_can_get_to_is_looked_up_once_for_each_floor(tmp_path, monkeypatch):
+    """Each step and each chest asked for it anew, for all open quests: 12 of 100 seconds."""
+    s, asked = _session(quest_things.load(_master(tmp_path / "a.esm"))), []
+    spots = s.world.spots
+    monkeypatch.setattr(s.world, "spots", lambda *a: asked.append(a) or spots(*a))
+    first = quest_things._known(s, TITLE)
+    assert first and len(asked) == 1
+    s.cur["pos"] = [5.0, 0.0, 0.0]
+    assert quest_things._known(s, TITLE) == first and len(asked) == 1  # a step on the same floor
+    s.world.barred = frozenset({0xA1})
+    quest_things._known(s, TITLE)
+    assert len(asked) == 2  # a way has shut
+    s.cur["cell_id"] = f"0x{CAVE:08X}"
+    quest_things._known(s, TITLE)
+    assert len(asked) == 3
+
+
 def test_only_what_having_it_is_enough_for():
     def read(condition):
         return quest_things.read(f"begin gamemode\nif {condition}\nsetstage MQ 20\nendif\nend", "mq")
