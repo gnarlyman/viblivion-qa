@@ -501,7 +501,7 @@
 
 ---
 
-## Open AI Play Issues (300)
+## Open AI Play Issues (301)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1297,6 +1297,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1063](issues/AI-1063/README.md)** | AI Play Issue (viblivion-qa) | IN SOAK (PR #357) | Other quests advancing wipe silent/broken quest_calls, and async planner engine_bug dedupe keys split by cell | G-214, PR #340 · PR #357 (cc7b78d4) |
 | **[AI-1064](issues/AI-1064/README.md)** | AI play | IN SOAK (#359, unverified live) | She goes back again and again for a body that has sunk through the ground | PR #359 |
 | **[AI-1065](issues/AI-1065/README.md)** | AI play | IN SOAK (#358, unverified live) | A ware whose name is a little off is asked for until the run stalls | PR #358 |
+| **[AI-1066](issues/AI-1066/README.md)** | AI play | **OPEN** | Under a ledge she pushes against the rock, with open water beside her | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
