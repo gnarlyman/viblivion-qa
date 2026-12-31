@@ -1586,3 +1586,18 @@ def test_the_text_of_a_quest_names_people_by_the_first_name_only():
         {"jayred": "Jayred Ice-Veins", "martin": "Martin", "sir": None})
     assert book.named_in("Jayred is willing. I found Sir Casimir's grave, and Martin's Sir.") == [
         "Jayred Ice-Veins", "Sir Casimir", "Martin"]
+
+
+def test_a_text_names_a_place_only_by_a_name_that_one_place_has():
+    """"One open Oblivion Gate" could be any of them. "The Great Gate has opened!" can only be that one."""
+    def rows(kind, times=1):
+        return [SimpleNamespace(kind=kind)] * times
+
+    book = world.World.__new__(world.World)
+    book._map_points = {"bruma": rows("MAP_STOP")}
+    book._by_name = {"oblivion gate": rows("DOOR", 30), "the great gate": rows("DOOR"),
+                     "great sigil stone": rows("ACTI"), "chapel of akatosh": rows("CELL") + rows("DOOR", 3)}
+    assert book.places_in("The Great Gate has opened! I must enter it and get its Great Sigil Stone.") == [
+        "The Great Gate"]
+    assert book.places_in("I arrived at Bruma to find one open Oblivion Gate.") == ["Bruma"]
+    assert book.places_in("Martin is in the Chapel of Akatosh.") == ["Chapel of Akatosh"]

@@ -135,6 +135,7 @@ LEAVES = frozenset({"go_to", "travel", "fast_travel", "ask", "rejoin_path", "wai
 FOLLOWED = frozenset({"travel", "fast_travel", "ask", "gather"})
 GOES = frozenset({"travel", "fast_travel"})
 RUNS = frozenset({"travel", "go_to"})  # and can run past enemies
+NEWS = "The journal has just moved on:"
 IN_A_FIGHT = frozenset({"attack", "heal", "follow", "spar", "practice", "recover_magicka"})
 # While one of these is under way the next plan can be written, and those of the second kind are over at once.
 # rt_shara_41 stood still for 200 of 3,143 seconds, mostly behind a plan that ended with a search (AI-664).
@@ -1076,7 +1077,30 @@ class RtPilot(SituationController):
                     self.since_plan.append(f"{said(y.action)} -> not done: the journal sent her on to {name}")
                 return x
             if x.action["type"] not in IN_A_FIGHT or not self._foes():
-                return None
+                break
+        return self._sent_past(plan)
+
+    def _sent_past(self, plan: Plan) -> Step | None:
+        """The same when no step of the plan leads there: the first place that the new entry names, for
+        Decision 2 to weigh against the fight. Four plans of batch1_knight for the battle for Bruma had only
+        foes in them and "stay with Martin". The Great Gate opened, the next plan was ten seconds away, and
+        he was dead after 4, 9, 20 and 45. Once she is there the old plan is over: in the fifth try she got
+        in, and turned back at once to follow him."""
+        s, before = self.session, dict(plan.journal or ())
+        if went := next((x for x in plan.steps if x.why.startswith(NEWS)), None):
+            for y in plan.open if went.state == "done" else ():
+                y.state = "done"
+                self.since_plan.append(f"{said(y.action)} -> not done: the journal sent her on")
+            return went if went.state == "open" else None
+        new = [str(text) for title, text in self._journal() if before.get(title) != text]
+        if not new or not self._foes() or not hasattr(getattr(s, "world", None), "places_in"):
+            return None
+        here = s.world.place(s.cur.get("cell_id")).casefold()
+        for text in new:
+            if place := next((x for x in s.world.places_in(text) if x.casefold() not in here), None):
+                step = Step({"type": "travel", "query": place}, f"{NEWS} {' '.join(text.split()[:30])}")
+                plan.steps.insert(0, step)
+                return step
         return None
 
     def _leads_on(self) -> list[str]:

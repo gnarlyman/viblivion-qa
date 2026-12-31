@@ -1596,6 +1596,31 @@ class World:
                 i += n or 1
         return list(out)
 
+    def places_in(self, text: str) -> list[str]:
+        """The places that a text speaks of by a whole name that only one has, in its order: of the map, of a
+        room, or of a door like the Great Gate. "One open Oblivion Gate" could be any."""
+        out: dict[str, None] = {}
+        for run in re.findall(r"[A-Z][\w'\u2019-]*(?:\s+(?:(?:of|the)\s+)*[A-Z][\w'\u2019-]*)*", text):
+            words = run.split()
+            i = 0
+            while i < len(words):
+                n = next((n for n in range(len(words) - i, 0, -1)
+                          if self._one_place(" ".join(words[i:i + n]))), 0)
+                if n:
+                    out[" ".join(words[i:i + n])] = None
+                i += n or 1
+        return list(out)
+
+    def _one_place(self, name: str) -> bool:
+        key = _words(name)
+        if not key:
+            return False
+        if self._map_points.get(key):
+            return True
+        rows = [r for same in (key, f"the {key}") for r in self._by_name.get(same, ())]
+        cells = sum(r.kind == "CELL" for r in rows)
+        return cells == 1 or not cells and sum(r.kind == "DOOR" for r in rows) == 1
+
     def spots(self, places: Sequence[tuple[str, str, str, int, Point]], cell_id: str,
               position: list[float]) -> list[dict[str, Any]]:
         """Points given as (kind, name, ref, cell, position), in rows like those of `search`."""
