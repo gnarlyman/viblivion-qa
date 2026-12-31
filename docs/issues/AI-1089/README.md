@@ -7,3 +7,5 @@ Urzara had to raise Ajum-Kajin's disposition ("Information Gathering", needs 70 
 **Fix:** a fade after the look no longer ends the action. The sample one second later still has to show a clear screen and the same person under the crosshair.
 
 **Seen in:** build 410, sessions `batch1_knight_196` t1600-t3371.
+
+Seen live in `batch1_knight_197`, step 25 (17:36:31 UTC): `charm` on seated Ajum-Kajin ended `cast`.
