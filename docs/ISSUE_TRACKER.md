@@ -1361,7 +1361,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1116](issues/AI-1116/README.md)** | AI play | **SOAKING (merged #419, f3a23728)** | An expedition in a house or cave never ends when the character has left the place | gnarlyman/viblivion-qa#419, f3a23728 |
 | **[AI-1117](issues/AI-1117/README.md)** | AI play | **SOAKING (merged #419, f3a23728)** | A trip to a person who answers with a question never counts as done | gnarlyman/viblivion-qa#419, f3a23728 |
 | **[AI-1118](issues/AI-1118/README.md)** | AI play | IN SOAK (#418, unverified live) | In front of a far door the character looks past it, and a spot off every path leads everywhere | PR #418 |
-| **[AI-1119](issues/AI-1119/README.md)** | AI play | **OPEN** | A quest without a marker is followed for ever | - |
+| **[AI-1119](issues/AI-1119/README.md)** | AI play | IN SOAK (#420, unverified live); leading a creature open | A quest without a marker is followed for ever | #420 |
 | **[AI-1120](issues/AI-1120/README.md)** | AI play | **OPEN** | A good plan is thrown away because a locked door 'opened' or a 'lift' moves | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)

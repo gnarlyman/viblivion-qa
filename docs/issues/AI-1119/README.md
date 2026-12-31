@@ -31,3 +31,5 @@ The Gnarls do follow, also through doors. Nothing in the harness waits for a fol
 
 The original script takes the creature once it is within 768 units of her. Only this quest is known to need it,
 so no code for it now.
+
+**Merged:** #420 (518c79d1). Not seen in a live career yet.
