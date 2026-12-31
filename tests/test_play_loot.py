@@ -678,6 +678,19 @@ def test_what_the_search_could_not_reach_is_named(monkeypatch):
     assert out["took"] == {"Gold": 1} and out["not_reached"] == [{"ref": "000000D1", "walk": "stuck"}]
 
 
+@pytest.mark.parametrize("walk,outcome", [
+    ({"outcome": "wrong_floor", "via_ref": "00000F95", "hint": "Go in by 00000F95."}, "wrong_floor"),
+    ({"outcome": "stuck"}, "stuck"), ({"outcome": "arrived"}, "not_reached")])
+def test_the_one_thing_she_wanted_and_did_not_reach_is_not_done(monkeypatch, walk, outcome):
+    """vanilla_new_good_006 stood behind the wall of the room with a letter, and heard "done" (AI-1008)."""
+    s, _ = _world(monkeypatch, {"000000D1": [GOLD], "000000D2": [GOLD]})
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: {"steps": 1, "frames": 5, **walk})
+    monkeypatch.setattr(skills, "_target_ref", lambda obs: None)
+    out = loot.loot(s, "000000D1")
+    assert out["outcome"] == outcome and not out["took"]
+    assert (out.get("via_ref"), out.get("hint")) == (walk.get("via_ref"), walk.get("hint"))
+
+
 PAPER = ("00022B04", _row("Mythic Dawn Commentaries 1", 5, 40, "Books"))
 QUEST = ("0000510D", _row("Fingers of the Mountain", 1, 0))
 

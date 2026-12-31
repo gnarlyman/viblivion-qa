@@ -111,7 +111,7 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
     foot = {k: True for k in v3.WALKS if action.get(k)}
     named = session.survey[action["option"]] if action["type"] == "travel" and "option" in action else action
     if action["type"] in ("travel", "go_to") and (away := _unseen(session, obs, named.get("ref"))):
-        return away
+        action = named = away
     if action["type"] in ("travel", "survey") and talk.not_given(session, action.get("query")):
         return {"type": "survey", "query": action["query"]}  # where it begins is hers to read first
     if action["type"] == "follow":
@@ -147,7 +147,7 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
             to, beyond, following = {"query": name}, True, "ask"
     elif action["type"] == "gather":
         following = "gather"
-    if door or to or action["type"] == "gather" or action["type"] == "go_to" and action.get("ref"):
+    if door or to or action["type"] == "gather" or action["type"] in ("go_to", "loot") and action.get("ref"):
         state.plan = {"to": to, "door": door, "beyond": beyond, "next": following, "then": then,
                            "asked": action, "floors": [], "foot": foot,
                            "whom": whom and whom["ref"], "ask": following == "ask",
@@ -635,6 +635,8 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             r["ref"] == plan["to"]["ref"] and r["dist"] <= AT_IT for r in P.nearby_raw(obs)):
         plan["next"] = "take"  # what the whole way was for
         return {"action": {"type": "loot", "ref": plan["to"]["ref"]}, "why": f"for the {plan['to'][TAKEN]}"}
+    if plan["next"] == "take" and last.get("via_ref"):
+        plan["next"] = "walk"  # near it, but behind the wall of its room
     if plan["next"] == "take":
         if (back := plan.get("back")) and last.get("took"):
             return {"action": asked(session, back, obs), "why": "with the key, on to where she was going"}

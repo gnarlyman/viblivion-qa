@@ -253,6 +253,8 @@ def told(entry: dict[str, Any], status: str, stage: int | None, journal: dict | 
             if _size(answer) > limit:
                 body[key].pop()
                 body["more"] = f"more {key}: ask again at the next stage"
+                while _size(answer) > limit and body[key]:
+                    body[key].pop()
                 break
         if not body.get(key, True):
             del body[key]

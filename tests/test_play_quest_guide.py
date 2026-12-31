@@ -124,7 +124,11 @@ def test_what_comes_later_is_told_as_later_and_nobody_lies_in_wait_for_it():
 def test_a_step_without_another_way_is_said_to_be_one():
     title = "The Lady of Paranoia"
     assert "There is no other way" in quest_guide.brief(session(entry_of(title), 40), title)[title]
-    assert "torture her" not in quest_guide.brief(session(entry_of(title), 50), title)[title]
+    assert "Anya Herrick says" not in quest_guide.brief(session(entry_of(title), 50), title)[title]
+    # batch1_good_180 spared Ma'zaddha six times, and then left the quest alone.
+    for stage, there in ((45, False), (50, True), (55, True), (60, False)):
+        told = quest_guide.brief(session(entry_of(title), stage), title)[title]
+        assert ("first Ma'zaddha" in told) is there
 
 
 @pytest.mark.parametrize("query", ["Cheydinhal Recommendation", "cheydinhal recomendation",
