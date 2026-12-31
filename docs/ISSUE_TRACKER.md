@@ -505,7 +505,7 @@
 
 ---
 
-## Open AI Play Issues (321)
+## Open AI Play Issues (322)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1322,6 +1322,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1084](issues/AI-1084/README.md)** | AI play | IN SOAK (#375, unverified live) | A thing that waits for spells (pillar of Vahtacen) cannot be cast at, and its scrolls are left in the chest | #375 |
 | **[AI-1085](issues/AI-1085/README.md)** | AI play | IN SOAK (#377, seen in the game lab, unverified live) | sit finds no seat from the balcony above the Sponsor's chair (The Path of Dawn) | #377 · Related AI-384, AI-910 |
 | **[AI-1086](issues/AI-1086/README.md)** | AI play | IN SOAK (#378, checked on saves, unverified live) | Quest told by its highest stage: Urzara searched an empty Swampy Cave for 50 minutes | PR #378 |
+| **[AI-1087](issues/AI-1087/README.md)** | AI Play / Gathering & Goal Tracking | **OPEN** | Surplus foraging & gather ground_outside dungeon ejections when healing potions are stocked, plus afoot hiding live external QSTA targets | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
