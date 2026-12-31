@@ -374,13 +374,11 @@ def test_stop_requests_normal_teardown_before_escalation(tmp_path, monkeypatch):
 
     proc = SimpleNamespace(pid=123, poll=lambda: next(poll), wait=wait, kill=lambda: calls.append(("kill",)))
     monkeypatch.setattr(lab_runner, "request_stop", lambda path: calls.append(("stop", path)))
-    monkeypatch.setattr(
-        lab_runner.subprocess, "run", lambda argv, **kwargs: calls.append(("tree", argv, kwargs["timeout"]))
-    )
+    monkeypatch.setattr(lab_runner, "kill_process_tree", lambda proc: calls.append(("tree", proc.pid)))
     assert "Forced cleanup of session PID 123" in lab_runner.stop_child(proc, tmp_path)
     expected = [("stop", tmp_path), ("wait", 60)]
     if lab_runner.os.name == "nt":
-        expected.append(("tree", ["taskkill", "/T", "/F", "/PID", "123"], 10))
+        expected.append(("tree", 123))
     assert calls == [*expected, ("kill",), ("wait", 10)]
 
 
