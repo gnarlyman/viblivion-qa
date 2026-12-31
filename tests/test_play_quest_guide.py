@@ -129,6 +129,9 @@ def test_a_step_without_another_way_is_said_to_be_one():
     for stage, there in ((45, False), (50, True), (55, True), (60, False)):
         told = quest_guide.brief(session(entry_of(title), stage), title)[title]
         assert ("First Ma'zaddha" in told) is there
+    # They told Syl, went out for a look at Muurine's house, and the execution never came about (G-214).
+    for stage in (120, 130):
+        assert "House of Dementia" in quest_guide.brief(session(entry_of(title), stage), title)[title]
 
 
 @pytest.mark.parametrize("query", ["Cheydinhal Recommendation", "cheydinhal recomendation",

@@ -451,13 +451,13 @@
    "at": [
     120
    ],
-   "do": "Tell Syl: Muurine was behind it."
+   "do": "Tell Syl in the House of Dementia: Muurine was behind it. From then on stay in that building until it is over: whoever goes out breaks the scene for good."
   },
   {
    "at": [
     130
    ],
-   "do": "Meet Syl in the torture chamber of the House of Dementia, where Muurine is put to death. A fault of the game can leave Muurine alive and everyone silent: then the quest only goes on once Muurine is dead."
+   "do": "Do not leave the House of Dementia. Travel with this quest's title down to its torture chamber at once and `listen` there: Muurine is put to death. Whoever went out before finds Muurine alive and everyone silent, a fault of the game: then the quest only goes on once Muurine is dead."
   }
  ],
  "watch": [
