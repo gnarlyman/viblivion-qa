@@ -3,6 +3,7 @@ its answer comes back in the words of an action's result."""
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from vibqa.play import floorroute, levers
@@ -44,6 +45,50 @@ def _opens(session: Any) -> frozenset[int]:
         parse_hex_id(door) for door, key in keys.items() if parse_hex_id(key) in pack}
 
 
+def gave_out(session: Any) -> frozenset[str]:
+    """Doors to leave out for now. Once she has come through another one, the walk to them is a new one."""
+    came = getattr(session, "came_by", None)
+    return frozenset(ref for ref, by in door_memory(session).gave_out.items() if by == came)
+
+
+def round_about(session: Any, obs: dict[str, Any], door: str, goal: tuple[int, Any]) -> bool:
+    """A walk to this door got stuck. Whether others lead to the goal too: then this one is left out."""
+    plan = atlas(session, obs)
+    if plan is None or not obs.get("pos") or not {_cell(obs), goal[0]} <= plan.world._cells.keys():
+        return False
+    without = plan.can._replace(shut=plan.can.shut | {parse_hex_id(door)})
+    found = plan.plan((_cell(obs), obs["pos"]), goal, without)
+    if not isinstance(found, Way) or found.unsure or not found.steps:
+        return False
+    door_memory(session).gave_out[door] = getattr(session, "came_by", None)
+    return True
+
+
+def firm(plan: Atlas, cell: int, at: Any) -> tuple[int, Any]:
+    """In the water or on a rock no path tells which floor she is on: then it is that of the nearest path."""
+    space, part = plan.place(cell, at)
+    paths = plan._paths(space) if part is None and at is not None else None
+    if paths is None or not len(paths.pts):
+        return cell, at
+    return cell, tuple(min(paths.pts, key=lambda p: math.dist(p[:3], at[:3]))[:3])
+
+
+def only_back(session: Any, obs: dict[str, Any], ref: Any) -> bool:
+    """Whether this door elsewhere leads to the very floor she stands on."""
+    world, door = getattr(session, "world", None), parse_hex_id(str(ref or ""))
+    rec = getattr(world, "_by_ref", {}).get(door)
+    if rec is None or not obs.get("pos") or (plan := atlas(session, obs)) is None:
+        return False
+    beyond, cell = world._by_ref.get(rec.link), _cell(obs)
+    if beyond is None or cell not in world._cells or world._space(rec.cell) == world._space(cell):
+        return False
+    if world._space(beyond.cell) != world._space(cell) or not apart(session, obs):
+        return False
+    out = plan.stand(beyond, out=True)[1]
+    return out is not None and plan.place(*firm(plan, beyond.cell, out)) == (
+        plan.place(*firm(plan, cell, obs["pos"])))
+
+
 def atlas(session: Any, obs: dict[str, Any] | None = None) -> Atlas | None:
     """The plan, with all that is known of her now. None without the game's data."""
     world, nav = getattr(session, "world", None), getattr(session, "nav", None)
@@ -53,9 +98,8 @@ def atlas(session: Any, obs: dict[str, Any] | None = None) -> Atlas | None:
     if nav is not None and found.nav is not nav:
         found.walk_on(nav)
     came_by(session)
-    can = Can(frozenset(map(parse_hex_id, levers.doors_off(session))), levers.stand_open(session),
-              tuple(levers.drops(session).values()),
-              _opens(session))
+    shut = frozenset(map(parse_hex_id, levers.doors_off(session) | gave_out(session)))
+    can = Can(shut, levers.stand_open(session), tuple(levers.drops(session).values()), _opens(session))
     found.can = with_locks(can, WorldSnapshot.from_obs(obs), found.world) if obs else can
     return found
 

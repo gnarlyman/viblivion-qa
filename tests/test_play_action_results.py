@@ -178,3 +178,11 @@ def test_a_retry_with_a_condition_names_it() -> None:
         ActionResult(ActionStatus.FAILED, retry=Retry.WHEN)
     with pytest.raises(ValueError, match="until"):
         ActionResult(ActionStatus.FAILED, retry=Retry.NOW, until=Until.KEY)
+
+
+def test_a_way_through_a_known_door_is_no_failed_step():
+    word = {"outcome": "wrong_floor"}
+    assert R.meaning("travel", word)[0] is ActionStatus.IMPOSSIBLE
+    assert R.meaning("travel", {**word, "via_ref": "00000040"})[:3] == (
+        ActionStatus.INTERRUPTED, ActionCause.NO_ROUTE, Retry.NOW)
+    assert R.meaning("travel", {"outcome": "arrived", "via_ref": "00000040"})[0] is ActionStatus.DONE

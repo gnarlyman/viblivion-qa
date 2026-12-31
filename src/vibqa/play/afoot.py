@@ -92,11 +92,11 @@ def expedition(session: Any, obs: dict[str, Any], quest: str | None = None) -> d
         return None
     moved = _moved(session)
     if quest in journal:
-        title = quest if _goes_on_in(session, quest, site) is not False else None
+        title = quest if goes_on_in(session, quest, site) is not False else None
     else:
         spots = (row["name"] for row in quest_spots.in_here(session))
         title = next((name for name in (*spots, moved) if name in journal
-                      and (behind or _goes_on_in(session, name, site))), None)
+                      and (behind or goes_on_in(session, name, site))), None)
     if behind and title is None:
         # Whatever she is after, this gate stands between it and her.
         title = quest if quest in journal else next(iter(journal), None) if len(journal) == 1 else None
@@ -117,7 +117,7 @@ def _moved(session: Any) -> str | None:
     return tracker.memory(session).get("afoot")
 
 
-def _goes_on_in(session: Any, title: str, site: frozenset[Any]) -> bool | None:
+def goes_on_in(session: Any, title: str, site: frozenset[Any]) -> bool | None:
     """Whether this quest goes on in one of these rooms. None when nobody knows where it goes on."""
     from vibqa.play import vision
 
