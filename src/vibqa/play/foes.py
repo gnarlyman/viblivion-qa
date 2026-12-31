@@ -239,16 +239,17 @@ def alive(session: Any) -> list[dict[str, Any]]:
             and (r["unaware"] or r["hostile"])]
 
 
-def nearest(world: Any, rooms: dict[int, Counter], pos: list[float], *, skip: set[int] = frozenset(),
+def nearest(world: Any, rooms: dict[int, Counter], starts: list[Any], *, skip: set[int] = frozenset(),
             limit: int = 3) -> list[dict[str, Any]]:
-    """The closest lairs with a door to the open world, from a point in it. `skip` leaves rooms out."""
+    """The closest lairs with a door to the open world, from any of these points in it. `skip` leaves rooms
+    out."""
     from vibqa.play.outings import _WILDERNESS
 
     best: dict[str, tuple[float, dict[str, Any]]] = {}
     for (exterior, room), door in world._edges.get(_WILDERNESS, ()):
-        if exterior or room in skip or room not in rooms or door.pos is None:
+        if exterior or room not in rooms or room in skip or door.pos is None or not starts:
             continue
-        name, far = world._cell_name(room), math.dist(pos[:2], door.pos[:2])
+        name, far = world._cell_name(room), min(math.dist(at[:2], door.pos[:2]) for at in starts)
         if name and (name not in best or far < best[name][0]):
             best[name] = far, {"place": name, "room": room, "distance": round(far),
                                "foes": dict(rooms[room]), "survey": f"path to {world._name(door)}"}

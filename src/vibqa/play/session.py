@@ -89,6 +89,7 @@ from vibqa.play import (
     footing,
     free_gear,
     gather,
+    goal_board,
     ground,
     guides,
     hazards,
@@ -244,7 +245,6 @@ _STATIC_MANIFEST_KEYS = frozenset(
         "opportunity_references",
     )
 )
-GOALS_S = 10.0  # while the game stands still the goals on the web page are at most this old
 SPOKEN_LATELY_MS, SPOKEN_LATELY = 60_000, 6  # what people said around her: how far back, how many lines
 STATUS_MIN_S = 0.25  # status.jsonl lines without a state or turn change: at most 4 a second (live view)
 STATUS_SKILL_MIN_S = 1.0  # status throttle while a multi-step skill runs in real time
@@ -999,9 +999,7 @@ class PlaySession:
         self._pending_obs_build_ms = 0.0
         self._can_hold_cache: dict[str, Any] = {}
         self._wayside_spot_cache: dict[str, Any] = {}
-        self._goals_rows_key: tuple[Any, ...] | None = None
-        self._goals_rows_val: list[dict[str, Any]] | None = None
-        self._goals_fresh_key: tuple[Any, ...] | None = None
+        self._goal_board = goal_board.Board()
         self.frame_n = 0  # frames/tNNNN.png counter across launch attempts
         self._raw_frames: deque[tuple[Path, str]] = deque()
         self._ctl_pos = 0
@@ -1168,31 +1166,28 @@ class PlaySession:
             ],
         }
 
-    def _dedup_your_goals(self, obs: dict[str, Any], stored: dict[str, Any] | None) -> dict[str, Any]:
+    def _dedup_your_goals(self, obs: dict[str, Any], stored: dict[str, Any] | None, *,
+                          fresh: bool = False) -> dict[str, Any]:
         if tracker.view is not _REAL_TRACKER_VIEW or tracker.status is not _REAL_TRACKER_STATUS:
             return tracker.view(self, obs, stored)
-        turn = PlaySession._counts(self).model_turns
-        cache_key = (self.seq, id(obs), id(stored))
-        cached_rows = (
-            [dict(r) for r in self._goals_rows_val]
-            if getattr(self, "_goals_rows_key", None) == cache_key and self._goals_rows_val is not None
-            else None
-        )
-        rows = cached_rows if cached_rows is not None else tracker.build(self, obs, stored)
+        board, rests_on = self._goal_board, goal_board.basis(self, obs)
+        if board.rows_hold(rests_on, self.seq, not fresh and self.flows()):
+            rows = [dict(r) for r in board.rows]
+        else:
+            rows = tracker.build(self, obs, stored)
+            board.put_rows(rests_on, self.seq, rows)
         resting = len(tracker.memory(self)["rest"])
         tracker.note_progress(self, rows)
         if len(tracker.memory(self)["rest"]) < resting:
             rows = tracker.build(self, obs, stored)
+            board.put_rows(rests_on, self.seq, rows)
         focus = tracker.world_memory(self).goal_focus or {}
         rows = tracker.ordered(self, rows)
-        self._goals_rows_key = cache_key
-        self._goals_rows_val = [dict(r) for r in rows]
+        board.rows = [dict(r) for r in rows]  # one of them may have been set aside just now
         if obs is getattr(self, "cur", None):
-            self._goals_at = time.monotonic()
             self._goals_shown = PlaySession._status_from_tracker_rows(
                 self, rows, getattr(self, "_goal_turn", None)
             )
-            self._goals_fresh_key = (self.seq, turn)
 
         def brief(r: dict[str, Any]) -> dict[str, Any]:
             return {
@@ -1223,14 +1218,6 @@ class PlaySession:
         min_s = STATUS_SKILL_MIN_S if self._in_skill else STATUS_MIN_S
         if not force and key == self._status_key and now - self._status_at < min_s:
             return
-        # Working them out takes 0.3 s. In a fight or on a run nobody would be at the controls for so long.
-        fresh_same = (
-            tracker.status is _REAL_TRACKER_STATUS
-            and getattr(self, "_goals_fresh_key", None) == (self.seq, turn)
-        )
-        stale_goals = key != self._status_key or (not self._running and now - self._goals_at >= GOALS_S)
-        if not fresh_same and stale_goals:
-            self._goals_shown = None
         self._status_key, self._status_at = key, now
         st = {
             "session_id": self.id,
@@ -1259,25 +1246,14 @@ class PlaySession:
         if (gold := PlaySession._live_gold(self.cur)) is not None:
             st["gold"] = gold  # shown on the AI Sessions cards and session header
         if self.new_game:
-            # Worked out after every step of a walk, they were three quarters of the harness's work.
-            if self._goals_shown is None:
-                if preparation.active(self.goal) and self._entered_world:
-                    if tracker.status is _REAL_TRACKER_STATUS:
-                        cur_obs = self.cur or {}
-                        stored = getattr(self, "_goal_stash", None)
-                        rows = tracker.ordered(self, tracker.build(self, cur_obs, stored))
-                        self._goals_rows_key = (self.seq, id(cur_obs), id(stored))
-                        self._goals_rows_val = [dict(r) for r in rows]
-                        self._goals_fresh_key = (self.seq, turn)
-                        shown = PlaySession._status_from_tracker_rows(
-                            self, rows, getattr(self, "_goal_turn", None)
-                        )
-                    else:
-                        shown = tracker.status(self, getattr(self, "_goal_turn", None))
-                else:
-                    shown = self.progress.agenda.status(self)
-                self._goals_at, self._goals_shown = now, shown
-            st["plan"] = self._goals_shown
+            if preparation.active(self.goal) and self._entered_world:
+                # The page shows the goals she last saw. Working them out takes 0.3 s and more, in which
+                # nobody steers, and for the page alone it was done with every decision, in a fight too.
+                if self._goals_shown is None:
+                    self._goals_shown = tracker.status(self, getattr(self, "_goal_turn", None))
+                st["plan"] = self._goals_shown
+            else:
+                st["plan"] = self.progress.agenda.status(self)
         if (stats := getattr(self, "decision_stats", None)) is not None:
             st["decision_health"] = stats.card_summary()
         if self._ctl_cmd:
@@ -1430,24 +1406,30 @@ class PlaySession:
         self._skill_phase = "journal"
         self.quest_updates.shown(world_map.read_quests(self)["entries"])
 
-    def _add_goals(self, obs: dict, visible: dict, *, preview: bool = False) -> None:
+    def _add_goals(self, obs: dict, visible: dict, *, preview: bool = False, fresh: bool = False) -> None:
         if visible.get("mode") == "game":
             self._goal_stash = stored = stash.summary(self, obs, visible)
             if stored:
                 visible["stash"] = stored
             if not preview:
-                visible["readiness"] = preparation.view(self, obs, stored)
+                visible["readiness"] = PlaySession._readiness(self, obs, stored, fresh=fresh)
         if not preview:
             visible["your_goals"] = PlaySession._dedup_your_goals(
-                self, obs, getattr(self, "_goal_stash", None)
+                self, obs, getattr(self, "_goal_stash", None), fresh=fresh
             )
 
+    def _readiness(self, obs: dict, stored: dict | None, *, fresh: bool = False) -> dict[str, Any]:
+        board, rests_on = self._goal_board, goal_board.basis(self, obs)
+        if not board.card_holds(rests_on, self.seq, not fresh and self.flows()):
+            board.put_card(rests_on, self.seq, preparation.view(self, obs, stored))
+        return copy.deepcopy(board.card)
+
     def planner_view(self, visible: dict) -> dict:
-        """Refresh expensive context only when the planner actually requests it during a fight."""
-        if ("your_goals" not in visible and preparation.active(self.goal) and self._entered_world
-                and visible.get("mode") == "game"):
+        """Work out the goals and the readiness card when the planner asks, unless that was just done."""
+        if (("your_goals" not in visible or self._goal_board.aged()) and preparation.active(self.goal)
+                and self._entered_world and visible.get("mode") == "game"):
             visible = dict(visible)
-            self._add_goals(self.cur, visible)
+            self._add_goals(self.cur, visible, fresh=True)
         return visible
 
     def _model_obs(
@@ -3098,8 +3080,7 @@ class PlaySession:
     _in_skill = False  # real time: a skill is at the controls, so the game need not wait for the next step
     _running = False  # the game went on after the last observation
     _last_shot = 0.0
-    _goals_shown: dict[str, Any] | None = None  # in the status line, from `_goals_at` on
-    _goals_at = 0.0
+    _goals_shown: dict[str, Any] | None = None  # in the status line
 
     def flows(self) -> bool:
         """rt-play: the game runs on after every turn, also while a model chooses. A new game stands still
@@ -5306,6 +5287,7 @@ class PlaySession:
                 goal = {}
                 if preparation.active(self.goal):
                     self._goal_turn = model_turn
+                    self._goal_board.after(reply["action"])
                     goal = {"goal": tracker.serve(self, reply["action"], served)}
                     if set_out := errands.take(self, errand):
                         goal["errand"] = set_out
@@ -5452,7 +5434,7 @@ class PlaySession:
             if (preparation.active(self.goal) and self._entered_world
                     and not skills._hostiles(self.cur, skills.HOSTILE_NEAR)):
                 stored = getattr(self, "_goal_stash", None)
-                mobs["readiness"] = preparation.view(self, self.cur, stored)
+                mobs["readiness"] = PlaySession._readiness(self, self.cur, stored)
                 mobs["your_goals"] = PlaySession._dedup_your_goals(self, self.cur, stored)
             return mobs
         finally:

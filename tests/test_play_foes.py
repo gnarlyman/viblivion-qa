@@ -19,10 +19,13 @@ ROOMS = {1: Counter(Bandit=7), 2: Counter(Marauder=4)}
 
 
 def test_the_nearest_lair_is_found_and_a_troll_cave_is_not_one():
-    near = foes.nearest(WORLD, ROOMS, [0.0, 0.0, 0.0])
+    near = foes.nearest(WORLD, ROOMS, [[0.0, 0.0, 0.0]])
     assert [r["place"] for r in near] == ["Crumbling Mine", "Fort Nikel"]
     assert near[0]["survey"] == "path to Wood Door to Crumbling Mine" and near[0]["foes"] == {"Bandit": 7}
-    assert foes.nearest(WORLD, ROOMS, [0.0, 0.0, 0.0], skip={1})[0]["place"] == "Fort Nikel"
+    assert foes.nearest(WORLD, ROOMS, [[0.0, 0.0, 0.0]], skip={1})[0]["place"] == "Fort Nikel"
+    near = foes.nearest(WORLD, ROOMS, [[0.0, 0.0, 0.0], [59000.0, 0.0, 0.0]], limit=1)
+    assert [(r["place"], r["distance"]) for r in near] == [("Fort Nikel", 1000)]  # the nearest way out counts
+    assert foes.nearest(WORLD, ROOMS, []) == []
 
 
 def test_a_lair_just_visited_is_left_until_it_fills_again(monkeypatch):

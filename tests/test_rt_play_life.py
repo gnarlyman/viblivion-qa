@@ -1813,8 +1813,9 @@ def test_her_pack_and_a_shop_go_by_fast_but_not_a_talk_nor_with_an_enemy_near(me
     assert s._in_pages() is fast
 
 
-def test_the_goals_on_the_page_are_worked_out_once_for_a_long_walk(tmp_path, monkeypatch):
-    """After every step, they were three quarters of the harness's work (AI-532)."""
+def test_the_web_page_never_has_the_goals_worked_out_for_itself(tmp_path, monkeypatch):
+    """After every step, they were three quarters of the harness's work (AI-532), and with every decision
+    they still held her up for 0.3 s, in a fight too (H-531)."""
     from vibqa.play import session as S
 
     s, made, lines = _flow(), [], []
@@ -1832,13 +1833,12 @@ def test_the_goals_on_the_page_are_worked_out_once_for_a_long_walk(tmp_path, mon
     assert len(made) == 1 and lines == [{"goals": 1}] * 4
     s.turns.append({"actor": "model"})
     s._status()
-    assert len(made) == 2
-    s._goals_at, s._running = -1e9, True  # it takes 0.3 s, in which nobody is at the controls of a fight
-    s._status(force=True)
-    assert len(made) == 2
     s._running = False
     s._status(force=True)
-    assert len(made) == 3
+    assert len(made) == 1
+    s._goals_shown = {"goals": 7}  # what she saw last
+    s._status(force=True)
+    assert lines[-1] == {"goals": 7}
 
 
 def test_a_route_to_a_floating_body_ends_at_the_path_below_it():

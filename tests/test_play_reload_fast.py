@@ -5,7 +5,7 @@ import os
 from types import SimpleNamespace as NS
 
 from vibqa.compare import ess_diff
-from vibqa.play import career, checkpoints, cli, packing, running, session, vision
+from vibqa.play import career, checkpoints, cli, goal_board, packing, running, session, vision
 from vibqa.play.soak.chapters import ChapterWriter, metadata, read_chapter
 
 
@@ -139,6 +139,7 @@ def test_preview_is_independent_and_only_reused_for_the_same_shim_step(monkeypat
     calls = []
     s = session.PlaySession.__new__(session.PlaySession)
     s.seq, s.cur, s.goal, s._entered_world = 4, {"stop_reason": "completed"}, {}, True
+    s._goal_board = goal_board.Board()
     s._model_obs = lambda *_: calls.append(1) or {"new": True}
     monkeypatch.setattr(session.preparation, "active", lambda *_: True)
     monkeypatch.setattr(session.skills, "_hostiles", lambda *_: ["foe"])
