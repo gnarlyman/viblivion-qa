@@ -195,6 +195,18 @@ def test_the_way_to_a_place_under_a_roof_goes_in_at_the_mouth() -> None:
     assert water.way(start, at(200, 0, -600)) is None  # inside the rock
 
 
+def test_a_wall_under_water_is_swum_round(monkeypatch) -> None:
+    # batch1_good_183 swam at an Ayleid Cask 700 away from the last point of the paths, and into a wall. The
+    # open water led round it, and both walks ended there.
+    ground = _tunnel()
+    monkeypatch.setattr(footing, "_surfaces", lambda *_, **__: ground)
+    s = Flooded(level=0, z=-650, arches=[((-300, 100), (300, 100), -700, -450)])
+    s.floor, s.pos = -695, at(0, 400, -650)
+    s.cur = s.obs(0)
+    result = skills.travel(s, at(0, -40, -684))
+    assert result["outcome"] == "arrived", (result, s.pos)
+
+
 def test_she_swims_in_at_the_mouth(monkeypatch) -> None:
     ground = _tunnel()
     monkeypatch.setattr(footing, "_surfaces", lambda *_, **__: ground)
