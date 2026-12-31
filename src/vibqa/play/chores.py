@@ -1007,15 +1007,42 @@ def spares_the_level(session: Any, ref: str) -> bool:
     full = (session.cur.get("possessions") or {}).get("max_hp") or 0
     foe = next((r for r in protocol.nearby_raw(session.cur) if r["ref"] == ref), {})
     fit = (session.cur.get("hp") or 0) >= LIGHT_HEALTH * full and (foe.get("hp_base") or 0) <= A_MATCH * full
-    return fit and (left is None or left <= REAL_BLOWS * BLOW) and not foes.company(session, ref, JOINS)
+    dear = foe.get("base") in getattr(session, "_dear_foes", ())  # it cost too much with one of them
+    return fit and not dear and (left is None or left <= REAL_BLOWS * BLOW) and (
+        not foes.company(session, ref, JOINS))
 
 
-def ready_weapon(session: Any, ref: str) -> str | None:
+def lesser_arm(session: Any, ref: str) -> str | None:
+    """The skill whose weapon she takes into this fight for what it trains, or for what the other would. It is
+    up to `leveling.arm_to_train`: a mace on weak foes when Strength needs more than the major gains left can
+    give, or when a Blade gain would end the level too early."""
+    level = leveling.plan(leveling.current(session))
+    level = level.get("open") or level  # with a level waiting for a bed, gains go to the next one
+    trained = leveling.arm_to_train(session)
+    # Not in a crowd: nat_01_s fought five with a club, to 29 HP.
+    return trained if trained and (practice_fight(session, ref) or level.get("hold")
+                                   and spares_the_level(session, ref)) else None
+
+
+def watch_cost(session: Any, ref: str) -> Any:
+    """What tells during a fight with the lesser weapon that it has to be finished with the best one, or None.
+    vanilla_new_knight_019 took a club to a bandit to spare the level. The longsword in its pack hit four
+    times as hard, and he had two thirds of his health left when it fled."""
+    from vibqa.play import immunity
+
+    foe = skills._find(session.cur, ref) or {}
+    if immunity.proof(session, foe.get("base")) or not (
+            practice_fight(session, ref) or lesser_arm(session, ref)):
+        return None
+    start, began = practice_start(session.cur, ref), session.cur.get("world_frame")
+    return lambda obs: practice_over(obs, ref, start, began)
+
+
+def ready_weapon(session: Any, ref: str, *, earnest: bool = False) -> str | None:
     """Before a fight, draw the weapon whose skill this level needs. The inventory pauses the game.
 
-    What she trains is up to `leveling.arm_to_train`: a mace on weak foes when Strength needs more than the
-    major gains left can give, or when a Blade gain would end the level too early. The sword for everything
-    else, and for good once nothing is left to gain: it hits harder.
+    That can be the lesser one: see `lesser_arm`. The best one for everything else, for good once nothing is
+    left to gain, and when the fight is in `earnest`: the lesser one was not enough.
 
     A lone weak foe is fought with the weakest weapon of that skill: see `practice_fight`. For a ghost it is
     silver, whatever the level needs (immunity.py)."""
@@ -1027,12 +1054,8 @@ def ready_weapon(session: Any, ref: str) -> str | None:
         return None  # she has it in hand to shoot with (ranged.py)
     if immunity.proof(session, (skills._find(session.cur, ref) or {}).get("base")):
         return immunity.draw(session)
-    level = leveling.plan(leveling.current(session))
-    level = level.get("open") or level  # with a level waiting for a bed, gains go to the next one
-    training = practice_fight(session, ref)  # not in a crowd: nat_01_s fought five with a club, to 29 HP
-    trained = leveling.arm_to_train(session)
-    lesser = trained and (training or level.get("hold") and spares_the_level(session, ref))
-    skill = trained if lesser else kit.weapon(session)
+    training = not earnest and practice_fight(session, ref)
+    skill = not earnest and lesser_arm(session, ref) or kit.weapon(session)
     fit = [a for a in holdings.arms(session) if a.record.skill == skill]  # the best one first
     best = min(fit, key=lambda a: (a.record.rating, a.name)) if fit and training else next(iter(fit), None)
     if best and best.held:

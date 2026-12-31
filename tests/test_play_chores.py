@@ -566,6 +566,35 @@ def test_with_nothing_left_to_gain_a_weak_foe_gets_the_best_weapon(monkeypatch):
     assert not chores.spares_the_level(s, "00000A01") and chores.blade_to_mend(s) is None
 
 
+def test_a_fight_with_the_lesser_weapon_to_spare_the_level_is_watched_too(monkeypatch):
+    """Mograsha fought a bandit with a Club and fled. The longsword in the pack hits four times as hard."""
+    from vibqa.play import apparel, loot
+
+    gear = {"000000B1": apparel.Weapon("Longsword of Sapping", "Blade", False, 14, 1.0, 100, 5, False),
+            "000000B3": apparel.Weapon("Club", "Blunt", False, 7, 0.9, 100, 5, False)}
+    foe = dict(ref="0x00000A01", base="0x1", ft=35, pos=[300.0, 0.0, 0.0], dead=0, hostile=1, hp=121.0,
+               hp_base=121.0)
+    s = SimpleNamespace(
+        goal={"success": {"ready": True}}, apparel=apparel.Catalog({}, gear), broken_items=set(),
+        saved_stats={"skills": {"Blade": 46, "Blunt": 20}},
+        training=SimpleNamespace(points_left=lambda *a: 2.0),
+        cur={"mode": 1, "hp": 293.0, "pos": [0.0, 0.0, 0.0], "world_frame": 100, "nearby": [foe],
+             "possessions": {"max_hp": 293.0, "items": [
+                 dict(id=f, ft=33, count=1, equipped=f == "000000B3") for f in gear]}})
+    monkeypatch.setattr(loot._Search, "wear", lambda self, names, blunt=False: names)
+    monkeypatch.setattr(chores, "practice_fight", lambda session, ref, strict=False: False)
+    monkeypatch.setattr(chores.leveling, "arm_to_train", lambda session: "Blunt")
+    monkeypatch.setattr(chores.leveling, "plan", lambda now: {"hold": True})
+    assert chores.lesser_arm(s, "00000A01") == "Blunt" and chores.ready_weapon(s, "00000A01") is None
+    over = chores.watch_cost(s, "00000A01")
+    assert over(s.cur) is None
+    assert over({**s.cur, "hp": 200.0, "nearby": [dict(foe, hp=105.0)]}) == "costs too much"
+    assert chores.ready_weapon(s, "00000A01", earnest=True) == "Longsword of Sapping"
+    s._dear_foes = {"00000001"}  # and the next one of them gets the good one at once
+    assert chores.lesser_arm(s, "00000A01") is None and chores.watch_cost(s, "00000A01") is None
+    assert chores.ready_weapon(s, "00000A01") == "Longsword of Sapping"
+
+
 def _dressed(monkeypatch, *, strength=5, endurance=15, hp=130.0, foes=1, heavy_on=True, extra=()):
     from vibqa.play import apparel, loot
 
