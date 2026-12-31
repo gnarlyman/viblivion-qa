@@ -500,7 +500,7 @@
 
 ---
 
-## Open AI Play Issues (283)
+## Open AI Play Issues (284)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1279,6 +1279,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1046](issues/AI-1046/README.md)** | AI Play / Fleeing | **OPEN** | Fleeing from what cannot be hurt, it tries doors between rooms before the way out | - |
 | **[AI-1047](issues/AI-1047/README.md)** | AI Play / Navigation | **OPEN** | A thing behind a locked gate: nobody says that another door leads to its side | - |
 | **[AI-1048](issues/AI-1048/README.md)** | AI play | IN SOAK (#346, unverified live) | After a 'going in circles' warning every walk ends with its first look, so nobody gets out | #346 |
+| **[AI-1049](issues/AI-1049/README.md)** | AI play | **OPEN** | A start after a change of the history cache takes longer than a parked game waits, and the cache forgets long-running careers | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
