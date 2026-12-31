@@ -59,6 +59,13 @@ class Water:
         rows = [(abs(p[2] - _within(p[2], o)), k) for k, o in enumerate(self.open(cell))] if cell else []
         return (*cell, min(rows)[1]) if cell and rows and min(rows)[0] <= solid.BODY else None
 
+    def beside(self, p: Sequence[float]) -> At | None:
+        """The nearest opening next to one who is pressed against a wall."""
+        near = sorted((math.hypot(a, b), a, b) for a in range(-self.wide, self.wide + 1)
+                      for b in range(-self.wide, self.wide + 1) if a or b)
+        return next((at for _, a, b in near if (at := self.at(
+            [p[0] + a * solid.GRAIN, p[1] + b * solid.GRAIN, p[2]]))), None)
+
     def clear(self, a: Sequence[float], b: Sequence[float]) -> bool:
         """Whether she can swim straight from one to the other."""
         n = math.ceil(math.dist(a, b) / solid.GRAIN)
@@ -71,7 +78,7 @@ class Water:
 
     def way(self, start: Sequence[float], goal: Sequence[float]) -> list[list[float]] | None:
         """The points to go by, the last one at the goal."""
-        first = self.at(start)
+        first = self.at(start) or self.beside(start)
         if first is None:
             return None
         z0 = _within(start[2], self.open(first[:2])[first[2]])

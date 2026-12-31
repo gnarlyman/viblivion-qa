@@ -19,7 +19,7 @@ from typing import Any
 
 from vibqa.play import climb, footing, lava, leaps, levers, lifts, swings, trip
 from vibqa.play import protocol as P
-from vibqa.play.nav import near
+from vibqa.play.nav import dive, near
 from vibqa.play.nav.motor import (
     STEP_FRAMES,
     STUCK_MIN_PROGRESS,
@@ -95,6 +95,7 @@ class Walker:
         self._freed: list[list[float]] = []
         self._turned: set[tuple[float, ...]] = set()
         self._bounce = Bounce()
+        self._swam_round = False
 
     # The path
 
@@ -192,7 +193,7 @@ class Walker:
             return None
         ahead = abs(turn) <= WALK_MAX_BEARING
         held = ahead and self._held()
-        if held and self.dives(obs, goal):
+        if held and (self.dives(obs, goal) or self.swims_round(obs, goal)):
             return None
         if held and self.at_it(obs):
             return None
@@ -308,6 +309,19 @@ class Walker:
             return False
         trip.because(self.session, "the way on is under water: dives", self.ref)
         self.depth = depth
+        self.gains.clear()
+        return True
+
+    def swims_round(self, obs: dict[str, Any], goal: list[float]) -> bool:
+        """Off the paths a wall under water holds her up: through the open water round it. Once a walk."""
+        if self._swam_round or self.points or not self.indoors or not submerged(obs):
+            return False
+        if not (way := dive.way(self.session, obs, goal)):
+            return False
+        self._swam_round, self.depth = True, None
+        trip.because(self.session, "a wall under water is in the way: swims round it", self.ref)
+        _, steps, frames = dive.along(self.session, way)
+        self.spent({"steps": steps, "frames": frames})
         self.gains.clear()
         return True
 
