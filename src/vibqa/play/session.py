@@ -677,6 +677,7 @@ class PlaySession:
         self.build = build
         self.driver = driver
         self.opt = options
+        self.ordered = options.width, options.height  # what the game is asked for; `opt` has what it draws
         self.id = session_id or new_session_id()
         self.dir = sessions_root(cfg) / self.id
         self.mailbox = self.dir / "mailbox"
@@ -1883,8 +1884,8 @@ class PlaySession:
         write_instance_ini(
             self.cfg.sandbox_config_dir,
             sb,
-            width=self.opt.width,
-            height=self.opt.height,
+            width=self.ordered[0],
+            height=self.ordered[1],
             engine="viblivion",
             # AI play is there to find the game's bugs, so it runs the threads a player's game runs. Scenario
             # runs keep background loading and pathing off, to be repeatable.
@@ -2148,7 +2149,7 @@ class PlaySession:
         self.running = {
             "pid": self.proc.pid, "born": probe_process(self.proc.pid)[1], "place": str(self.sandbox),
             "build": self.build.get("id"), "shim": _sha256_file(self.cfg.shim_dll),
-            "size": [self.opt.width, self.opt.height], "exe": self.exe.name, "since": _now(),
+            "size": [*self.ordered], "exe": self.exe.name, "since": _now(),
             "launch": {"env": launch["env"], "ini_overrides": launch["ini_overrides"]},
             "sessions": [self.id], "loads": 0, "handover_version": running.HANDOVER_VERSION,
         }
@@ -2161,7 +2162,7 @@ class PlaySession:
         # A seeded lab has a real save even without a career node. Only New Game starts at boot.
         why = "no save to load" if self.fresh or not self.seed_save().is_file() else running.differs(
             game, build=self.build.get("id"), shim=_sha256_file(self.cfg.shim_dll), env=self._env(),
-            ini=self._ini_overrides(), size=(self.opt.width, self.opt.height))
+            ini=self._ini_overrides(), size=self.ordered)
         if why is None and not running.alive(game):
             why = "it is gone"
         if why is not None:
@@ -6171,6 +6172,8 @@ class PlaySession:
                 try:
                     self._launch()
                     obs0 = self.cur = self._wait_obs(0, self.opt.obs_timeout_s)
+                    if drawn := running.drawn_size(self.proc.pid):
+                        self.opt.width, self.opt.height = drawn
                     self._opening_frame()
                     obs0 = self.cur
                     if obs0.get("active_quests") is not None:

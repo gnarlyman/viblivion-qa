@@ -50,6 +50,7 @@ LOAD_MENU, PAUSE_MENU, MESSAGE = 1038, 1013, 1001
 LOAD_STEPS = 60
 ESCAPE, TAB = 0x01, P.KEY_DIK["tab"]
 STEP_FRAMES = 30
+LEAST_WIDTH = 320  # of a game's window. It has small ones of its own that nobody sees
 
 
 class CannotTakeOver(Exception):
@@ -97,6 +98,30 @@ class Attached:
                 raise subprocess.TimeoutExpired(self.args, timeout or 0.0)
             time.sleep(0.05)
         return code
+
+
+def drawn_size(pid: int) -> tuple[int, int] | None:
+    """The picture this game draws, in pixels. It makes a window smaller that does not fit on the desktop: of
+    1440 x 1080 on a screen of 1920 x 1080 the frame leaves 1388 x 1041."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    user32, sizes = ctypes.WinDLL("user32", use_last_error=True), []
+    visit = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    @visit
+    def look(window: int, _: int) -> bool:
+        owner, rect = wintypes.DWORD(0), wintypes.RECT()
+        user32.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(owner))
+        if owner.value == pid and user32.GetClientRect(wintypes.HWND(window), ctypes.byref(rect)):
+            sizes.append((rect.right, rect.bottom))
+        return True
+
+    user32.EnumWindows(look, 0)
+    width, height = max(sizes, key=lambda s: s[0] * s[1], default=(0, 0))
+    return (width, height) if width >= LEAST_WIDTH else None
 
 
 def usage(pid: int) -> dict[str, int]:
@@ -448,7 +473,7 @@ def take_over(game: dict[str, Any], save: Path, folder: Path, mailbox: Path, pro
     box.mkdir(parents=True)
     on_box(box)
     adopt(place, box, proc, log=log, no_bmp=no_bmp)
-    hand = Hand(box, proc, tuple(game["size"]), timeout_s)
+    hand = Hand(box, proc, drawn_size(proc.pid) or tuple(game["size"]), timeout_s)
     try:
         load_save(hand)
     finally:

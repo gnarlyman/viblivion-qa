@@ -177,6 +177,15 @@ def test_the_save_is_loaded_in_the_running_game(tmp_path: Path, start: str) -> N
     assert "vitals" not in game.adopted[0]  # the way through the menus is no part of the record
 
 
+def test_the_clicks_go_by_the_size_the_game_draws(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """batch1_knight_177: 1440 x 1080 was ordered, the desktop left 1388 x 1041, and Exit was missed."""
+    monkeypatch.setitem(_over.__globals__, "SIZE", (1440, 1080))
+    monkeypatch.setattr(running, "drawn_size", lambda pid: (640, 480))  # as `Menus` reads the clicks
+    game = Menus(tmp_path / "game", start="play")
+    _over(tmp_path, game)
+    assert game.clicks == ["Load", "weye", "Yes"]
+
+
 def test_the_load_menu_of_a_failed_quest_has_no_return(tmp_path: Path) -> None:
     """batch1_good_121: "Martin has been slain." The game shows its list with nothing but the saves on it."""
     game = Menus(tmp_path / "game", start="forced")

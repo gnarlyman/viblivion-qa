@@ -296,6 +296,13 @@ def test_scan_then_activate_passes_and_writes_artifacts(env: dict[str, Any]) -> 
     assert store.load_turns(d) == turns
 
 
+def test_the_menus_are_read_by_the_size_the_game_draws(env, monkeypatch) -> None:
+    monkeypatch.setattr(S.running, "drawn_size", lambda pid: (1388, 1041))
+    sess = _session(env, MockDriver("scan_then_activate"), width=1440, height=1080)
+    assert sess.run()["running"]["size"] == [1440, 1080]  # the next session asks for the same
+    assert (sess.opt.width, sess.opt.height) == (1388, 1041)
+
+
 def test_no_activate_control_fails_at_max_turns(env: dict[str, Any]) -> None:
     res = _session(env, MockDriver("scan_then_activate", no_activate=True), max_turns=12).run()
     assert res["stop_reason"] == "max_turns"
