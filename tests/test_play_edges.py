@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from tests.test_play_solid import _box, _quad
-from vibqa.play import edges, floorroute, skills, solid, strand
+from vibqa.play import chores, edges, floorroute, skills, solid, strand
 from vibqa.play import protocol as P
 from vibqa.play.nav import cleared
 
@@ -252,6 +252,35 @@ def test_in_a_fight_she_goes_down_where_a_way_leads_back_up(monkeypatch, stairs,
     s = _session(monkeypatch, *(steps if stairs else ()), fall=-200)
     monkeypatch.setattr(edges.lava, "facing", lambda obs, turn: 90.0 if key == "forward" else 270.0)
     assert _held(edges.mind(s, s.cur, _press(key), "duel_close_in")) == ({key} if goes else set())
+
+
+@pytest.mark.parametrize("wide, wall, goes", [(600, None, True), (200, None, False), (200, 216, True)])
+def test_in_a_fight_she_does_not_fly_over_the_ledge_that_leads_back(monkeypatch, wide, wall, goes):
+    """Mograsha ran after a mage. A ledge lay 100 units below, with a way back up, and she flew over it."""
+    ledge = [_box(104, -300, wide, 400, -200, -100),
+             *(_box(104, 200 + 40 * k, 180, 240 + 40 * k, -200, -72 + 28 * k) for k in range(3))]
+    s = _session(monkeypatch, *ledge, *([_box(wall, -900, wall + 40, 900, -800, 100)] if wall else ()))
+    monkeypatch.setattr(edges.lava, "facing", lambda obs, turn: 90.0)
+    assert _held(edges.mind(s, s.cur, _press("forward"), "charge")) == ({"forward"} if goes else set())
+
+
+def test_who_is_held_at_an_edge_does_not_hop_over_it(monkeypatch):
+    """The run at a shooter hopped wherever it got stuck, and nothing guards a jump."""
+    s = SimpleNamespace(seq=0, kinds=[], cur={
+        "mode": 1, "hp": 100.0, "pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0, 0.0], "cell_id": CELL})
+
+    def step(turn, kind):
+        s.seq += 1
+        s._edge_stop = s.seq
+        s.kinds.append(any(line.endswith(f"0x{edges.JUMP:02X}") for line in turn.lines))
+        return {"frames_run": 10}
+
+    s.step = step
+    monkeypatch.setattr(skills, "_find", lambda obs, ref: {
+        "dead": False, "dist": 900.0, "pos": [0.0, 900.0, 0.0], "ref": ref})
+    monkeypatch.setattr(skills, "nav_for", lambda session, obs: None)
+    out = chores.charge(s, "FF002E9D")
+    assert out["outcome"] == "stuck" and out["hint"] == edges.HINT and not any(s.kinds)
 
 
 def test_in_a_fight_she_does_not_run_beside_an_edge(monkeypatch):

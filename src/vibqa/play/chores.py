@@ -17,6 +17,7 @@ from vibqa.play import (
     bodies,
     care,
     combat_magic,
+    edges,
     field_repair,
     foes,
     kit,
@@ -1322,9 +1323,12 @@ def charge(session: Any, ref: str) -> dict[str, Any]:
                 hint = "If still unlocked and free of a crime warning, activate the door once or go around."
             return {**out, "outcome": "locked_door" if locked else "closed_door",
                     "blocked_by": door, "hint": hint}
+        hop = stuck > 0 and stuck % 4 == 0
+        if hop and edges.stopped(session):
+            return {**out, "outcome": "stuck", "hint": edges.HINT}  # a hop would lead over that edge
         last = list(pos)
-        step = skills.unstuck_step(session.seq, stuck // 4 % 3) if stuck and stuck % 4 == 0 else (
-            skills.walk_step(session.seq, turn))
+        step = skills.unstuck_step(session.seq, stuck // 4 % 3) if hop else skills.walk_step(
+            session.seq, turn)
         after = session.step(step, "charge")
         out["steps"] += 1
         out["frames"] += int(after.get("frames_run") or 10)
