@@ -838,11 +838,13 @@ def test_cast_in_vain_mentions_carried_scrolls_and_planner_documents_scrolls(fly
     step = pilot.Step({"type": "cast", "item": "Scroll of Unlocking"}, "open lock")
     assert p._in_vain(step, {}) == (
         "no open quest gave her a spell of that name to cast, "
+        "she knows no self-spell of that name, "
         "and she carries no scroll of that name for herself"
     )
-    assert "reads a carried scroll that works\n  on herself or by script" in minds.PLANNER or (
-        "reads a carried scroll that works on herself or by script" in minds.PLANNER
-    )
+    flat = " ".join(minds.PLANNER.split())
+    assert "one of her own spells that works on herself" in flat
+    assert "reads a carried scroll that works on herself or by script" in flat
+    assert "stays beside a teacher under water for a trial of breath" in flat
 
 
 def test_situation_runner_forwards_it_said_from_onward_into_compiled_obs(flying, monkeypatch):
@@ -918,3 +920,154 @@ def test_expedition_here_trusts_none_from_afoot_expedition_when_world_has_site(f
     monkeypatch.setattr(pilot.quest_log, "current", lambda _s: {"Allies for Bruma": "Close the gate."})
     monkeypatch.setattr(pilot.afoot, "expedition", lambda _s, _obs, _q=None: None)
     assert p._expedition_here(s.cur, "Allies for Bruma") is None
+
+
+# --- 11. AI-1116 site-scoped expedition close, AI-1117 travel choice done, AI-1114 silent quest refusal ---
+
+def test_sync_expedition_scopes_region_to_site_and_closes_on_left_site_and_standstill(flying, monkeypatch):
+    q_corr = "Corruption and Conscience"
+    entry_corr = "Meet Garrus at Cheydinhal Bridge Inn."
+    inn_cells = {"00030213", "00030214"}
+    anvil_cells = {"00017890", "00022222"}
+    spaces = {
+        "00030213": (0, 100),
+        "00030214": (0, 100),
+        "00017890": (0, 200),
+        "00022222": (0, 300),
+        "00008321": (1, 1),  # exterior Anvil
+        "00009777": (1, 1),  # exterior doorstep
+    }
+    sites = {
+        "00030213": frozenset({(0, 100)}),
+        "00030214": frozenset({(0, 100)}),
+        "00017890": frozenset({(0, 200)}),
+        "00022222": frozenset({(0, 300)}),
+    }
+    world = SimpleNamespace(
+        site=lambda cid: sites.get(commitment.norm_cell(cid), frozenset()),
+        space_of=lambda cid: spaces.get(commitment.norm_cell(cid)),
+        doors_between=lambda a, b: {
+            commitment.norm_cell(a),
+            commitment.norm_cell(b),
+        } == {"00009777", "00030213"},
+        behind_gate=lambda cid: False,
+    )
+    silent_map: dict[str, str] = {}
+    journal_map = {q_corr: entry_corr, "Where Spirits Have Lease": "Go to Benirus Manor."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: journal_map)
+    monkeypatch.setattr(pilot.quest_spots, "silent", lambda _s, title: silent_map.get(title, ""))
+    monkeypatch.setattr(pilot.afoot, "expedition", lambda _s, _obs, _q=None: None)
+
+    s, p = flying(life._Mind())
+    s.world = world
+    events: list[dict] = []
+    monkeypatch.setattr(
+        p,
+        "_emit_commitment",
+        lambda ev, turn, **kw: events.append({"event": ev, "turn": turn, **kw}),
+    )
+
+    def make_exp() -> commitment.Expedition:
+        return commitment.Expedition(
+            quest=q_corr,
+            entry=entry_corr,
+            kind="city_interior",
+            root_cell="00030213",
+            origin_cell="00009777",
+        )
+
+    # Same Cheydinhal Inn site room is added to region_cells
+    p.expedition = make_exp()
+    p.focus = focus.Focus(q_corr, entry_corr)
+    s.cur.update(cell_id="00030214", cell="Cheydinhal Bridge Inn Basement", is_interior=True)
+    p._sync_expedition({}, 10)
+    assert p.expedition is not None and p.expedition.region_cells == sorted(inn_cells)
+
+    # Stepping out onto its own doorstep while focused on the same quest keeps it open
+    s.cur.update(cell_id="00009777", cell="Cheydinhal", is_interior=False)
+    p._sync_expedition({}, 11)
+    assert p.expedition is not None
+
+    # Entering an unrelated Anvil interior does NOT add it and closes with left_site
+    s.cur.update(cell_id="00017890", cell="The Count's Arms", is_interior=True)
+    p._sync_expedition({}, 12)
+    assert p.expedition is None
+    assert events[-1]["event"] == "close" and events[-1]["reason"] == "left_site"
+    saved_exp = commitment.session_expedition(s)
+    assert not (set(anvil_cells) & set(saved_exp.region_cells if saved_exp else ()))
+
+    # Outdoors in another region closes with left_site
+    p.expedition = make_exp()
+    s.cur.update(cell_id="00008321", cell="Anvil", is_interior=False)
+    p._sync_expedition({}, 13)
+    assert p.expedition is None
+    assert events[-1]["event"] == "close" and events[-1]["reason"] == "left_site"
+
+    # Standstill closes immediately with standstill reason
+    p.expedition = make_exp()
+    silent_map[q_corr] = "Garrus Darellium is absent after 42 visits"
+    s.cur.update(cell_id="00030213", cell="Cheydinhal Bridge Inn", is_interior=True)
+    p._sync_expedition({}, 14)
+    assert p.expedition is None
+    assert events[-1]["event"] == "close" and events[-1]["reason"].startswith("standstill")
+
+
+def test_travel_to_person_ending_in_ask_choice_marks_step_done_without_exhausting_told(flying, monkeypatch):
+    s, p = flying(life._Mind())
+    step = pilot.Step({"type": "travel", "query": "Velwyn Benirus"}, "talk to Velwyn")
+    follow_ask = pilot.Step({"type": "ask", "ref": "00014720"}, "ask Velwyn")
+    p.plan = pilot.Plan("Escort Velwyn.", [step, follow_ask], turn=1, journal=p._journal())
+    p._doing = (M.same(step.action), "travel", step)
+    p._ends = []
+    p._spoke = None
+
+    monkeypatch.setattr(p, "_on_the_way", lambda _res: None)
+    p._hear({
+        "last": {
+            "action": "ask",
+            "result": {
+                "outcome": "choice",
+                "speaker": {"ref": "00014720", "name": "Velwyn Benirus"},
+                "choose": ["Yes, let's continue.", "No, wait here a moment."],
+            },
+        },
+        "menu": {"kind": "dialogue"},
+    })
+    assert p._spoke == "00014720"
+    assert "00014720" not in p._told
+    p._judge(2, {})
+    assert step.state == "done"
+    assert step.cut == 0
+    assert follow_ask.state == "open"
+
+
+def test_take_plan_refuses_explicit_silent_quest_but_allows_chore_mentioning_it_in_strategy(
+    flying, monkeypatch
+):
+    q_dead = "Corruption and Conscience"
+    entry_dead = "Meet Garrus at Cheydinhal Bridge Inn."
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: {q_dead: entry_dead})
+    monkeypatch.setattr(
+        pilot.quest_spots,
+        "silent",
+        lambda _s, title: "Garrus Darellium is disabled" if title == q_dead else "",
+    )
+    dead_reply = _plan_reply(q_dead, {"type": "travel", "query": "Cheydinhal Bridge Inn"})
+    ok_reply = {
+        "strategy": f"Leaving {q_dead} alone while Garrus is absent; look for new work.",
+        "steps": [{"action": {"type": "survey", "query": "inn"}, "why": "find rumor"}],
+    }
+    s, p = flying(life._Mind(), life._Planner(dead_reply, ok_reply))
+    p.focus = focus.Focus(q_dead, entry_dead)
+
+    # Plan explicitly naming the silent quest is refused and clears focus
+    _run_planner_cycle(p, 5, wish="initial")
+    assert p.plan is None
+    assert p.focus is None
+    assert q_dead in (p._wish or "")
+    assert "standstill" in (p._wish or "")
+
+    # Subsequent plan with omitted quest mentioning the silent quest in strategy is accepted
+    _run_planner_cycle(p, 6)
+    assert p.plan is not None and len(p.plan.steps) == 1
+    assert p.plan.steps[0].action == {"type": "survey", "query": "inn"}

@@ -231,7 +231,8 @@ Actions for `steps`:
   the game for them to speak. They are often late: listen again before you give the night up. First a step to
   a place near where they meet, within 13 m and out of their sight. No `ask` and no `travel` to those people
   before: they would see her.
-  `listen {"endure": true}` stands still and takes the blows, for a trial in which she must not strike back.
+  `listen {"endure": true}` stands still and takes the blows, for a trial in which she must not strike back,
+  or stays beside a teacher under water for a trial of breath while renewing her breathing magic.
   Be healthy and at the place first. It ends when the journal moves on, or at a third of her health.
 - `loot`, `gather`, `brew`, `repair`, `practice`, `spar`, `heal` and `recover_magicka` take no
   arguments.
@@ -248,9 +249,9 @@ Actions for `steps`:
 - `wear {"item"}` puts on or takes in hand one thing she carries, by its name: for a quest that wants it worn
   or wielded, such as an amulet to sleep with. Make it a step of its own before the step that needs it.
   Ordinary armor and weapons she changes by herself, and she puts her sigil stones on them by herself too.
-- `cast {"item"}` casts a spell or power that a quest gave her to use, or reads a carried scroll that works
-  on herself or by script, by its name, when somebody asks to see it or `guide` says so. Everything else she
-  casts by herself.
+- `cast {"item"}` casts a spell or power that a quest gave her to use, one of her own spells that works on
+  herself, or reads a carried scroll that works on herself or by script, by its name, when somebody asks
+  to see it or `guide` says so. Everything else she casts by herself.
 - `stash` takes no arguments: she goes to the storage in `your_stash` and puts in what `would_go_in`. A walk
   there alone puts nothing away. When `your_stash` names something `first`, a chest here waits for that thing,
   and `stash` puts it into the right one.
