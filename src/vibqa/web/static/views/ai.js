@@ -11,7 +11,7 @@
 
 import { emptyState, esc, parseHash } from "../api.js";
 
-import { ACTIVE_URL, PURPOSES, RECENT_URL, ago, characterHtml, chipHtml, compassHtml, count, duration, getIfChanged, lastBodies, liveWords, money, pace, playingWords, poll, sessionPages, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals } from "./ai_shared.js";
+import { ACTIVE_URL, PURPOSES, RECENT_URL, ago, characterHtml, chipHtml, compassHtml, count, duration, getIfChanged, lastBodies, liveWords, money, pace, playingWords, poll, runName, sessionPages, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals } from "./ai_shared.js";
 import { healthStrip } from "./ai_decisions.js";
 import { liveView, prepareVideo } from "./ai_video.js";
 import { WATCHED_KEY, menuButton, renderWatch } from "./ai_watch.js";
@@ -91,7 +91,7 @@ function liveTiles(grid) {
     setText(el.querySelector(".ai-card-note"), note);
     setHtml(el.querySelector(".ai-health"), healthStrip(s.decision_health));
     const place = s.location ? `, ${placeWords(s.location).replace(/^(Near|Last) /, (word) => word.toLowerCase())}` : "";
-    setText(el.querySelector(".ai-location"), `${sessionName(s)}${place}`);
+    setText(el.querySelector(".ai-location"), `${runName(s)}${place}`);
     const [text, tone] = s.incidents_count > 0
       ? [`${s.incidents_count} issue${s.incidents_count === 1 ? "" : "s"}`, "warn"]
       : view.state === "live"
@@ -177,7 +177,7 @@ function finishedTable(rows, words = "") {
     const badge = s.build_id == null ? "" : `<span class="ai-build" title="${esc(buildTitle(s))}">#${esc(s.build_id)}</span>`;
     const tagHtml = mode ? ` <span class="ai-rt-tag">${mode}</span>` : "";
     return `<tr>
-      <th scope="row"><a href="${esc(sessionHref(s.session_id))}"><span class="ai-recent-preview">${s.frame ? `<img loading="lazy" src="${esc(thumb(s.frame, 160))}" alt="">` : ""}${badge}</span><span>${esc(sessionName(s))}${tagHtml}</span></a></th>
+      <th scope="row"><a href="${esc(sessionHref(s.session_id))}"><span class="ai-recent-preview">${s.frame ? `<img loading="lazy" src="${esc(thumb(s.frame, 160))}" alt="">` : ""}${badge}</span><span>${esc(runName(s))}${tagHtml}</span></a></th>
       <td class="ai-character">${characterHtml(s.level, s.character_name) + compassHtml(s.alignment) || "–"}</td>
       <td><b${result.tone ? ` class="tone-text-${result.tone}"` : ""} title="${esc(why)}">${esc(result.text)}</b></td>
       <td>${esc(didWords(s.outcome_headline) || "–")}</td>

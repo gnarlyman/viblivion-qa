@@ -5,7 +5,7 @@ import { emptyState, esc } from "../api.js";
 
 import { DECISIONS_TITLE, chooseSpan, livePill } from "./ai_decisions.js";
 import { PANELS, panelParts, turnExtras } from "./ai_panels.js";
-import { ACTIVE_URL, ago, askAgain, characterHtml, chipHtml, compassHtml, count, getIfChanged, lastBodies, liveWords, pace, playingWords, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals, whenGone } from "./ai_shared.js";
+import { ACTIVE_URL, ago, askAgain, characterHtml, chipHtml, compassHtml, count, getIfChanged, lastBodies, liveWords, pace, playingWords, poll, runName, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals, whenGone } from "./ai_shared.js";
 import { clock, liveView, prepareVideo } from "./ai_video.js";
 import { actionCode, actionWords, capital, didWords, noteWords, outcomeWords, placeWords, plain, resultWords, stopWords } from "./ai_words.js";
 
@@ -174,7 +174,7 @@ function whoHtml(d) {
   const s = d.session, c = d.character || {};
   const level = c.level ?? s.level;
   const words = `Level ${level}${c.ready_to_level_up ? `, ready for ${level + 1}` : ""}`;
-  return `${characterHtml(level, c.name, words)}<span>${esc([c.race, c.class_name].filter(Boolean).join(", "))}</span>${compassHtml(s.alignment)}`;
+  return `${characterHtml(level, c.name || s.character_name, words)}<span>${esc([c.race, c.class_name].filter(Boolean).join(", "))}</span>${compassHtml(s.alignment)}`;
 }
 
 function sentenceEnd(text) {
@@ -189,7 +189,7 @@ function pastDetails(ev) {
 
 function tabHtml(s, sid) {
   const place = s.active === false ? "Ended" : placeWords(s.location) || plain(s.state);
-  return `<a href="${esc(sessionHref(s.session_id))}" data-sid="${esc(s.session_id)}"${s.session_id === sid ? ' aria-current="page"' : ""}>
+  return `<a href="${esc(sessionHref(s.session_id))}" data-sid="${esc(s.session_id)}" title="${esc([sessionName(s), place, runName(s)].filter(Boolean).join(" · "))}"${s.session_id === sid ? ' aria-current="page"' : ""}>
     ${s.frame ? '<img alt="">' : "<i></i>"}<span><b>${esc(sessionName(s))}</b><small>${esc(place)}</small></span></a>`;
 }
 
@@ -414,6 +414,11 @@ export async function renderWatch(root, sid) {
   function apply(d) {
     d.latest = data?.latest || null;
     data = d;
+    if (root.isConnected) {
+      const name = d.session.character_name || d.character?.name;
+      const title = name ? `${name} · viblivion-qa` : "viblivion-qa";
+      if (document.title !== title) document.title = title;
+    }
     if (d.guidance?.hint?.page) previousPage = { driver: d.session.driver, ...d.guidance };
     addTurns(d.events);
     view.sync(d.session, d.recordings);
@@ -426,7 +431,7 @@ export async function renderWatch(root, sid) {
     if (data && !list.some((s) => s.session_id === sid)) list.unshift({ ...data.session, active: false });
     patchLinks($(".aiw-tabs"), list, (s) => tabHtml(s, sid), 160);
     const others = list.filter((s) => s.session_id !== sid);
-    patchLinks($(".aiw-switch"), others, (s) => `<a href="${esc(sessionHref(s.session_id))}" data-sid="${esc(s.session_id)}">
+    patchLinks($(".aiw-switch"), others, (s) => `<a href="${esc(sessionHref(s.session_id))}" data-sid="${esc(s.session_id)}" title="${esc(runName(s))}">
       ${s.frame ? '<img alt="">' : "<i></i>"}<span><b>Switch to ${esc(sessionName(s))}</b><small>${esc(placeWords(s.location) || plain(s.state))}</small></span></a>`, 160);
   }
 
@@ -533,6 +538,7 @@ export async function renderWatch(root, sid) {
   document.addEventListener("fullscreenchange", fullChanged);
   whenGone(root, () => {
     document.removeEventListener("fullscreenchange", fullChanged);
+    document.title = "viblivion-qa";
     // Another session keeps the full screen. Any other page leaves it.
     if (!/^#ai\?(.*&)?s=/.test(location.hash) && document.fullscreenElement) document.exitFullscreen();
   });

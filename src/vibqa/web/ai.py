@@ -577,7 +577,7 @@ def _character(root: Path, node: dict) -> dict | None:
     return {**sheet, "node_id": node["node_id"], "turn": node["turn"], "saved_at": node.get("created_at")}
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=1024)
 def _saved_header(save: Path, signature: tuple[int, int]) -> tuple[int | None, str, str]:
     """Level, location and character name, from the header of the save alone."""
     from vibqa.compare.ess_diff import ESS_MAGIC, _read_bstr
@@ -593,6 +593,12 @@ def _saved_header(save: Path, signature: tuple[int, int]) -> tuple[int | None, s
     except (OSError, ValueError, IndexError, struct.error):
         pass
     return None, "", ""
+
+
+def _autosave_name(folder: Path) -> str | None:
+    """Seeded lab runs can have an autosave without ever creating a checkpoint."""
+    path = _local_file(folder.parent, folder.name, "saves", "autosave.ess")
+    return (_saved_header(path, _sig(path))[2] or None) if path else None
 
 
 def _action_target(action: Any, seen: Any) -> dict[str, Any] | None:
@@ -933,6 +939,8 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False,
     if node and (path := _local_file(d.parent, "_nodes", node["node_id"], "save.ess")):
         saved_level, saved_place, name = _saved_header(path, _sig(path))
         card["level"], card["character_name"] = card["level"] or saved_level, name or None
+    if not card["character_name"] and not soak:
+        card["character_name"] = _autosave_name(d)
     cell = mo.get("cell")
     if not location and saved_place and cell and str(node.get("cell_id")).upper() == "0X" + str(cell).upper():
         location = saved_place
