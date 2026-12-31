@@ -27,7 +27,7 @@
 
 ---
 
-## Open Game Issues (84)
+## Open Game Issues (85)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -131,6 +131,7 @@
 | **[G-220](issues/G-220/README.md)** | AI/Script (original Oblivion bug) | FIXED (gnarlyman/viblivion#120, Build #413 / qa-live-rc12) | Crash: an obelisk activates the Knight of Order it made (TESNPC::Activate reads a null actor) | gnarlyman/viblivion#120, viblivion-qa#396, Build #413, Ticket #18 |
 | **[G-221](issues/G-221/README.md)** | Game Issue (viblivion) / Havok / Memory Leak | **OPEN** | hkNiTriStripsShape::operator new leaves m_memSizeAndFlags uninitialized, leaking ~410 MiB of NiTriStripsData over 30h | - |
 | **[G-222](issues/G-222/README.md)** | Game Issue (viblivion) / Audio / Memory Leak | **OPEN** | AudioManager::UpdateAudio leaks orphaned FADE_OUT/FADE_IN SoundMessage* nodes when sound is already deleted | - |
+| **[G-223](issues/G-223/README.md)** | Game Issue (viblivion) / ModelLoader / Refcount | **OPEN** | Model::iRefCount underflow on invisibility.nif prevents TryAndRemoveModel eviction | - |
 
 ---
 
