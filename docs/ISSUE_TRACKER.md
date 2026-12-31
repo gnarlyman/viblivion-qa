@@ -1338,7 +1338,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1097](issues/AI-1097/README.md)** | AI play | IN SOAK (#395, unverified live) | A quest potion with a script effect cannot be drunk (Hist Sap) | #395 |
 | **[AI-1098](issues/AI-1098/README.md)** | AI play | IN SOAK (#395, unverified live) | With an open plan she only waits until the session is called stalled | #395 |
 | **[AI-1099](issues/AI-1099/README.md)** | AI Play Issue (rt-play architecture) | IN PROGRESS (3-team brainstorm) | Hierarchical objective commitment, interruption-repair-resume, and spatial/mechanism persistence in rt-play | - |
-| **[AI-1100](issues/AI-1100/README.md)** | AI play | **OPEN** | A shut inner door on the way over the floor was never opened (Baenlin's House) | - |
+| **[AI-1100](issues/AI-1100/README.md)** | AI play | IN SOAK (#398, lab-verified, unverified in a live career) | A shut inner door on the way over the floor was never opened (Baenlin's House) | #398 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
