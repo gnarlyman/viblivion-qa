@@ -237,11 +237,12 @@ def around(session: Any, obs: dict[str, Any], goal: list[float], most: float = A
 
 
 def opening(session: Any, obs: dict[str, Any], to: list[float]) -> float | None:
-    """How high a swimmer's feet have to be to get on towards that point of her path. None when nothing over
-    or under her is in the way.
+    """How high the feet of a swimmer who is held up have to be to get on towards that point of her path. None
+    when nothing over or under her is in the way.
 
     At Fort Magia the path runs through a flooded tunnel, 40 units below one who floats before it. In a well
-    at Cheydinhal it begins 440 deep, just under an arch."""
+    at Cheydinhal it begins 440 deep, just under an arch. A roof that just clears her head on the map is in
+    the way too: an arch over a pool, 119 above her feet, held vanilla_new_good_024 for three minutes."""
     pos, far = obs["pos"], math.dist(obs["pos"][:2], to[:2])
     ground, low, high = _surfaces(session, obs, REACH[0]), -math.inf, math.inf
     if ground is None:
@@ -251,7 +252,7 @@ def opening(session: Any, obs: dict[str, Any], to: list[float]) -> float | None:
         x, y = (pos[k] + (to[k] - pos[k]) * min(look, n * solid.GRAIN / (far or 1.0)) for k in (0, 1))
         floor, roof = ground.gap(x, y, to[2] + solid.STEP)
         low, high = max(low, floor), min(high, roof)
-    if low <= pos[2] and pos[2] + solid.BODY <= high or low >= high:
+    if low <= pos[2] and pos[2] + solid.BODY + SPACE <= high or low >= high:
         return None
     room = high - low - solid.BODY
     edge = min(SPACE, max(0.0, room / 2))
