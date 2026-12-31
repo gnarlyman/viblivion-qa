@@ -501,7 +501,7 @@
 
 ---
 
-## Open AI Play Issues (308)
+## Open AI Play Issues (309)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1305,6 +1305,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1071](issues/AI-1071/README.md)** | AI play | IN SOAK (#366, unverified live) | A quest's thing is looked for where it was, not in the chest its script put it into | #366 |
 | **[AI-1072](issues/AI-1072/README.md)** | AI play | IN SOAK (#367, unverified live) | A chest is given up when the crosshair slips off it as the key is pressed | #367 |
 | **[AI-1073](issues/AI-1073/README.md)** | AI play | IN SOAK (#367, wait verified in lab_eye1, unverified live) | Waiting crouched at a watched door counts as getting nowhere and ends the session | #367 |
+| **[AI-1074](issues/AI-1074/README.md)** | AI play | **OPEN** | The body that has what a quest waits for is not told from any other | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
