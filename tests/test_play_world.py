@@ -32,6 +32,29 @@ def test_a_door_to_rooms_with_no_other_way_out_is_a_dead_end():
     assert "dead_end" not in vision.door_context(ship, [], "0000000A") and not ship.dead_end("000000FF")
 
 
+def test_the_front_door_leads_into_the_cellar_too():
+    """Agarmir's quest goes on in his cellar. Elara stood before his locked house and saw no reason to
+    open it."""
+    at = (0, 0, 0)
+    rooms = {1: world._Cell("House", None, None), 2: world._Cell("Cellar", None, None),
+             3: world._Cell("Sewer", None, None), 4: world._Cell("Far Sewer", None, None),
+             9: world._Cell("Street", 60, (0, 0))}
+
+    def pair(a, room, b, other):
+        return [world._Record(a, room, "DOOR", "Door", at, b, (*at, 0)),
+                world._Record(b, other, "DOOR", "Door", at, a, (*at, 0))]
+
+    atlas = world.World(rooms, {}, [
+        *pair(10, 9, 11, 1), *pair(12, 9, 13, 1), *pair(14, 1, 15, 2), *pair(16, 2, 17, 3),
+        *pair(18, 3, 19, 4), *pair(20, 9, 21, 4)])
+    into = {cell: {n for n in range(10, 22) if atlas.leads_into(f"{n:08X}", f"{cell:08X}")} for cell in rooms}
+    assert into[1] == {10, 12, 15}  # the front door, the balcony's, and the one that leads up
+    assert into[2] == {10, 12, 14, 17, 19}  # through the house or the sewer
+    assert into[4] == {18, 20}  # it has a way in of its own: the house is none
+    assert into[9] == {11, 13, 21}
+    assert not atlas.leads_into(None, "00000001") and not atlas.leads_into("0000000A", None)
+
+
 @pytest.mark.parametrize("case", ["linked", "other_cell", "unpaired", "exterior"])
 def test_only_a_pair_of_doors_in_one_room_changes_the_floor(case):
     top, landing = (175, 0, 500), (175, 0, 0)
