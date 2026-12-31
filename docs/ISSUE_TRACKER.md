@@ -1263,7 +1263,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1030](issues/AI-1030/README.md)** | AI play | IN SOAK (#332, unverified live) | She goes back to an enemy she cannot beat: told too late, a look becomes a walk, and an escape leads to him | #332 |
 | **[AI-1031](issues/AI-1031/README.md)** | AI play | IN SOAK (#333, unverified live) | She looks again for a thing she has already found and given away | #333 |
 | **[AI-1032](issues/AI-1032/README.md)** | AI play | IN SOAK (#334, unverified live) | A game lost while the character lives begins again an hour before | #334 |
-| **[AI-1033](issues/AI-1033/README.md)** | AI play | **OPEN** | The journal sends the character on, and the old plan keeps them in the fight | - |
+| **[AI-1033](issues/AI-1033/README.md)** | AI play | IN SOAK (#335, unverified live) | The journal sends the character on, and the old plan keeps them in the fight | #335 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
