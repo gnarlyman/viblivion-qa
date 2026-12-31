@@ -32,3 +32,11 @@ After a long-running session allocates 4,096 fixed-function hardware light indic
   - `GetFreeLightIndex()`: use `1u << (index & 0x1F)`, assign `result = index;` when claiming a free bit, and bound the loop with `scanned < 4096`.
   - `~NiDX9LightManager()` and `RemoveLight()`: use `1u << (index & 0x1F)`.
   - `ReleaseLights()`: reset `m_uiNextAvailableIndex = 0;` and `memset(m_auiValidIndices, 0, sizeof(m_auiValidIndices));`.
+
+## Fix & Verification Update (Build #411 `qa-live-rc11`)
+- **Fork PR:** [`gnarlyman/viblivion#119`](https://github.com/gnarlyman/viblivion/pull/119) (`3cf248d7`, `standalone` + `qa-soaking`, merged into `integration/qa-live` at `d25b31a0`).
+- **QA Assets & Scenario PR:** [`gnarlyman/viblivion-qa#385`](https://github.com/gnarlyman/viblivion-qa/pull/385) (`db41a1d9`, hosting `s_g219_hud_light_index_wrap.txt`, `build_repro_g219.py`, blink GIF, and 4-panel comparison PNG).
+- **UI 3D Light Source Correction:** `HUDMainMenu`'s `icon_template` `icon_timer` (`hud_main_menu.xml:97-112`) and `HUDReticle`'s `hudreticle_enemy_health` (`hud_reticle.xml:123-136`) load `Enemy Health Bar\Health_Bar01.NIF` (not `timer.nif`).
+- **3-Way Empirical Parity (`s_g219_hud_light_index_wrap.txt`):** Retail `1.2.0416` (`run_7`) and Before `#410` (`vib_run_5`) match 1:1 (`Gold added.` `[126,121,91]`, Console `[127,125,116]`, Map Date `[58,29,16]`, Map Title `[27,40.5,71]`, `0.496x-0.506x`) vs After (`vib_run_6`) full brightness (`[254,244,183]`, `[255,251,233]`, `[117,59,33]`, `[52,80,142]`).
+- **Standalone `@repro` (`build_repro_g219.py`, `0004E93A` + `player.dispel` x520):** Both Build `#410` (`vib_run_13`) and `g219-after` (`vib_run_14`) passed `Repro.log`; top-left notification `"Grand Elixir of Exploration added."` measured `p90 [126,121,91]` on `#410` vs `p90 [254,244,183]` after fix (`809` text-crop px diff `>20`).
+- **Integration Build `#411` (`qa-live-rc11`, `d25b31a0`, 0 drafts):** `build_x64.py --link` exit `0` (`1624/1624` OK), `pe-audit ok: true`, `s_look_around` **`V#15531` PASS** (`11/11` shots, `2/2` saves, `20.61s`, `clean_quit: true`, `host_clean: true`). `certified_build.json` keeps `build_id: 408` and advances `on_game_stop_build_id` / `latest_certified_build_id` to `411`.

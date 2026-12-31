@@ -127,7 +127,7 @@
 | **[G-216](issues/G-216/README.md)** | Game Issue (viblivion) / Rendering / Threading | **OPEN** | Script::PurgeCellBuffers (pcb) calls ClearAllCells without RenderThreadTouch, crashing RenderAlphaTestPassList | - |
 | **[G-217](issues/G-217/README.md)** | Game Issue (viblivion) / Vanilla 1.2 Memory Leak (BSShader) | **QA-SOAKING in integration/qa-live Build #410 (qa-live-rc10, 6122640e) — PR #118 labeled qa-soaking; s_look_around V#15530 PASS. Live #408 processes stay untouched; #410 rolls in on game stop/restart.** | (Original Oblivion Bug) BSTPersistentList: ~BSTPersistentList() orphans pNextFreeItem nodes from NiTAbstractPoolAllocator<unsigned int> | PR #118 · V#15527 vs V#15528 · V#15529 · Build #410 (qa-live-rc10) · V#15530 |
 | **[G-218](issues/G-218/README.md)** | Game Issue / Havok / Ragdoll | **CONFIRMED VANILLA 1.2.0416 PARITY** (Original Oblivion 1.2.0416 Havok/NIF Bug; 1:1 Retail vs Build #409/#410 match; AI-play bypass in AI-1064 / PR #359) | Dead bodies sink through the ground without end: a quest key is lost with one | AI-1064 (PR #359) · vanilla_new_evil_024_t21282 |
-| **[G-219](issues/G-219/README.md)** | Game Issue / Original Oblivion 1.2.0416 Bug / Rendering (NiDX9LightManager) | IN PROGRESS | HUD, subtitle, dialogue, and menu text turns permanently black after 4,096 UI 3D light allocations (NiDX9LightManager::GetFreeLightIndex) | - |
+| **[G-219](issues/G-219/README.md)** | Game Issue / Original Oblivion 1.2.0416 Bug / Rendering (NiDX9LightManager) | IN QA-LIVE SOAK (fork PR #119, Build #411 qa-live-rc11) | HUD, subtitle, dialogue, and menu text turns permanently black after 4,096 UI 3D light allocations (NiDX9LightManager::GetFreeLightIndex) | gnarlyman/viblivion-qa#385 |
 
 ---
 
