@@ -276,6 +276,25 @@ def put_away(session: Any, query: str, hits: list[dict[str, Any]]) -> list[dict[
     return sorted([*found, *hits], key=order)[:vision._LIMIT]
 
 
+def _had(session: Any, query: str) -> str | None:
+    """That she has been through every container that surely had it, and has it no more. batch1_good_177 gave
+    Din's Ashes to the museum. After that every survey said that nothing by that name is known, and three more
+    expeditions went to the ruin they had come from."""
+    index, done = getattr(session, "world", None), loot.searched(session)
+    if not hasattr(index, "holding"):
+        return None
+    if _holding(session, query, 1) or _holding(session, query, 1, theirs=True):
+        return None
+    rows = index.holding(query, session.cur.get("cell_id"), session.cur["pos"], PLACES,
+                         lambda ref, cell, refills: refills or ref not in done)
+    if not rows or errands._held(session).get(rows[0]["has"]):
+        return None
+    places = ", ".join(f"{row['name']} ({row.get('cell_name') or row.get('region') or 'outdoors'})"
+                       for row in rows)
+    return (f"You have been through every container that surely had it: {places}. It is not in your pack: "
+            "unless you left it there, you have given it away or sold it. Do not go and look for it again.")
+
+
 def note(session: Any, query: str) -> str | None:
     """What the rows cannot say: that nobody sells it, from when on they do, in how many places it lies in a
     container, and who carries it."""
@@ -283,7 +302,7 @@ def note(session: Any, query: str) -> str | None:
                                     for row in _holding(session, query, PLACES))):
         kept = f"Surely in a container, the nearest first: {', '.join(places)}."
     else:
-        kept = None
+        kept = _had(session, query)
     if not (about := _asked_for(session, query)):
         return kept
     shelves, name, level = about
