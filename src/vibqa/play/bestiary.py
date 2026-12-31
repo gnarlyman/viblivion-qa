@@ -104,8 +104,8 @@ BOOK = Book()  # the game's own data: one for everybody in this process
 def use(book: Book) -> Book:
     global BOOK
     BOOK = book
-    _kind.cache_clear()
-    _summons.cache_clear()
+    for known in (_kind, _summons, healers):
+        known.cache_clear()
     return book
 
 
@@ -217,6 +217,13 @@ def _kind(fid: int, level: int | None) -> Kind:
                     ills.append(ill)
     return Kind(name, person, blow, bool(BOOK.arms.intersection(pack)), touch, far, tuple(ills), stands,
                 _summons(fid), regrows, gives_back, drains)
+
+
+@lru_cache(maxsize=64)
+def healers(level: int | None = None) -> dict[str, str]:
+    """Base to name of every kind that has health back while the fight goes on."""
+    known = {fid: _kind(fid, level) for fid in BOOK.actors}
+    return {f"{fid:08X}": k.name for fid, k in known.items() if k.name and k.takes_back > 0}
 
 
 @lru_cache(maxsize=4096)

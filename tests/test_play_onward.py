@@ -342,6 +342,17 @@ def test_a_name_is_looked_up_and_walked_to():
     assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
 
 
+@pytest.mark.parametrize("ask, beaten, goes", [
+    ("survey", False, False), ("survey", True, True), ("travel", False, True)])
+def test_a_look_for_an_enemy_she_cannot_beat_is_no_walk_to_it(monkeypatch, ask, beaten, goes):
+    # vanilla_new_evil_017 had got away to Bravil, looked whether Gable was still after her, and went to him.
+    monkeypatch.setattr(onward.prospects, "hopeless", lambda session: {} if beaten else {"0": "Rasheda"})
+    s = player([{**smith(), "type": "SPAWN"}])  # where he was at the last save
+    onward.asked(s, {"type": ask, "query": "Rasheda"}, s.cur)
+    out = onward.decide(s, seen("searched"), "")
+    assert (out is not None and out[0]["action"]["type"] == "travel") is goes
+
+
 @pytest.mark.parametrize("hits", [
     [],
     [{**smith(), "type": "CONT"}, {**smith(), "type": "CONT", "ref": "00000B02"}],  # two of that name
