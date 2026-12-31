@@ -5845,8 +5845,6 @@ class PlaySession:
                 self.survey_cell = self.cur.get("cell_id")
                 self.survey = vision.survey(self, action["query"])
                 result = {"outcome": "searched", "count": len(self.survey), "frames": 0, "steps": 0}
-                for hit in self.survey:
-                    hit.update(turning.note(self, hit.get("ref")))
                 if PlaySession._mark_destroyed(self, self.survey):
                     result["destroyed_note"] = PlaySession.DESECRATED_ALTARS
                 if note := PlaySession._cure_spell_note(self, action["query"], self.survey):

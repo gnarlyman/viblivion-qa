@@ -143,7 +143,7 @@ def observe(session: Any, before: dict[str, Any], text: str) -> None:
                 statue.goal if _right(statue, angle) else angle, frame)
 
 
-def note(session: Any, ref: str) -> dict[str, Any]:
+def note(session: Any, ref: str | None) -> dict[str, Any]:
     """What a row says of a handle or of a statue."""
     if (n := left(session, ref)) is not None:
         return {"pulls_left": n, **({} if n else {"used": True})}

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import protocol as P
-from vibqa.play import skills, turning
+from vibqa.play import skills, turning, vision
 from vibqa.rt_play import moves
 
 SCRIPT = """scn ND05Statue04Script
@@ -136,3 +136,17 @@ def test_the_rows_name_what_is_left_and_offer_only_that():
     texts = {n: [m.text for m in moves._thing(row | turning.note(hall, ref), None)] for n, ref in (
         ("left", "01001440"), ("done", "0100143F"), ("statue", "01001444"))}
     assert texts["left"][0].endswith(moves.TURNS) and texts["done"] == texts["statue"] == []
+
+
+def test_a_search_from_another_room_tells_the_four_handles_apart(monkeypatch):
+    """All four are called "Turn Handle", as the levers of three drawbridges are (batch1_neutral_185)."""
+    hall = _Hall("0100143F", {0x01001446: 270.0})
+    hall.cur["cell_id"], hall.world = "0x01000FD6", None
+    hits = [{"i": 0, "name": "Turn Handle", "type": "ACTI", "static": True, "cell": "01001432", "ref": ref,
+             "can_approach": True, "leg_dist": 900, "leg_bearing": 0}
+            for ref in ("0100143F", "01001440", "01001035")]
+    monkeypatch.setattr(vision, "_survey", lambda *_: hits)
+    monkeypatch.setattr(vision.ask, "atlas", lambda *_: None)
+    rows = vision.compact(vision.survey(hall, "Turn Handle"))
+    left = {row.get("ref"): row.get("pulls_left") for row in rows}
+    assert left == {"0100143F": 0, "01001440": 1, None: None}
