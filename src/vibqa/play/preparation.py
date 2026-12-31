@@ -532,7 +532,6 @@ def by_map(session: Any, hit: dict[str, Any], on_foot: Any = False) -> bool:
     return ((getattr(session, "new_game", False) or active(getattr(session, "goal", None)))
             and not P.is_interior(session.cur)
             and "oblivion" not in str(session.world.place(session.cur.get("cell_id") or "")).casefold()
-            and not any(r["hostile"] and not r["dead"] for r in P.nearby_raw(session.cur))
             and world_map.spares(session, hit, A_ROAD if on_foot else FAR))
 
 

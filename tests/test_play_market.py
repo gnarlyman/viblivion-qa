@@ -332,12 +332,10 @@ def test_a_far_place_is_reached_on_the_map(monkeypatch):
     from types import SimpleNamespace
 
     from vibqa.play import preparation, world_map
-    from vibqa.play import protocol as P
     from vibqa.play.world import World, _Cell, _Record
 
-    foes, hub = [], 60
+    hub = 60
     monkeypatch.setattr(preparation, "active", lambda goal: True)
-    monkeypatch.setattr(P, "nearby_raw", lambda obs: foes)
     cells = {1: _Cell("", hub, None), 2: _Cell("Leyawiin", 50, None), 3: _Cell("Guild", None, None),
              4: _Cell("Guild Upstairs", None, None), 5: _Cell("Undertow Cavern", None, None)}
 
@@ -369,9 +367,6 @@ def test_a_far_place_is_reached_on_the_map(monkeypatch):
     s.map_stops = None
     assert preparation.by_map(s, near) and not preparation.by_map(s, near, on_foot=True)
     s.map_stops = stops
-    foes.append({"hostile": 1, "dead": 0})
-    assert not preparation.by_map(s, cave)
-    foes.clear()
     s.cur.update(cell_id="2")  # in the streets of Leyawiin, where the map works too
     assert not preparation.by_map(s, guild)
     s.map_stops = ["Chorrol North Gate"]
@@ -384,6 +379,36 @@ def test_a_far_place_is_reached_on_the_map(monkeypatch):
     world._worlds[50] = "Plane of Oblivion"
     cells[2] = cells[2]._replace(name="")
     assert not preparation.by_map(s, {"cell": "1", "pos": [700, 0, 0]})
+
+
+def test_a_journey_that_begins_beside_an_enemy_still_takes_the_map(monkeypatch):
+    # vanilla_new_good_008 ran from a bandit who gave up after seconds, and then walked nine minutes.
+    from types import SimpleNamespace
+
+    from vibqa.play import preparation, world_map
+
+    bandit = {"ref": "0x00000009", "base": "0x0000000A", "ft": 35, "pos": [300.0, 0.0, 0.0], "hostile": 1,
+              "dead": 0, "hp": 50.0}
+    s = SimpleNamespace(new_game=True, world=SimpleNamespace(place=lambda cell: "Tamriel"),
+                        cur={"mode": 1, "cell_id": "1", "cflags": 0, "pos": [0.0, 0.0, 0.0],
+                             "nearby": [bandit]})
+    monkeypatch.setattr(world_map, "spares", lambda session, hit, saves: True)
+    assert preparation.by_map(s, {"name": "Cheydinhal"})
+    real, asked = world_map.travel, []
+
+    def travel(session, query, to, saves):
+        asked.append(bool(session.cur["nearby"]))
+        return real(session, query, to, saves) if asked[-1] else {
+            "outcome": "travelled", "place": query, "steps": 3, "frames": 90}
+
+    def walk():
+        assert s._map_refused_at == [0.0, 0.0, 0.0]
+        s.cur = {**s.cur, "nearby": []}
+        return {"outcome": "map_again", "steps": 9, "frames": 300}
+
+    monkeypatch.setattr(world_map, "travel", travel)
+    out = preparation.ride(s, {"name": "Cheydinhal"}, walk)
+    assert (out["outcome"], asked) == ("travelled", [True, False])
 
 
 @pytest.mark.parametrize("looks,walks,ended,steps", [
