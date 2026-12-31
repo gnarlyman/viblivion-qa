@@ -26,6 +26,7 @@ from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play import zones as Z
 from vibqa.play.nav import pathside
+from vibqa.play.nav.memory import fall_place
 from vibqa.play.state.memory import world_memory
 
 NEAR = 250.0  # a walk that ends this close to the shut gate on its way was ended by it
@@ -740,10 +741,10 @@ def _opened(session: Any, gate: Gate, now: bool = True) -> None:
     _note(session, gate.ref, now)
     falls = getattr(session, "fall_spots", None)
     if now and gate.hole and isinstance(falls, dict):  # there is a floor now where she fell
-        plane = getattr(getattr(session, "world", None), "plane", None) if gate.locks else None
         reach = SPAN if gate.locks else BRIDGE
-        for cell in [c for c in falls if gate.cell in (n := P.parse_hex_id(c), plane and plane(n))]:
-            falls[cell] = [p for p in falls[cell] if min(math.dist(p, q) for q in gate.points) > reach]
+        there = P.parse_hex_id(fall_place(session, P.fmt_id(gate.cell)))
+        for place in [c for c in falls if P.parse_hex_id(c) == there]:
+            falls[place] = [p for p in falls[place] if min(math.dist(p, q) for q in gate.points) > reach]
 
 
 def learn(session: Any) -> None:

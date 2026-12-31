@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.walk_world import World, at, network
+from tests.walk_world import SPEED, World, at, network
 from vibqa.play import footing, skills
 from vibqa.play.nav.walker import Bounce, Walker
 
@@ -52,6 +52,80 @@ def test_a_barred_link_is_left_for_another_one_before_any_blind_step():
     world.step = lambda turn, kind: kinds.append(kind) or step(turn, kind)
     w, end = _walk(world, grid, at(0, 900))
     assert end == "arrived" and w.replans == 2 and set(kinds) == {"walk"}
+
+
+class _Hillside(World):
+    """Level land, then a slope to the north. In the air she goes on only while a key is held."""
+
+    def __init__(self, slope, grid):
+        self.slope, self.down, self.longest = slope, 0.0, 0.0
+        super().__init__(grid=grid, interior=False)
+        self.body.update(support=2, fall_time=0.0)
+        self.cur = self.obs(0)
+
+    def move(self, dx, dy):
+        super().move(dx * 7.6 / SPEED, dy * 7.6 / SPEED)  # units a frame: as fast as Veyra
+
+    def fall(self):
+        land = -self.slope * max(0.0, self.pos[1] - at(0, 300)[1])
+        self.down += 690.0 / 60 ** 2  # as recorded
+        self.pos[2] -= self.down
+        aloft = self.pos[2] > land + 4.0
+        if not aloft:
+            self.pos[2], self.down = land, 0.0
+        self.body.update(support=0 if aloft else 2,
+                         fall_time=self.body["fall_time"] + 1 / 60 if aloft else 0.0)
+        self.longest = max(self.longest, self.body["fall_time"])
+
+
+@pytest.mark.parametrize("slope, lets_go", [(1.0, True), (0.3, False)])
+def test_down_a_steep_path_she_lets_go_before_the_flight_gets_long(slope, lets_go):
+    # batch1_neutral_189 ran down the trails of the Fringe, flew for 1.4 seconds and more, and was hurt.
+    foot = (0, 3000, -slope * 2700)
+    grid = network([(0, 0, 0), (0, 300, 0), foot])
+    world = _Hillside(slope, grid)
+    kinds, step = [], world.step
+    world.step = lambda turn, kind: kinds.append(kind) or step(turn, kind)
+    w, end = _walk(world, grid, at(*foot))
+    assert end == "arrived" and w.rung == 0
+    assert world.longest < 1.1 and ("let_go" in kinds) is lets_go
+
+
+def _flight(way, *samples):
+    """A walker with this way before it, after these samples of (position, seconds in the air)."""
+    world = World(interior=False)
+    w = Walker(world, None, SimpleNamespace())
+    w.left_from, *w.points = [list(p) for p in way]
+    for pos, fall_time in samples:
+        obs = dict(pos=list(pos), body=dict(support=0 if fall_time else 2, fall_time=fall_time, in_water=0))
+        w._feel(obs)
+    return w, obs
+
+
+TRAIL = [(29700, 67100, 3950), (29690, 68000, 3730), (29400, 68500, 3500)]
+
+
+@pytest.mark.parametrize("way, samples, no_fall", [
+    # lab_fall2: a jump on the way down, fast at the end.
+    (TRAIL, [((29697, 67121, 3940), 0), ((29696, 67434, 4067), .61), ((29696, 67761, 3985), 1.29)], True),
+    # Like lab_fall3: 346 below where it began, but the jump went up before that.
+    (TRAIL, [((29697, 67121, 4076), 0), ((29696, 67434, 4240), .74), ((29690, 68000, 3730), 0)], False),
+    # Let go in time, and down on the trail.
+    (TRAIL, [((29697, 67121, 3940), 0), ((29696, 67700, 3850), .8), ((29696, 67800, 3778), 0)], True),
+    # Down from one hop, and at once in the air again: each flight counts for itself.
+    (TRAIL, [((29697, 67121, 4076), 0), ((29696, 67300, 4180), .5), ((29696, 67500, 3930), 0),
+             ((29696, 67560, 3925), .1)], True),
+    # batch1_neutral_189 t27935: 399 below, and still in the air. She can let go yet, but not at 538.
+    (TRAIL, [((29697, 67121, 3940), 0), ((29696, 67700, 3541), 1.23)], True),
+    (TRAIL, [((29697, 67121, 3940), 0), ((29696, 67700, 3402), 1.43)], False),
+    # Off a ledge, 221 deep: unhurt, but the way goes on up there (AI-345).
+    ([(0, 0, 500), (0, 900, 500)], [((0, 300, 500), 0), ((60, 400, 400), .5), ((60, 400, 279), 0)], False),
+    # As deep as hurts, though the trail is down there too.
+    (TRAIL, [((29697, 67121, 4400), 0), ((29690, 67900, 3900), 1.2), ((29690, 68000, 3730), 0)], False),
+])
+def test_what_counts_as_a_fall_is_how_far_she_came_down(way, samples, no_fall):
+    w, obs = _flight(way, *samples)
+    assert w.no_fall(obs) is no_fall
 
 
 def test_where_nothing_helps_it_tries_each_remedy_once_and_says_so():
