@@ -134,6 +134,13 @@ def test_no_blow_goes_where_a_friend_stands():
     assert not companions.in_the_way(s, _bridge(foe_hp=80.0, friend=(0.0, 230.0)), DREMORA)  # well behind it
     assert not companions.in_the_way(s, _bridge(friend=(200.0, 60.0)), DREMORA)  # off to the side
     assert not companions.in_the_way(SimpleNamespace(outlaws={"00031BC5"}), _bridge(), DREMORA)
+    # A heavy blow takes a second: a sound foe in between is no shield for one it would kill.
+    behind = _bridge(foe_hp=80.0, friend=(0.0, 230.0), friend_hp=7.0)
+    assert not companions.in_the_way(s, behind, DREMORA)
+    assert companions.in_the_way(s, behind, DREMORA, heavy=True)
+    assert not companions.in_the_way(s, _bridge(foe_hp=80.0, friend=(0.0, 230.0)), DREMORA, heavy=True)
+    assert not companions.in_the_way(
+        s, _bridge(foe_hp=80.0, friend=(200.0, 60.0), friend_hp=7.0), DREMORA, heavy=True)
 
 
 def _hit(s, strikes_at=DREMORA):
