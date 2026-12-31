@@ -3006,12 +3006,13 @@ def _swim_up_to(session: Any, ref: str) -> tuple[dict[str, Any], int, int]:
 
 
 def surface(session: Any) -> dict[str, Any]:
-    """Swim up, then undo the climb angle so swimming backward won't undo the ascent."""
+    """Swim up, from under a ceiling to the nearest air beside it, then undo the climb angle so swimming
+    backward won't undo the ascent."""
     obs = session.cur
     frames = steps = 0
     fwd = P.KEY_DIK["forward"]
     jump = P.KEY_DIK["jump"]
-    top, held = (obs.get("pos") or [0, 0, -math.inf])[2], 0
+    top, held, looked = (obs.get("pos") or [0, 0, -math.inf])[2], 0, False
     breath.ends(session, obs)  # what she has against it is used now (AI-493)
     while True:
         if obs.get("mode") != 1 or _body(obs).get("underwater") not in (0, 1):
@@ -3032,6 +3033,13 @@ def surface(session: Any) -> dict[str, Any]:
         height = (obs.get("pos") or [0, 0, math.inf])[2]
         held = 0 if not steps or height > top + RISE else held + 1
         top = max(top, height)
+        if held >= CEILING_STEPS and not looked:
+            looked = True
+            if points := dive.to_air(session, obs):
+                obs, swum, spent = dive.along(session, points, up=True)
+                steps, frames, held = steps + swum, frames + spent, 0
+                top = (obs.get("pos") or [0, 0, -math.inf])[2]
+                continue
         if held >= CEILING_STEPS:  # eight seconds of air went into this, twice, and she had nine
             combat_memory(session).air_tries["roof"] = 1
             return {"outcome": "ceiling", "steps": steps, "frames": frames, "hint": NO_AIR,
