@@ -2005,3 +2005,155 @@ def test_ai1136_plan_without_quest_label_retires_when_a_step_finished_the_quest(
     rows = p._moves({"nearby": []}, lambda a: a)
     assert extra_step.state == "superseded"
     assert all(r.key != "plan_1" for r in rows)
+
+
+# --- 17. AI-1083: getaway wording, pointless retreat suppression & hint forwarding ---
+
+def test_ai1083_getaway_wording_and_pointless_retreat_suppression():
+    foe = {
+        "ref": "0000AAA1",
+        "type": "NPC_",
+        "name": "Ogre",
+        "dist": 200.0,
+        "hostile": True,
+        "health_pct": 90,
+    }
+    door = {
+        "ref": "0000CCCC",
+        "type": "DOOR",
+        "name": "Door",
+        "leads_to": "Outside",
+        "dist": 150.0,
+    }
+    sit_retreat = {
+        "hostiles": [foe],
+        "options": [
+            {
+                "id": "retreat_from_hostile",
+                "summary": "Get away from Ogre: out by a door or a run along the paths",
+                "action": {"type": "retreat", "ref": foe["ref"]},
+            }
+        ],
+    }
+
+    default_rows = M.listed({"nearby": [foe, door]})
+    leave_row = next(r for r in default_rows if r.action["type"] == "retreat")
+    assert leave_row.text == "Get away from Ogre: out by a door or a run along the paths"
+
+    # Both blocked and "kept up with you" suppress leave_* and retreat_from_hostile.
+    for last in (
+        {
+            "action": "retreat",
+            "result": {
+                "outcome": "blocked",
+                "hint": "There is no way off: they are at each door and on each path before you. Fight here.",
+            },
+        },
+        {
+            "action": "retreat",
+            "result": {
+                "outcome": "danger",
+                "hint": "It kept up with you: running on does not shake it off. Fight it here.",
+            },
+        },
+        {
+            "action": "retreat",
+            "result": {"outcome": "danger", "retreat_failing": {"retreats_in_this_chase": 2}},
+        },
+    ):
+        rows = M.listed({"nearby": [foe, door], "situation": sit_retreat, "last": last})
+        assert all(r.action["type"] != "retreat" for r in rows)
+        assert any(r.action["type"] == "attack" for r in rows)
+        assert any(r.action["type"] == "go_to" and r.action["ref"] == door["ref"] for r in rows)
+
+    # Dropping pointless retreat before _no_lost_cause preserves attack on unkillable foe with no door.
+    unkillable = {**foe, "killable": False}
+    no_door_blocked = M.listed(
+        {
+            "nearby": [unkillable],
+            "last": {
+                "action": "retreat",
+                "result": {"outcome": "blocked", "hint": "There is no way off. Fight here."},
+            },
+        }
+    )
+    assert no_door_blocked[0].action["type"] == "attack"
+    assert all(r.action["type"] != "retreat" for r in no_door_blocked)
+    no_door_kept_up = M.listed(
+        {
+            "nearby": [unkillable],
+            "last": {
+                "action": "retreat",
+                "result": {"outcome": "danger", "hint": "It kept up with you. Fight here."},
+            },
+        }
+    )
+    assert [r.action["type"] for r in no_door_kept_up] == ["attack"]
+
+    # A door crossing with followed_by is NOT treated as a pointless retreat.
+    door_chase_last = {
+        "action": "retreat",
+        "result": {
+            "outcome": "danger",
+            "followed_by": foe["ref"],
+            "hint": "You are through the door, and Dread Zombie alone came after you.",
+        },
+    }
+    assert M.retreat_pointless({"last": door_chase_last}) is False
+    chase_rows = M.listed({"nearby": [foe, door], "last": door_chase_last})
+    assert any(r.action["type"] == "retreat" for r in chase_rows)
+
+
+@pytest.mark.parametrize(
+    "outcome,hint",
+    [
+        (
+            "blocked",
+            "There is no way off: they are at each door and on each path before you. Fight here.",
+        ),
+        (
+            "danger",
+            "It kept up with you: running on does not shake it off. Fight it here.",
+        ),
+    ],
+)
+def test_ai1083_pilot_persists_no_getaway_across_heal_and_clears_on_change(
+    flying, outcome, hint
+):
+    foe1 = {"ref": "0000FF01", "type": "CREA", "name": "Brown Bear", "dist": 200.0, "hostile": True}
+    foe2 = {"ref": "0000FF02", "type": "CREA", "name": "Will-o'-the-Wisp", "dist": 260.0, "hostile": True}
+    s, p = flying(life._Mind())
+    s.cur = {**s.cur, "cell_id": "0x00004494", "nearby": [foe1, foe2]}
+
+    p._doing = (M.same({"type": "retreat", "ref": foe1["ref"]}), "retreat", None)
+    p._ends = []
+    p._hear(
+        {
+            "nearby": [foe1, foe2],
+            "last": {"action": "retreat", "result": {"outcome": outcome, "hint": hint}},
+        }
+    )
+    p._judge(10, {"nearby": [foe1, foe2]})
+    assert hint in p.since_plan[-1]
+
+    # Intervening heal does not re-enable pointless retreat in the same cell against the same foes.
+    after_heal = {
+        "nearby": [foe1, foe2],
+        "last": {"action": "heal", "result": {"outcome": "done"}},
+    }
+    rows = p._moves(after_heal, lambda a: a)
+    assert all(r.action["type"] != "retreat" for r in rows)
+    assert any(r.action["type"] == "attack" for r in rows)
+
+    # Killing one of the pursuing foes clears _no_getaway.
+    foe2_dead = {**foe2, "dead": True, "hostile": False}
+    s.cur = {**s.cur, "nearby": [foe1, foe2_dead]}
+    rows_after_kill = p._moves({"nearby": [foe1, foe2_dead]}, lambda a: a)
+    assert any(r.action["type"] == "retreat" for r in rows_after_kill)
+
+    # Re-arm and confirm cell change also clears _no_getaway.
+    s.cur = {**s.cur, "cell_id": "0x00004494", "nearby": [foe1, foe2]}
+    p._no_getaway = ("00004494", frozenset({"0000FF01", "0000FF02"}))
+    s.cur = {**s.cur, "cell_id": "0x00009999", "nearby": [foe1, foe2]}
+    rows_after_cell = p._moves({"nearby": [foe1, foe2]}, lambda a: a)
+    assert any(r.action["type"] == "retreat" for r in rows_after_cell)

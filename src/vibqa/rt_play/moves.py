@@ -143,7 +143,33 @@ def listed(
         known |= {what, same({k: v for k, v in action.items() if k != "past_enemies"})}
         keys.add(key)
         out.append(Move(key, row.text, action, row.source))
+    if not seen.get("menu") and retreat_pointless(seen):
+        out = [r for r in out if r.source == "plan" or r.action["type"] != "retreat"] or out
     return _no_lost_cause(seen, out)[:most]
+
+
+def retreat_pointless(seen: Mapping[str, Any]) -> bool:
+    """Whether a getaway run just proved useless here (`blocked` or pursuer kept pace)."""
+    if seen.get("no_getaway"):
+        return True
+    last = seen.get("last")
+    if not isinstance(last, Mapping):
+        return False
+    act = last.get("action")
+    kind = act.get("type") if isinstance(act, Mapping) else act
+    if kind != "retreat":
+        return False
+    raw = last.get("result")
+    detail = (
+        raw.detail
+        if hasattr(raw, "detail") and isinstance(raw.detail, Mapping)
+        else raw
+        if isinstance(raw, Mapping)
+        else {}
+    )
+    outcome = str(detail.get("outcome") or "").casefold()
+    hint = str(detail.get("hint") or "").casefold()
+    return bool(outcome == "blocked" or "kept up with you" in hint or detail.get("retreat_failing"))
 
 
 def _no_lost_cause(seen: dict[str, Any], rows: list[Move]) -> list[Move]:
@@ -469,7 +495,12 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_h
                      f" ({row['with_help']})" if row.get("with_help") else _vials(row))
             return [Move(f"fight_{key}", f"Fight {called}{health}, {_far(row)}{note}",
                          {"type": "attack", "ref": ref, "style": "tactical"}, "here"),
-                    Move(f"leave_{key}", f"Get away from {called}", {"type": "retreat", "ref": ref}, "here")]
+                    Move(
+                        f"leave_{key}",
+                        f"Get away from {called}: out by a door or a run along the paths",
+                        {"type": "retreat", "ref": ref},
+                        "here",
+                    )]
         if victim and any(w in wanted for w in called.casefold().split() if len(w) > 3):
             return [Move(f"fight_{key}", f"Attack {called}, {_far(row)}, who means you no harm: {victim}",
                          {"type": "attack", "ref": ref, "style": "tactical"}, "here")]

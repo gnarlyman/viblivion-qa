@@ -533,6 +533,7 @@ class RtPilot(SituationController):
         self._blamed: tuple[Any, int, int] = (None, 0, 0)
         self._began = False  # whether `_go_on` has looked for the plan of the save she started from
         self._death_noted = False
+        self._no_getaway: tuple[str, frozenset[str]] | None = None
         self._kept: dict[str, Any] | None = None  # the last row of STATE
         self.errors = 0
 
@@ -1017,6 +1018,7 @@ class RtPilot(SituationController):
             self.churn.reset()
             self._last.clear()
             self._plan_failed = False
+            self._no_getaway = None
             self.lately.clear()
             onward_state(self.session).plan = None
         if not self._plan_failed:
@@ -1658,15 +1660,16 @@ class RtPilot(SituationController):
         self._pages = self._pages + 1 if kind in M.PAGES and not result.get("inventory_change") else 0
         face, before = M.face(seen), self._left
         self._left = face
-        listed_seen = (
-            {
-                **seen,
-                "expedition_active": True,
-                "hammers_carried": belongings.item_count(s.cur.get("possessions") or {}, 0xC) > 0,
-            }
-            if getattr(self, "expedition", None) is not None and in_world
-            else seen
-        )
+        no_getaway = in_world and self._getaway_spent(seen)
+        extra_seen: dict[str, Any] = {}
+        if getattr(self, "expedition", None) is not None and in_world:
+            extra_seen["expedition_active"] = True
+            extra_seen["hammers_carried"] = (
+                belongings.item_count(s.cur.get("possessions") or {}, 0xC) > 0
+            )
+        if no_getaway:
+            extra_seen["no_getaway"] = True
+        listed_seen = {**seen, **extra_seen} if extra_seen else seen
         rows = M.listed(
             listed_seen, plan=steps, quests=quests, unasked=unasked, allowed=allowed, wanted=wanted,
             lost=self._pages > PAGES, emptied=loot.emptied(s), victims=self._victims(seen),
@@ -2359,6 +2362,28 @@ class RtPilot(SituationController):
     def _foes(self) -> bool:
         return bool(skills._hostiles(self.session.cur, NEW_FOE))
 
+    def _live_foe_refs(self, seen: Mapping[str, Any] | None = None) -> frozenset[str]:
+        obs = getattr(self.session, "cur", None) or {}
+        refs: set[str] = set()
+        for row in (*P.nearby_raw(obs), *((seen or {}).get("nearby") or ())):
+            if isinstance(row, Mapping) and row.get("hostile") and not row.get("dead"):
+                if norm := commitment.norm_cell(row.get("ref")):
+                    refs.add(norm)
+        return frozenset(refs)
+
+    def _getaway_spent(self, seen: Mapping[str, Any]) -> bool:
+        state = getattr(self, "_no_getaway", None)
+        if state is None:
+            return False
+        bad_cell, bad_foes = state
+        obs = getattr(self.session, "cur", None) or {}
+        here = commitment.norm_cell(obs.get("cell_id"))
+        now_foes = self._live_foe_refs(seen)
+        if not now_foes or here != bad_cell or not (bad_foes <= now_foes):
+            self._no_getaway = None
+            return False
+        return True
+
     @staticmethod
     def _what(move: M.Move, seen: dict[str, Any]) -> str:
         """The same move again. A menu row by its words, because the numbers change. And `activate` by what is
@@ -2428,6 +2453,19 @@ class RtPilot(SituationController):
                 and (why := result.get("hint"))
             ):
                 self._words = str(why)[:SAID]
+            if last.get("action") == "retreat":
+                if (
+                    result.get("outcome") in ("escaped", "danger", "blocked")
+                    and (why := result.get("hint"))
+                ):
+                    self._words = str(why)[:SAID]
+                if M.retreat_pointless({"last": last}):
+                    foes = self._live_foe_refs(mobs)
+                    self._no_getaway = (
+                        (commitment.norm_cell(self.session.cur.get("cell_id")), foes) if foes else None
+                    )
+                elif result.get("outcome") == "escaped":
+                    self._no_getaway = None
             if last.get("action") == "go_to" and (why := result.get("height")):
                 self._words = str(why)[:SAID]
             if last.get("action") == "ask" and isinstance(said_so := result.get("greeting"), list):
