@@ -1374,7 +1374,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1128](issues/AI-1128/README.md)** | AI play | IN SOAK (#431, unverified live) | Quests with free order: the journal told the highest stage, not the newest entry | #431 |
 | **[AI-1129](issues/AI-1129/README.md)** | AI play | IN SOAK (#432, seen in the game lab, unverified live) | Walls that a plate or switch moves by name were "without a switch" (Vahtacen Lorsel and 5 other places) | #432 |
 | **[AI-1130](issues/AI-1130/README.md)** | AI play | IN SOAK (#433, seen in the game lab, unverified live) | Things under a cage (Varla Stones, the helm of Vahtacen): "wrong floor", and nobody presses the block | #433 |
-| **[AI-1131](issues/AI-1131/README.md)** | AI play | **OPEN** | In a fight: one small heal after the other, a blow taken for each, with the enemy nearly dead (Daedroth, Veyrala 051) | - |
+| **[AI-1131](issues/AI-1131/README.md)** | AI play | IN SOAK (#434, unverified live) | In a fight: one small heal after the other, a blow taken for each, with the enemy nearly dead (Daedroth, Veyrala 051) | #434 |
 | **[AI-1132](issues/AI-1132/README.md)** | AI play | **OPEN** | Back and forth through the same door while the planner thinks; plans search places that do not have the plant (Elara, Nirnroot) | - |
 | **[AI-1133](issues/AI-1133/README.md)** | AI play | **OPEN** | Who dies of one hit with a quest's weapon is refused as too strong, and no bow can be shot (Phillida, Rose of Sithis) | - |
 | **[AI-1134](issues/AI-1134/README.md)** | AI play | **OPEN** | cast refuses her own powers as unknown (Pilgrim's Grace) | - |
