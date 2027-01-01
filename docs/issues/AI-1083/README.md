@@ -79,3 +79,10 @@ Two questions for the fight layer plan:
 
 1. When an enemy cannot be killed with what is in hand and follows through doors, short retreats only cost health. The one useful move is to leave for good, early, and to keep going when hit.
 2. A save taken with enemies close by leads straight back into the same death. The career's step back to an older save worked, at the price of one more death.
+
+## More evidence (2026-12-31)
+
+- **`vanilla_new_evil_053`, died 01:32:03 UTC, turn 275** (quest "Lifting the Vale", near The Sentinel, cell `00004494`), against a Brown Bear and a Will-o'-the-Wisp. 277 health were gone in about 40 s. 106 of them went in two retreats that led nowhere: both enemies are as fast as the character, and the card for the retreat had said "costs about 7 health".
+- **`batch1_good_208`**, Moss Rock Cavern, against a Skeleton Champion and a Wraith: the same kind of retreat, and the Champion followed out of the cave to Roxey Inn.
+
+So two things belong to this row: when to leave (early, or not at all), and the price shown for a retreat from somebody who keeps up with the character.
