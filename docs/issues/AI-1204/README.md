@@ -12,3 +12,9 @@
 2. `quests/struck.py` `spells`: who swims has only touch spells.
 
 **Open:** with 3 picks the lock is still "not worth a try" (37 %, the limit is 50 %); the way is then the Rusty Key in Nornal Ageasel.
+
+## Second part: the way out (#508, 2027-01-01)
+
+- With #507 the way in worked, the way out of the pool hung at x = -3310.7. A thin arch lies over the passage there, and the height for a swimmer was taken from above it.
+- `footing.opening` now follows all passages with room from column to column and leaves out those above the water line.
+- Not seen live yet.
