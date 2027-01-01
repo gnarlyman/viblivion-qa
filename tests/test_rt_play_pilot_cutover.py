@@ -59,7 +59,7 @@ def test_cooldown_keys_reset_and_live_snapshot(pilot_factory):
     s, p = pilot_factory(_Mind())
     now = 0
     p.quarantine = QuarantineLedger(clock=lambda: now)
-    s.cur.update(active_quest="DEAD", active_quest_stage=4)
+    s.cur.update(active_quests=[{"id": "DEAD", "stage": 4}])
     attempt(p)
     attempt(p, action=dict(WALK, ref="0000EEEE"))
     assert not p.quarantine.snapshot()["cooldowns"]
@@ -80,9 +80,9 @@ def test_cooldown_keys_reset_and_live_snapshot(pilot_factory):
         return any(m.action.get("ref") == DOOR["ref"] for m in p._moves(seen, lambda a: a))
 
     assert not offered()
-    s.cur["active_quest_stage"] = 5
+    s.cur["active_quests"] = [{"id": "DEAD", "stage": 5}]
     assert offered()
-    s.cur["active_quest_stage"] = 4
+    s.cur["active_quests"] = [{"id": "DEAD", "stage": 4}]
     now += 11
     assert offered()
     attempt(p)
@@ -182,7 +182,7 @@ def test_slow_diagnosis_cannot_steer_a_new_quest(pilot_factory, monkeypatch):
         attempt(p)
         attempt(p)
         assert not p._diagnosing.done.is_set()
-        s.cur["active_quest_stage"] = 42
+        s.cur["active_quests"] = [{"id": "DEAD", "stage": 42}]
     finally:
         release.set()
     assert p._diagnosing.done.wait(3)

@@ -2527,3 +2527,111 @@ def test_ai1155_full_health_open_field_1v1_does_not_inject_unpriced_leave():
 
     # Without situation.options attack card -> keep leave_*.
     assert any(r.key.startswith("leave_") for r in M.listed({"hp": 289.0, "max_hp": 289.0, "nearby": [lion]}))
+
+
+def test_ai1156_stand_still_filling_active_quest_from_none_does_not_drop_plan(flying, monkeypatch):
+    import time
+
+    log = {"Defense of Bruma": "Martin and I have arrived on the battlefield."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    gate_reply = _plan_reply(
+        "Great Gate",
+        {"type": "travel", "query": "0002756E", "past_enemies": True},
+    )
+    planner = life._Planner(gate_reply, gate_reply)
+    orig_plan = planner.plan
+
+    def slow_plan(*args):
+        time.sleep(0.08)
+        return orig_plan(*args)
+
+    planner.plan = slow_plan
+    s, p = flying(life._Mind("plan_1"), planner)
+    monkeypatch.setattr(p, "_foes", lambda: True)
+    s.cur = {
+        **s.cur,
+        "active_quest": None,
+        "active_quest_stage": None,
+        "active_quests": [
+            {"id": "0x0001E72F", "stage": 47, "completed": False},
+            {"id": "0x0001E730", "stage": 10, "completed": False},
+        ],
+    }
+    stage_before = p._stage()
+
+    def hold(*, paused=False):
+        assert paused is True
+        s.cur = {**s.cur, "active_quest": "0x0001E730", "active_quest_stage": 10}
+
+    s.stand_still = hold
+    p.plan = pilot.Plan(
+        "Hold the line beside Martin.",
+        [pilot.Step({"type": "attack", "ref": "FF007250"}, "guard Martin")],
+        quest="Defense of Bruma",
+        turn=71,
+        journal=p._journal(),
+    )
+    p._plan_stage = stage_before
+    p._plan_after = 0.0
+    log["Great Gate"] = "The Great Gate has opened! I must enter it at once."
+    foe = {"ref": "FF007250", "type": "NPC_", "name": "Dremora Kynmarcher", "dist": 180.0, "hostile": True}
+    reply, _ = p.consult(
+        {"hp": 380.0, "max_hp": 437.0, "nearby": [foe]},
+        72,
+        "",
+        nearby_refs={foe["ref"]},
+    )
+    assert p._stage() != stage_before  # log moved on before stand_still
+    filled_stage = p._stage()
+    s.cur = {**s.cur, "active_quest": None, "active_quest_stage": None}
+    assert p._stage() == filled_stage
+    assert p.planner.epoch == 1  # initial journal move before stand_still only; hold did not invalidate
+    assert planner.asked.count(pilot.MOVED_ON) == 1
+    assert reply["action"] == {"type": "travel", "query": "0002756E", "past_enemies": True}
+
+
+def test_ai1156_await_news_rewakes_within_budget_when_real_stage_moves_on_hold(flying, monkeypatch):
+    import time
+
+    log = {"Defense of Bruma": "Protect Martin."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    first_reply = _plan_reply("Great Gate", {"type": "travel", "query": "first_stale"})
+    second_reply = _plan_reply("Great Gate", {"type": "travel", "query": "0002756E", "past_enemies": True})
+    planner = life._Planner(first_reply, second_reply, second_reply)
+    orig_plan = planner.plan
+
+    def slow_plan(*args):
+        time.sleep(0.06)
+        return orig_plan(*args)
+
+    planner.plan = slow_plan
+    s, p = flying(life._Mind("plan_1"), planner)
+    monkeypatch.setattr(p, "_foes", lambda: True)
+    s.cur = {**s.cur, "active_quests": [{"id": "0x0001E730", "stage": 10, "completed": False}]}
+    p.plan = pilot.Plan(
+        "Old plan.",
+        [pilot.Step({"type": "attack", "ref": "FF007250"}, "guard Martin")],
+        quest="Defense of Bruma",
+        turn=71,
+        journal=p._journal(),
+    )
+    p._plan_stage = p._stage()
+    p._plan_after = 0.0
+    log["Great Gate"] = "The Great Gate has opened!"
+
+    def hold(*, paused=False):
+        assert paused is True
+        s.cur = {**s.cur, "active_quests": [{"id": "0x0001E730", "stage": 20, "completed": False}]}
+        log["Great Gate"] = "Enter the Great Gate at once!"
+
+    s.stand_still = hold
+    foe = {"ref": "FF007250", "type": "NPC_", "name": "Dremora Kynmarcher", "dist": 180.0, "hostile": True}
+    reply, _ = p.consult(
+        {"hp": 380.0, "max_hp": 437.0, "nearby": [foe]},
+        72,
+        "",
+        nearby_refs={foe["ref"]},
+    )
+    assert p.planner.epoch == 2  # invalidated before stand_still and again on real stage change during hold
+    assert planner.asked.count(pilot.MOVED_ON) == 2
+    assert reply["action"] == {"type": "travel", "query": "0002756E", "past_enemies": True}
