@@ -173,6 +173,11 @@ def takes(script: str) -> set[str]:
             and int(match[3]) + (match[2] == ">") > 0}
 
 
+def stages(asks: tuple[tuple[str, int], ...]) -> tuple[tuple[str, int], ...]:
+    """The same conditions, of where the quest stands alone."""
+    return tuple(({_DID: ">=", _DID_NOT: "<"}.get(op, op), n) for op, n in asks)
+
+
 Offer = tuple[str, int, tuple[tuple[str, int], ...], tuple[tuple[str, int], ...], str]
 
 
@@ -181,6 +186,7 @@ def offers(script: str) -> list[Offer]:
     answer) of a thing that takes a quest on when she uses it with something in her pack."""
     found: list[Offer] = []
     asked = []  # (conditions, the thing carried, answers) of each question it asks then
+    waits = set()  # variables of its own that say it has asked: messageOn of the cooking pot in Border Watch
     for stack, line in _on_use(script):
         carried: list[tuple[str, int]] = []
         held = _asks(stack, carried)
@@ -190,13 +196,15 @@ def offers(script: str) -> list[Offer]:
             found.append((sets[1], int(sets[2]), held[1], tuple(carried), ""))
         elif line.startswith("messagebox") and len(says := re.findall(r'"([^"]*)"', line)) > 2:
             asked.append((held, tuple(carried), says[1:]))
+        elif mark := _MARK.match(line):
+            waits.add(mark[1])
     buttons = set(_PRESSED.findall("\n".join(quest_spots._lines(script)))) if asked else set()
     for stack, line in quest_spots._under(script) if buttons else ():
         if not (sets := quest_spots._SET.search(line)):
             continue
         parts = [part.strip().strip("()").strip() for part in " && ".join(stack).split("&&")]
         chosen = {int(m[2]) for part in parts if (m := _IS_BUTTON.fullmatch(part)) and m[1] in buttons}
-        held = _asks([part for part in parts if part.split(" ", 1)[0] not in buttons], [])
+        held = _asks([part for part in parts if part.split(" ", 1)[0] not in buttons | {"", *waits}], [])
         if len(chosen) != 1 or held is None or held[0] not in ("", sets[1]):
             continue
         for (quest, asks), carried, answers in asked:

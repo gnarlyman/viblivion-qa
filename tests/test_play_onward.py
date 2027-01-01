@@ -344,6 +344,34 @@ def test_she_does_not_set_out_for_it_again_from_where_it_lies(end):
     assert onward.decide(s, seen(end), "") is None
 
 
+@pytest.mark.parametrize("by", [{"type": "travel", "option": 0}, {"type": "loot", "ref": "00115EDA"}])
+def test_the_lid_over_the_thing_of_a_quest_is_opened_like_a_door(by, monkeypatch):
+    """batch1_neutral_223 went to the Olroy Cheese in its display case ten times, with the Skeleton Key."""
+    cheese = "00115EDA"
+    hit = {"ref": cheese, "name": "sheogorath", "type": "SPOT", "cell": "00000003", "can_approach": True,
+           "take": "Olroy Cheese"}
+    near = [{"ref": f"0x{cheese}", "ft": 27, "pos": [50, 0, 57]},
+            {"ref": f"0x{GATE}", "ft": 24, "pos": [50, 0, 30]}]
+    monkeypatch.setattr(onward.quest_things, "lid", lambda s, ref: GATE if ref == cheese else None)
+    watched, free = [True], [False]
+    monkeypatch.setattr(onward.alignment, "watcher", lambda s: "S'thasa" if watched[0] else None)
+    monkeypatch.setattr(onward, "_only_watched", lambda *a: watched[0])
+    monkeypatch.setattr(onward, "_free", lambda s, obs, ref: free[0])
+    s = player([hit], world(HALL, nearby=near))
+    onward.asked(s, by, s.cur)
+    if by["type"] == "travel":
+        assert onward.decide(s, seen(), "")[0]["action"] == {"type": "loot", "ref": cheese}
+    assert onward.decide(s, seen("locked_door"), "")[0]["action"] == {"type": "go_to", "ref": GATE}
+    s.cur = world(HALL, target=GATE, nearby=near)
+    monkeypatch.setattr(onward.skills, "locked_target", lambda obs: None if free[0] else GATE)
+    assert onward.decide(s, seen(), "")[0]["action"]["type"] == "wait"  # crouched, until nobody looks
+    watched[0], s.cur["body"] = False, {"sneaking": 1}
+    assert onward.decide(s, seen("completed"), "")[0]["action"] == {"type": "activate"}
+    free[0] = True  # the lock is picked
+    assert onward.decide(s, seen("clicked"), "")[0]["action"] == {"type": "loot", "ref": cheese}
+    assert onward.decide(s, seen("locked_door"), "")[0]["why"] == "standing up again"  # once is enough
+
+
 def test_she_waits_for_the_floor_to_fall_and_goes_on_from_below():
     """The way to the second nexus of Xedilian (AI-573)."""
     nexus, button = "00011EE3", "0004F25E"

@@ -55,6 +55,7 @@ from vibqa.play import (
     quest_guide,
     quest_log,
     quest_spots,
+    quest_things,
     quest_uses,
     revisits,
     skills,
@@ -718,7 +719,16 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         plan.update(to=_exit(door), then=plan["asked"], beyond=True)
         return _look(plan)
     # Shara stood before Jeanne's desk three times, with nothing under the crosshair, and left again (AI-575).
-    if plan["next"] == "walk" and last.get("outcome") == "arrived" and plan["to"].get(TAKEN) and any(
+    if plan["next"] in ("walk", "take") and last.get("outcome") == "locked_door" and not plan.get("lid") and (
+            lid := quest_things.lid(session, thing := plan["to"].get("ref") or plan["asked"].get("ref"))):
+        plan.update(next="walk", door=lid, lid=thing)  # its lock is seen to like that of any door
+        return {"action": {"type": "go_to", "ref": lid}, "why": "it lies under this lid"}
+    if plan.get("lid") and (plan["next"] == "through" or plan["next"] == "pick" and _free(
+            session, obs, plan["door"])):
+        plan["next"] = "take"
+        return {"action": {"type": "loot", "ref": plan["lid"]}, "why": "the lid is no longer locked"}
+    if plan["next"] == "walk" and last.get("outcome") == "arrived" and plan["to"].get(TAKEN) and not (
+            plan.get("lid")) and any(
             r["ref"] == plan["to"]["ref"] and r["dist"] <= AT_IT for r in P.nearby_raw(obs)):
         plan["next"] = "take"  # what the whole way was for
         return {"action": {"type": "loot", "ref": plan["to"]["ref"]}, "why": f"for the {plan['to'][TAKEN]}"}
