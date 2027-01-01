@@ -14,3 +14,5 @@ The door's own script (`ArenaBlueDoorOutsideScript`) runs `Lock 100` when it is 
 - `batch1_knight_218` (with #485): the exit opened when Urzara used it (turn 35), after some detours because of the crime mark.
 - `batch1_good_215` (older code, incident #557): the same trap after the win at turn 549. Handed over.
 - `batch1_good_216` (with #485 and #486): `travel Owyn` led to the exit at turn 4, and Elara opened it at turn 5 and was out.
+
+- `batch1_neutral_217` (older code): won at turn 777, then never got out and ended as "stalled" at turn 880, about nine minutes later. `batch1_neutral_218` runs the fixed code and starts again from a save before that match.
