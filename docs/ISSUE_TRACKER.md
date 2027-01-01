@@ -514,7 +514,7 @@
 
 ---
 
-## Open AI Play Issues (397)
+## Open AI Play Issues (398)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1407,6 +1407,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1160](issues/AI-1160/README.md)** | AI play | IN SOAK (#465, unverified live) | Veyra kept looking for quest givers who are gone for good: lost trainings were still offered | #465 |
 | **[AI-1161](issues/AI-1161/README.md)** | AI play | IN SOAK (#466, unverified live) | Floors that sink into spikes were taken for cliffs: eleven falls in Lindai, and off one plate was onto the next | #466 |
 | **[AI-1162](issues/AI-1162/README.md)** | AI play | **OPEN** | Veyrala waited in a gas trap from 229 health down to 3: long looks made steady harm pass for blows | - |
+| **[AI-1163](issues/AI-1163/README.md)** | AI Play Issue (viblivion-qa) | **OPEN** | rt-play: basis-gated quest resting, stale focus clear on leads/chores, and fresh-leads-first steering | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
