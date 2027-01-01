@@ -468,3 +468,18 @@ def test_a_way_leads_through_a_door_that_a_scroll_opens(monkeypatch):
     assert levers._unlocks(_opens(), HARD, "Hard")
     assert not levers._unlocks(_opens(), HARD, "Needs a key")
     assert not levers._unlocks(_opens(scrolls=(WEAK,)), HARD, "Hard")
+
+
+def test_a_gate_under_water_says_what_opens_it_and_what_does_not():
+    """AI-1219: vanilla_new_evil_102 planned to cast "Open Average Lock" at the sunken gate three times, and
+    had 3 picks where 4 are worth a try. Neither was ever said."""
+    menu = {"kind": "lockpick", "lock": {"difficulty": "Average", "skill_shown": 49, "picks_left": 3}}
+    s = _opens(scrolls=(), spells=(OWN,))
+    s._faced = {"ref": HARD, "form_type": locks.DOOR}
+    s.cur["body"] = {"swimming": 1}
+    hint = locks.refusal(s, menu)["hint"]
+    assert "Open Hard Lock does not work on it: nobody casts at a distance while swimming" in hint
+    assert "Come back with 4 picks or more" in hint
+    s.cur["body"] = {"swimming": 0}
+    assert locks.refusal(s, menu) is None  # on dry ground the spell opens it
+    assert "does not work" not in locks._drowned(s, "Average")

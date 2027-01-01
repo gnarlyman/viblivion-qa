@@ -93,6 +93,16 @@ def opener(session: Any, level: Any) -> struck.Spell | None:
                 ) if n else None
 
 
+def _drowned(session: Any, level: Any) -> str:
+    """Of a spell that would open this lock and cannot, for it lies under water: from dry ground the spell
+    bursts on the surface (`MagicBallProjectile::Update`). Three plans in a row were to cast it there."""
+    n = TUMBLERS.get(str(level or "").casefold(), math.inf)
+    it = next((it for strength, it in struck.spells(session, OPENS, ashore=True) if _tumblers(strength) >= n),
+              None)
+    return f"{it.name} does not work on it: nobody casts at a distance while swimming, and from dry ground " \
+           "it bursts on the water. " if it and not opener(session, level) else ""
+
+
 def called(session: Any, what: str) -> tuple[float, struck.Spell] | None:
     """(strength, what) of the spell or scroll of this name, if it opens locks."""
     what = " ".join(what.casefold().split())
@@ -326,7 +336,17 @@ def bars_the_way(session: Any, ref: str | None) -> str | None:
         "An inn room opens only after you rent it from the innkeeper.")
     return " ".join(filter(None, (
         f"{text}It takes {key['name']}.", whereabouts(session, obs, key["id"]), rented,
-        "Most locks can also be picked: go to it and activate it, with enough lockpicks.")))
+        _by_hand(session, door_memory(session).lock_words.get(ref)))))
+
+
+def _by_hand(session: Any, level: Any) -> str:
+    """What it takes to pick this door's lock instead. Veyrala stood before one with 3 picks where 4 would
+    do, and heard only that hers would not."""
+    skill = security(session)
+    if (n := enough(level, skill)) is None or picks_carried(session) >= NO_END:
+        return "Most locks can also be picked: go to it and activate it, with enough lockpicks."
+    told = says(level, skill, picks_carried(session))
+    return f"It can also be picked: {told}. {n} or more are worth a try."
 
 
 def _means(session: Any) -> tuple[int, int]:
@@ -431,10 +451,12 @@ def refusal(session: Any, menu: dict[str, Any]) -> dict[str, Any] | None:
     if _do(session, menu) or spell_for(session, menu):
         return None
     _, door, level, skill, picks = _open_lock(session, menu)
+    n = enough(level, skill) if door else None
     return {"outcome": "refused", "steps": 0, "frames": 0, "hint": (
-        f"{says(level, skill, picks)}. {'That will hardly do' if door else 'That is not worth it'}. Close "
-        "the lock and leave it. Look for its key instead: the owner, or a chest or body nearby, may have "
-        "it. Come back with more picks or more Security: every try at a Very Easy or Easy lock trains it.")}
+        f"{says(level, skill, picks)}. {'That will hardly do' if door else 'That is not worth it'}. "
+        f"{_drowned(session, level)}Close the lock and leave it. Look for its key instead: the owner, or a "
+        f"chest or body nearby, may have it. Come back with {f'{n} picks or more' if n else 'more picks'}, "
+        "or more Security: every try at a Very Easy or Easy lock trains it.")}
 
 
 def note(session: Any, target: dict[str, Any] | None) -> str | None:
@@ -472,7 +494,8 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
             else worth_it(level, skill, picks, door=False)):
         if it:
             return f"{why}{says(level, skill, picks)}. That will hardly do. {_with(it)}"
-        return f"{says(level, skill, picks)}. Not worth it: find the key, or leave it."
+        return (f"{says(level, skill, picks)}. "
+                f"{_drowned(session, level)}Not worth it: find the key, or leave it.")
     odds = round(100 * opens(level, skill, picks))
     return (f"{why}{says(level, skill, picks)}, enough for a chance of {odds} in 100. Auto Attempt goes on "
             "until it opens.") if door else None

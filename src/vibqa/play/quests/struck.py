@@ -132,10 +132,11 @@ def _masters(session: Any, form: str, code: str) -> bool:
     return not least or isinstance(rank, (int, float)) and rank >= least
 
 
-def spells(session: Any, code: str) -> list[tuple[float, Spell]]:
+def spells(session: Any, code: str, *, ashore: bool = False) -> list[tuple[float, Spell]]:
     """(strength, what) she can strike with this effect: her own spells before scrolls, the weakest first.
-    Whoever swims cannot cast at a distance (`Actor::CheckCast`)."""
-    swims = ((getattr(session, "cur", None) or {}).get("body") or {}).get("swimming") == 1
+    Whoever swims cannot cast at a distance (`Actor::CheckCast`). `ashore`: what she could if she stood."""
+    swims = not ashore and (
+        (getattr(session, "cur", None) or {}).get("body") or {}).get("swimming") == 1
     book = (getattr(session, "cur", None) or {}).get("possessions") or {}
     found = []
     for row in (*(book.get("spells") or ()), *(book.get("items") or ())):
