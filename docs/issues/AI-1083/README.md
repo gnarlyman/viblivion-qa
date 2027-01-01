@@ -122,3 +122,22 @@ From reading the code: the way out of a fight against two or more (`ESCAPE`, end
 ## Data point 2027-01-01: a fight to the death with 90 magicka unused
 `vanilla_new_evil_071` (Veyrala, Darkfathom Cave, Spider Daedra `FF005923`): 2,860 frames, 19 blows taken, health 319 to 0, magicka 90 of 90 from 64 health to the end, `mend: ["ok", 0, 0, 20]`, nothing drunk. `mend_ready` wants every foe beyond its reach + 20 or blocking, recoiling or staggered; this one stood 100 to 250 away all the time.
 Measured over the last 130 sessions, fights that cost 80 health or more with a heal spell at hand: 18 ended at low health or death, 6 of them without one heal, 5 of these with a potion instead. So it is rare, and a question for the fight redesign: near death, with magicka left and no window for seconds, a heal under blows may beat a raised shield.
+
+## 2027-01-01: what each blow earns and costs (measured, six careers, one enemy alone)
+
+From `duel_trace.jsonl`. Low = Veyrala 040–072, Brienne 030–053, Mograsha 025–049. High = Elara 195–216, Urzara and Veyra 195–218. Counted from the start of the blow until she is free again, at most 2.5 s.
+
+| move | enemy is | low: lost / dealt | ratio | high: lost / dealt | ratio |
+|---|---|---|---|---|---|
+| lunge | idle | 13.8 / 39.6 | 2.9 | 4.4 / 58.3 | 13 |
+| lunge | in his follow-through | 12.2 / 33.8 | 2.8 | 3.7 / 47.0 | 13 |
+| power | reeling (recoil) | 6.8 / 40.1 | 5.9 | 1.3 / 71.2 | 54 |
+| power | staggered | 4.6 / 32.9 | 7.2 | 1.3 / 47.7 | 36 |
+| jab | in his follow-through | 2.5 / 7.5 | 3.0 | 1.4 / 16.5 | 11 |
+| block | winding up | 3.7 / 2.3 | 0.6 | 1.5 / 9.0 | 5.9 |
+
+- A block costs little, but earns only when the enemy reels from it, which is roughly two blocks in five (power blows on a reeling or staggered enemy, divided by blocks; an estimate). One whole cycle of block and counter then gives about 17 dealt for 6 lost: **a ratio of about 2.8, the same as the lunge.**
+- 84 % of what the low three lose to blows they answered with one of their own comes from both swings beginning in the same observation, mostly at the end of a lunge from outside reach. It is not a swing begun against a wind-up already seen: those are 5 %.
+- **So no other choice of blows clearly wins these fights.** What separates the two groups is strength. This speaks for the other half of this issue: which fight to take, in what state, and when to leave it. It is no proof: the moves were not chosen at random.
+
+**Veyrala, `vanilla_new_evil_072`, died 12:54 UTC** against Havilstein Hoar-Blood (Dark Brotherhood contract). 246 health against his 242, and a companion, who was killed. One heavy potion drunk, magicka 7 after three heals. From 144 to 0 in 3.4 s: eight hits of 18.5, each from a swing of its own, 0.3–1.0 s apart. Such quick chains are usual for armed people (median of 156 enemies 0.8 s, shortest 0.2–0.3 s), so this is not a sign of a game fault. She went into an even fight at ten in the evening, awake enemy, without the sneak attack or poison an assassin has.
