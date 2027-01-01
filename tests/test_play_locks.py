@@ -209,6 +209,21 @@ def test_a_key_that_lies_about_is_named_and_found():
         assert locks.whereabouts(gone, {}, KEY) is None is locks.to_fetch(gone, "00053025")
 
 
+def test_a_walk_that_a_locked_door_ended_names_its_key_and_where_that_lies():
+    """vanilla_new_evil_100 swam to one gate in Nornal five times, told of "a locked door" each time."""
+    s = _by_the_armory()
+    told = skills.locked_route(s, "00053025")
+    assert told.startswith("The locked door (00053025) is in the way there") and "innkeeper" not in told
+    assert ('It takes Vitharn Armory Key. One lies in Vitharn Keep: travel with query "Vitharn Armory Key" '
+            "goes there and takes it.") in told
+    held = skills.locked_route(_by_the_armory(carried=1), "00053025")
+    assert held.endswith("You carry its key (Vitharn Armory Key): go to it and activate it.")
+    rented = skills.locked_route(_by_the_armory(owner=False), "00053025")  # nobody leaves that key about
+    assert "It takes Vitharn Armory Key. An inn room opens only after you rent it" in rented
+    for ref in (None, "00099999"):  # not known which door, or nothing known of it
+        assert skills.locked_route(s, ref) == skills.LOCKED_ROUTE_HINT
+
+
 def test_a_key_in_a_chest_is_named_and_found(tmp_path):
     s = _by_the_armory()
     s.keys_lying = {KEY: (locks.Lying("0006C30C", 0x10343, (0.0, 0.0, 0.0), "Ayleid Chest"),)}

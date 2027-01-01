@@ -311,6 +311,24 @@ def whereabouts(session: Any, obs: dict[str, Any], key: str) -> str | None:
     return f"By the game data {' or '.join(names)} has it." if 0 < len(names) <= 2 else None
 
 
+def bars_the_way(session: Any, ref: str | None) -> str | None:
+    """About a locked door that ended a walk to something else. Veyrala swam to the same gate in Nornal five
+    times. Each walk said that "a locked door" was in the way, and it was known which key it takes and in
+    which chest that lies, so it was taken for a gate that led elsewhere (vanilla_new_evil_100)."""
+    obs = session.cur
+    if not ref or not (key := skills.lock_hint(session, obs, ref)):
+        return None
+    name = session.name_of(ref, None) or "door"
+    text = f"The locked {name} ({ref}) is in the way there, so the same walk will end here again. "
+    if key["carried"]:
+        return f"{text}You carry its key ({key['name']}): go to it and activate it."
+    rented = "" if lying(session, key["id"]) else (
+        "An inn room opens only after you rent it from the innkeeper.")
+    return " ".join(filter(None, (
+        f"{text}It takes {key['name']}.", whereabouts(session, obs, key["id"]), rented,
+        "Most locks can also be picked: go to it and activate it, with enough lockpicks.")))
+
+
 def _means(session: Any) -> tuple[int, int]:
     return picks_carried(session), security(session) or 0
 
