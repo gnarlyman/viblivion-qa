@@ -1684,6 +1684,14 @@ class RtPilot(SituationController):
             )
         if no_getaway:
             extra_seen["no_getaway"] = True
+        if in_world and hasattr(self, "tracker"):
+            foe_speeds = {
+                str(t.ref_id).upper(): float(t.threat.move_speed)
+                for t in self.tracker.state.live_hostiles()
+                if getattr(t, "threat", None) is not None
+            }
+            if foe_speeds:
+                extra_seen["foe_speeds"] = foe_speeds
         listed_seen = {**seen, **extra_seen} if extra_seen else seen
         rows = M.listed(
             listed_seen, plan=steps, quests=quests, unasked=unasked, allowed=allowed, wanted=wanted,

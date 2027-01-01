@@ -2466,37 +2466,34 @@ def test_ai1155_full_health_open_field_1v1_does_not_inject_unpriced_leave():
         "summary": "Tactical on Mountain Lion",
         "action": {"type": "attack", "ref": lion["ref"], "style": "tactical"},
     }
-    sit_one = {"hostiles": [lion], "options": [engage]}
+    evade = {
+        "id": "funnel_to_P1",
+        "summary": "Move to P1",
+        "action": {"type": "evade", "option": 0},
+    }
+    survey_escape = {
+        "id": "survey_road_escape",
+        "summary": "Survey road to town",
+        "action": {"type": "survey", "query": "path to Bruma"},
+    }
+    door = {"ref": "0000CCCC", "type": "DOOR", "name": "Cave Door", "dist": 250.0, "leads_to": "Cave"}
+    sit_one = {"hostiles": [lion], "options": [engage, evade, survey_escape]}
 
-    # evil_061 t49: full HP, 1 foe, no door, engage card present, no retreat card -> suppress unpriced leave.
-    rows = M.listed({"hp": 289.0, "max_hp": 289.0, "nearby": [lion], "situation": sit_one})
-    assert all(not r.key.startswith("leave_") for r in rows)
-    assert any(r.key == "engage_tactical" for r in rows)
+    # Above half health (100% and 79%) against 1 killable fast melee foe: suppress evade, retreat, door runs.
+    for hp in (289.0, 228.5):
+        rows = M.listed({"hp": hp, "max_hp": 289.0, "nearby": [lion, door], "situation": sit_one})
+        keys = {r.key for r in rows}
+        assert "engage_tactical" in keys
+        assert all(not k.startswith(("leave_", "funnel_", "door_", "withdraw_via_")) for k in keys)
+        assert "survey_road_escape" not in keys
 
-    # Hurt by hp/max_hp or injury.missing_hp -> keep leave_*.
-    assert any(
-        r.key.startswith("leave_")
-        for r in M.listed({"hp": 240.0, "max_hp": 289.0, "nearby": [lion], "situation": sit_one})
-    )
-    assert any(
-        r.key.startswith("leave_")
-        for r in M.listed({
-            "hp": 289.0,
-            "max_hp": 289.0,
-            "injury": {"missing_hp": 30},
-            "nearby": [lion],
-            "situation": sit_one,
-        })
-    )
+    # Below half health (41.5%): leave_* and reachable door run (with speed-adjusted cost) stay available.
+    low_rows = M.listed({"hp": 120.0, "max_hp": 289.0, "nearby": [lion, door], "situation": sit_one})
+    assert any(r.key.startswith("leave_") for r in low_rows)
+    low_door = next(r for r in low_rows if r.key.startswith("door_"))
+    assert "health on the run" not in low_door.text  # lion is 1077u away, catches after door reached
 
-    # Door nearby -> keep leave_*.
-    door = {"ref": "0000CCCC", "type": "DOOR", "name": "Cave Door", "dist": 200.0, "leads_to": "Cave"}
-    assert any(
-        r.key.startswith("leave_")
-        for r in M.listed({"hp": 289.0, "max_hp": 289.0, "nearby": [lion, door], "situation": sit_one})
-    )
-
-    # 2+ hostiles -> keep leave_*.
+    # Exemptions at full health: 2+ hostiles, ranged caster, slow Mudcrab, unwinnable/immune, missing vitals.
     wolf = {"ref": "FF004B99", "type": "CREA", "name": "Timber Wolf", "dist": 900.0, "hostile": True}
     assert any(
         r.key.startswith("leave_")
@@ -2507,13 +2504,34 @@ def test_ai1155_full_health_open_field_1v1_does_not_inject_unpriced_leave():
             "situation": {"hostiles": [lion, wolf], "options": [engage]},
         })
     )
-
-    # Flagged foe (tougher_than_beaten / outlook / killable=False) -> keep leave_*.
-    for flag in (
-        {"tougher_than_beaten": "About 2x tougher"},
-        {"outlook": "kills you in 5 seconds"},
-        {"killable": False},
-    ):
+    mage = {
+        "ref": "FF004C00",
+        "type": "NPC_",
+        "name": "Bandit Mage",
+        "dist": 500.0,
+        "hostile": True,
+        "threat": {"ranged": True, "move_speed": 210.0},
+    }
+    assert any(
+        r.key.startswith("leave_")
+        for r in M.listed({
+            "hp": 289.0,
+            "max_hp": 289.0,
+            "nearby": [mage],
+            "situation": {"hostiles": [mage], "options": [engage]},
+        })
+    )
+    crab = {"ref": "FF004C01", "type": "CREA", "name": "Mudcrab", "dist": 300.0, "hostile": True}
+    assert any(
+        r.key.startswith("leave_")
+        for r in M.listed({
+            "hp": 289.0,
+            "max_hp": 289.0,
+            "nearby": [crab],
+            "situation": {"hostiles": [crab], "options": [engage]},
+        })
+    )
+    for flag in ({"outlook": "kills you in 5 seconds"}, {"killable": False}):
         flagged = {**lion, **flag}
         assert any(
             r.key.startswith("leave_")
@@ -2524,9 +2542,126 @@ def test_ai1155_full_health_open_field_1v1_does_not_inject_unpriced_leave():
                 "situation": {"hostiles": [flagged], "options": [engage]},
             })
         )
+    assert any(
+        r.key.startswith("leave_")
+        for r in M.listed({
+            "hp": 289.0,
+            "max_hp": 289.0,
+            "nearby": [lion],
+            "situation": {
+                "hostiles": [lion],
+                "fight": {"foes": [{"ref": lion["ref"], "immune": True}]},
+                "options": [engage],
+            },
+        })
+    )
+    assert any(r.key.startswith("leave_") for r in M.listed({"nearby": [lion]}))
 
-    # Without situation.options attack card -> keep leave_*.
-    assert any(r.key.startswith("leave_") for r in M.listed({"hp": 289.0, "max_hp": 289.0, "nearby": [lion]}))
+
+def test_ai1155_evil065_clannfear_sequence_blocks_evade_retreat_and_lethal_door_runs():
+    base_foe = {
+        "ref": "FF004CF3",
+        "type": "CREA",
+        "name": "Clannfear",
+        "hostile": True,
+        "health_pct": 100,
+    }
+    threat = {
+        "archetype": "fast_charger",
+        "expected_dps": 10.11,
+        "reach": 140.0,
+        "move_speed": 290.0,
+        "ranged": False,
+    }
+    engage_tac = {
+        "id": "engage_tactical",
+        "summary": "Tactical on Clannfear",
+        "action": {"type": "attack", "ref": base_foe["ref"], "style": "tactical"},
+    }
+    engage_grd = {
+        "id": "engage_guarded",
+        "summary": "Guarded on Clannfear",
+        "action": {"type": "attack", "ref": base_foe["ref"], "style": "guarded"},
+    }
+    funnel1 = {"id": "funnel_to_P1", "summary": "Move to P1", "action": {"type": "evade", "option": 0}}
+    funnel2 = {"id": "funnel_to_P2", "summary": "Move to P2", "action": {"type": "evade", "option": 1}}
+    far_door = {
+        "ref": "00034E32",
+        "type": "DOOR",
+        "name": "Wood Door to Blackwood",
+        "leads_to": "Tamriel",
+        "dist": 1935.0,
+    }
+    near_door = {
+        "ref": "00034E33",
+        "type": "DOOR",
+        "name": "Close Door",
+        "leads_to": "Tamriel",
+        "dist": 250.0,
+    }
+
+    # t13: 289/289 HP, Clannfear 947u away -> drop funnel_to_P1/P2 and leave_*.
+    f13 = {**base_foe, "dist": 947.0, "threat": {**threat, "expected_dps": 5.19}}
+    rows13 = M.listed({
+        "hp": 289.0,
+        "max_hp": 289.0,
+        "nearby": [f13],
+        "situation": {"hostiles": [f13], "options": [engage_tac, engage_grd, funnel1, funnel2]},
+    })
+    assert {r.key for r in rows13} == {"engage_tactical", "engage_guarded"}
+
+    # t14: 228.5/289 HP (79%), Clannfear 107u away -> drop leave_*.
+    f14 = {**base_foe, "dist": 107.0, "threat": {**threat, "expected_dps": 7.49}}
+    rows14 = M.listed({
+        "hp": 228.5,
+        "max_hp": 289.0,
+        "nearby": [f14],
+        "situation": {"hostiles": [f14], "options": [engage_tac, engage_grd]},
+    })
+    assert all(not r.key.startswith("leave_") for r in rows14)
+
+    # t15: 95.5/289 HP (33%), Clannfear 106u dps=10.11 -> drop lethal 1935u door, price reachable 250u door.
+    f15 = {**base_foe, "dist": 106.0, "threat": threat}
+    rows15 = M.listed({
+        "hp": 95.5,
+        "max_hp": 289.0,
+        "nearby": [f15, far_door, near_door],
+        "situation": {"hostiles": [f15], "options": [engage_tac, engage_grd]},
+        "last": {
+            "action": "retreat",
+            "result": {"outcome": "danger", "hint": "It kept up with you: running on does not shake it off."},
+        },
+    })
+    keys15 = {r.key for r in rows15}
+    assert "door_Wood_Door_to_Blackwood_00034E32" not in keys15
+    kept_door = next(r for r in rows15 if r.key == "door_Close_Door_00034E33")
+    assert "(costs about 14 health on the run)" in kept_door.text
+
+    # t17: 35.3/289 HP (12%), no_getaway=True -> drop evade (funnel_to_*) AND lethal 1869u door.
+    f17 = {**base_foe, "dist": 283.0, "threat": threat}
+    rows17 = M.listed({
+        "hp": 35.3,
+        "max_hp": 289.0,
+        "no_getaway": True,
+        "nearby": [f17, {**far_door, "dist": 1869.0}],
+        "situation": {"hostiles": [f17], "options": [engage_tac, engage_grd, funnel1, funnel2]},
+    })
+    keys17 = {r.key for r in rows17}
+    assert "funnel_to_P1" not in keys17
+    assert "funnel_to_P2" not in keys17
+    assert "door_Wood_Door_to_Blackwood_00034E32" not in keys17
+
+    # t19: 23.7/289 HP (8%), Clannfear 215u away, 1799u door -> lethal door run dropped, attacks kept.
+    f19 = {**base_foe, "dist": 215.0, "threat": threat}
+    rows19 = M.listed({
+        "hp": 23.7,
+        "max_hp": 289.0,
+        "nearby": [f19, {**far_door, "dist": 1799.0}],
+        "situation": {"hostiles": [f19], "options": [engage_tac, engage_grd]},
+    })
+    keys19 = {r.key for r in rows19}
+    assert "door_Wood_Door_to_Blackwood_00034E32" not in keys19
+    assert "engage_tactical" in keys19 and "engage_guarded" in keys19
 
 
 def test_ai1156_stand_still_filling_active_quest_from_none_does_not_drop_plan(flying, monkeypatch):
