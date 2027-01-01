@@ -1429,7 +1429,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1178](issues/AI-1178/README.md)** | AI play | IN SOAK (#483, unverified live) | Quests that point only at a named chest, shrine or door never name it | #483 |
 | **[AI-1179](issues/AI-1179/README.md)** | AI play | **OPEN** | A person's weekday hours are told as 'on some days' | - |
 | **[AI-1180](issues/AI-1180/README.md)** | AI play | **OPEN** | The Arena's exit passes for locked after the match is won | - |
-| **[AI-1181](issues/AI-1181/README.md)** | AI play | **OPEN** | The Arena's exit passes for locked after the match is won | - |
+| ~~**[AI-1181](issues/AI-1181/README.md)**~~ | AI play | NON-ISSUE (duplicate of AI-1180) | The Arena's exit passes for locked after the match is won | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
