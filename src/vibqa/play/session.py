@@ -1650,6 +1650,9 @@ class PlaySession:
                     visible["target"] = {**visible["target"], "lock_note": note}
                 if block and (note := vision.shop_shut(self, block)):
                     visible["target"] = {**visible["target"], "lock_note": note}
+                elif block and visible.get("target") and (who := vision.who_is_in(self, block)):
+                    said = visible["target"].get("lock_note") or ""
+                    visible["target"] = {**visible["target"], "lock_note": f"{said} {who}".strip()}
                 if block and visible.get("target") and (held := skills.key_held(self, obs, block)):
                     visible["target"] = {**visible["target"], "lock_note": skills.KEY_NOTE.format(held) + (
                         skills.KEY_NO_CRIME if obs.get("crime_warning") else "")}

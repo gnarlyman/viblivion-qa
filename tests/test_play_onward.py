@@ -1031,6 +1031,27 @@ def test_all_other_hours_end_when_they_go_somewhere_else(begins, clock, said):
     assert said in vision.day_of(s, "Chanel")["hint"]
 
 
+HOUSE, LAND = "Kishashi's House", "Realm of Sheogorath"
+
+
+@pytest.mark.parametrize(("clock", "now", "until"), [
+    (22.0, 2, 0), (5.0, 3, 0), (10.1, 4, 0), (18.5, 4, 0)])
+def test_the_next_part_of_a_day_can_be_the_same_house(clock, now, until):
+    """batch1_knight_208 at a locked house: its man is out from midnight to four."""
+    rows = [("00:00-04:00", LAND, False), ("09:00-21:00", LAND, True), ("21:00-00:00", HOUSE, False),
+            ("04:00-09:00", HOUSE, False), ("all other hours", HOUSE, False)]
+    places = [{"hours": h, "place": p, "conditional": c, "now": i == now} for i, (h, p, c) in enumerate(rows)]
+    s = player([], world=SimpleNamespace(
+        schedule=lambda name, *more: {"name": name, "possible_places": places}))
+    s.cur = {**s.cur, "game_hour": clock}
+    assert f"until {until}," in vision.day_of(s, "Ranarr-Jo")["hint"]
+    s.survey = [{"name": "Ranarr-Jo", "type": "SPAWN", "via_ref": GATE}]
+    assert f"Ranarr-Jo is behind it. 00:00-04:00 {LAND}" in vision.who_is_in(s, GATE)
+    assert vision.who_is_in(s, SMITH) is None
+    s.survey[0]["type"] = "CONT"
+    assert vision.who_is_in(s, GATE) is None
+
+
 def test_looking_for_somebody_by_name_is_going_there_and_asking():
     # Of 94 lookups of a person by name, 88 were followed by "go there", and 57 of 73 arrivals by speaking.
     here = {"ref": f"0x{SMITH}", "base": "0x00000005", "ft": 35, "pos": [50, 0, 0]}
