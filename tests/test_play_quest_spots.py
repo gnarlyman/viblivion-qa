@@ -132,6 +132,17 @@ def test_a_spot_far_off_or_through_a_door_is_not_close():
         assert quest_spots.told(far, far.cur) is None and quest_spots.waiting(far)
 
 
+def test_ways_are_looked_for_only_to_quests_that_go_on_close_by(monkeypatch):
+    """Of 319 health 233 were gone in the seconds that the ways to every quest of the land took."""
+    asked = []
+    session = _session(pos=(AT[0], AT[1] + 9000.0, AT[2]))
+    monkeypatch.setattr(session.world, "spots", lambda places, *_: asked.append(places) or [])
+    assert quest_spots.told(session, session.cur) is None and not asked
+    session.cur["pos"] = [AT[0], AT[1] + 1500.0, AT[2]]
+    quest_spots.told(session, session.cur)
+    assert [name for (_, name, *_), in asked] == ["Legacy Lost"]
+
+
 def test_the_next_spot_only_and_none_of_a_quest_that_is_over():
     spots = (Spot("00000001", AT, PERSISTENT, 500.0, 40, ((">=", 10),)),
              Spot("00000002", AT, PERSISTENT, 500.0, 30, ((">=", 10),)))

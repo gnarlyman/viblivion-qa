@@ -226,6 +226,26 @@ def test_a_click_that_opens_nothing_is_an_enemy_nearby(monkeypatch, hud):
     assert out["outcome"] == "refused_by_game" and out["enemies_near"] and steps == ["map_close"]
 
 
+def test_the_game_waits_while_she_takes_her_first_look_at_the_place(monkeypatch):
+    """vanilla_new_evil_073 came to Gnoll Mountain with 319 health, and had 122 before her first step."""
+    monkeypatch.setattr(world_map._Pages, "open", lambda self: True)
+    monkeypatch.setattr(world_map._Pages, "click", lambda self, label: True)
+    monkeypatch.setattr(world_map, "_destinations", lambda obs: ({}, []))
+    monkeypatch.setattr(world_map, "_names", lambda places, query: ["Gnoll Mountain"])
+    monkeypatch.setattr(world_map, "select", lambda *a: {
+        "outcome": "location_clicked", "steps": 1, "frames": 9})
+    came = []
+    s = SimpleNamespace(seq=1, cur={"mode": 2, "cell_id": "1", "hud": []},
+                        stand_still=lambda *, paused=False: came.append((s.cur["cell_id"], paused)))
+
+    def step(turn, kind):
+        s.cur = {"mode": 1, "cell_id": "2", "hud": []}
+        return s.cur
+
+    s.step = step
+    assert world_map.travel(s, "Gnoll Mountain")["outcome"] == "travelled" and came == [("2", True)]
+
+
 @pytest.mark.parametrize("cflags, says", [(0, "from this very ground"), (1, "works outdoors only")])
 def test_ground_without_fast_travel_is_told_from_a_room(monkeypatch, cflags, says):
     # batch1_neutral_118 stood on the walls of Fort Grief, and was told to go outside (AI-908).
