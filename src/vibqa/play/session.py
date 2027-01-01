@@ -3317,9 +3317,10 @@ class PlaySession:
         if target not in PlaySession.ARENA_FIGHT_GATES and ((care.vampirism(obs) or {}).get("now")):
             return None
         potion =belongings.emergency_potion(obs.get("possessions") or {}, getattr(self, "magic", None))
-        peak = getattr(self, "peak_hp", None)
-        hp = obs.get("hp")
-        healthy = isinstance(hp, (int, float)) and isinstance(peak, (int, float)) and hp >= 0.95 * peak
+        # Not the most she ever had: a scroll had lifted batch1_knight_216 to 645, and with 445 of 445 the
+        # Bloodworks stayed shut for good.
+        full, hp = care.target_hp(obs, getattr(self, "peak_hp", None) or 0), obs.get("hp")
+        healthy = isinstance(hp, (int, float)) and hp >= 0.95 * full > 0
         if potion and healthy:
             return None
         need = [] if potion else ["an instant Restore Health potion"]
