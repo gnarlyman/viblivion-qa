@@ -518,7 +518,7 @@
 
 ---
 
-## Open AI Play Issues (426)
+## Open AI Play Issues (427)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1440,6 +1440,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1189](issues/AI-1189/README.md)** | AI play | IN SOAK (#491, unverified live) | After a death the old plan runs on until the new one is there, and leads straight back to the killer | #491 |
 | **[AI-1190](issues/AI-1190/README.md)** | AI play | IN SOAK (#492, unverified live) | On arrival by map the harness computes for up to six seconds while enemies strike | #492 |
 | **[AI-1191](issues/AI-1191/README.md)** | AI play | IN SOAK (#493, unverified live) | A person's hours in the open land are left out, and nobody knows when a house is unlocked | #493 |
+| **[AI-1192](issues/AI-1192/README.md)** | AI play | **OPEN** | A gate that opens from behind counts as open beside its middle, and the way over the rail is unknown | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
