@@ -104,3 +104,17 @@ With an enemy within 500 units, 168 sessions: `retreat` (410) lost 3.5 health a 
 **Another case, 2027-01-01, `vanilla_new_evil_064` t78-83 (Darkfathom Cave, died).** Two Clannfears (180 health each) against 289 health. In the last fight Veyrala dealt 125.5 and lost 349.5 (`duel_trace.jsonl`, `margin` -510), partly by reflected damage. The only Restore Health potion was drunk. At 102 health, without magicka, the fight went on. At about 64 health a row of staggers began (`act` 8), and no step was possible any more until death.
 
 Open question for the rule: a fight in which more is lost than dealt should be broken off while the character can still move (here above 100 health, nearest way out checked first), not at a low health mark. Two enemies with stagger blows make the low mark useless.
+
+## Veyrala, `vanilla_new_evil_069`, died 2027-01-01 03:53 (Fallen Rock Cave, two Skeleton Champions and one Wraith)
+
+| turn | health | what |
+|---|---|---|
+| 394-395 | 306 -> 204 | one Skeleton Guardian killed |
+| 396 | 190 | `heal` refused, "unsafe" |
+| 397 | 190 -> 298 | one Skeleton Champion killed |
+| 399 | 298 | the walk to the quest's goal ends at the next Champion |
+| 400 | 298 -> 0 | `attack`, "tactical", 5,118 frames, 14 swings: dealt 336, lost 385, two potions drunk |
+
+Near the end three enemies were at hand, with 204, 306 and 337 health left. The trace's last `margin` was -898.
+
+From reading the code: the way out of a fight against two or more (`ESCAPE`, end "outnumbered") asks for a door within 1,200 units, and "hp_low" does not leave while an enemy is within 250 units. So deep in a cave nothing ends a fight that is being lost. Not checked step by step for this fight.
