@@ -583,9 +583,11 @@ def access_warnings(session: Any, obs: dict) -> dict[str, str]:
             warned[ref] = kind
         elif obs.get("crime_warning") is False:
             warned.pop(ref, None)
-    # A locked door carries the mark with the key in hand as well (`skills.key_held`).
+    # A locked door carries the mark with the key in hand as well (`skills.key_held`), and when its lock goes
+    # as she uses it.
     return {ref: kind for ref, kind in warned.items()
-            if kind != "DOOR" or not (skills.lock_hint(session, obs, ref) or {}).get("carried")}
+            if kind != "DOOR" or not (told.opens_by_use(session, ref) or (
+                skills.lock_hint(session, obs, ref) or {}).get("carried"))}
 
 
 def _mark_access(session: Any, obs: dict, hits: list[dict]) -> list[dict]:

@@ -264,14 +264,19 @@ def test_a_door_that_locks_itself_opens_when_it_is_used_again():
             levers=levers.Levers({}, {}), door_latches=latches, world=None, nav=None, _stash={"hours": 5.0},
             cur={"mode": 1, "cell_id": "0x00000001", "cflags": 1, "pos": [0.0, 0.0, 0.0], "world_frame": 10,
                  "target": {"ref": "0x00091B75", "form_type": 24}, "hud": ["Needs a key"],
+                 "crime_warning": True,
                  "nearby": [dict(row) for row in nearby]})
         levers.observe_live(s, s.cur)
+        # The game marks every locked door that is not hers as a crime.
         return skills.locked_target(s.cur), levers.shut_passage(s, "00091B75"), skills.shut_to_her(
-            s, s.cur, "00091B75")
+            s, s.cur, "00091B75"), "00091B75" in vision.access_warnings(s, s.cur)
 
-    assert seen(door) == (None, False, False)
-    assert seen(door, latches=frozenset()) == ("00091B75", True, True)
-    assert seen(door, foe) == ("00091B75", True, True)  # the match is not over: no way out of this fight
+    assert seen(door) == (None, False, False, False)
+    assert seen(door, latches=frozenset()) == ("00091B75", True, True, True)
+    assert seen(door, foe) == ("00091B75", True, True, True)  # the match is not over: no way out of this
+    target = {"ref": "00091B75", "type": "DOOR", "crime_warning": True, "lock_prompt": "Needs a key"}
+    shown = told.as_it_opens(target)
+    assert shown["crime_warning"] is False and "lock_prompt" not in shown and "activate" in shown["opens"]
 
 
 HELD = """Begin OnActivate

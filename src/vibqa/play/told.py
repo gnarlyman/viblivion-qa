@@ -230,6 +230,14 @@ def opens_by_use(session: Any, ref: str) -> bool:
         getattr(session, "cur", None) or {}, 1500.0) and ref not in shut_doors(session)
 
 
+def as_it_opens(target: dict[str, Any]) -> dict[str, Any]:
+    """Such a door as she is told of it. The word for its lock and the mark of a crime both come from the lock
+    that goes when she uses it."""
+    row = {key: value for key, value in target.items() if key not in ("lock_prompt", "lock_note")}
+    return {**row, **({"crime_warning": False} if "crime_warning" in row else {}),
+            "opens": "It may open when you activate it, whatever its lock says. If not, it says why."}
+
+
 @lru_cache(maxsize=2)
 def _load_doors(paths: E.Files, signature: str) -> tuple[
         dict[str, Sealed], dict[str, Hold], frozenset[str]]:
