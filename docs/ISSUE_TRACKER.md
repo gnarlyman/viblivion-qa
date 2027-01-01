@@ -525,7 +525,7 @@
 
 ---
 
-## Open AI Play Issues (466)
+## Open AI Play Issues (467)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1487,6 +1487,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1229](issues/AI-1229/README.md)** | AI play | FIXED (#543). The way through the opened wall seen live in vanilla_new_good_064 (a fresh session); the retry inside one session is covered by tests only | A way given up before a switch opened it is never tried again (Fort Bulwark's secret wall) | #543, incident 680 |
 | ~~**[AI-1230](issues/AI-1230/README.md)**~~ | AI Play Issue (viblivion-qa) | Fixed (PR #544 6eb7e808b0a047a2ba37ff9bd54a5e36c5ca88f4, PR #545 8c7d33a8) | Arena exit loop, forbidden corpse double-loot, false 160-step standstill evictions, Fort Irony chest exit, and sheer-wall climb | #545 |
 | **[AI-1231](issues/AI-1231/README.md)** | AI play | **OPEN** | Fanacas on a second visit: a floor plate that works a single time counts as opening its gates again and again | - |
+| **[AI-1232](issues/AI-1232/README.md)** | AI play | **OPEN** | KeyError in recharge ends a session when a save read meanwhile no longer names the soul gem | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
