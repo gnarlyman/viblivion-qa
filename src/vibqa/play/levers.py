@@ -25,7 +25,7 @@ from vibqa.play import dialogue_gates, holes
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play import zones as Z
-from vibqa.play.nav import pathside
+from vibqa.play.nav import moved, pathside
 from vibqa.play.nav.memory import fall_place
 from vibqa.play.navgrid import ARM_UP
 from vibqa.play.state.memory import world_memory
@@ -98,6 +98,7 @@ class Gate(NamedTuple):
     radius: float = FIRES
     resets: tuple[tuple[float, float, float], ...] = ()
     stairs: tuple[tuple[float, ...], tuple[float, ...]] | None = None  # moving mesh bounds
+    slow: int = 0  # ms until it begins to move
 
 
 class Drop(NamedTuple):
@@ -147,6 +148,8 @@ class Levers(NamedTuple):
     poses: dict[int, tuple[float, float]] = {}  # noqa: RUF012
     # Named ACTI base forms whose activation by the player does nothing.
     inert: frozenset[int] = frozenset()
+    # Of a gate that is only made to move: what does so, whose variable tells (see nav/moved.py).
+    told_by: dict[int, int] = {}  # noqa: RUF012
 
 
 def load(master: Path, plugins: Iterable[str | Path] | None = None) -> Levers:
@@ -309,6 +312,27 @@ class _Trigger(NamedTuple):
     refs: tuple[int, ...]
     radius: float
     resets: tuple[int, ...] = ()
+    slow: int = 0
+
+
+def _by_motion(gates: set[int], placed: dict[int, Any], rooms: dict[int, int], called: dict[str, int],
+               script: Callable[[int], str]) -> dict[int, dict[int, moved.Mover]]:
+    """The gates that something in the same place makes move by their names, and what does. Not those that
+    another script moves back: of the four levers of Nornal each works two or three gates, in turns."""
+    forth: dict[int, dict[int, moved.Mover]] = {}
+    returned: dict[int, set[str]] = {}
+    for ref in placed:
+        if "playgroup" not in (text := script(ref)) or "." not in text:
+            continue
+        used, always, entered = (list(_guarded(_block(text, event))) for event in (
+            "onactivate", "gamemode", "ontrigger player"))
+        for name in moved.back(used, always, entered):
+            returned.setdefault(called.get(name, 0), set()).add(text)
+        for name, mover in moved.movers(used, always, entered).items():
+            if (gate := called.get(name)) in gates and gate != ref and rooms[gate] == rooms[ref]:
+                forth.setdefault(gate, {})[ref] = mover
+    return {gate: by for gate, by in forth.items()
+            if gate not in returned or len(returned[gate] | {script(ref) for ref in by}) == 1}
 
 
 def _distance_plates(gates: set[int], rooms: dict[int, int], called: dict[str, int],
@@ -616,6 +640,15 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
             parent = placed[parent][2]
     plates = _plates(gates | doors, placed, rooms, called, lambda ref: things[placed[ref][0]][0], script)
     triggers = _distance_plates(gates | doors, rooms, called, script)
+    motion = _by_motion(gates | doors, placed, rooms, called, script)
+    for gate, ref, mover in ((gate, ref, mover) for gate, by in motion.items() for ref, mover in by.items()):
+        name = things[placed[ref][0]][0]
+        if mover.how == moved.USED and name:
+            switches.setdefault(gate, []).append(Switch(P.fmt_id(ref), name, placed[ref][1]))
+        elif mover.how == moved.TROD:
+            triggers.setdefault(gate, _Trigger((ref,), mover.radius, slow=mover.delay_ms))
+        elif mover.how == moved.ENTERED:
+            plates[gate] = (*plates.get(gate, ()), ref)
     bounds = {}
     requirements = []
     for ref in sorted((gates | doors) - switches.keys() - triggers.keys() - plates.keys()):
@@ -668,7 +701,8 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
                     ordered=bool(trigger and len(pads) > 1), radius=trigger.radius if trigger else FIRES,
                     resets=tuple(placed[p][1] for p in trigger.resets) if trigger else (),
                     stairs=bounds.get(ref), first=_shut_at_first(script(ref)), called=ref in quests,
-                    leaf=placed[ref][1])
+                    leaf=placed[ref][1], slow=max(
+                        (mover.delay_ms for mover in motion.get(ref, {}).values()), default=0))
         cells.setdefault(cell, []).append(gate)
         for switch in gate.switches:
             works.setdefault(switch.ref, []).append(gate)
@@ -677,6 +711,13 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
         form = things[placed[ref][0]][1]
         if (state := _state(script(ref))) and state[0] in variables[form]:
             states[ref] = form, variables[form][state[0]], state[1]
+    told_by = {}
+    for gate, by in motion.items():
+        states.pop(gate, None)  # its own variable never hears of it
+        ref, mover = next(iter(by.items()))
+        form = things[placed[ref][0]][1]
+        if len(by) == 1 and mover.told_by in variables.get(form, {}):
+            states[ref], told_by[gate] = (form, variables[form][mover.told_by], 1), ref
     walls = _walls(placed, outside, rooms, called, lambda ref: things[placed[ref][0]][0], script)
     walls += _bridges(placed, outside, called, rooms, models, lambda ref: things[placed[ref][0]][0], script)
     every = "\n".join(scripts.values())
@@ -719,7 +760,7 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
                   {ref: tuple(rows) for ref, rows in works.items()}, drops,
                   lifts_map, walls,
                   {cell: tuple(rows) for cell, rows in open_floors.items()},
-                  _smashers(placed, rooms, models, boxes), tuple(requirements), states, poses, inert)
+                  _smashers(placed, rooms, models, boxes), tuple(requirements), states, poses, inert, told_by)
 
 
 # --- What she knows of the gates here ---
@@ -768,7 +809,8 @@ def learn(session: Any) -> None:
     # Nobody has opened a wall yet that opens by its own script and is not in the save.
     never = {ref: False for ref in levers.states
              if (gate := gates.get(P.fmt_id(ref))) and gate.hidden and gate.called and not gate.switches}
-    for ref, is_open in ((P.fmt_id(ref), now) for ref, now in {**never, **stands}.items()):
+    moved_by = {gate: stands.get(ref, False) for gate, ref in levers.told_by.items()}
+    for ref, is_open in ((P.fmt_id(ref), now) for ref, now in {**never, **stands, **moved_by}.items()):
         if ref not in gates:
             continue
         if (known.get(ref) or {}).get("open") is not is_open:
@@ -2242,12 +2284,13 @@ def doors_behind(session: Any) -> frozenset[int]:
 
 
 def coming_down(session: Any, gate: Gate | None) -> int:
-    """The frames until this drawbridge lies. Its handle has been used, so it counts as open already."""
-    row = _known(session).get(gate.ref) if gate and gate.hole else None
+    """The frames until this drawbridge lies, or this wall has moved. What works it has been used, so it
+    counts as open already."""
+    row = _known(session).get(gate.ref) if gate and (gate.hole or gate.slow) else None
     now, then = session.cur.get("world_frame"), (row or {}).get("frame")
     if not row or not row["open"] or not isinstance(now, int) or not isinstance(then, int) or now < then:
         return 0
-    return max(0, LOWER * P.SHIM_FPS // 1000 - (now - then))
+    return max(0, (LOWER if gate.hole else gate.slow + SWING) * P.SHIM_FPS // 1000 - (now - then))
 
 
 def settle(session: Any, goal: Any) -> None:
@@ -2257,11 +2300,17 @@ def settle(session: Any, goal: Any) -> None:
 
     lifts.settle(session)
     _let_down(session)
-    left = coming_down(session, across(session, goal))
+    _until_it_stands(session, across(session, goal))
+
+
+def _until_it_stands(session: Any, gate: Gate | None) -> int:
+    """Wait for a bridge or a wall that still moves. The frames that took."""
+    whole = left = coming_down(session, gate)
     while left > 0 and session.cur.get("mode") == 1:
         some = min(left, SWING * P.SHIM_FPS // 1000)
         session.step(P.TurnFile(session.seq, some, False), "lever")
         left -= some
+    return whole - left
 
 
 def below(session: Any, ref: str | None) -> list[float] | None:
@@ -2339,8 +2388,10 @@ def pull(session: Any, gate: Gate) -> dict[str, Any]:
         if walk["outcome"] == "arrived" or is_open(session, gate):
             obs = session.step(P.compile_action({"type": "wait", "ms": SWING}, session.seq), "lever")
             _opened(session, gate)
+            late = _until_it_stands(session, gate)
             session.failed_walk = None
-            return {"outcome": OVER, "steps": steps + 1, "frames": frames + int(obs.get("frames_run") or 0),
+            return {"outcome": OVER, "steps": steps + 1,
+                    "frames": frames + late + int(obs.get("frames_run") or 0),
                     "used": "the plate in the floor"}
     return {"outcome": SHUT, "steps": steps, "frames": frames, "blocked_by": gate.ref,
             "hint": _shut(gate, near, next((s for s in gate.switches if _lacks(session.cur, s)), None))}
