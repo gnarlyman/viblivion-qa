@@ -529,6 +529,9 @@ def run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], lis
     return out
 
 
+AT_IT = ("arrived", "arrived_no_target", "wrong_floor")  # the walk is over, and it may stand under a cage
+
+
 def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], list[float] | None],
          go: Callable[[list[float]], dict[str, Any]] | None, goal: str | None) -> dict[str, Any]:
     from vibqa.play import navguide
@@ -558,7 +561,8 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
         """The gate across the way that a lever opens: it ended this walk, or she knows it from before."""
         goal = where()
         gate = (levers.known_shut(session, goal) or levers.shorter(session, goal)) if out is None else (
-            levers.met(session, out, goal))
+            levers.met(session, out, goal) or (
+                levers.caged(session, goal) if out.get("outcome") in AT_IT else None))
         if gate and out is None and reach.over_the_bars(session, trip.goal):
             return None  # she need not get through it
         return gate if gate and gate.ref not in worked else None
@@ -593,7 +597,8 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
                     passed.append(f"{got['used']} opened {gate.name}")
                     if gate := shut(None):  # the next one: a raised bridge does not tell that it is up
                         continue
-                elif got["outcome"] != levers.SHUT or levers.across(session, where()):  # no way round it
+                elif got["outcome"] != levers.SHUT or gate.over or (
+                        levers.across(session, where())):  # no way round it
                     out = got
                     break
                 gate = None
