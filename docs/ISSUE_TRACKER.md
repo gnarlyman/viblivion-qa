@@ -1479,7 +1479,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1223](issues/AI-1223/README.md)** | AI play | IN SOAK (#528, unverified live) | A better copy of worn enchanted armor never goes on, and the broken one counts as whole | #528 |
 | **[AI-1224](issues/AI-1224/README.md)** | AI play | **OPEN** | Flees from an enemy to a door that is locked, though the game tells that it is | - |
 | **[AI-1225](issues/AI-1225/README.md)** | AI play | **OPEN** | DialogMenu bTopicIsNew missing from shim; talk/curiosity choice sorting & onward._goodbye hide unread topics | - |
-| **[AI-1226](issues/AI-1226/README.md)** | AI play | **OPEN** | Uncast cast steps marked done in _settle; reachable door plan_1 stripped by ambient revisits.in_vain | AI-1219 |
+| **[AI-1226](issues/AI-1226/README.md)** | AI play | IN SOAK (#530, unit-verified; unverified live) | Uncast cast steps marked done in _settle; reachable door plan_1 stripped by ambient revisits.in_vain | AI-1219 · #530, AI-1219 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
