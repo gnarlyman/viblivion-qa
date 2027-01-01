@@ -57,6 +57,7 @@ from vibqa.play import (
     leveling,
     levers,
     lifts,
+    locks,
     loot,
     market,
     onward,
@@ -95,7 +96,7 @@ from vibqa.play.brain import (
 )
 from vibqa.play.drivers import Decision
 from vibqa.play.nav import traps
-from vibqa.play.quests import DialogueOwner
+from vibqa.play.quests import DialogueOwner, struck
 from vibqa.play.results import ActionCause, ActionResult, ActionStatus, StateDelta, Until
 from vibqa.play.situation_v1.runner import SituationController
 from vibqa.play.soak import ChurnDetector, QuarantineLedger, StuckLoopAlert, notify_play_incident
@@ -148,7 +149,7 @@ AT_ONCE = frozenset({"survey", "heal", "drink"})
 # And these often are, where there is nothing to do: rt_life_48 stood still for 67 of 1,000 seconds behind
 # plans that ended with "travel, gather, brew". They stay in front of what the next plan says (AI-724).
 MAY_BE_OVER = frozenset({"gather", "brew", "loot", "repair"})
-RESTS_ON = GOES | {"go_to", "ask", "attack", "activate"}  # when one fails, the steps behind it make no sense
+RESTS_ON = GOES | {"go_to", "ask", "attack", "activate", "cast"}  # if failed, later steps make no sense
 ON_THE_SPOT = frozenset({  # a step for the place the step before it went to
     "loot", "gather", "ask", "sell", "buy", "sit", "listen", "charm", "follow", "attack", "go_to", "drop",
     "carry"})
@@ -1848,6 +1849,8 @@ class RtPilot(SituationController):
             # vain: batch1_neutral_048 went to hand over a letter that she did not have (AI-822).
             if in_world and x is not first and (self._in_vain(x, seen) or action["type"] in GOES and (
                     self._is_there(seen, str(action.get("query") or "")))):
+                if x.action["type"] == "cast":
+                    break
                 continue  # 24 clicks to look for something to repair, on the way to other things (AI-556)
             if (
                 in_world
@@ -1948,7 +1951,7 @@ class RtPilot(SituationController):
         if in_world:  # what a search found, and the doors around her
             leads = {r.get("ref"): r for r in seen.get("nearby") or ()} | {
                 r.get("i"): r for r in seen.get("survey") or ()}
-            rows = [row for row in rows if row.action["type"] not in RUNS or not (
+            rows = [row for row in rows if row.source == "plan" or row.action["type"] not in RUNS or not (
                 at := leads.get(row.action.get("ref", row.action.get("option", "")))) or not (
                 revisits.in_vain(s, at, seen.get("survey_query")))]
         off = levers.doors_off(s) if in_world else ()
@@ -2444,6 +2447,11 @@ class RtPilot(SituationController):
             if why == SMITH_ONLY and (smith := next(iter(market.smiths(self.session)), None)):
                 return {**smith, "for": kind}
             if why:
+                if kind == "cast":
+                    self._fails(x, why)
+                    if x.state == "failed":
+                        break
+                    continue
                 x.state = "done"
                 self.since_plan.append(f"{said(x.action)} -> {why}")
                 continue
@@ -2559,13 +2567,28 @@ class RtPilot(SituationController):
             what = str(x.action.get("item") or "")
             if not what or belongings.lacks(self.session, what):
                 return f"she does not carry it: {what}" if what else "it does not say what"
-        if kind == "cast" and not quest_uses.castable(self.session, str(x.action.get("item") or "")):
-            return (
-                "no open quest gave her a spell of that name to cast, "
-                "she knows no self-spell or power of that name, "
-                "she carries no scroll of that name for herself, "
-                "and it opens no lock before her"
-            )
+        if kind == "cast":
+            item = str(x.action.get("item") or "")
+            if not quest_uses.castable(self.session, item):
+                want = " ".join(item.casefold().split())
+                if (
+                    want
+                    and (self.session.cur.get("body") or {}).get("swimming") == 1
+                    and any(
+                        want == " ".join(it.name.casefold().split())
+                        for _, it in struck.spells(self.session, locks.OPENS, ashore=True)
+                    )
+                ):
+                    return (
+                        "nobody casts at a distance while swimming, "
+                        "and from dry ground it bursts on the water"
+                    )
+                return (
+                    "no open quest gave her a spell of that name to cast, "
+                    "she knows no self-spell or power of that name, "
+                    "she carries no scroll of that name for herself, "
+                    "and it opens no lock before her"
+                )
         if kind == "wear":
             what = str(x.action.get("item") or "")
             if by_attack := self._handled_by_fated_attack(x, what):
@@ -3614,6 +3637,7 @@ class RtPilot(SituationController):
             turn - plan.turn >= AFRESH
             or self._wish in (OFFER, LAST_STEP)
             or getattr(self, "_idle_wait", False)
+            or (self._wish.startswith(FAILED) and any(x.state == "failed" for x in plan.steps))
         ):
             return self._wish
         if turn - plan.turn < FRESH:
