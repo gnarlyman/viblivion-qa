@@ -1445,6 +1445,8 @@ def menu_of(
             elif not on_screen(t):
                 continue
             opt["_list_row"] = (pane_name, int(t["li"]))
+        if isinstance(t.get("topic_is_new"), bool):
+            opt["topic_is_new"] = t["topic_is_new"]
         if spell_offer:
             opt["stats"] = {"gold": cost, "magicka": magicka}
             det = ""
@@ -1618,6 +1620,7 @@ def public_menu(menu: dict[str, Any] | None) -> dict[str, Any] | None:
         "options": [
             {k: o[k] for k in (
                 "i", "label", "detail", "stats", "category", "equipped", "reaction", "size_pct",
+                "topic_is_new",
             ) if k in o}
             for o in menu["options"]
         ],

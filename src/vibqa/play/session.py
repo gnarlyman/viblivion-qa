@@ -1559,6 +1559,8 @@ class PlaySession:
                 )
                 self.pending_trade = belongings.pending_trade(previous_menu, action, result, obs)
             self.progress.annotate_answers(visible.get("menu"), obs.get("possessions"))
+            talk.follow(self, ((decision_turn or {}).get("model_obs") or {}).get("menu") or {},
+                        visible.get("menu") or {}, visible.get("last") or last or {})
             dialogue_gates.annotate(
                 visible.get("menu"), getattr(self, "dialogue_gates", None),
                 getattr(self, "dispositions_seen", None), quest_log.stages_now(self),

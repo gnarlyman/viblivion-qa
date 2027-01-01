@@ -10,6 +10,7 @@ An answer that commits the player to something is a choice. The asking stops the
 from __future__ import annotations
 
 import re
+import zlib
 from typing import Any
 
 from vibqa.play import (
@@ -32,7 +33,9 @@ from vibqa.play import (
 )
 from vibqa.play import protocol as P
 from vibqa.play.quests import DialogueOwner
+from vibqa.play.quests.branches import Branches
 from vibqa.play.quests.memory import quest_memory
+from vibqa.play.ui import memory as ui_memory
 
 MOST = 10  # topics per action
 SERVICES = ("Barter", "Repair", "Training", "Spells", "Buy spells")
@@ -233,6 +236,43 @@ def spoken(session: Any, ref: str | None) -> None:
         quest_memory(session).asked_moves[ref] = _moves(session)
 
 
+def _branches(session: Any) -> Branches:
+    return Branches(ui_memory.ledger(session))
+
+
+def _quests_at(session: Any) -> int:
+    """Stands for where her quests are, in this session and in the next one."""
+    return zlib.crc32(repr(sorted(quest_log.stages_now(session).items())).encode())
+
+
+def follow(session: Any, before: dict[str, Any], menu: dict[str, Any], last: dict[str, Any]) -> None:
+    """With each look at a talk: what she has answered so far, and what of it is left to try."""
+    if menu.get("kind") == "dialogue" and not menu.get("options"):
+        return  # they are still speaking
+    result, given = last.get("result") or {}, last.get("clicked_label")
+    ref, topic, listed = getattr(_memory(session), "_speaker", None), None, _is_list(menu)
+    question = [str(o.get("label")) for o in menu.get("options") or ()
+                ] if menu.get("kind") == "dialogue" and not listed else []
+    if last.get("action") in ("ask", "sit"):
+        ref = (result.get("speaker") or {}).get("ref") or ref
+        if result.get("outcome") == "choice":
+            topic = (result.get("asked") or [{"topic": dialogue_gates.GREETING}])[-1]["topic"]
+    elif before.get("kind") != "dialogue":
+        topic = dialogue_gates.GREETING
+    elif _is_list(before):
+        topic, given = given, None
+    branches = _branches(session)
+    branches.turn(ref, given, question, topic, hours=loot._hours(session), state=_quests_at(session))
+    if listed and not has_news(session, ref):
+        for row in menu["options"]:
+            if not is_service(label := str(row.get("label"))) and branches.heard(ref, label):
+                row.update(already_heard=True, all_answers_given="You have given every answer it leads to.")
+    tried = branches.tried(ref, question) if question else ()
+    for row in menu["options"] if len(question) > 1 else ():
+        if str(row.get("label")).casefold() in tried:
+            row["tried_before"] = "You gave this answer here before."
+
+
 def has_news(session: Any, ref: str | None) -> bool:
     """Whether a quest has moved on since she spoke to them. Agata sent rt_shara_16 back to Dagail with a
     question. She had seen Dagail half a minute before, so she stood there and said nothing (AI-607).
@@ -291,6 +331,9 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
     own -= free
     moved = has_news(session, ref)
     choices = {t.casefold() for who, t in getattr(_memory(session), "choices", None) or () if who == ref}
+    branches = _branches(session)
+    through = {t for t in choices if branches.heard(ref, t)}  # no answer is left to try: heard like any other
+    own, choices = own | through - free, choices - through
     asked = asked | {row["topic"].casefold() for row in (
         *put_off(session, menu), *win_first(session, menu, ref),
         *(r for r in committing(session, menu) if not meant(session, r["topic"])))}
@@ -312,6 +355,8 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
 
     def news(row: dict[str, Any]) -> bool:
         key = " ".join(row["label"].split()).casefold()
+        if row.get("topic_is_new") is True and now - at.get((ref, key), -AGAIN) >= JUST_NOW:
+            return True  # the game itself shows it as one that she has not heard yet
         if key in choices and key not in free and not moved:
             # It ends in a question of theirs, and she has answered that. Raised again it only brings the same
             # question: with Chanel, Kud-Ei, Volanaro and others that was 15 of 16 stalls (AI-778).
@@ -326,7 +371,7 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
     # her plan named "Accuse", and she was asked four times whether she accuses Chanel (AI-770).
     return sorted(filter(news, out), key=lambda r: (
         " ".join(r["label"].split()).casefold() in choices, r["i"] not in named, r["i"] not in work,
-        r["label"].casefold() not in _RUMORS))
+        r.get("topic_is_new") is not True, r["label"].casefold() not in _RUMORS))
 
 
 def _is_list(menu: dict[str, Any]) -> bool:
@@ -546,6 +591,13 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
         if skills._hostiles(start, skills.HOSTILE_NEAR):
             return end("hostile_near", whom=session.name_of(ref, None),
                        hint="No talk with an enemy this near. Fight it or lose it first, then ask.")
+        if not to_charm and not has_news(session, ref) and (often := _branches(session).tired(
+                ref, dialogue_gates.GREETING, loot._hours(session), _quests_at(session))):
+            return end("nothing_new", hint=(
+                f"{session.name_of(ref, None) or 'They'} only ever asks you the same. You have given every "
+                f"answer, {often} times over, and nothing came of it. Talking leads no further here: do "
+                "something else, and come back when a quest has moved on."))
+
         def dead() -> bool:
             return bool((skills._find(session.cur, ref) or {}).get("dead"))
 
