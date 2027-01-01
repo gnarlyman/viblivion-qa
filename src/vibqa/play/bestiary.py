@@ -27,6 +27,7 @@ from vibqa.play import protocol as P
 
 SELF, TOUCH, TARGET = 0, 1, 2  # ranges
 _DISEASE, _ABILITY = 1, 4  # SPIT types
+_SWIMS, _MOVES = 0x10, 0x70  # among the flags of a creature: swims, and swims, flies or walks
 ELEMENTS = {"FIDG": "fire", "FRDG": "frost", "SHDG": "shock"}
 HARM = {**ELEMENTS, "DGHE": "magic", "ABHE": "magic"}  # costs health
 ILLS = {"PARA": "paralyze", "SLNC": "silence", "DIAR": "eat away armor", "DIWE": "eat away weapons",
@@ -89,6 +90,7 @@ class Book:
     conjured: dict[str, str] = field(default_factory=dict)  # effect code: the base it summons
     lasting: dict[str, float] = field(default_factory=dict)  # summoned base: seconds it stays at most
     rising: frozenset[int] = frozenset()  # actors whose script brings them back to life
+    swimmers: frozenset[int] = frozenset()  # creatures that swim and neither walk nor fly
 
     def known(self, fid: int, level: int | None, seen: tuple[int, ...] = ()) -> set[int]:
         """The spells behind this entry of a spell list. `level`: hers, None for whatever there is."""
@@ -128,6 +130,7 @@ def _load(paths: E.Files, _: str) -> Book:
     lists: dict[int, tuple] = {}
     items: dict[int, tuple[int, ...]] = {}
     weapons: set[int] = set()
+    swimmers: set[int] = set()
     conjured: dict[str, str] = {}
     scripts: dict[int, int] = {}
     revive: set[int] = set()
@@ -166,6 +169,8 @@ def _load(paths: E.Files, _: str) -> Book:
         else:
             person, own = kind == b"NPC_", links(pairs, b"SPLO")
             scripts.update((fid, script) for script in links(pairs, b"SCRI"))
+            if not person and only_swims(subs.get(b"ACBS")):
+                swimmers.add(fid)
             blow = struct.unpack_from("<H", raw, 10)[0] if not person and len(raw) >= 12 else 0
             actors[fid] = (E._zstr(subs.get(b"FULL", b"")), person, float(blow), own,
                            links(pairs, b"CNTO"), links(pairs, b"RNAM") if person else ())
@@ -180,7 +185,12 @@ def _load(paths: E.Files, _: str) -> Book:
             if (base := conjured.get(code)) and seconds:
                 lasting[base] = max(lasting.get(base, 0.0), float(seconds))
     return Book(actors, spells, lists, frozenset(arms), conjured, lasting,
-                frozenset(fid for fid, script in scripts.items() if script in revive))
+                frozenset(fid for fid, script in scripts.items() if script in revive), frozenset(swimmers))
+
+
+def only_swims(acbs: bytes | None) -> bool:
+    """By the basic data of a creature: a fish."""
+    return bool(acbs) and acbs[0] & _MOVES == _SWIMS
 
 
 def rises(script: str) -> bool:

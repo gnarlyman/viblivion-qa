@@ -15,7 +15,7 @@ import heapq
 import math
 from typing import Any
 
-from vibqa.play import navguide, skills, trip
+from vibqa.play import navguide, shallows, skills, trip
 from vibqa.play import protocol as P
 from vibqa.play.combat.memory import combat_memory
 
@@ -136,6 +136,11 @@ def away(session: Any, ref: str) -> dict[str, Any]:
         foes = _after_her(obs, ref)
         if not foes or foes[0]["dist"] > CLEAR:
             return done("escaped", hint=RID)
+        if all(shallows.bound(foe) for foe in foes if foe["dist"] <= CLEAR) and (
+                land := shallows.ashore(session)):
+            steps, frames = steps + land["steps"], frames + land["frames"]
+            safe = land["outcome"] == "arrived"
+            return done("escaped" if safe else "danger", hint=shallows.SAFE if safe else KEEPS_UP)
         if door := _door(session, obs, foes):
             return done(**_through(session, door, ref, foes))
         if (grid := skills.nav_for(session, obs)) is None:  # no paths are known here
