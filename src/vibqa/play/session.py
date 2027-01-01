@@ -6292,7 +6292,8 @@ class PlaySession:
                             f"The survey now lists the {out} of this place instead."))
                     else:
                         result["hint"] = vision.empty_survey_hint(action["query"])
-                    if not_there := vision.not_a_place(self, action["query"]):
+                    if not_there := (vision.not_a_place(self, action["query"])
+                                     or vision.nobody_there(self, action["query"])):
                         result["hint"] = not_there
                 elif routine := vision.routine(self, action["query"]):
                     result["routine"] = routine

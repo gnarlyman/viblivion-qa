@@ -321,3 +321,10 @@ def test_the_dead_and_the_gone_serve_nobody(monkeypatch) -> None:
     assert listed() == {"Savlian Matius"}
     assert whereabouts.all_dead(s, "Captain Renault") and not whereabouts.all_dead(s, "Savlian Matius")
     assert not whereabouts.all_dead(s, "Valen Dreth") and not whereabouts.all_dead(s, "Nobody")
+    people = ("Captain Renault", "Savlian Matius", "Nobody")
+    assert [whereabouts.not_in_world(s, name) for name in people] == [True, False, False]
+    assert "Neither searching nor waiting" in vision.nobody_there(s, "living Captain Renault")
+    assert vision.nobody_there(s, "Savlian Matius") is None
+    ref = atlas.people_called("Captain Renault")[0]
+    whereabouts.world_memory(s).met[ref] = (2.0, None)  # met after that save
+    assert not whereabouts.not_in_world(s, "Captain Renault")

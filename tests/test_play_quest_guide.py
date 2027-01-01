@@ -221,6 +221,28 @@ def test_a_passage_must_speak_of_what_was_asked():
     assert quest_guide.relates("Opportunities", passage)
 
 
+@pytest.mark.parametrize(("gone", "stage", "lost"), [
+    ({"Marz"}, None, None),
+    ({"Marz", "Ohtesse"}, None, "Marz and Ohtesse are"),
+    ({"Marz", "Ohtesse"}, 10, None),  # begun: they are needed no more
+    ({"Oleta"}, None, "Oleta is"), ({"Oleta"}, 10, "Oleta is")])
+def test_a_quest_whose_people_are_gone_is_told_as_lost(monkeypatch, gone, stage, lost):
+    entry = entry_of("Restoration Training")
+    s = session(entry, stage)
+    monkeypatch.setattr(quest_guide.whereabouts, "not_in_world", lambda _, name: name in gone)
+    body = quest_guide.consult(s, "Restoration Training")["walkthrough_entry"]
+    text = body["start"] if stage is None else body["now"][0]
+    assert text.startswith(f"Lost: {lost}") if lost else not text.startswith("Lost")
+    assert not lost or "then" not in body
+    assert bool(quest_guide.beyond(s, entry)) == bool(lost)
+
+
+def test_who_is_needed_is_named_among_the_people():
+    rows = [e for e in quest_guide.entries() if e.get("begun_by") or e.get("lost_without")]
+    assert len(rows) == 21
+    assert all({*e.get("begun_by", ()), *e.get("lost_without", ())} <= {*e["people"]} for e in rows)
+
+
 @needs_master
 def test_titles_forms_and_stages_are_the_games():
     _, quests = master()

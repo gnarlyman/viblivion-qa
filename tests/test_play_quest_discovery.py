@@ -45,7 +45,7 @@ def _base_session(**extra):
     return SimpleNamespace(**defaults)
 
 
-def test_quest_leads_arcane_university_daedric_db_tg_trainers_houses_and_arena():
+def test_quest_leads_arcane_university_daedric_db_tg_trainers_houses_and_arena(monkeypatch):
     # Good level 1: no DB, no TG, no high-level Daedric, no Master Trainers, no Houses.
     s_low = _base_session(alignment=alignment.parse("lawful_good"))
     titles_low = {c["title"] for c in opportunities.quest_leads(s_low)}
@@ -95,6 +95,9 @@ def test_quest_leads_arcane_university_daedric_db_tg_trainers_houses_and_arena()
     assert "Boethia" in leads and "Daedra Heart" in leads["Boethia"]["offering"]
     assert "Hermaeus Mora" not in leads  # awaits the other 14 shrines
     assert "Blade Training" in leads
+    with monkeypatch.context() as m:  # whoever begins it is dead or switched off
+        m.setattr(quest_guide.whereabouts, "not_in_world", lambda _, name: name in ("Rhano", "Sherina"))
+        assert {*leads} - {c["title"] for c in opportunities.quest_leads(s_high)} == {"Blade Training"}
     assert "Buy a house in the Imperial City" in leads
     assert "Buying a house in Skingrad" in leads
     assert "Fatal without instant healing" not in leads["The Arena"]["risk"]
