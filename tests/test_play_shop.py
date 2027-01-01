@@ -485,3 +485,12 @@ def test_a_wait_that_the_game_cuts_short_goes_on(monkeypatch, stops, outcome, as
     monkeypatch.setattr(skills, "menu_select", lambda session, i: dict(outcome="clicked", steps=1, frames=1))
     out = chores.wait_until(s, 12)
     assert (out["outcome"], asked) == (outcome, asked_for) and out["game_hour"] == stops[-1]
+
+
+def test_what_a_quest_still_wants_is_pointed_out_on_the_shelf(monkeypatch):
+    """Urzara asked Nilphas for the forge she had, while the bedroom she lacked lay in the same list."""
+    s = _session((IRON, True))
+    _shop(monkeypatch, s, [["Battlehorn Bedroom", "Fur Shield"], ["Iron Shield"]])
+    monkeypatch.setattr(market.quest_things, "named", lambda s, n: n == "battlehorn bedroom" and "Castle")
+    out = market.buy(s, "Dwemer Forge")
+    assert out["outcome"] == "not_for_sale" and out["for_your_quests_they_have"] == ["Battlehorn Bedroom"]

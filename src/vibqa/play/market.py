@@ -18,6 +18,7 @@ from vibqa.play import (
     leveling,
     loot,
     preparation,
+    quest_things,
     readiness,
 )
 from vibqa.play import protocol as P
@@ -393,7 +394,9 @@ def buy(session: Any, item: str | None = None, count: int = 1, *, stay: bool = F
         out = buy(session, name, count, stay=stay, share=share)
         return {**out, "steps": run.steps + out["steps"], "frames": run.frames + out["frames"],
                 "asked_for": item}
+    wants = sorted(name for name in seen if quest_things.named(session, name.casefold()))
     return end("not_for_sale", item=item, **({"they_have": like} if like else {}),
+               **({"for_your_quests_they_have": wants} if wants else {}),
                hint=f"Nothing here has that name. Did you mean {', '.join(like)}?" if like else
                "They do not have it. You saw the whole stock.")
 
