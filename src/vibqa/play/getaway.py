@@ -25,8 +25,8 @@ WORTH = 600.0  # a shorter run ends in a corner
 SEEN = 300.0  # units beside her own trail: nobody lay in wait there as she came by
 PAST = 300.0  # units that an enemy may be ahead of her: one blow in passing, where no other way is left
 BEARS = 0.25  # share of her health that it may cost
-KEEPS_UP = ("It kept up with you: running on does not shake it off. Fight it here while you have health, or "
-            "leave through a door.")
+# No door is named: `_door` has looked, and either they follow through it or it leads back to the others.
+KEEPS_UP = "It kept up with you: running on does not shake it off. Fight it here while you have health."
 NO_WAY = "There is no way off: they are at each door and on each path before you. Fight here."
 ALONE = ("You are through the door, and {who} alone came after you. Fight it here and now: the others are "
          "not with it.")
