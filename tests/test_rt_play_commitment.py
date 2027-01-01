@@ -3707,3 +3707,153 @@ def test_ai1194_deaths_at_weighs_way_cells_and_outdoor_foot_corridor_and_annotat
         allowed=lambda a: a,
     )
     assert "[DANGER: open Oblivion Gate]" in next(r for r in on_way_rows if r.key == "found_0").text
+
+
+def test_ai1194_way_deaths_matches_indoor_destination_site_and_via_ref_without_way_cells(flying):
+    ext_start = 0x00007C00   # (-20, 3)
+    ext_gate = 0x00007D59    # (-25, 3)
+    ext_door = 0x00007E00    # (-35, 3)
+    mine_top = 0x00015E45
+    mine_low = 0x00015E46
+    safe_cave = 0x00022000
+    cells = {
+        ext_start: SimpleNamespace(world=0x3C, grid=(-20, 3)),
+        ext_gate: SimpleNamespace(world=0x3C, grid=(-25, 3)),
+        ext_door: SimpleNamespace(world=0x3C, grid=(-35, 3)),
+        mine_top: SimpleNamespace(world=None, grid=None),
+        mine_low: SimpleNamespace(world=None, grid=None),
+        safe_cave: SimpleNamespace(world=None, grid=None),
+    }
+    mine_site = frozenset({(0, mine_top), (0, mine_low)})
+    safe_site = frozenset({(0, safe_cave)})
+
+    def space_of(cid):
+        val = int(commitment.norm_cell(cid), 16)
+        return (1, 0x3C) if val in (ext_start, ext_gate, ext_door) else (0, val)
+
+    def site_of(cid):
+        val = int(commitment.norm_cell(cid), 16)
+        if val in (mine_top, mine_low):
+            return mine_site
+        if val == safe_cave:
+            return safe_site
+        return frozenset()
+
+    s, p = flying(life._Mind())
+    s.world = SimpleNamespace(
+        _cells=cells,
+        _by_ref={
+            0x0009CAFE: SimpleNamespace(
+                cell=ext_door,
+                approach=(-141000.0, 13000.0, 100.0, 0.0),
+                pos=(-141000.0, 13000.0, 100.0),
+            )
+        },
+        space_of=space_of,
+        site=site_of,
+        place=lambda c: "Pillaged Mine" if int(commitment.norm_cell(c), 16) in (mine_top, mine_low) else "",
+    )
+    s.saved_stats = {"level": 20}
+    s.cur["cell_id"] = "00007C00"
+    s.cur["pos"] = [-80000.0, 13000.0, 100.0]
+    losses = [
+        {
+            "cell": "00015E45",
+            "place": "Pillaged Mine",
+            "foes": {"Ogre": 1},
+            "level": 20,
+            "reason": "dead",
+        },
+        {
+            "cell": "00015E46",
+            "place": "Pillaged Mine",
+            "foes": {"Minotaur": 1},
+            "level": 20,
+            "reason": "dead",
+        },
+        {
+            "cell": "00007D59",
+            "place": "Near A Gate to Oblivion",
+            "foes": {"Storm Atronach": 1},
+            "level": 20,
+            "reason": "dead",
+        },
+    ]
+    s.opt.career = {"losses": losses}
+
+    # 1. Indoor destination without way_cells matches its own cell and connected lower hall.
+    mine_offer = {"i": 0, "name": "Cairn Bolete", "cell": "00015E45", "dist": 1311}
+    assert len(commitment.way_deaths(s, mine_offer, level=20)) == 2
+    assert len(
+        commitment.way_deaths(
+            s,
+            mine_offer,
+            origin_cell="00007C00",
+            origin_pos=[-80000.0, 13000.0, 100.0],
+            level=20,
+        )
+    ) == 2
+
+    rows = p._moves(
+        {"nearby": [], "survey_query": "Cairn Bolete", "survey": [mine_offer]},
+        lambda a: a,
+    )
+    found_0 = next(r for r in rows if r.key == "found_0")
+    assert "[DANGER: died 2 times on this way (Pillaged Mine:" in found_0.text
+    assert "Ogre" in found_0.text and "Minotaur" in found_0.text
+
+    # Existing play-side `danger` prevents duplicate `way_deaths` annotation.
+    with_danger = {**mine_offer, "danger": "Pillaged Mine: died there 2 times"}
+    danger_rows = p._moves(
+        {"nearby": [], "survey_query": "Cairn Bolete", "survey": [with_danger]},
+        lambda a: a,
+    )
+    danger_0 = next(r for r in danger_rows if r.key == "found_0")
+    assert "[DANGER: Pillaged Mine: died there 2 times]" in danger_0.text
+    assert "on this way" not in danger_0.text
+
+    # 2. Inside the occupied indoor site, way_deaths skips it while verify_leave still matches.
+    for inside_cell in ("00015E45", "00015E46"):
+        assert (
+            commitment.way_deaths(
+                s,
+                mine_offer,
+                origin_cell=inside_cell,
+                origin_pos=[0.0, 0.0, 0.0],
+                level=20,
+            )
+            == []
+        )
+    s.cur["cell_id"] = "00015E45"
+    exp = commitment.Expedition(
+        quest="Gather",
+        entry="",
+        kind="dungeon",
+        root_cell="00015E45",
+        region_cells=["00015E45", "00015E46"],
+    )
+    ok, why = commitment.verify_leave(
+        {"reason": "too_strong"},
+        exp,
+        session=s,
+        obs=s.cur,
+        player_level=20,
+    )
+    assert ok is True
+    assert "Pillaged Mine" in why
+
+    # 3. Safe indoor cave whose exterior via_ref door lies past an exterior death matches corridor.
+    safe_offer = {
+        "i": 0,
+        "name": "Safe Cave Herb",
+        "cell": "00022000",
+        "via_ref": "0009CAFE",
+    }
+    ext_hits = commitment.way_deaths(
+        s,
+        safe_offer,
+        origin_cell="00007C00",
+        origin_pos=[-80000.0, 13000.0, 100.0],
+        level=20,
+    )
+    assert [h["cell"] for h in ext_hits] == ["00007D59"]
