@@ -513,7 +513,7 @@
 
 ---
 
-## Open AI Play Issues (361)
+## Open AI Play Issues (362)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1370,6 +1370,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1124](issues/AI-1124/README.md)** | AI play | IN SOAK (PR #426 + PR #428, e1ffbe4f) | A place that killed the character twice may not be left: the quest check does not know the deaths | PR #426, 5fec4bde · PR #428, e1ffbe4f |
 | **[AI-1125](issues/AI-1125/README.md)** | AI play | IN SOAK (#427, unverified live) | Stuck at Castle Kvatch: nothing told that Savlian speaks only at one mark | #427 |
 | **[AI-1126](issues/AI-1126/README.md)** | AI play | **OPEN** | An expedition keeps the doors of a finished place while the quest goes on elsewhere | - |
+| **[AI-1127](issues/AI-1127/README.md)** | AI play | **OPEN** | Waits at a locked house at guessed hours: the day of the person inside is not told | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
