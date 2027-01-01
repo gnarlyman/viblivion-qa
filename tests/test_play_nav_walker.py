@@ -198,3 +198,53 @@ def test_a_river_is_crossed_at_the_surface_and_not_on_its_bed(interior, rises):
            "body": {"swimming": 1, "underwater": 1, "submerged": 1}}
     turn = w.pitch(obs, w.points[0], 0.0)
     assert (turn < 0) is rises
+
+
+class _FullInn(World):
+    """Each step goes on until the next one is there. As recorded in the West Weald Inn: 82 units from a
+    stand, 160 on the run, and 77 more while she turns round."""
+
+    runs = False
+
+    def step(self, turn, kind):
+        yaw, spot = self.yaw, list(self.pos)
+        goes = [line for line in turn.lines if "key_down" in line]
+        frames = super().step(turn, kind)["frames_run"]
+        if len(goes) == 1:
+            self.runs = False  # a careful step, without the Run key
+            return self.cur
+        whole, yaw = (160.0 if self.runs else 82.0, self.yaw) if goes else (77.0 if self.runs else 0.0, yaw)
+        rest = whole - math.dist(spot[:2], self.pos[:2])
+        for _ in range(10):
+            self.move(math.sin(yaw) * rest / 10, math.cos(yaw) * rest / 10)
+        self.runs, self.cur = bool(goes), self.obs(frames)
+        return self.cur
+
+
+INN = [(-383, -210), (-519, -189), (-553, -107), (-564, -4), (-551, 133), (-547, 248),
+       (-628, 334), (-739, 434)]
+
+
+@pytest.mark.parametrize("bend", [1, -1])
+def test_a_corner_she_runs_over_within_one_step_is_behind_her(bend):
+    """batch1_knight_228 ran to and fro over the second point for 18 steps, until the time was up."""
+    grid = network([((x + 387) * bend, y + 208) for x, y in INN])
+    world = _FullInn(grid=grid)
+    w, end = _walk(world, grid, at((-739 + 387) * bend, 434 + 208), most=18)
+    assert end == "arrived" and w.replans == 1 and w.rung == 0
+
+
+def test_only_her_own_step_tells_what_she_ran_over():
+    grid = network([(0, 0), (136, 21), (170, 103), (181, 206)])
+    world = World(grid=grid)
+    w = Walker(world, grid, _NoGates())
+    assert w.plan(world.cur, at(181, 206))
+    w.points = [at(136, 21), at(170, 103), at(181, 206)]
+    before, after = at(81, 12), at(240, 35)
+    for stride, left in (([before, after], 2), ([before, at(200, 29)], 3), ([], 3)):
+        w.points, w._stride = [at(136, 21), at(170, 103), at(181, 206)], stride
+        w.advance({**world.cur, "pos": after})
+        assert len(w.points) == left and not w._stride
+    w.exact, w.points, w._stride = True, [at(136, 21), at(170, 103), at(181, 206)], [before, after]
+    w.advance({**world.cur, "pos": after})
+    assert len(w.points) == 3  # round something in the way: she has to meet it
