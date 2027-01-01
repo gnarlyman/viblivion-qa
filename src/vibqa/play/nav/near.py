@@ -45,6 +45,14 @@ def path(session: Any, grid: Any, obs: dict[str, Any], goal: Sequence[float],
     if around := None if indoors else levers.way_round(session, goal):
         return Near(around[1], frozenset((around[0].ref,)))
     to = to_level(session, grid, obs, goal)
+    if indoors and (wet := _through_water(session, grid, obs, to)):
+        (here, first), (last, there) = wet
+        way = path(session, grid, {**obs, "pos": first or here}, last or there, avoid, shut)
+        if way is None:
+            return None
+        known = [list(p) for p in way.points]
+        before, after = ([p] if p and p not in known else [] for p in (first, last))
+        return way._replace(points=[*before, *way.points, *after])
     way = _round_gates(grid, obs["pos"], to, avoid, shut or {}) or _down(session, grid, obs, to, avoid)
     if way is None:
         among = indoors or can_walk_path(obs) and (
@@ -156,6 +164,30 @@ def to_level(session: Any, grid: Any, obs: dict[str, Any], goal: list[float]) ->
     if not near or any(abs(z - goal[2]) <= grid.z_tol for z in near):
         return goal
     return [*goal[:2], max((z for z in near if z < goal[2]), default=goal[2])]
+
+
+def _through_water(session: Any, grid: Any, obs: dict[str, Any], goal: list[float]) -> Any:
+    """Both ends of a way in a flooded place, where the paths do not lead: ((from, the path point that she
+    swims to), (the one that she leaves for the goal, goal)). None where the paths have both ends, or one
+    swims straight there. Nobody falls in water, so a point of them that lies in it will do, however deep it
+    goes.
+
+    The paths of Nornal end at the pool, and the chest is a thousand units farther in, behind a gate. Veyrala
+    was told that no path leads down, and once at the gate found no way out either."""
+    level = getattr(getattr(session, "world", None), "water", lambda cell: None)(obs.get("cell_id"))
+    if level is None or getattr(grid, "z_tol", None) is None:
+        return None
+    here = from_level(grid, obs)
+    off = [spot[2] < level and not any(
+        abs(grid.pts[i][2] - spot[2]) <= grid.z_tol for _, i in grid.near(*spot[:2], GOAL_NODE))
+        for spot in (here, goal)]
+    wet = [list(p) for p in grid.pts if p[2] < level] if any(off) else []
+    first, last = (min(wet, key=lambda p: math.dist(p, spot)) if out and wet else None
+                   for spot, out in zip((here, goal), off, strict=True))
+    if not (first or last) or all(off) and (
+            math.dist(here, goal) <= math.dist(here, first) + math.dist(last, goal)):
+        return None
+    return (here, first), (last, goal)
 
 
 def from_level(grid: Any, obs: dict[str, Any]) -> list[float]:

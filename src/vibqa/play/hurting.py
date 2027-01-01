@@ -19,6 +19,11 @@ Nor is the area of a trap that `nav.traps` knows. The only way down through Fort
 through one. batch1_neutral_183 was led back out of its middle three times, for 270 health each, when the way
 out ahead was the shorter one.
 
+The last place that did not hurt is where a look cost nothing, whatever else took health since.
+batch1_good_219 fought a crab in the gas of Vindasel. The gas was told from the crab only after the fight,
+so the place to go back to lay in the gas, and she was led to and fro in it until the session was given up.
+Who finds herself in it with no such place known, as after a load, has nowhere to go back to: she goes on.
+
 How much one look may cost depends on how long it is. In the gas of Fort Farragut vanilla_new_evil_066 lost 46
 health a second, in looks of 68 and 213 frames. Both passed for blows, and it waited there for somebody, from
 229 health down to 3.
@@ -75,30 +80,37 @@ def observe(session: Any, before: dict[str, Any] | None, after: dict[str, Any]) 
     before = before or {}
     was, now = before.get("hp"), after.get("hp")
     if (before.get("mode") != 1 or after.get("mode") != 1 or not isinstance(was, (int, float))
-            or not isinstance(now, (int, float)) or not before.get("pos") or not after.get("pos")):
-        return  # a menu: the game stands still
+            or not isinstance(now, (int, float)) or not before.get("pos") or not after.get("pos")
+            or before.get("world_frame") == after.get("world_frame")):
+        return  # a menu, or a second look at the same moment: the game stood still
+    memory = combat_memory(session)
+    if was == now:
+        memory.unhurt = (str(after["cell_id"]), list(after["pos"][:3]))
     loss, full = was - now, (after.get("possessions") or {}).get("max_hp") or was
     frames = int(after.get("frames_run") or 0)  # those of the gap are among them
     pace = loss / max(1, frames) * P.SHIM_FPS
     blow = max(BLOW * full, 5.0) * max(1.0, frames / LOOK)
     if (before.get("cell_id") != after.get("cell_id") or now <= 0 or not LOSS <= loss <= blow
             or _explained(before, after, pace) or traps.within(session)):
-        if (burn := combat_memory(session).burn) and before.get("cell_id") == after.get("cell_id") and (
+        if (burn := memory.burn) and before.get("cell_id") == after.get("cell_id") and (
                 loss < LOSS and now > 0):
             _crossed(session, burn, before["pos"], after["pos"])
-        combat_memory(session).burn = None
+        memory.burn = None
         return
-    memory = combat_memory(session)
     burn = memory.burn
     if not burn or not max(burn["least"], pace) / EVEN <= min(burn["most"], pace):
-        burn = memory.burn = {"cell": str(after["cell_id"]), "safe": list(before["pos"][:3]), "looks": 0,
-                                "lost": 0.0, "least": pace, "most": pace}
+        cell, safe = memory.unhurt or (None, None)
+        here = str(after["cell_id"])
+        burn = memory.burn = {"cell": here, "safe": safe if cell == here else None, "looks": 0, "lost": 0.0,
+                              "least": pace, "most": pace}
     burn.update(looks=burn["looks"] + 1, lost=burn["lost"] + loss, least=min(burn["least"], pace),
                 most=max(burn["most"], pace))
 
 
 def _crossed(session: Any, burn: dict[str, Any], last: list[float], out: list[float]) -> None:
     """She is out of it. Beyond the last place that hurt, seen from where she came in, she has crossed it."""
+    if not burn["safe"]:
+        return
     into, on = ([b - a for a, b in zip(burn["safe"], p[:3], strict=True)] for p in (last, out))
     if burn["looks"] < LOOKS or sum(a * b for a, b in zip(into, on, strict=True)) <= sum(a * a for a in into):
         return
@@ -112,13 +124,14 @@ def passing(session: Any) -> bool:
     """Whether she is losing health to ground that she knows and may still cross. Standing still in it, which
     every end of a walk is, only costs more. The same goes for the area of a trap that fires at her."""
     burn = combat_memory(session).burn
-    return traps.within(session) or bool(burn and _known(session, burn) and not turn_back(session))
+    return traps.within(session) or bool(
+        burn and (not burn["safe"] or _known(session, burn)) and not turn_back(session))
 
 
 def burning(session: Any) -> dict[str, Any] | None:
-    """The ground she stands on, when it is hurting her."""
+    """The ground she stands on, when it is hurting her and she knows a place where it does not."""
     burn = combat_memory(session).burn
-    return burn if burn and burn["looks"] >= LOOKS and session.cur.get("mode") == 1 else None
+    return burn if burn and burn["safe"] and burn["looks"] >= LOOKS and session.cur.get("mode") == 1 else None
 
 
 def _known(session: Any, burn: dict[str, Any]) -> dict[str, Any] | None:

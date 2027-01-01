@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import skills
+from vibqa.play import navgrid, skills
 from vibqa.play.nav import near
 
 
@@ -100,3 +100,23 @@ def test_a_spot_on_a_shelf_of_rock_is_not_on_the_land(monkeypatch, above, floors
 def test_who_floats_on_the_sea_is_on_the_way_over_the_land():
     assert near._on_land(None, {}, [0.0, 0.0, -100.0], -900.0)
     assert not near._on_land(None, {}, [0.0, 0.0, 40.0], -900.0)  # on a pier
+
+
+DOOR, GATE, CHEST = [0, 0, 700], [3680, 0, -288], [4064, 0, -259]
+
+
+@pytest.mark.parametrize("here, goal, points", [
+    (DOOR, CHEST, [[0, 0, 700], [1000, 0, 0], [3072, 0, -110]]),  # down to the pool, and from there she swims
+    (GATE, DOOR, [[3072, 0, -110], [1000, 0, 0], [0, 0, 700]]),  # out again the same way
+    (GATE, CHEST, []),  # no path point is on the way
+    (DOOR, [1000, 0, 0], [[0, 0, 700], [1000, 0, 0]]),
+])
+def test_where_the_paths_end_in_a_pool_she_swims_on(here, goal, points):
+    """Nornal: the chest lies a thousand units beyond the last path point. "No connected path down"."""
+    pts = [(0, 0, 700), (1000, 0, 0), (3072, 0, -110)]
+    grid = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1]], z_tol=100.0)
+    pool = SimpleNamespace(world=SimpleNamespace(water=lambda cell: -50.0))
+    way = near.path(pool, grid, _at(here), goal)
+    assert way and [[round(v) for v in p] for p in way.points] == points
+    dry = SimpleNamespace(world=SimpleNamespace(water=lambda cell: None))
+    assert goal is not CHEST or here is not DOOR or near.path(dry, grid, _at(here), goal) is None
