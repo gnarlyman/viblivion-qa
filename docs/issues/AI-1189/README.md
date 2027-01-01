@@ -34,3 +34,6 @@ Repeated in a lab (`lab_prof1`, from `vanilla_new_evil_072_t03124`): the same ol
 
 ## Proposal
 After a loss the first plan is waited for, as `_await_news` already does for `MOVED_ON`: the game is held, nothing is lost, no new timer. One condition in `_news_to_come`: the wish that `restore` sets after a loss counts like `MOVED_ON`. The old plan stays as it is for the case that the planner fails.
+
+## A second gap, seen in `vanilla_new_evil_076` (code with #487)
+The restart said "You died: Near Gnoll Mountain [...]. That makes 2 times. Leave this place for later", so `_steps_away_from_loss` was asked. The step "travel Gnoll Mountain" stayed all the same, and was carried out at turn 1. `place_names` holds "near gnoll mountain", and that is not part of "travel Gnoll Mountain". The word "Near" is ours, added for places out of doors. It must go before the comparison.
