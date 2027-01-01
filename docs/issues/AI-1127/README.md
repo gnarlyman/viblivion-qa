@@ -17,3 +17,6 @@
 - Not yet seen in a live career.
 - `rt_play/moves.py` still offers "If it is a shop, wait until it opens at 9" at private houses, also when it is past 9 (Team 1).
 - "Watch for changes at the obstacle" is chosen several times in a row at a locked door.
+
+**`rt_play/moves.py` follow-up (`PR #430`, `efc17129`):**
+- Added `_lock_wait_until` parsing `wait_hour with until <H>` from `target.lock_note` and dropped the unconditional `wait_until_9` move whenever `lock_note` gives no wait hour (covered by `test_ai1127_locked_door_wait_move_parses_lock_note_and_drops_when_absent`).
