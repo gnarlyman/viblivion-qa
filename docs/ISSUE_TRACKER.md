@@ -521,7 +521,7 @@
 
 ---
 
-## Open AI Play Issues (447)
+## Open AI Play Issues (448)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1464,6 +1464,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1210](issues/AI-1210/README.md)** | AI play | IN SOAK (#515, proven in a lab, unverified live) | A lawful character locked in by a friendly host never leaves the house | #515 · vanilla_new_knight_053 |
 | **[AI-1211](issues/AI-1211/README.md)** | AI play | IN SOAK (#516, proven in a lab, unverified live) | A quest's thing to be used somewhere is never looked for, and its locked case stays a crime | #516 · batch1_neutral_223 · incidents 653, 188 |
 | **[AI-1212](issues/AI-1212/README.md)** | AI play | IN SOAK (#517, unverified live) | Two rules for one spike plate: every walk across ends on it | #517 |
+| **[AI-1213](issues/AI-1213/README.md)** | AI play | **OPEN** | Nobody knows that a fish cannot leave the water | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
