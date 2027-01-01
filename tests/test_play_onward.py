@@ -1045,7 +1045,9 @@ def test_the_next_part_of_a_day_can_be_the_same_house(clock, now, until):
         schedule=lambda name, *more: {"name": name, "possible_places": places}))
     s.cur = {**s.cur, "game_hour": clock}
     assert f"until {until}," in vision.day_of(s, "Ranarr-Jo")["hint"]
-    s.survey = [{"name": "Ranarr-Jo", "type": "SPAWN", "via_ref": GATE}]
+    # As the search itself has it. batch1_good_212 was never told, for this looked for the `via_ref` of the
+    # printed row, and she waited before the trainer's door at ten, one, six and eight.
+    s.survey = [{"name": "Ranarr-Jo", "type": "SPAWN", "getting_there": {"ref": GATE, "type": "DOOR"}}]
     assert f"Ranarr-Jo is behind it. 00:00-04:00 {LAND}" in vision.who_is_in(s, GATE)
     assert vision.who_is_in(s, SMITH) is None
     s.survey[0]["type"] = "CONT"
