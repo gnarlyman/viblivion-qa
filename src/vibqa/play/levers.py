@@ -162,6 +162,7 @@ class Levers(NamedTuple):
     opened_by: dict[str, tuple[str, ...]] = {}  # noqa: RUF012
     # Gates that swing, not by hand: where in the world the middle of each is while it is at rest.
     swings: dict[int, tuple[float, float, float]] = {}  # noqa: RUF012
+    by_hand: frozenset[str] = frozenset()  # what bars the way and opens to whoever uses it, as a door does
 
 
 def load(master: Path, plugins: Iterable[str | Path] | None = None) -> Levers:
@@ -318,6 +319,25 @@ def _self_switch(ref: int, name: str, pos: Any, script: str,
         if len(wants) == 1 and (m := _PUT_IN.fullmatch(wants[0])) and m[1] in items:
             return Switch(P.fmt_id(ref), name, pos, needs=items[m[1]])
     return None
+
+
+def _opens_to_hand(script: str) -> bool:
+    """Whether this moves aside for the player who uses it, and asks for nothing first."""
+    for cmd, guards in _guarded(_block(script, "onactivate")):
+        asks = [re.sub(r"\s*==\s*", " == ", cond.strip("() "))
+                for guard in guards for cond in guard.split("&&")]
+        if cmd.startswith("playgroup forward") and "isactionref player == 1" in asks and all(
+                cond == "isactionref player == 1" or re.fullmatch(r"\w+ == 0", cond) for cond in asks):
+            return True
+    return False
+
+
+def _gives_way(data: Path, model: str) -> bool:
+    """Whether some of it is in the way only until it moves."""
+    from vibqa.play import nif
+
+    rest, rid = (nif.of(data, model, rest=still) for still in (True, False))
+    return bool(rest and rid and len(rest.faces) > len(rid.faces))
 
 
 class _Trigger(NamedTuple):
@@ -859,6 +879,10 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
         base for base, scr_id in named_actis.items()
         if base not in active_bases and (scr_id == 0 or not _player_activates(scripts.get(scr_id, "")))
     )
+    by_hand = frozenset(
+        P.fmt_id(ref) for ref, (base, _, parent) in placed.items()
+        if not parent and base in named_actis and base in models and P.fmt_id(ref) not in works
+        and _opens_to_hand(script(ref)) and _gives_way(files[0].parent, models[base]))
     opened_by = {
         P.fmt_id(by_name[name]): tuple(sorted(map(titles.get, by))) if all(map(titles.get, by)) else ()
         for name, by in opens.items() if name in by_name}
@@ -870,7 +894,7 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
                   {cell: tuple(rows) for cell, rows in open_floors.items()},
                   _smashers(placed, rooms, models, boxes), tuple(requirements), states, poses, inert, told_by,
                   {cell: tuple(gate for gate, _ in over if gate.cell == cell) for cell in {
-                      gate.cell for gate, _ in over}}, opened_by, swings)
+                      gate.cell for gate, _ in over}}, opened_by, swings, by_hand)
 
 
 # --- What she knows of the gates here ---
@@ -2370,6 +2394,12 @@ def _cages_here(session: Any) -> tuple[Gate, ...]:
     levers = getattr(session, "levers", None)
     cell = P.parse_hex_id((getattr(session, "cur", None) or {}).get("cell_id"))
     return levers.cages.get(cell, ()) if isinstance(levers, Levers) else ()
+
+
+def by_hand(session: Any) -> frozenset[str]:
+    """What she opens by using it when it is in her way."""
+    levers = getattr(session, "levers", None)
+    return levers.by_hand if isinstance(levers, Levers) else frozenset()
 
 
 def caged(session: Any, goal: Any) -> Gate | None:

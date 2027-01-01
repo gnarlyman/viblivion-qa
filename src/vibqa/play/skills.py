@@ -1244,6 +1244,12 @@ class _GateWalk:
             return self._shut(leaf)
         if not new:
             return None
+        if blocked and gate in levers.by_hand(self.session) and not self._foe(obs):
+            # Three in the cage at the start of the Tournament of Ten Bloods pushed at its bars. Two of them
+            # never used it, and their sessions ended there.
+            self.tried.add(gate)
+            self.events.append(dict(ref=gate, source="walk", delivered=True, outcome="opened"))
+            return self._press(gate)
         if (
             obs["target"].get("form_type") != 24
             or not passage.local(self.session, gate)
