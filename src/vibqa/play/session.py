@@ -514,6 +514,7 @@ def _catalogs(esm: Path, plugins: list[Path], cache: Path) -> SimpleNamespace:
     data.door_asks = told.load(esm, plugins)
     data.door_seals = told.load_seals(esm, plugins)
     data.door_holds = told.load_holds(esm, plugins)
+    data.door_latches = told.load_latches(esm, plugins)
     data.keys_lying = locks.load(esm, plugins)
     data.staffs = staffs.load(esm, plugins)
     data.partners = partner.load(esm, plugins)
