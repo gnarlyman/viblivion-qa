@@ -513,7 +513,7 @@
 
 ---
 
-## Open AI Play Issues (381)
+## Open AI Play Issues (382)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1390,6 +1390,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1144](issues/AI-1144/README.md)** | AI play | IN SOAK (#447, unverified live) | A heal cast at full health is reported as not confirmed | PR #447 |
 | **[AI-1145](issues/AI-1145/README.md)** | AI play | **OPEN** | Blow after blow while staggered with the back to a wall | - |
 | **[AI-1146](issues/AI-1146/README.md)** | AI play | IN SOAK (#448, unverified live) | Things that somebody takes for an open quest were sold | PR #448 |
+| **[AI-1147](issues/AI-1147/README.md)** | AI play | **OPEN** | A locked door was forgotten with every line in the journal | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
