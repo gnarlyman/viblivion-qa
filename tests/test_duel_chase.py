@@ -210,7 +210,9 @@ def test_an_old_note_that_may_come_from_such_a_fight_is_not_read(tmp_path, monke
     assert ("00034EA3" in s.too_strong) is kept
 
 
-def test_one_killed_in_somebody_elses_fight_is_beaten_too(monkeypatch):
+@pytest.mark.parametrize("told", [{"hp": 0.0}, {"hp": None, "hp_base": None}])
+def test_one_killed_in_somebody_elses_fight_is_beaten_too(monkeypatch, told):
+    """And the one she fought. The game tells no health of the dead: for want of it no win ever counted."""
     gone = []
     monkeypatch.setattr(PlaySession, "_save_fight_memory", lambda self, *row: gone.append(row))
     scamp = dict(ref="0xFF0021BA", base="0x0002D802", ft=36, pos=[90.0, 0.0, 0.0], hostile=1, dead=0,
@@ -218,14 +220,16 @@ def test_one_killed_in_somebody_elses_fight_is_beaten_too(monkeypatch):
     other = {**scamp, "ref": "0xFF0021BD", "base": "0x0001E5EF", "hp": 17.5, "hp_base": 150.0}
     s = SimpleNamespace(cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 166.0, "nearby": [scamp, other]},
                         name_of=lambda ref, base: "Flame Atronach", progress=None,
-                        too_strong={"0001E5EF": {"name": "Flame Atronach", "you_lost": 52, "it_lost_pct": 0}})
+                        too_strong={"0001E5EF": {"name": "Flame Atronach", "you_lost": 52, "it_lost_pct": 0},
+                                    "0002D802": {"name": "Scamp", "you_lost": 89, "it_lost_pct": 46}})
 
     def fight():
-        s.cur = {**s.cur, "hp": 143.0, "nearby": [{**e, "dead": 1, "hp": 0.0} for e in (scamp, other)]}
+        s.cur = {**s.cur, "hp": 143.0, "nearby": [{**e, "dead": 1, **told} for e in (scamp, other)]}
         return {"outcome": "killed", "swings": 6, "also_killed": ["FF0021BD"]}
 
     PlaySession._watch_fight(s, "FF0021BA", fight)
-    assert s.too_strong == {} and ("0001E5EF", None) in gone and s.beaten["0001E5EF"]["hp_base"] == 150.0
+    assert s.too_strong == {} and {("0001E5EF", None), ("0002D802", None)} <= set(gone)
+    assert s.beaten["0002D802"] == {"name": "Flame Atronach", "hp_base": 80.0, "you_lost": 23}
 
 
 @pytest.mark.parametrize("guards, worn, hp, refused", [

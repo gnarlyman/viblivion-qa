@@ -3461,7 +3461,7 @@ class PlaySession:
         and died with the boar at 79%. The same boar killed v17o.
         """
         hp0 = (self.cur or {}).get("hp")
-        _, it0 = PlaySession._actor_health(self.cur, ref)
+        before, it0 = PlaySession._actor_health(self.cur, ref)
         self.__dict__.pop("_fight_worn", None)
         self._fight_arm = immunity.in_hand(self.cur)
         worn0 = PlaySession._worn_gear(self.cur)
@@ -3478,9 +3478,12 @@ class PlaySession:
             return result
         hp1 = (self.cur or {}).get("hp")
         actor, it1 = PlaySession._actor_health(self.cur, ref)
+        if actor and actor.get("dead"):  # the game tells no health of the dead. Without it no win counted
+            actor, it1 = {**actor, "hp_base": actor.get("hp_base") or (before or {}).get("hp_base")}, 0.0
         if not all(isinstance(v, (int, float)) for v in (hp0, hp1, it0, it1)) or not actor:
             return result
-        if better := PlaySession._spells_hit_harder(self, result, it0 - it1, actor.get("hp_base")):
+        if not actor.get("dead") and (
+                better := PlaySession._spells_hit_harder(self, result, it0 - it1, actor.get("hp_base"))):
             result["spells_hit_harder"] = better
         ledgers = self.__dict__.setdefault("_fight_ledger", {})
         row = ledgers.setdefault(ref, {"you_lost": 0.0, "it_lost": 0.0})
@@ -3570,12 +3573,13 @@ class PlaySession:
         for ref in result.get("also_killed") or ():
             actor = skills._find(self.cur or {}, ref) or {}
             base, health = actor.get("base"), actor.get("hp_base")
-            if not base or not isinstance(health, (int, float)):
+            if not base:
                 continue
-            lost = round((self.__dict__.get("_fight_ledger", {}).get(ref) or {}).get("you_lost", 0.0))
-            beaten = self.__dict__.setdefault("beaten", {})
-            beaten.setdefault(base, {"name": self.name_of(ref, base) or "creature", "hp_base": health,
-                                     "you_lost": lost})
+            if isinstance(health, (int, float)):
+                lost = round((self.__dict__.get("_fight_ledger", {}).get(ref) or {}).get("you_lost", 0.0))
+                beaten = self.__dict__.setdefault("beaten", {})
+                beaten.setdefault(base, {"name": self.name_of(ref, base) or "creature", "hp_base": health,
+                                         "you_lost": lost})
             if self.__dict__.get("too_strong", {}).pop(base, None) is not None:
                 PlaySession._save_fight_memory(self, base, None)
 
