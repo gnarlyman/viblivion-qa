@@ -17,3 +17,9 @@
 ## Planned Fix
 - In `_observe_result`, keep `quarantine.fail` and `_publish()`, but only start `VisualJob` for local-walk failures (`move`, `walk`, `go_to`, `travel`) whose status is not `ActionStatus.IMPOSSIBLE`.
 - In `_visual_move`, add `_mover_ahead(seen)` and offer the `400 ms` `"Watch for changes at the obstacle"` wait only while a non-`IMPOSSIBLE` walk diagnosis is pending and a moving lift, opening/closing door, or living actor is ahead.
+
+## Fixed (2026-12-31, PR #451, `6ccb0695`)
+
+- `src/vibqa/rt_play/pilot.py` (`_observe_result`): preserved `quarantine.fail()` and `_publish()`, but gated `VisualJob` (`self._diagnosing`) to local-walk failures (`move`, `walk`, `go_to`, `travel`) whose status is not `ActionStatus.IMPOSSIBLE`.
+- `src/vibqa/rt_play/pilot.py` (`_mover_ahead` + `_visual_move`): gated the 400 ms `"Watch for changes at the obstacle"` wait to non-`IMPOSSIBLE` pending walk diagnoses with a moving lift, opening/closing door, or living `NPC_`/`CREA` ahead.
+- Verified: 420 targeted tests, ruff clean, replay-gate 32/32 + 4/4, `_CHECKED_BY` overlap 0, full 8-shard suite (8,810 passed, 6 skipped, 0 failed across 373 files), and 24 passed on `main` (`6ccb0695`).
