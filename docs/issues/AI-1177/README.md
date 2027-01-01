@@ -18,3 +18,5 @@ The trip stops out of doors before the door behind which the building begins tha
 ## Open
 - On the first night the decision was for "travel ... option 1" without `outside`, although the plan's step had it (`rt_play`, Team 1).
 - Somebody who stands in a wall after a long wait is not recognised as such. A wait out of doors seems to bring them to the spot.
+
+**Note:** the reference #481 in the tracker row is a slip. That PR belongs to H-535. The fix is #482.
