@@ -29,3 +29,7 @@ Seen in the game, from the save before that door (`batch1_good_208_t11399`):
 Two more gaps came up in the labs and are fixed in the same PR: this scroll has an area of 1 foot, and every spell with an area was refused, harmful or not; and a lock opened as the very first step after a load did not count as a door's.
 
 Open: no scroll is spent on a mere chest (own spells are). The powers Tower Key and Warden Key are not used. The planner's description of `cast` (`rt_play/minds.py:254`) does not name locks yet.
+
+## `rt_play` companion wording (2026-12-31, PR #440, `d9664229`)
+
+- Updated `src/vibqa/rt_play/minds.py` (`PLANNER` `cast {"item"}` bullet) and `src/vibqa/rt_play/pilot.py` (`_in_vain` `kind == "cast"` refusal text) to mention spells and scrolls that open the lock before her.
