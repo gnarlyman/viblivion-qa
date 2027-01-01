@@ -406,7 +406,7 @@ def _shoot(session: Any, ref: str, staff: staffs.Staff, left: int) -> dict[str, 
             hold.tick = tick
             hold.button(LMB, max(0, n - 1), tick)
         facing = yaw + math.degrees(dx * P.MOUSE_SENSITIVITY)
-        keys = duel._keys_toward(P.wrap180(math.degrees(way) - facing), frozenset())
+        keys = duel._keys_toward(P.wrap180(math.degrees(way) - facing))
         keys_held = bool(keys) and spare < FAR_ENOUGH
         if keys_held:
             for key in (*keys, "run"):
