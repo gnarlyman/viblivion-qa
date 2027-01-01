@@ -1424,7 +1424,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1174](issues/AI-1174/README.md)** | AI play | IN SOAK (#479, unverified live) | A pile is weighed as one piece, and a Charm is not cast because one stands too far off | #479 |
 | **[AI-1175](issues/AI-1175/README.md)** | AI play | **OPEN** | An escape door is reached in a fight and then not used | - |
 | **[AI-1176](issues/AI-1176/README.md)** | AI play | IN SOAK (#480, unverified live) | A thing that only the quest's mark points at is not named, so it is looked for under the journal's word | #480 |
-| **[AI-1177](issues/AI-1177/README.md)** | AI play | **OPEN** | A trip that is to end outside a building goes in | - |
+| **[AI-1177](issues/AI-1177/README.md)** | AI play | IN SOAK (#481, unverified live) | A trip that is to end outside a building goes in | #481 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
