@@ -24,3 +24,5 @@ The rule "a door does not shake off whoever followed through one" was there, but
   - `RtPilot._withdraw_door(row, seen)` resolves the door ref behind `withdraw_via_*` moves (both `go_to` and crosshair `activate` options via `situation.options` / `last_options` / `target`).
   - `RtPilot._moves` filters those moves after `M.listed(...)` when `duel._back_to_them(s, s.cur, wdoor)` returns `True`, so raw `door_*` rows are not resurrected and `source == "plan"` steps stay untouched.
   - Verified: `ruff check src tests` (`All checks passed!`); 8 `tests/test_rt_play*.py` files (`503 passed, 1 warning in 9.63s`).
+
+**Seen live (2027-01-01, `vanilla_new_good_058` t15, t22):** two flights in the Shrine of the Crusader stayed there and did not lead back to the five undead in Vanua. The way back at t16 came from `withdraw` (closed by agy in #505) and from the flight's own hint "or leave through a door" (removed in #506). Brienne died in 058 and went on from `056_t10988`, saved after the end of the main story; they left Vanua in 059.
