@@ -1422,6 +1422,9 @@ def observe(session: Any, before: dict[str, Any], text: str) -> None:
     levers = getattr(session, "levers", None)
     if not isinstance(levers, Levers) or f"key_down 0x{P.KEY_DIK['activate']:02X}" not in text:
         return
+    if (before.get("target") or {}).get("form_type") == 18 and hasattr(
+            grid := skills.nav_for(session, before), "try_again"):
+        grid.try_again()  # a quest may watch this thing, and move a wall that no list names
     works = levers.works.get(ref := skills._target_ref(before) or "", ())
     if works and works[0].locks:
         return _drawn(session, ref, works)

@@ -93,6 +93,8 @@ class NavGrid:
     drops: dict[int, int] = field(default_factory=dict)  # one way down off a ledge, supposed too (_add_drops)
     # ...and those of both that were found on the floors as they are: one stumble there proves nothing.
     found: set[tuple[int, int]] = field(default_factory=set)
+    # What `block` has changed, with the price of each link before. None: a way down.
+    barred: dict[tuple[int, int], float | None] = field(default_factory=dict)
     gates: tuple[Any, ...] = ()  # that stand across its links (see levers.split)
     told: dict[str, bool | None] = field(default_factory=dict)  # of them all: whether they are open
     facts: dict[str, Any] = field(default_factory=dict)  # what `floorroute` was told about it (see `_fact`)
@@ -162,6 +164,8 @@ class NavGrid:
         if i is None:
             return False
         price = next((p for p in BLOCKED if p > self.risk.get((i, j), 0.0)), None)
+        if (j, i) not in self.barred:
+            self.barred.setdefault((i, j), None if self.drops.get(i) == j else self.risk.get((i, j), 0.0))
         if (i, j) in self.found and price is not None:
             self.risk[i, j] = self.risk[j, i] = price
             return True
@@ -177,6 +181,25 @@ class NavGrid:
             return False
         self.risk[i, j] = self.risk[j, i] = price
         return True
+
+    def try_again(self) -> None:
+        """Every link that `block` has priced or taken out is as it was. Something has moved here since: the
+        secret wall of Fort Bulwark opens when four statues stand right. Brienne had run into it before, and
+        afterwards went round the whole fort, again and again, for a way that there is not."""
+        for (i, j), price in self.barred.items():
+            if price is None:
+                self.drops[i] = j
+                continue
+            for link in ((i, j), (j, i)):
+                if price:
+                    self.risk[link] = price
+                else:
+                    self.risk.pop(link, None)
+            if j not in self.adj[i]:
+                self.adj[i].append(j)
+                self.adj[j].append(i)
+                self.gaps |= {(i, j), (j, i)}
+        self.barred.clear()
 
     def near(self, x: float, y: float, radius: float) -> list[tuple[float, int]]:
         """(xy distance, node) within `radius`, nearest first."""
