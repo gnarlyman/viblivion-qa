@@ -195,13 +195,14 @@ def put_on(session: Any, what: str) -> dict[str, Any]:
 
     A book opens from her pack this way. The game calls that equipping too, and one letter of Lucien Lachance
     does nothing when it is read anywhere else."""
-    from vibqa.play import loot
+    from vibqa.play import loot, shelves
 
     run = loot._Search(session)
     got = to_wear(session, what)
     if got is None:
         return {"outcome": "not_carried", "steps": 0, "frames": 0,
-                "hint": f"She carries nothing to wear or wield that is called {what}."}
+                "hint": f"She carries nothing to wear or wield that is called {what}. "
+                        f"{shelves.left_behind(session, what) or ''}".strip()}
     name, on = got
     if (book := to_read(session, what)) and book.name == name:
         read = run.read(only=book)
