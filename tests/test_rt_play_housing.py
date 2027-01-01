@@ -193,3 +193,83 @@ def test_multicity_owned_homes_report_each_city_state(monkeypatch):
     assert homes["Imperial City"]["has_storage"] is True
     assert homes["Skingrad"]["stage_state"] == "visit_first"
     assert homes["Skingrad"]["has_storage"] is False
+    # One storage-ready home clears upgrade prompts on all homes.
+    assert "priority_upgrades" not in homes["Imperial City"]
+    assert "priority_upgrades" not in homes["Skingrad"]
+
+
+def test_mograsha_bravil_one_house_enough_guardrails(flying, monkeypatch):
+    from vibqa.play import talk
+    from vibqa.rt_play import commitment, focus
+
+    s, p = flying(life._Mind("plan_1"))
+    _patch_fallback(monkeypatch)
+    monkeypatch.setattr(housing, "status", lambda *_a, **_k: [])
+    # Owns My Imperial City House (with storage) and Bravil house at stage 20.
+    s._fake_stages = {0x00085485: 30, 0x00085480: 20}
+    s.cur["cell_id"] = "0002FF54"
+    s.cur["possessions"] = {
+        "items_complete": True,
+        "items": [
+            {"id": "0005319E", "count": 1},
+            {"id": "00092023", "count": 1},
+            {"id": "0004ED80", "count": 1},
+            {"id": "0000000F", "count": 1200},
+        ],
+    }
+
+    # fresh_lead_cards omits all Houses purchase leads once one home has storage.
+    monkeypatch.setattr(
+        talk,
+        "leads",
+        lambda _s: [
+            {
+                "title": "Buying a house in Leyawiin",
+                "line": "Houses",
+                "area": "Leyawiin",
+                "start": "Ask Count",
+            },
+            {"title": "The Arena", "line": "Arena", "area": "Imperial City", "start": "Ask Owyn"},
+        ],
+    )
+    leads = commitment.fresh_lead_cards(s, journal={})
+    assert [row["title"] for row in leads] == ["The Arena"]
+
+    # Stage-20 house furnishing quest does not bind Focus or appear in _leads_on.
+    p.focus = focus.Focus("Buying a house in Bravil", "Furnish the house.")
+    monkeypatch.setattr(quest_log, "current", lambda _s: {"Buying a house in Bravil": "Furnish the house."})
+    assert p._on_quest() is False
+    assert housing_cues.is_optional_house_quest(s, "Buying a house in Bravil") is True
+    p._led = ((s.cur.get("cell_id"), p._news()), ["Buying a house in Bravil", "The Arena"])
+    assert p._leads_on() == ["The Arena"]
+
+    # Cosmetic furnishings are skipped cleanly; duplicate Storage Area skipped below 3000g.
+    dining = pilot.Step({"type": "buy", "item": "House Dining Area"}, "furnish")
+    hangings = pilot.Step({"type": "buy", "item": "House Wall Hangings"}, "decor")
+    dup_storage = pilot.Step({"type": "buy", "item": "House Storage Area"}, "extra storage")
+    assert "cosmetic" in (p._in_vain(dining, {}) or "")
+    assert "cosmetic" in (p._in_vain(hangings, {}) or "")
+    assert "3000 reserve" in (p._in_vain(dup_storage, {}) or "")
+
+    # Chorrol Bedroom Area counts as storage when standing in Northern Goods and Trade.
+    s.cur["cell_id"] = "00000807"
+    s.cur["possessions"]["items"] = [{"id": "0000000F", "count": 5000}]
+    assert housing_cues.unneeded_furnishing_reason(s, "House Bedroom Area") is None
+    # Outside Chorrol, Bedroom Area is treated as cosmetic.
+    s.cur["cell_id"] = "0002FF54"
+    assert "cosmetic" in (housing_cues.unneeded_furnishing_reason(s, "House Bedroom Area") or "")
+
+    # Stage-10 visit_first is still non-optional (visiting costs no gold).
+    s._fake_stages = {0x00085485: 30, 0x00085480: 10}
+    assert housing_cues.is_optional_house_quest(s, "Buying a house in Bravil") is False
+    p.focus = focus.Focus("Buying a house in Bravil", "Visit your house.")
+    monkeypatch.setattr(quest_log, "current", lambda _s: {"Buying a house in Bravil": "Visit your house."})
+    assert p._on_quest() is True
+
+    # When NO home has storage yet, stage-20 Storage Area is still permitted.
+    s._fake_stages = {0x00085480: 20}
+    s.cur["possessions"]["items"] = [{"id": "0004ED80", "count": 1}, {"id": "0000000F", "count": 1200}]
+    assert housing_cues.has_sufficient_home(s) is False
+    assert housing_cues.unneeded_furnishing_reason(s, "House Storage Area") is None
+    assert "cosmetic" in (housing_cues.unneeded_furnishing_reason(s, "House Dining Area") or "")
+

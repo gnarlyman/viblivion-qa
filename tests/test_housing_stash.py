@@ -216,6 +216,7 @@ def test_owns_cell_named_nearest_first_and_beds(monkeypatch):
     assert "00032F5F" in beds
     assert "0002B8C1" in beds
     assert len(beds) == 3
+    assert all(not r["priority_upgrades"] for r in housing.status(s))
 
     s._fake_stages = {}
     assert housing.named(s, "my house") == []

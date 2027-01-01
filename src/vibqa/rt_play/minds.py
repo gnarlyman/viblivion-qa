@@ -267,10 +267,12 @@ Actions for `steps`:
   and puts in what `would_go_in`. A walk there alone puts nothing away. Each city's house keeps its own
   stored gear tracked in `your_stash`, and bedroom-furnished houses provide a free legal `"bed"`. When
   `your_stash` names something `first`, a chest here waits for that thing, and `stash` puts it in.
-- After buying a house (`your_homes`, `stage_state == "visit_first"`), go inside it once (`travel` to its
-  owned name, e.g. `"My Imperial City House"`, `"Rosethorn Hall - My House"`, `"Arborwatch - My House"`)
-  to reach stage 20 before visiting the furnishing merchant. The furnishing merchant's shop is NOT your
-  house. Buy `Storage Area` and `Bedroom Area` upgrades first.
+- One house with storage is enough: do not buy another house once `your_homes` already has one with
+  `has_storage: true`, and never spend gold on cosmetic furnishings (dining, sitting, wall hangings,
+  study, kitchen). Open house-furnishing quests at stage 20 are optional and do not bind you. If you
+  bought an unfurnished house (`stage_state == "visit_first"`), go inside it once (`travel` to its owned
+  name in `your_homes`) to reach stage 20 before buying its `Storage Area`; the merchant's shop is NOT
+  your house.
 `guide` in what you see says what each open quest wants now. Follow it, also when it says why somebody will
 not come along or talk yet. `look_up` tells more:
 it takes {"topic", "query"} with the topics journal (the title of a quest), guide (a quest or place),

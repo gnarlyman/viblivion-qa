@@ -2270,6 +2270,7 @@ class RtPilot(SituationController):
         rested = self._rested_titles_fast()
         return [title for title in self._led[1] if not (
             title.casefold() in rested
+            or housing_cues.is_optional_house_quest(s, title)
             or quest_spots.silent(s, title)
             or quest_news.stuck(s, title)
             or quest_things.locked_away(s, title))]
@@ -2554,6 +2555,9 @@ class RtPilot(SituationController):
             # stone, and rode to him without it (AI-657).
             return f"she does not carry it yet: {x.needs}"
         if kind == "buy" and (why := housing_cues.premature_furnishing_reason(
+                self.session, x.action.get("item"))):
+            return why
+        if kind == "buy" and (why := housing_cues.unneeded_furnishing_reason(
                 self.session, x.action.get("item"))):
             return why
         if kind == "buy" and (spell := market.only_a_spell(self.session, x.action.get("item"))) and (
@@ -3784,6 +3788,7 @@ class RtPilot(SituationController):
         """Whether the quest she is on still binds her."""
         if (
             self.focus is None
+            or housing_cues.is_optional_house_quest(self.session, self.focus.quest)
             or not self.focus.holds(quest_log.current(self.session))
             or quest_spots.silent(self.session, self.focus.quest)
             or quest_news.stuck(self.session, self.focus.quest)
