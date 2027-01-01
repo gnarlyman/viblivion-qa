@@ -6,7 +6,18 @@ import pytest
 
 from tests.test_play_onward import _olav, player
 from tests.test_play_talk import REF, _session
-from vibqa.play import belongings, care, curiosity, dialogue_gates, liking, loot, onward, quest_log, talk
+from vibqa.play import (
+    belongings,
+    care,
+    curiosity,
+    dialogue_gates,
+    liking,
+    loot,
+    onward,
+    quest_log,
+    skills,
+    talk,
+)
 
 WHO, TOPIC, QUEST = "sabine laul", "Gather Clues", 7
 SPELL = {"id": "000A97AC", "name": "Alluring Gaze", "kind": "spell", "range": "target", "magnitude": 12,
@@ -261,3 +272,23 @@ def test_a_charm_that_was_not_cast_changes_nothing(monkeypatch):
     assert "no Charm" in liking.cast_or_say_why(s, "7")["hint"]
     monkeypatch.setattr(care, "_known_charm", lambda *a: SPELL)
     assert "right before you" in liking.cast_or_say_why(s, "7")["hint"]
+
+
+def test_a_charm_walks_up_to_them_first(monkeypatch, s):
+    """batch1_good_214 stood by the door, was told to go up to Vinicia first, and left the house (AI-1174)."""
+    near, s.magic = [], None
+    walks = [dict(outcome="stuck", steps=1, frames=9), dict(outcome="arrived", steps=2, frames=20)]
+    monkeypatch.setattr(care, "_known_charm", lambda *a: SPELL)
+    monkeypatch.setattr(care, "charm", lambda *a: dict(
+        outcome="observed_cast" if near else "unavailable", steps=1, frames=5))
+    monkeypatch.setattr(skills, "_find", lambda obs, ref: {"ref": ref, "dead": 0})
+    monkeypatch.setattr(skills, "_hostiles", lambda *a: set())
+
+    def go_to(session, ref):
+        walk = walks.pop(0)
+        near.extend([ref] * (walk["outcome"] == "arrived"))
+        return walk
+
+    monkeypatch.setattr(skills, "go_to", go_to)
+    assert liking.cast_or_say_why(s, REF)["outcome"] == "stuck"
+    assert liking.cast_or_say_why(s, REF) == {"outcome": "observed_cast", "steps": 3, "frames": 25}

@@ -76,6 +76,7 @@ TABS = 6  # times it goes back to the whole list from one of its tabs
 KEEP_FREE = 20.0  # carry weight never used up by loot, but for what weighs next to nothing
 SWAP_FREE = 5.0  # and that stays when a better piece of armor takes the place of a lighter one
 PRACTICE_WEIGHT = LIGHT_ARM
+NEEDED = ("supply", "quest", "errand")  # reasons to take a thing that leave no weight free
 WORTH = 10.0  # gold per unit of weight at which a thing is worth carrying off to sell
 OWNED_LIMIT = 2  # owned containers met in a row before the rest are left: this is someone's home or shop
 TRY_AGAIN_HOURS = 24  # a place that could not be opened is left alone this long, unless it is named
@@ -323,7 +324,16 @@ class _Pack:
 
     def fits(self, weight: float) -> bool:
         """A ring or a book always does. With seven free, life_01_035 left everything."""
-        return weight <= self.room - KEEP_FREE or weight <= belongings.A_THING <= self.room - weight
+        return self.how_many(weight, 1) == 1
+
+    def how_many(self, weight: float, count: int, to_the_last: bool = False) -> int:
+        """How many of a pile. The game tells the weight of one. vanilla_new_knight_048 took five measures of
+        rice at a time for the weight of one, and then could not take a step (AI-1174). `to_the_last`: what
+        is taken whatever it is good for, as long as she can still walk."""
+        if weight <= 0:
+            return count
+        free = 0.0 if to_the_last else belongings.A_THING if weight <= belongings.A_THING else KEEP_FREE
+        return max(0, min(count, int((self.room - free) / weight + 1e-6)))
 
     def swaps(self, piece: Any) -> bool:
         """It is too heavy to add, and not to wear in place of what she has on. life_01_048 left a Dwarven
@@ -361,7 +371,7 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
         return "supply"
     if name.casefold() in (getattr(session, "quest_names", None) or ()):
         return "quest" if weight <= pack.room else None  # she could not take a step with it
-    if name in pack.short:
+    if name in pack.short and weight <= pack.room:
         return "errand"
     piece = pack.held.judge(name, stats.get("condition")) if stats.get("condition") != 0 else None
     if not pack.fits(weight):
@@ -618,7 +628,11 @@ class _Search(menus.Clicks):
                 while found := due():
                     row, why = found
                     tried.add(row["label"])
-                    done = menus.obtain(self, "take", row, (row.get("stats") or {}).get("count") or 1)
+                    count, weight = (row.get("stats") or {}).get("count") or 1, _num(
+                        (row.get("stats") or {}).get("weight"))
+                    if count > 1 and row["label"] not in hers:
+                        count = max(1, _Pack(self.s).how_many(weight, count, why in NEEDED))
+                    done = menus.obtain(self, "take", row, count)
                     if done.effect.items and why in ("better weapon", "better armor"):
                         gear.append(row["label"])
             every = menus.option(self.menu(), *menus.ALL)
