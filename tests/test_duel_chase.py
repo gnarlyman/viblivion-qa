@@ -2502,54 +2502,6 @@ def test_a_blow_is_worth_what_it_spares_her(gain, per_blow, dealt, lost, more):
     assert outweighed(gain, per_blow, dealt, lost) is more
 
 
-SHAFT_CELL = "0x0001D0C8"
-
-
-@pytest.mark.parametrize("yaw,pos,refused", [
-    (180.0, [0.0, 660.0, 4299.0], {"forward"}),  # facing the center from the walkway
-    (90.0, [0.0, 660.0, 4299.0], {"right"}),  # facing along the ring: the inward side
-    (0.0, [0.0, 660.0, 4299.0], {"back"}),  # facing out: back is the drop
-    (180.0, [0.0, 900.0, 4299.0], set()),  # well back from the lip
-    (180.0, [0.0, 660.0, 3001.0], set()),  # the floor below
-])
-def test_shaft_keys_refuse_only_the_steps_over_the_upper_ring_shaft(yaw, pos, refused):
-    obs = {"cell_id": SHAFT_CELL, "pos": pos}
-    assert duel._shaft_keys(obs, pos, yaw) == refused
-    assert duel._shaft_keys({"cell_id": "0x0001D4D5", "pos": pos}, pos, yaw) == frozenset()
-
-
-@pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
-def test_a_blow_beside_the_shaft_lip_does_not_step_over_it(monkeypatch, on):
-    # AI-363 sig_c67 seq 7991-8021: a blow held forward beside the lip of the upper Blood Feast ring and we
-    # fell to z 2463 (123.7 -> 67.2, then 23.3 HP) with the Sigil key in hand.
-    monkeypatch.setattr(duel, "SHAFT_GUARD", on)
-    here = [0.0, 630.0, 4299.0]
-    foe = [-140.0, 600.0, 4299.0]  # on the lip, a step inside our reach; the chord to it clips the hole
-    yaw = math.degrees(math.atan2(foe[0] - here[0], foe[1] - here[1])) % 360.0
-
-    def at(dead=0):
-        o = _obs(pos=foe, strat=1, los=1, act=duel.ACT_RECOIL, hp=75.0, dead=dead)
-        o.update(pos=here, cell_id=SHAFT_CELL, rot=[0.0, math.radians(yaw)])
-        return o
-
-    s = _session(None)
-    s.cur = at()
-    frames = iter([at(), at(dead=1), at(dead=1)])
-    turns = []
-
-    def advance(turn, kind):
-        turns.append((kind, list(turn.lines)))
-        s.cur = next(frames)
-        return s.cur
-
-    s.step = advance
-    duel.duel(s, REF)
-    kind, lines = turns[0]
-    assert kind == "duel_punish"
-    fwd = f"key_down 0x{duel.P.KEY_DIK['forward']:02X}"
-    assert any(fwd in ln for ln in lines) is (not on)
-
-
 @pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
 def test_a_dire_duel_with_no_heal_ready_still_takes_the_last_hit(monkeypatch, on):
     # AI-363 sig_c68 seq 7374-7418: 208E at 2.5 HP in reach for 23 ticks, we at 12.1 (dire) with no heal
@@ -2646,103 +2598,6 @@ def test_a_kite_stuck_short_of_the_entry_goes_on_to_the_door(monkeypatch, on):
         assert crossed == ["000C6C2F"] and result["outcome"] == "kited_away"
     else:
         assert not crossed and [k for k, _ in sent] == ["duel_kite"] * 10
-
-
-@pytest.mark.parametrize("yaw,pos,refused", [
-    (0.0, [0.0, 760.0, 4272.0], {"forward"}),  # facing the outer wall from the walkway's edge
-    (180.0, [0.0, 760.0, 4272.0], {"back"}),
-    (90.0, [0.0, 760.0, 4272.0], {"left"}),  # along the ring: forward/back end at 777; left is outward
-    (0.0, [0.0, 600.0, 4272.0], set()),  # well inside
-    (180.0, [0.0, 880.0, 4250.0], {"back", "left", "right"}),  # out on the slope: only the step back in
-    (0.0, [0.0, 760.0, 5090.0], set()),  # a level above
-    (64.0, [7.0, 671.0, 5281.0], {"forward", "left"}),  # sig_c84: the lunge that slid off the narrow bridge
-    (280.0, [0.0, 676.0, 5260.0], {"right"}),  # along the bridge is fine
-    (0.0, [-740.0, 0.0, 5232.0], set()),  # the flat part of the same storey is wide
-])
-def test_rim_keys_keep_us_on_the_upper_ring_walkway(yaw, pos, refused):
-    assert duel._rim_keys({"cell_id": SHAFT_CELL}, pos, yaw) == refused
-    assert duel._rim_keys({"cell_id": "0x0001D4D5"}, pos, yaw) == frozenset()
-
-
-@pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
-def test_a_blow_at_the_walkway_edge_does_not_step_off_it(monkeypatch, on):
-    # AI-363 sig_c70 seq 10030-10036: a lunge from radius 775 to 884, down onto the slope where we wedged.
-    monkeypatch.setattr(duel, "RIM_GUARD", on)
-    here = [0.0, 770.0, 4272.0]
-    foe = [0.0, 910.0, 4272.0]  # just outward, at the edge of our reach
-
-    def at(dead=0):
-        o = _obs(pos=foe, strat=1, los=1, act=duel.ACT_RECOIL, hp=75.0, dead=dead)
-        o.update(pos=here, cell_id=SHAFT_CELL, rot=[0.0, 0.0])
-        return o
-
-    s = _session(None)
-    s.cur = at()
-    frames = iter([at(), at(dead=1), at(dead=1)])
-    turns = []
-
-    def advance(turn, kind):
-        turns.append((kind, list(turn.lines)))
-        s.cur = next(frames)
-        return s.cur
-
-    s.step = advance
-    duel.duel(s, REF)
-    kind, lines = turns[0]
-    assert kind == "duel_punish"
-    fwd = f"key_down 0x{duel.P.KEY_DIK['forward']:02X}"
-    assert any(fwd in ln for ln in lines) is (not on)
-
-
-def _walkway(floor_z=0.0):
-    """A north-south walkway at x 0, z 2000, with a mapped floor beside and below it."""
-    return navgrid.NavGrid(pts=[(0.0, -300.0, 2000.0), (0.0, 300.0, 2000.0), (250.0, 0.0, floor_z)],
-                           adj=[[1], [0], []])
-
-
-@pytest.mark.parametrize("x,yaw,floor_z,refused", [
-    (67.0, 270.0, 0.0, {"back"}),  # facing the path, the drop behind: c80's backsteps
-    (67.0, 90.0, 0.0, set()),  # facing the drop: a backstep is toward the path (forward is not covered)
-    (67.0, 0.0, 0.0, {"right"}),  # along the path, the drop to the right
-    (10.0, 270.0, 0.0, set()),  # mid path: a step stays within EDGE_OFF
-    (67.0, 270.0, 1900.0, set()),  # only a small step down
-    (900.0, 270.0, 0.0, set()),  # unmapped ground: no opinion
-])
-def test_edge_keys_refuse_only_steps_off_the_path_above_a_drop(x, yaw, floor_z, refused):
-    assert duel._edge_keys(_walkway(floor_z), [x, 0.0, 2000.0], yaw) == refused
-
-
-@pytest.mark.parametrize("on,cell", [(True, "0x00033B5E"), (False, "0x00033B5E"), (True, CELL)],
-                         ids=["on", "off", "blood_feast"])
-def test_a_backstep_from_a_blow_does_not_leave_the_walkway(monkeypatch, on, cell):
-    # AI-363 sig_c80 seq 6959-6976: `recover` backed off the Reapers Sprawl walkway; we fell 2,800 units.
-    from vibqa.play import skills
-
-    monkeypatch.setattr(duel, "EDGE_GUARD", on)
-    monkeypatch.setattr(duel, "EVADE", "back")
-    monkeypatch.setattr(skills, "nav_for", lambda session, obs: _walkway())
-    monkeypatch.setattr(duel, "CORNER", False)  # it would circle instead (AI-509)
-
-    def at(dead=0):
-        o = _obs(pos=[-40.0, 0.0, 2000.0], strat=1, los=1, act=duel.ACT_ATTACK, hp=75.0, dead=dead,
-                 rot=[0.0, 0.0, math.pi / 2])
-        o.update(pos=[67.0, 0.0, 2000.0], rot=[0.0, 3 * math.pi / 2], cell_id=cell)
-        return o
-
-    s = _session(None)
-    s.cur = at()
-    frames = iter([at(), at(dead=1), at(dead=1)])
-    turns = []
-
-    def advance(turn, kind):
-        turns.append((kind, list(turn.lines)))
-        s.cur = next(frames)
-        return s.cur
-
-    s.step = advance
-    duel.duel(s, REF)
-    back = f"key_down 0x{duel.P.KEY_DIK['back']:02X}"
-    assert any(back in ln for ln in turns[0][1]) is (not on or cell == CELL), turns[0]
 
 
 @pytest.mark.parametrize("dest,on", [("0001D127", True), ("0001D127", False), (None, True)],
@@ -3128,3 +2983,25 @@ def test_she_does_not_run_in_while_a_heal_holds_her_hands(monkeypatch):
     (250.0, 2000.0, 0, "back")])  # another one is near
 def test_where_she_goes_while_casting(near, d, since, way):
     assert duel.while_casting(near, 190.0, d, 190.0, since) == way
+
+
+@pytest.mark.parametrize("gone, way, kind", [
+    ((), [], "duel_close_in"), (("forward",), [[0.0, -300.0, 0.0]], "duel_chase"),
+    (("forward",), [], "duel_close_in"),  # no way round: she stays
+])
+def test_over_an_edge_a_foe_is_reached_by_the_way_round(monkeypatch, gone, way, kind):
+    """Level with her, across a gap: she takes the way there, and never the step over the edge (AI-1115)."""
+    monkeypatch.setattr(duel.edges, "shut", lambda *a: frozenset(gone))
+    monkeypatch.setattr(duel, "_route_to", lambda *a: [list(p) for p in way])
+    s, turns = _session(None, pos=[0.0, 420.0, 0.0], los=1), []
+
+    def step(turn, kind):
+        turns.append((kind, list(turn.lines)))
+        s.cur = _obs(pos=[0.0, 420.0, 0.0], los=1, dead=int(len(turns) > 1))
+        return s.cur
+
+    s.step = step
+    duel.duel(s, REF)
+    assert turns[0][0] == kind
+    forward = f"key_down 0x{duel.P.KEY_DIK['forward']:02X}"
+    assert any(forward in line for line in turns[0][1]) is not gone

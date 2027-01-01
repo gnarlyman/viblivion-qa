@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import numpy as np
 import pytest
 
-from vibqa.play import career, chores, climb, duel, floorroute, footing, skills, strand
+from vibqa.play import career, chores, climb, floorroute, footing, skills, strand
 from vibqa.play import protocol as P
 from vibqa.play.nav import rooms
 
@@ -101,18 +101,6 @@ def test_she_goes_back_to_a_save_from_before_the_hole():
     state = {**career.fresh("shara", "knight", 1), "part": career.LIFE, "node": "s_t30"}
     career.settle(state, result, {"cell": "00039D67"})
     assert state["node"] == "s_t5"
-
-
-@pytest.mark.parametrize("ledges,down,d,over", [
-    ({"forward"}, 268, 409, True),  # the Dremora on the slope below
-    ({"forward"}, 0, 400, True),  # level with her, across a gap
-    ({"forward"}, 10, 160, False),  # it stands there: a blow needs the step
-    ({"forward"}, -60, 400, False),  # above her: she climbs to it
-    (set(), 268, 409, False),
-])
-def test_no_step_over_the_edge_after_a_foe_below(ledges, down, d, over):
-    foe = NS(e={"pos": [0.0, 0.0, 666.0 - down]}, d=d)
-    assert duel._over_the_edge(frozenset(ledges), foe, [0.0, 0.0, 666.0]) is over
 
 
 def test_a_charge_does_not_turn_back_for_a_point_already_passed(monkeypatch):
