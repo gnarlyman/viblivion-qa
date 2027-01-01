@@ -26,3 +26,11 @@ Recorded arena: 50,164 units with no crossing of a shut gate, found in 0.02 s. A
 ## Open
 - Fighting on behind bars: "hostile_near" ends walks for a foe that cannot reach her, and "attack" is offered on it again and again.
 - After the eighth opponent the planner forgot the tournament and looked for portals.
+
+## 2027-01-01: seen live (#495)
+`batch1_knight_223`, first session on the new code, from the same trapped save: `travel` to the last opponent (turn 10) ran the whole ring through the nine open gates in one walk; `00025644` killed at turn 11; the last gate opened; out through portal `000A381A` at turn 20; quest finished with Goldbrand at turn 28.
+
+Still open:
+- The quest was put off ("160 decisions, it did not move, come back in 17 hours", `play/revisits.py:worn`) while the character could not leave its realm. The exception there holds only for the Deadlands (`_behind_gate`); it should hold for every place whose way out the quest itself opens.
+- A foe behind bars that cannot reach her still ends walks with "hostile_near".
+- The note on a War Gate says "opens for whoever comes from the far side"; in truth a count of the dead opens it.
