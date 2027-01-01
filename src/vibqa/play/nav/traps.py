@@ -12,6 +12,11 @@ to have done it. Then nothing else is done in there, and she goes to the nearest
 And: can she pay for what she wants in there? What it takes from her in a frame is measured, and so is the
 way that is left. Elara turned back 175 units before the handle that opens the only way on, eleven times: a
 walk of forty health was left, and the way out cost more.
+
+The spike pits of the Ayleids are such areas too. Their cover sinks under whoever treads on it, and comes up
+again with her on it. It sinks anew ten seconds later: in Vahtacen Lorsel Brienne stood still on it to heal,
+and lay in the pit again. So there is no blow to wait for. Down there she waits for the cover to rise, and
+then the first thing she does is to walk off it.
 """
 
 from __future__ import annotations
@@ -40,12 +45,16 @@ SPARE = 1.3  # so much more than it has cost so far it may cost yet
 NAME = "hazard_near"
 WHY = "a trap fires at whoever stands here: out of its area"
 HINT = "A trap fires at you here again and again, for as long as you stay in its area. Leave it first."
+SUNK = 60.0  # units below its rim: the cover has gone down with her
+LEVEL = 10.0  # and so near to it she can step off again
+RISE, RISES = 500, 24  # ms from one look to the next while it comes up, and how often: it takes six seconds
 _REARMS = re.compile(r"^\s*begin\s+gamemode\b(?:(?!^\s*end\s*$).)*?\bset\s+triggered\s+to\s+0\b", re.M | re.S)
 
 
 @dataclass(slots=True)
 class TrapMemory:
     struck: str | None = None  # the area that she has lost health in and has not left since
+    bound: tuple[float, float] | None = None  # which way she went as the cover sank under her
     left: dict[str, int] = field(default_factory=dict)
     toll: dict[str, tuple[float, int]] = field(default_factory=dict)  # health lost in it, in so many frames
 
@@ -82,15 +91,25 @@ def load(master: Path, plugins: E.Plugins = None) -> frozenset[str]:
 
 def _around(session: Any, obs: dict[str, Any]) -> list[tuple[str, zones.Zone]]:
     """The areas near her that arm themselves again."""
-    again = getattr(session, "trap_areas", None)
-    if not again or not obs.get("pos") or obs.get("mode") != 1:
+    again = getattr(session, "trap_areas", None) or ()
+    if not obs.get("pos") or obs.get("mode") != 1:
         return []
     return [(hit["ref"], zones.read(hit["zone"])) for hit in hazards.nearby(session, obs, limit=hazards.TRAPS)
-            if hit.get("zone") and hit["base"] in again]
+            if hit.get("zone") and (hit["base"] in again or hit.get("lid"))]
 
 
 def _in(area: zones.Zone, pos: Any) -> bool:
     return area.crossed(pos[:3], pos[:3])
+
+
+def _sunk(session: Any, obs: dict[str, Any]) -> str | None:
+    """The pit that she lies in."""
+    return next((hit["ref"] for hit in hazards.nearby(session, obs, limit=hazards.TRAPS) if hit.get("lid")
+                 and _in(area := zones.read(hit["zone"]), obs["pos"]) and _deep(area, obs, SUNK)), None)
+
+
+def _deep(area: zones.Zone, obs: dict[str, Any], most: float) -> bool:
+    return obs["pos"][2] < area.pos[2] + area.half[2] - most
 
 
 def observe(session: Any, before: dict[str, Any] | None, after: dict[str, Any]) -> None:
@@ -100,12 +119,17 @@ def observe(session: Any, before: dict[str, Any] | None, after: dict[str, Any]) 
     memory = _memory(session)
     was, now = (before or {}).get("hp"), after.get("hp")
     lost = isinstance(was, (int, float)) and isinstance(now, (int, float)) and was - now >= LOSS
-    if not lost and memory.struck is None:
+    sunk = _sunk(session, after)
+    if not lost and memory.struck is None and not sunk:
         return
     here = {ref for ref, area in _around(session, after) if _in(area, after["pos"])}
     if memory.struck not in here:
         memory.struck = None
-    if lost and here and not _foe_at(after):
+    if sunk:
+        if memory.struck != sunk and (pos := (before or {}).get("pos")):
+            memory.bound = after["pos"][0] - pos[0], after["pos"][1] - pos[1]
+        memory.struck = sunk
+    elif lost and here and not _foe_at(after):
         memory.struck = min(here)
     else:
         lost = False
@@ -178,9 +202,11 @@ def _length(session: Any, pos: Any) -> float:
     return sum(math.dist(a, b) for a, b in pairwise(way))
 
 
-def _way(session: Any, areas: list[zones.Zone], pos: Any = None) -> list[list[float]]:
+def _way(session: Any, areas: list[zones.Zone], pos: Any = None,
+         bound: tuple[float, float] | None = None) -> list[list[float]]:
     """The shortest walk along the paths to a point outside of all of them, and through no gate that is shut.
-    The hole where a drawbridge will lie is one, also while it is coming down: Elara was led out over it."""
+    The hole where a drawbridge will lie is one, also while it is coming down: Elara was led out over it.
+    `bound`: on that side if there is a point, for a pit can fill the whole passage that she came to cross."""
     from vibqa.play import navguide, skills
 
     pos = pos or session.cur["pos"]
@@ -194,12 +220,25 @@ def _way(session: Any, areas: list[zones.Zone], pos: Any = None) -> list[list[fl
         pts, adj = (floor.pts, floor.adj) if floor else (grid.pts, grid.adj)
         far = walks.follow(pts, adj, at[0], FAR, shut=shut)
         if off := [i for i in far if not any(area.crossed(pts[i], pts[i], clear) for area in areas)]:
+            on = [i for i in off if bound and sum((pts[i][k] - pos[k]) * bound[k] for k in (0, 1)) > 0.0]
+            off = on or off
             return [[float(v) for v in pts[i]] for i in walks.back(pts, adj, far, min(off, key=far.get))]
     area = areas[0]
     away = [pos[k] - area.pos[k] for k in (0, 1)]
     size = math.hypot(*away) or 1.0
     reach = max(area.half[:2]) + 2 * zones.TALL
     return [[area.pos[0] + away[0] / size * reach, area.pos[1] + away[1] / size * reach, pos[2]]]
+
+
+def _rise(session: Any, area: zones.Zone) -> dict[str, Any]:
+    """In a pit: stand until the cover has come up with her."""
+    steps = frames = 0
+    lids = [zones.read(hit["zone"]) for hit in hazards.nearby(session, session.cur, limit=hazards.TRAPS)
+            if hit.get("lid")]
+    while area in lids and steps < RISES and session.cur.get("mode") == 1 and _deep(area, session.cur, LEVEL):
+        obs = session.step(P.compile_action({"type": "wait", "ms": RISE}, session.seq), "rise")
+        steps, frames = steps + 1, frames + int(obs.get("frames_run") or 0)
+    return {"steps": steps, "frames": frames}
 
 
 def leave(session: Any) -> dict[str, Any] | None:
@@ -220,6 +259,11 @@ def out(session: Any) -> dict[str, Any] | None:
         memory.struck = None
         return None
     memory.left[ref] = memory.left.get(ref, 0) + 1
-    way = _way(session, [around.pop(ref), *around.values()])
-    walk = navguide._walk_points(session, None, way, through=True)
+    area = around.pop(ref)
+    up = _rise(session, area)
+    if session.cur.get("mode") != 1:
+        return {**up, "outcome": "menu_opened"}
+    walk = navguide._walk_points(session, None, _way(session, [area, *around.values()], bound=memory.bound),
+                                 through=True)
+    walk = {**walk, "steps": walk["steps"] + up["steps"], "frames": walk["frames"] + up["frames"]}
     return {**walk, "hint": HINT} if memory.struck else walk

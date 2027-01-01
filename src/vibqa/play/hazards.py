@@ -73,6 +73,8 @@ def catalog(placements, parents, forms, scripts, boxes=None) -> dict[str, dict]:
         if not risk or risk.keys() & {"trigger", "plate", "pit"}:
             continue
         out[P.fmt_id(ref)] = row = dict(base=P.fmt_id(placed.base), name=name, type=kind, **risk)
+        if Z.lid((boxes or {}).get(ref, ("",))[0]) and (box := _box(ref, placed, boxes)):
+            row.update(zone=box, lid=True)
         if row.pop("deadly", False) and (box := _box(ref, placed, boxes)):
             row.update(cell=P.fmt_id(placed.cell), deadly=box)
     for ref, parent in parents.items():
@@ -138,7 +140,7 @@ def nearby(session, obs: dict, *, limit: float = math.inf, restorative: bool = F
 
 
 def compact(hit: dict, obs: dict) -> dict:
-    row = {k: v for k, v in hit.items() if k not in ("base", "pos")}
+    row = {k: v for k, v in hit.items() if k not in ("base", "pos", "zone", "lid")}
     row["bearing_deg"] = round(P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0, hit["pos"]))
     row["dz"] = round(hit["pos"][2] - obs["pos"][2])
     return row
@@ -267,15 +269,7 @@ GO_ON = ("A trap, reported once. At your health you can walk on past it: repeat 
          "not stop you here again. Do not stand still beside it.")
 
 
-PIT = "A spike pit: walking on means falling in. Turn back and take another way, or leave this place."
-
-
 HURTS = 400.0  # units: a trap this near may be what just hurt us
-
-
-def no_way_past(risk: dict | None) -> bool:
-    """A pit across the way is met by turning back, not by hurrying on."""
-    return "pit" in str((risk or {}).get("name", "")).casefold()
 
 
 def _campaign(session) -> bool:
@@ -286,8 +280,6 @@ def _campaign(session) -> bool:
 
 def advice(session, risk: dict | None = None) -> dict:
     """What to do about a trap just reported, for a fit player in a preparation campaign."""
-    if no_way_past(risk):
-        return {"hint": PIT}
     obs = getattr(session, "cur", None) or {}
     hp, full = obs.get("hp"), (obs.get("possessions") or {}).get("max_hp")
     fit = isinstance(hp, (int, float)) and isinstance(full, (int, float)) and hp >= 0.6 * full

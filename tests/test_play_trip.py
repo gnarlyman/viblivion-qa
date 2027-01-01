@@ -114,11 +114,9 @@ def test_a_target_as_fast_as_she_is_is_let_go_and_she_says_why():
     assert game.run(where=lambda: [0.0, 300.0, 600.0])["legs"] == 6
 
 
-def test_a_trap_warning_ends_the_trip_only_when_she_is_hurt_or_there_is_no_way_past():
+def test_a_trap_warning_ends_the_trip_only_when_she_is_hurt():
     plant = {"result": {"hazard": {"name": "Spiddal Stick"}}}
     assert _Game(("hazard_near", {**_at(900), **plant}), ("arrived", _at(5950))).run()["outcome"] == "arrived"
-    pit = {"result": {"hazard": {"name": "Spike Pit"}}}
-    assert _Game(("hazard_near", {**_at(900), **pit})).run()["outcome"] == "hazard_near"
     assert _Game(("hazard_near", {**_at(900, hp=110.0), **plant})).run()["outcome"] == "hazard_near"
 
 
@@ -511,13 +509,12 @@ def test_a_trap_is_passed_without_a_stop_and_told_afterwards():
 
     def leg():
         asked.append(trip.past(game, game.cur, plant))
-        asked.append(trip.past(game, game.cur, {"name": "Spike Pit"}))
         asked.append(trip.past(game, {**game.cur, "hp": 100.0}, plant))
         asked.append(trip.past(game, {**game.cur, "nearby": [_foe((0.0, 500.0, 0.0))]}, plant))
         return {"outcome": "arrived", "steps": 1, "frames": 60}
 
     out = trip.run(game, leg, lambda: GOAL)
-    assert asked == [True, False, False, False] and out["went_on_after"] == ["hazard_near"]
+    assert asked == [True, False, False] and out["went_on_after"] == ["hazard_near"]
     assert not trip.past(game, game.cur, plant)  # a single walk stops for it as before
 
 
@@ -925,10 +922,10 @@ def test_steep_steps_are_no_fall(change, falls, outcome):
     assert out["outcome"] == outcome and spots[0] == ledge and len(spots) == 1 + (outcome == "fell")
 
 
-def test_no_trap_but_a_pit_ends_a_flight():
+def test_no_trap_ends_a_flight():
     game, darts = _Game(), {"name": "NDBulwark02DartsDEADLY01"}
     game._running_from = {"FF008832"}
     chased = {**game.cur, "hp": 100.0, "nearby": [_foe((0.0, 300.0, 0.0))]}
-    assert trip.past(game, chased, darts) and not trip.past(game, chased, {"name": "Spike Pit"})
+    assert trip.past(game, chased, darts)
     game._running_from = set()
     assert not trip.past(game, chased, darts)

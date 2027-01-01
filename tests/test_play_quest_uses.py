@@ -160,7 +160,7 @@ def test_a_scroll_in_her_pack_that_works_on_herself_is_read(monkeypatch, effects
 
 
 @pytest.mark.parametrize("sign, outcome", [
-    ("mp", "cast"), ("effect", "cast"), (None, "cast_unconfirmed")])
+    ("mp", "cast"), ("effect", "cast"), ("pose", "cast"), (None, "cast_unconfirmed")])
 def test_her_own_spell_is_cast_on_herself(monkeypatch, sign, outcome):
     """batch1_knight_203: Buoyancy was refused. Water Breathing worked ten times, and each time the one scroll
     of that name in the pack was counted and was still there."""
@@ -185,6 +185,8 @@ def test_her_own_spell_is_cast_on_herself(monkeypatch, sign, outcome):
             s.cur["mp"] -= 20.0
         elif sign == "effect":
             s.cur["possessions"]["effects"] = [{"active": True, "spell_id": "0x111"}]
+        elif sign == "pose":  # Heal Minor Wounds at full health, fourteen times (batch1_neutral_211)
+            s.cur["body"] = {"act": 2 if turn.lines else -1}
         return step(turn, kind)
 
     s.step = spend
