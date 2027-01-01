@@ -550,6 +550,32 @@ class RtPilot(SituationController):
                 return dict(transit)
         return None
 
+    def _validate_expedition_candidate(self, cand: dict[str, str] | None) -> dict[str, str] | None:
+        if cand is None:
+            return None
+        s = self.session
+        world = getattr(s, "world", None)
+        out = {
+            "quest": str(cand["quest"]),
+            "kind": str(cand["kind"]),
+            "root_cell": commitment.norm_cell(cand["root_cell"]),
+        }
+        if out["kind"] != "oblivion" and hasattr(world, "site") and hasattr(world, "space_of"):
+            cand_site = world.site(out["root_cell"])
+            if not cand_site:
+                return None
+            goes_on = commitment.quest_goes_on_in_site(s, out["quest"], cand_site)
+            if goes_on is False:
+                return None
+            if (
+                goes_on is None
+                and out["kind"] == "city_interior"
+                and self.plan is not None
+                and str(self.plan.goal or "").strip().casefold() in commitment.CHORE_GOALS
+            ):
+                return None
+        return out
+
     def _expedition_here(
         self, obs: dict[str, Any] | None = None, quest: str | None = None
     ) -> dict[str, str] | None:
@@ -567,11 +593,11 @@ class RtPilot(SituationController):
                 and found.get("kind")
                 and found.get("root_cell")
             ):
-                return {
+                return self._validate_expedition_candidate({
                     "quest": str(found["quest"]),
                     "kind": str(found["kind"]),
                     "root_cell": commitment.norm_cell(found["root_cell"]),
-                }
+                })
         cell_id = commitment.norm_cell(cur.get("cell_id"))
         if not cell_id:
             return None
@@ -585,7 +611,9 @@ class RtPilot(SituationController):
             if q_name is None and len(journal_now) == 1:
                 q_name = next(iter(journal_now))
             if q_name:
-                return {"quest": q_name, "kind": "oblivion", "root_cell": cell_id}
+                return self._validate_expedition_candidate(
+                    {"quest": q_name, "kind": "oblivion", "root_cell": cell_id}
+                )
         if not P.is_interior(cur):
             return None
         spots_here = quest_spots.in_here(s) if hasattr(world, "same_space") else []
@@ -606,15 +634,21 @@ class RtPilot(SituationController):
                 or (af["title"] if isinstance(af, dict) and af.get("title") in journal_now else None)
             )
             if q_name:
-                return {"quest": q_name, "kind": "dungeon", "root_cell": cell_id}
+                return self._validate_expedition_candidate(
+                    {"quest": q_name, "kind": "dungeon", "root_cell": cell_id}
+                )
             return None
         if spot_q:
-            return {"quest": spot_q, "kind": "city_interior", "root_cell": cell_id}
+            return self._validate_expedition_candidate(
+                {"quest": spot_q, "kind": "city_interior", "root_cell": cell_id}
+            )
         if active_q and hasattr(world, "same_space"):
             for mod in (quest_things, quest_uses):
                 for row in mod.rows(s, active_q) or ():
                     if row.get("cell") and world.same_space(cell_id, row["cell"]):
-                        return {"quest": active_q, "kind": "city_interior", "root_cell": cell_id}
+                        return self._validate_expedition_candidate(
+                            {"quest": active_q, "kind": "city_interior", "root_cell": cell_id}
+                        )
         return None
 
     def _open_ways(
@@ -719,6 +753,7 @@ class RtPilot(SituationController):
         exp = self.expedition
         cur_cell = commitment.norm_cell(obs.get("cell_id"))
         world = getattr(s, "world", None)
+        world_has_sites = hasattr(world, "site") and hasattr(world, "space_of")
         if exp is not None:
             if journal_now and exp.quest not in journal_now:
                 old_id, old_q, old_cell = exp.id, exp.quest, exp.root_cell
@@ -765,10 +800,15 @@ class RtPilot(SituationController):
                 here_now = self._expedition_here(obs, exp.quest)
                 if here_now and here_now["quest"] == exp.quest:
                     exp.entry = journal_now[exp.quest]
-                    exp.milestone = " ".join(exp.entry.split()[:16])
+                    exp.milestone = commitment.expedition_milestone(s, exp.quest, exp.entry)
                     exp.rejections = 0
                     exp.last_reject_sig = ""
-                    exp.note_cell(cur_cell)
+                    if (
+                        not world_has_sites
+                        or exp.kind == "oblivion"
+                        or (cur_cell and world.space_of(cur_cell) in world.site(exp.root_cell))
+                    ):
+                        exp.note_cell(cur_cell)
                     commitment.store_session_expedition(s, exp)
                     self._emit_commitment("advance", turn, reason="journal_stage")
                     self._keep_state()
@@ -785,10 +825,36 @@ class RtPilot(SituationController):
 
         exp_site = (
             world.site(exp.root_cell)
-            if exp is not None and hasattr(world, "site") and hasattr(world, "space_of")
+            if exp is not None and world_has_sites
             else frozenset()
         )
         has_real_site = bool(exp_site)
+        if exp is not None and exp.kind != "oblivion" and world_has_sites and not has_real_site:
+            old_id, old_q, old_cell = exp.id, exp.quest, exp.root_cell
+            self.expedition = None
+            commitment.store_session_expedition(s, None)
+            errands.protect_expedition(s, active=False)
+            self._emit_commitment(
+                "close", turn, quest=old_q, expedition_id=old_id, site=old_cell, reason="invalid_site"
+            )
+            self._keep_state()
+            exp = None
+        elif (
+            exp is not None
+            and exp.kind != "oblivion"
+            and has_real_site
+            and commitment.quest_goes_on_in_site(s, exp.quest, exp_site) is False
+        ):
+            old_id, old_q, old_cell = exp.id, exp.quest, exp.root_cell
+            self.expedition = None
+            commitment.store_session_expedition(s, None)
+            errands.protect_expedition(s, active=False)
+            self._emit_commitment(
+                "close", turn, quest=old_q, expedition_id=old_id, site=old_cell, reason="site_done"
+            )
+            self._keep_state()
+            exp = None
+
         cur_space = world.space_of(cur_cell) if exp is not None and has_real_site and cur_cell else None
         in_exp_site = cur_space is not None and cur_space in exp_site
         if exp is not None and exp.kind != "oblivion" and has_real_site and cur_cell and not in_exp_site:
@@ -816,6 +882,14 @@ class RtPilot(SituationController):
                 exp = None
 
         if exp is not None:
+            pruned = commitment.sanitize_expedition_region(exp, world)
+            fresh_ms = commitment.expedition_milestone(s, exp.quest, exp.entry)
+            ms_changed = bool(fresh_ms and fresh_ms != exp.milestone)
+            if ms_changed:
+                exp.milestone = fresh_ms
+            if pruned or ms_changed:
+                commitment.store_session_expedition(s, exp)
+                self._keep_state()
             if has_real_site:
                 same_site = in_exp_site
             else:
@@ -899,7 +973,7 @@ class RtPilot(SituationController):
             root_cell=here["root_cell"],
             origin_cell=origin,
             region_cells=[here["root_cell"], *([cur_cell] if cur_cell else [])],
-            milestone=" ".join(entry.split()[:16]),
+            milestone=commitment.expedition_milestone(s, q_name, entry),
             started_turn=turn,
             started_hour=hour_clock[0] if hour_clock else None,
         )
@@ -907,7 +981,7 @@ class RtPilot(SituationController):
             self.focus = focus.Focus(q_name, entry)
         commitment.store_session_expedition(s, self.expedition)
         errands.protect_expedition(s, active=True)
-        ways = self._open_ways(self.expedition.region_cells, self.expedition.milestone)
+        ways = self._open_ways(self.expedition.region_cells, self.expedition.quest)
         self._emit_commitment("acquire", turn, untried_ways=ways["untried"], reason=here["kind"])
         self._keep_state()
 
@@ -2868,7 +2942,7 @@ class RtPilot(SituationController):
         }
         if self.expedition is not None:
             ways = self._open_ways(
-                self.expedition.region_cells, self.expedition.milestone or self.expedition.quest
+                self.expedition.region_cells, self.expedition.quest
             )
             about["expedition"] = {
                 "id": self.expedition.id,
@@ -3098,7 +3172,7 @@ class RtPilot(SituationController):
                 departs, depart_why = True, "quest_changed"
             if departs:
                 ways = (
-                    self._open_ways(exp.region_cells, exp.milestone or exp.quest)
+                    self._open_ways(exp.region_cells, exp.quest)
                     if exp is not None
                     else {"untried": [], "way_left": None, "way_back_later": None}
                 )

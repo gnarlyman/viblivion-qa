@@ -30,6 +30,13 @@ DETAIL = 170  # letters about one menu row
 RISKY = 0.02  # a chance of death within ten seconds that is worth a word
 FAR = 2500.0  # units: nobody walks farther to talk
 CHORES = re.compile(r"\bUse (repair|practice|spar|brew|gather)\b")  # in the `how` of a goal
+_LOCK_WAIT_UNTIL = re.compile(r"\bwait_hour with until (\d{1,2})\b")
+
+
+def _lock_wait_until(seen: Mapping[str, Any]) -> int | None:
+    note = str((seen.get("target") or {}).get("lock_note") or "")
+    match = _LOCK_WAIT_UNTIL.search(note)
+    return int(match[1]) % 24 if match else None
 LIGHTEN = "Drop the spare things worth least until you can walk again, in one action"
 PAGES = {"inventory", "container", "item_selection", "magic"}
 LEAVES = {"go_to", "travel", "fast_travel", "rejoin_path", "retreat", "evade"}  # a fight behind her
@@ -269,9 +276,10 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
         row for thing in seen.get("nearby") or () for row in _thing(
             thing, unasked, wanted, at_hand, health, victims.get(thing.get("ref")))
         if row.action["type"] != "loot" or thing["ref"] not in emptied])
-    if seen.get("locked_door") or (seen.get("target") or {}).get("lock_note"):
-        out.append(Move("wait_until_9", "This is locked. If it is a shop, wait until it opens at 9",
-                        {"type": "wait_hour", "until": 9}, "here"))
+    if (wait_until := _lock_wait_until(seen)) is not None:
+        out.append(Move(f"wait_until_{wait_until}",
+                        f"This is locked: wait until {wait_until:02d}:00",
+                        {"type": "wait_hour", "until": wait_until}, "here"))
     title = vision.only_a_title(seen.get("survey") or (), seen.get("survey_query"))
     for row in found(seen):
         where = row.get("place") or row.get("leads_to") or ""

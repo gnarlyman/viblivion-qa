@@ -1464,3 +1464,273 @@ def test_ai1124_in_session_death_records_into_career_losses_and_deaths_at_max_ab
     commitment.record_death(bare)
     assert len(commitment.career_losses(bare)) == 1
     assert "_career_losses" not in bare.__dict__
+
+
+def _mk_allies_fixture(flying, monkeypatch, done_stages: set[int]):
+    """Build a minimal branching quest fixture for Skingrad, Council Chambers, Guild, and Kvatch."""
+    from vibqa.play import quest_log, quest_targets
+    from vibqa.play.state import QuestProgressView
+
+    quest_fid = 0x0001E72D
+    bravil_entry = (
+        "I closed the Oblivion Gate outside of Bravil. I should speak to the Count about sending aid."
+    )
+    skingrad_entry = "I spoke to the Count of Skingrad. He promised to send soldiers."
+    council_entry = "I spoke to Chancellor Ocato. He was unable to promise troops."
+
+    # Stage 23 settles Hassildor (0x0002EC35), stage 32 settles Ocato (0x0001469A).
+    hassildor_ref = 0x0002EC35
+    ocato_ref = 0x0001469A
+    savlian_ref = 0x00028A7A
+
+    skingrad_site = frozenset({(False, 0x00001BCA), (False, 0x00027D59), (False, 0x0002A0CF)})
+    council_site = frozenset({(False, 0x00014684)})
+    guild_site = frozenset({(False, 0x000235DE)})
+
+    def _space(cid):
+        c = commitment.norm_cell(cid)
+        if c in ("00001BCA", "00027D59", "0002A0CF", "000235DE", "00014684"):
+            return (False, int(c, 16))
+        if c == "0000DB06":
+            return (True, 0x00032B0E)
+        if c == "0004D600":
+            return (False, 0x0004D600)
+        if c == "0002A24B":
+            return (False, 0x0002A24B)
+        return None
+
+    def _site(cid):
+        sp = _space(cid)
+        if sp in skingrad_site:
+            return skingrad_site
+        if sp in council_site:
+            return council_site
+        if sp in guild_site:
+            return guild_site
+        return frozenset()
+
+    person_cells = {
+        hassildor_ref: (0x0002A0CF, ("Janus Hassildor", "Skingrad")),
+        ocato_ref: (0x00014684, ("High Chancellor Ocato", "Imperial City")),
+        savlian_ref: (0x0000DB06, ("Savlian Matius", "Kvatch")),
+    }
+    world = SimpleNamespace(
+        site=_site,
+        space_of=_space,
+        behind_gate=lambda _c: False,
+        same_space=lambda a, b: _space(a) is not None and _space(a) == _space(b),
+        in_town=lambda _name: None,
+        region=lambda cid: "Chorrol" if commitment.norm_cell(cid) == "000235DE" else "",
+        place=lambda cid: {
+            "00001BCA": "Castle Skingrad Courtyard",
+            "00027D59": "Castle Skingrad County Hall",
+            "00014684": "Elder Council Chambers",
+            "000235DE": "Fighters Guild",
+            "0000DB06": "Kvatch",
+        }.get(commitment.norm_cell(cid), ""),
+        person=lambda ref: person_cells[ref][1] if ref in person_cells else None,
+        _person_record=lambda ref: (
+            SimpleNamespace(cell=person_cells[ref][0]) if ref in person_cells else None
+        ),
+    )
+
+    # Compare: STAGE_DONE == 0 means target is still pending until stage is done.
+    targets = (
+        (hassildor_ref, (quest_targets.Ask(quest_targets.STAGE_DONE, quest_fid, 23, 0, 0.0, 1),)),
+        (ocato_ref, (quest_targets.Ask(quest_targets.STAGE_DONE, quest_fid, 32, 0, 0.0, 1),)),
+        (savlian_ref, (quest_targets.Ask(quest_targets.STAGE_DONE, quest_fid, 50, 0, 0.0, 1),)),
+    )
+    q_obj = quest_log.Quest(
+        title=ALLIES,
+        entries=((10, "Ask rulers."), (23, skingrad_entry), (32, council_entry), (43, bravil_entry)),
+        branches=True,
+    )
+
+    class _FakeUpdates:
+        def __init__(self):
+            self.revision = 1
+            self.pending: set[str] = set()
+            self.live: dict[str, str] = {}
+            self.complete = True
+            self.quests: dict[int, QuestProgressView] = {}
+            self.sync()
+
+        def sync(self):
+            self.quests = {
+                quest_fid: QuestProgressView(
+                    quest=f"{quest_fid:08X}",
+                    stage=max(done_stages) if done_stages else 0,
+                    completed=False,
+                    done_stages=frozenset(done_stages),
+                )
+            }
+
+        def title(self, fid):
+            return ALLIES if fid == quest_fid else ""
+
+    upd = _FakeUpdates()
+    s, p = flying(life._Mind())
+    s.world = world
+    s.quest_catalog = {quest_fid: q_obj}
+    s.quest_targets = {quest_fid: targets}
+    s.quest_updates = upd
+    s.saved_journal = quest_log.SavedJournal(
+        entries=((quest_fid, 43, 3),),
+        active=quest_fid,
+        progress={quest_fid: (frozenset(done_stages), {})},
+    )
+    events: list[dict] = []
+    monkeypatch.setattr(
+        p,
+        "_emit_commitment",
+        lambda ev, turn, **kw: events.append({"event": ev, "turn": turn, **kw}),
+    )
+    # Current journal remains stuck on stage 43 (Bravil text) even after stage 23/32 complete.
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: {ALLIES: bravil_entry})
+    monkeypatch.setattr(pilot.quest_spots, "silent", lambda _s, _t: "")
+    monkeypatch.setattr(pilot.quest_spots, "in_here", lambda _s: [])
+    monkeypatch.setattr(pilot.quest_things, "rows", lambda _s, _t: [])
+    monkeypatch.setattr(pilot.quest_uses, "rows", lambda _s, _t: [])
+    monkeypatch.setattr(pilot.afoot, "goes_on_in", lambda _s, _q, _site: None)
+    monkeypatch.setattr(
+        pilot.afoot,
+        "expedition",
+        lambda _s, obs, q=None: (
+            {"quest": q or ALLIES, "kind": "city_interior", "root_cell": commitment.norm_cell(obs["cell_id"])}
+            if world.site(obs.get("cell_id"))
+            else None
+        ),
+    )
+
+    def _set_done(*stages: int):
+        done_stages.clear()
+        done_stages.update(stages)
+        upd.revision += 1
+        upd.sync()
+        s.saved_journal = quest_log.SavedJournal(
+            entries=((quest_fid, 43, 3),),
+            active=quest_fid,
+            progress={quest_fid: (frozenset(done_stages), {})},
+        )
+
+    return s, p, events, bravil_entry, _set_done
+
+
+def test_ai1126_branching_quest_closes_site_when_local_target_pledges(flying, monkeypatch):
+    done = {10, 22, 41, 43}
+    s, p, events, bravil_entry, set_done = _mk_allies_fixture(flying, monkeypatch, done)
+    s.cur["cell_id"] = "00027D59"
+    p.focus = focus.Focus(ALLIES, bravil_entry)
+
+    # While Hassildor is unsettled, Castle Skingrad acquires the expedition.
+    p._sync_expedition({}, 10)
+    assert p.expedition is not None
+    assert p.expedition.id == "allies_for_bruma:00027D59"
+
+    # Once stage 23 is done (even with journal text stuck on Bravil stage 43), Skingrad closes as site_done.
+    set_done(10, 22, 23, 41, 43)
+    p._sync_expedition({}, 11)
+    assert p.expedition is None
+    assert any(e["event"] == "close" and e["reason"] == "site_done" for e in events)
+
+
+def test_ai1126_unrelated_guild_hall_does_not_acquire_expedition_and_council_does(flying, monkeypatch):
+    done = {10, 22, 23, 41, 43}
+    s, p, events, bravil_entry, set_done = _mk_allies_fixture(flying, monkeypatch, done)
+    p.focus = focus.Focus(ALLIES, bravil_entry)
+
+    # Standing in Chorrol Fighters Guild while active targets are only Council Chambers & Kvatch.
+    s.cur["cell_id"] = "000235DE"
+    p._sync_expedition({}, 1)
+    assert p.expedition is None
+
+    # Entering Elder Council Chambers acquires the expedition with live branching milestone.
+    s.cur["cell_id"] = "00014684"
+    p._sync_expedition({}, 2)
+    assert p.expedition is not None
+    assert p.expedition.id == "allies_for_bruma:00014684"
+    assert p.expedition.milestone.startswith("It points at ")
+    assert "High Chancellor Ocato" in p.expedition.milestone
+
+    # Once stage 32 is done, Elder Council Chambers closes as site_done.
+    set_done(10, 22, 23, 32, 41, 43)
+    p._sync_expedition({}, 3)
+    assert p.expedition is None
+    assert any(e["event"] == "close" and e["reason"] == "site_done" for e in events)
+
+
+def test_ai1126_sanitizes_foreign_region_cells_and_closes_invalid_exterior_root(flying, monkeypatch):
+    done = {10, 22, 41, 43}
+    s, p, events, bravil_entry, _set_done = _mk_allies_fixture(flying, monkeypatch, done)
+
+    # Pre-polluted expedition retains only cells belonging to Castle Skingrad's site.
+    s.cur["cell_id"] = "00027D59"
+    p.expedition = commitment.Expedition(
+        quest=ALLIES,
+        entry=bravil_entry,
+        kind="dungeon",
+        root_cell="00001BCA",
+        region_cells=["00001BCA", "0004D600", "0002A24B", "000235DE", "00027D59"],
+    )
+    commitment.store_session_expedition(s, p.expedition)
+    p._sync_expedition({}, 20)
+    assert p.expedition is not None
+    assert p.expedition.region_cells == ["00001BCA", "00027D59"]
+
+    # Exterior root_cell with empty world.site closes immediately as invalid_site.
+    s.cur["cell_id"] = "0000DB06"
+    p.expedition = commitment.Expedition(
+        quest=ALLIES,
+        entry=bravil_entry,
+        kind="dungeon",
+        root_cell="0000DB06",
+    )
+    commitment.store_session_expedition(s, p.expedition)
+    p._sync_expedition({}, 21)
+    assert p.expedition is None
+    assert any(e["event"] == "close" and e["reason"] == "invalid_site" for e in events)
+
+
+def test_ai1127_locked_door_wait_move_parses_lock_note_and_drops_when_absent():
+    def _wait_moves(seen: dict):
+        return [m for m in M.listed(seen) if m.action.get("type") == "wait_hour"]
+
+    shop = _wait_moves({
+        "locked_door": "00012345",
+        "target": {
+            "ref": "00012345",
+            "name": "Door",
+            "lock_note": "This shop is shut for the night. It opens at 08:00: wait_hour with until 9 waits.",
+        },
+    })
+    assert [(m.key, m.action) for m in shop] == [("wait_until_9", {"type": "wait_hour", "until": 9})]
+
+    midnight = _wait_moves({
+        "locked_door": "00012345",
+        "target": {
+            "ref": "00012345",
+            "name": "Door",
+            "lock_note": (
+                "Ranarr-Jo is behind it. Do something else, or use wait_hour with until 0, and look."
+            ),
+        },
+    })
+    assert [(m.key, m.action) for m in midnight] == [("wait_until_0", {"type": "wait_hour", "until": 0})]
+
+    for no_hour_seen in (
+        {"locked_door": "00012345", "target": {"ref": "00012345", "name": "Door"}},
+        {
+            "locked_door": "00012345",
+            "target": {
+                "ref": "00012345",
+                "name": "Door",
+                "lock_note": "They are there at all hours, so waiting does not bring them out.",
+            },
+        },
+        {
+            "locked_door": "00012345",
+            "target": {"ref": "00012345", "name": "Door", "lock_note": "Hard lock at your Security 25."},
+        },
+        {"target": {"ref": "00012345", "name": "Door", "lock_note": "Private home."}},
+    ):
+        assert _wait_moves(no_hour_seen) == []
