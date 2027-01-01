@@ -513,7 +513,7 @@
 
 ---
 
-## Open AI Play Issues (388)
+## Open AI Play Issues (389)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1397,6 +1397,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1151](issues/AI-1151/README.md)** | AI play | IN SOAK (#454, seen in a game lab, unverified live) | Andragil killed in the shield test: a fight was chosen where the blows are only to be borne | #454 |
 | **[AI-1152](issues/AI-1152/README.md)** | AI play | IN SOAK (#455, checked on game data, unverified live) | A bought house is not found by its new name, and a merchant is given up right after a trade | #455 |
 | **[AI-1153](issues/AI-1153/README.md)** | AI play | **OPEN** | From the paving before a castle no way over land is found, and a door is ruled out from every side | - |
+| **[AI-1154](issues/AI-1154/README.md)** | AI play | **OPEN** | Five one-second waits for a plan end the session as stalled | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
