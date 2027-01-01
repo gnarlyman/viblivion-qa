@@ -134,13 +134,16 @@ def test_wayside_spot_geometric_prefilter_skips_or_scopes_loot_places(monkeypatc
     assert wayside.spot(sess, obs, set()) is None
     assert seen_calls == [(wayside.ASIDE, {"00000A02"})]
 
-    # 3) Lightweight throttle: < 45 units moved in same cell with unchanged inventory & refs skips re-running!
+    # 3) Lightweight throttle: < 160 units moved in same cell: nothing is run again
     obs["pos"] = [20.0, 0.0, 0.0]
     assert wayside.spot(sess, obs, set()) is None
     assert len(seen_calls) == 1
 
-    # Moving >= 45 units re-probes
-    obs["pos"] = [60.0, 0.0, 0.0]
+    # Moving >= 160 units re-probes
+    obs["pos"] = [80.0, 0.0, 0.0]
+    assert wayside.spot(sess, obs, set()) is None
+    assert len(seen_calls) == 1
+    obs["pos"] = [165.0, 0.0, 0.0]
     assert wayside.spot(sess, obs, set()) is None
     assert len(seen_calls) == 2
 
@@ -469,21 +472,40 @@ def test_can_hold_cache_reuse_invalidation_and_1721_item_wayside_benchmark(monke
     assert may_hold_calls == 1
     assert sess._can_hold_cache["holds"]["000C0FF1"] is False
 
-    # Warm pass after moving > 45 units (bypasses wayside throttle, hits _can_hold_cache in < 5 ms!)
-    obs["pos"] = [0.0, 80.0, 0.0]
-    pod["pos"] = [160.0, 80.0, 0.0]
+    # Warm pass after moving > 160 units (bypasses wayside throttle, hits _can_hold_cache in < 5 ms!)
+    obs["pos"] = [0.0, 170.0, 0.0]
+    pod["pos"] = [160.0, 170.0, 0.0]
     t_warm0 = time.perf_counter()
     assert wayside.spot(sess, obs, set()) is None
     warm_ms = (time.perf_counter() - t_warm0) * 1000.0
     assert may_hold_calls == 1
     assert warm_ms < 5.0, f"Warm wayside.spot took {warm_ms:.2f} ms (cold was {cold_ms:.2f} ms)"
 
+    # H-538: 263 stacks, at a run past the same barrel. Her pack is gone through once, not at each look.
+    built, pack_of = [], loot._Pack
+    monkeypatch.setattr(loot, "_Pack", lambda s: built.append(1) or pack_of(s))
+    carried_items += [{"id": f"0x{0x020001 + n_container + n:08X}", "ft": 27, "count": 1}
+                      for n in range(263 - len(carried_items))]
+    took = []
+    for step in range(1, 13):
+        obs["pos"] = [0.0, 170.0 + 80.0 * step, 0.0]
+        pod["pos"] = [160.0, 170.0 + 80.0 * step, 0.0]
+        t_step = time.perf_counter()
+        assert wayside.spot(sess, obs, set()) is None
+        took.append((time.perf_counter() - t_step) * 1000.0)
+    assert len(built) == 1 and may_hold_calls == 2
+    assert sorted(took)[-2] < 5.0, took  # the first look is the dear one
+    sess.saved_stats = {"skills": {"Blade": 61, "Heavy Armor": 60}}  # what is worth it depends on her ranks
+    obs["pos"] = [0.0, 1330.0, 0.0]
+    pod["pos"] = [160.0, 1330.0, 0.0]
+    assert wayside.spot(sess, obs, set()) is None and len(built) == 2
+
     # Cache invalidation: when gold drops below 1000 in the wild (_pays flips False -> True),
     # _can_hold_cache invalidates and container with gold becomes lootable!
     obs["watch"]["i0000000F"] = 100
     obs["possessions"]["items"][0]["count"] = 100
     assert [r["ref"] for r in loot.places(sess, obs=obs, reach=wayside.ASIDE)] == ["000F00D1"]
-    assert may_hold_calls == 2
+    assert may_hold_calls == 4
 
 
 def test_turn_video_capture_nonblocking_coalesce_and_480p_downscale(tmp_path: Path):
