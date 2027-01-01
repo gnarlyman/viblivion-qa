@@ -230,6 +230,31 @@ def test_land_does_not_turn_back_once_past_top():
     assert sent and all(not turn.lines for turn in sent)
 
 
+# As recorded in the Lost Catacombs, turns 4678 to 4686 and 4767 to 4775: where she was after each look, and
+# whether the game said that she stands. The broken wall is a few paces deep.
+UP = (
+    [(486, 1450, 360.4, 0), (480, 1447, 353.6, 0), (483, 1437, 363.1, 2), (472, 1432, 367.7, 2),
+     (480, 1412, 365.2, 0), (478, 1436, 371.2, 0), (499, 1475, 355.2, 0), (503, 1481, 262.0, 2)],
+    [(482, 1450, 363.3, 0), (476, 1445, 357.8, 0), (483, 1437, 363.5, 0), (474, 1433, 367.4, 2),
+     (481, 1413, 363.3, 2), (480, 1441, 370.3, 0), (500, 1482, 348.7, 0), (484, 1455, 262.0, 2)])
+
+
+@pytest.mark.parametrize("looks,steps", [(UP[0], 3), (UP[1], 4)])
+def test_she_stays_up_once_she_stands_there(looks, steps):
+    """It went on for the very spot, 20 units past it each time, until she ran back over the edge."""
+    left = iter(looks)
+    s = NS(seq=1, cur=_obs(533.2, 1464.3, 265.6, body={"support": 2}))
+
+    def step(turn, kind):
+        x, y, z, support = next(left)
+        s.cur = _obs(x, y, z, body={"support": support})
+        return s.cur
+
+    s.step = step
+    out = climb.onto(s, [483.0, 1427.0, 369.0])
+    assert (out["outcome"], out["steps"]) == ("climbed", steps) and s.cur["pos"][2] > 363.0
+
+
 # ---- the sill of a wall opening in the Shrine of the Crusader (AI-943) ----
 
 LIP, SILL, HALL = [-58.0, 412.0, 216.0], [182.0, 412.0, 243.0], 128.0
