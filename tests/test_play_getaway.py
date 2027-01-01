@@ -82,6 +82,17 @@ def test_from_enemies_far_off_she_does_not_run_into_the_next_ones(stage):
     assert getaway.away(s, FOE)["outcome"] == "escaped" and not s.walks
 
 
+def test_where_she_has_been_comes_before_where_nobody_has_looked(stage):
+    """vanilla_new_evil_067 ran from three of the dead to two more in a part of the cave she had not seen."""
+    foes, grid = [(FOE, (0, 300, 0))], _line(-3600, -1800, 0, 1800)
+    for trail, goal in (
+            ([("0x1", [1700.0, 0.0, 0.0])], 1800.0), ([("0x2", [1700.0, 0.0, 0.0])], -3600.0), ([], -3600.0),
+            ([("0x1", [100.0, 0.0, 0.0])], -3600.0)):  # there they are still upon her
+        s = stage(_scene(foes), grid, after=[_scene([], here=(goal, 0, 0))])
+        s._trail = trail
+        assert getaway.away(s, FOE)["outcome"] == "escaped" and s.walks == [[goal, 0.0, 0.0]], trail
+
+
 def test_whoever_keeps_up_is_not_shaken_off_by_running_on(stage):
     near = [_scene([(FOE, (x + 200, 0, 0))], here=(x, 0, 0)) for x in (-1800, -3600, -5400)]
     s = stage(_scene([(FOE, (300, 0, 0))]), _line(-7200, -5400, -3600, -1800, 0, 900), after=near)

@@ -45,6 +45,8 @@ LADDER_RESET = 150.0  # so far from wherever she last got loose blindly, that ha
 LADDER_RESET_OPEN = 450.0  # ...where no point of a path shows that she got on
 GRIND = 32.0  # less than this in two steps is sliding along a wall
 IN_THE_WAY = 130.0  # a person this near as we get stuck is likely what stopped us
+LEANS, YIELDS = 10, 5.0  # steps against somebody, and units these have to bring: then they give way
+FURTHER = 40.0  # units from where she last leaned on somebody: it is worth another try
 ROUND_MAX = 900.0  # so far she goes to come at a point from another side
 LOCK_NEAR = 700.0  # a locked door met this near to where she is stuck may be the reason
 BOUNCE_TURN, BOUNCES = 120.0, 4  # turns right round, this many of them in one spot
@@ -99,6 +101,8 @@ class Walker:
         self._turned: set[tuple[float, ...]] = set()
         self._bounce = Bounce()
         self._swam_round = False
+        self._leans = False  # on somebody who stands in the only way
+        self._leaned_at: list[float] | None = None
         self.high = self.top = -math.inf  # where she is, and the highest point since she left the ground
         self.aloft, self.drop = False, 0.0
         self._feel(session.cur)
@@ -204,7 +208,7 @@ class Walker:
             self.gains.clear()
             return None
         ahead = abs(turn) <= WALK_MAX_BEARING
-        held = ahead and self._held()
+        held = ahead and self._held(obs, goal)
         if held and (self.dives(obs, goal) or self.swims_round(obs, goal)):
             return None
         if held and self.at_it(obs):
@@ -227,8 +231,11 @@ class Walker:
         self._pace(obs, aim, turn)
         return None
 
-    def _held(self) -> bool:
+    def _held(self, obs: dict[str, Any], goal: list[float]) -> bool:
         """She walks and gets no nearer to what she walks at."""
+        self._leans = self._leans and self._barred_by_somebody(obs, goal)
+        if self._leans:
+            return len(self.gains) >= LEANS and sum(self.gains[-LEANS:]) < YIELDS
         return len(self.gains) >= 2 and sum(self.gains[-2:]) < GRIND
 
     def _pace(self, obs: dict[str, Any], aim: list[float], turn: float) -> None:
@@ -422,7 +429,7 @@ class Walker:
                 return None if end is True else end
             if block := self.lock_met(obs):
                 return self._end("locked_door", blocked_by=block)
-            return self._end("stuck")
+            return None if self._leans_on(obs, goal) else self._end("stuck")
         self.goal = None
         trip.because(self.session, "stuck: jumps and steps aside, then plans the way again", self.ref)
         self._freed[-1:] = [list(obs["pos"])]
@@ -431,6 +438,24 @@ class Walker:
         self.rung += 1
         self._freed.append(list(after.get("pos") or self._freed[-1]))
         return None
+
+    def _barred_by_somebody(self, obs: dict[str, Any], goal: list[float]) -> bool:
+        return any(not r["hostile"] and r["ref"] != self.ref
+                   for r in in_the_way(obs, self.points[0] if self.points else goal))
+
+    def _leans_on(self, obs: dict[str, Any], goal: list[float]) -> bool:
+        """Nothing else has helped, and somebody peaceful stands there: they give way, but slowly. Four
+        Everscamps filled a passage of Leafrot Hollow. They follow her, so they stood still as long as she was
+        near. Each step against them brought three units, and ten walks in a row were given up as stuck."""
+        pos = obs["pos"]
+        if not self._barred_by_somebody(obs, goal) or (
+                self._leaned_at and dist_xy(pos, self._leaned_at) < FURTHER):
+            return False
+        trip.because(self.session, "somebody stands in the only way: pushes on", self.ref)
+        self._leans, self._leaned_at = True, list(pos)
+        self.goal = None
+        self.gains.clear()
+        return True
 
     def lock_met(self, obs: dict[str, Any]) -> str | None:
         """The locked door met on this walk that may be why she is stuck here, not one far back on the way."""

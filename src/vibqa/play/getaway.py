@@ -22,6 +22,7 @@ from vibqa.play.combat.memory import combat_memory
 CLEAR = 1500.0  # units: whoever is farther off is not upon her any more
 LEG, LEGS = 4000.0, 3  # units of one run, and how many there are before she looks for something better
 WORTH = 600.0  # a shorter run ends in a corner
+SEEN = 300.0  # units beside her own trail: nobody lay in wait there as she came by
 PAST = 300.0  # units that an enemy may be ahead of her: one blow in passing, where no other way is left
 BEARS = 0.25  # share of her health that it may cost
 KEEPS_UP = ("It kept up with you: running on does not shake it off. Fight it here while you have health, or "
@@ -74,15 +75,24 @@ def _walks(grid: Any, starts: list[list[float]], before: dict[int, float] | None
     return walked
 
 
-def _spot(grid: Any, obs: dict[str, Any], foes: list[dict[str, Any]]) -> list[float] | None:
+def _spot(grid: Any, obs: dict[str, Any], foes: list[dict[str, Any]],
+          trail: list[tuple[str, Any]] = ()) -> list[float] | None:
     """The point of the paths farthest from them all, on a way on which she is everywhere first, else on one
     past somebody a step ahead. They walk the paths as well: by the straight line an ogre beside her was first
-    at each point of a winding one."""
+    at each point of a winding one.
+
+    Where she has been comes before where she has not, if she is rid of them there. Seven of 52 long runs over
+    new ground indoors ended beside enemies nobody had seen, and none of eleven over ground she knew. In
+    Leafrot Cave she ran from three of the dead to two more, and died there."""
+    walked_before = [at for cell, at in trail if cell == str(obs.get("cell_id"))]
     theirs = _walks(grid, [foe["pos"] for foe in foes])
     for late in (0.0, PAST):
         walked = _walks(grid, [obs["pos"]], {i: far + late for i, far in theirs.items()})
         if reach := [i for i, far in walked.items() if far >= WORTH]:
-            best = max(reach, key=lambda i: min(math.dist(foe["pos"], grid.pts[i][:3]) for foe in foes))
+            clear = {i: min(math.dist(foe["pos"], grid.pts[i][:3]) for foe in foes) for i in reach}
+            known = [i for i in reach if clear[i] > CLEAR and any(
+                math.dist(at, grid.pts[i][:3]) <= SEEN for at in walked_before)]
+            best = max(known or reach, key=clear.__getitem__)
             return [float(v) for v in grid.pts[best][:3]]
     return None
 
@@ -125,7 +135,7 @@ def away(session: Any, ref: str) -> dict[str, Any]:
             return done(**_through(session, door, ref, foes))
         if (grid := skills.nav_for(session, obs)) is None:  # no paths are known here
             return done(**skills.retreat(session, ref))
-        if (goal := _spot(grid, obs, foes)) is None:
+        if (goal := _spot(grid, obs, foes, combat_memory(session).trail)) is None:
             return done("blocked", hint=NO_WAY) if obs is start else done("danger", hint=KEEPS_UP)
         leg = trip.errand(session, lambda to=goal: navguide._away(session, to), past_enemies=True)
         steps, frames, obs = steps + leg.get("steps", 0), frames + leg.get("frames", 0), session.cur
