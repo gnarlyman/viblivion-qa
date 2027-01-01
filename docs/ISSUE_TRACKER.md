@@ -520,7 +520,7 @@
 | ~~**[H-536](issues/H-536/README.md)**~~ | QA tests | **RESOLVED** (PR #484) | Six WebUI browser tests fail on main since #481: perf_telemetry.js is not served | PR #484 (c775ef34) |
 | ~~**[H-537](issues/H-537/README.md)**~~ | Harness / crash list | FIXED (#511) | vibqa crashes lists every heap failure under the same issue | #511 |
 | **[H-538](issues/H-538/README.md)** | Harness / AI Play Performance | IN SOAK (#532, unverified live) | Fort Strand 313-422 ms walk stalls from uncached loot._Pack + SPOT_SKIP_MOVE=45 < sprint step | #532 |
-| **[H-539](issues/H-539/README.md)** | QA harness | **OPEN** | Player's quest log in long careers cut off at a false count: newer quests missing (Elara since 204, Urzara since 226) | - |
+| **[H-539](issues/H-539/README.md)** | QA harness | IN SOAK (#533, unverified live) | Player's quest log in long careers cut off at a false count: newer quests missing (Elara since 204, Urzara since 226) | #533 |
 
 ---
 
