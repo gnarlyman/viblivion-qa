@@ -513,7 +513,7 @@
 
 ---
 
-## Open AI Play Issues (392)
+## Open AI Play Issues (393)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1401,6 +1401,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-1155](issues/AI-1155/README.md)**~~ | AI play | FIXED (PR #457, 5043c1a5) | After a run that did not help, the same run is offered again as a journey past the enemies | PR #457, 5043c1a5 |
 | **[AI-1156](issues/AI-1156/README.md)** | AI play | **OPEN** | After a quest notice that changes everything, she goes on with the old plan | - |
 | **[AI-1157](issues/AI-1157/README.md)** | AI play | **OPEN** | A lock that the quest wants her caught at is never offered to a lawful character | - |
+| **[AI-1158](issues/AI-1158/README.md)** | AI play | **OPEN** | People whom a quest has taken out of the world are still searched for | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
