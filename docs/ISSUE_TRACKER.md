@@ -1472,7 +1472,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1217](issues/AI-1217/README.md)** | AI play | IN SOAK (#521, proven in a lab, unverified live) | A survey full of bodies hides the living ones of the next cave | #521 |
 | **[AI-1218](issues/AI-1218/README.md)** | AI play | IN SOAK (#522, unverified live) | A win never takes back "too strong": the dead have no health reading | #522 |
 | **[AI-1219](issues/AI-1219/README.md)** | AI play | **OPEN** | Nornal: the chest does not say that its gate needs a key, and followers block the passage | - |
-| **[AI-1220](issues/AI-1220/README.md)** | AI play | **OPEN** | Running over a corner of the path within one long step, and back, until the time is up | - |
+| **[AI-1220](issues/AI-1220/README.md)** | AI play | IN SOAK (#523, unverified live) | Running over a corner of the path within one long step, and back, until the time is up | #523 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
