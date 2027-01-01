@@ -16,3 +16,11 @@
   - `src/vibqa/rt_play/moves.py` (`_menu`): Recognize `"Done"` as the leave button when `kind == "persuasion"`, so `"close"` clicks `"Done"` instead of pressing `Tab`. Non-persuasion menus remain unchanged.
   - `tests/test_rt_play_life.py`: Added `test_ai1214_persuasion_menu_leaves_via_done_button`.
 - Verified: `pytest -q tests/test_rt_play_life.py tests/test_rt_play_moves_results.py` (`296 passed in 6.52s`), `ruff check src/vibqa/rt_play/moves.py tests/test_rt_play_life.py` (`All checks passed!`).
+
+## Correction and fix
+
+The greeting is only half of it. His own script (`FGD07AjumScript`, GameMode) sets stage 45 from a disposition of 70 at stage 40, and stage 55 from 90 at stage 50. It is the only script of the game that waits like that. Both are read from the game data now.
+
+Lab `lab_ajk2`, from Mograsha's own save `vanilla_new_knight_054_t13975`: 56 to 73 in two free rounds and the first questions opened; then 73 to 91 with two free rounds and one bribe of 114 gold, and the last ones opened.
+
+The persuasion menu ("Done" as the way out) was fixed by agy in #518.
