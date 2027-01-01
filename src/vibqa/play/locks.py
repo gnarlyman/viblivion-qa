@@ -64,10 +64,10 @@ def any_chance(level: Any, skill: Any, picks: Any) -> bool:
 
 
 def _by_picks(session: Any, ref: str | None, level: Any, skill: Any, picks: Any) -> bool:
-    """Whoever is told to leave and locked in has nothing better to spend their picks on. And at a door where
-    she is to be caught, the try is what counts."""
+    """Whoever is locked in has nothing better to spend their picks on. And at a door where she is to be
+    caught, the try is what counts."""
     return worth_it(level, skill, picks, door=True) or (
-        alignment.in_sight(session, ref) is not None and any_chance(level, skill, picks))
+        any_chance(level, skill, picks) and alignment.no_other_way(session, ref))
 
 
 def door_worth(session: Any, ref: str | None, level: Any, skill: Any, picks: Any) -> bool:
@@ -435,7 +435,8 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
             how = f"{says(level, skill, picks)}: try with all of them." if any_chance(
                 level, skill, picks) else _with(it) if it else None
             return how and f"{IN_SIGHT}: {reason}. {how}"
-        if not it and (n := enough(level, skill)) and not worth_it(level, skill, picks, door=True):
+        if not it and (n := enough(level, skill)) and not _by_picks(
+                session, target.get("ref"), level, skill, picks):
             # Elara was told to travel there and pick it, came back six times, and had too few picks for it.
             return (f"{says(level, skill, picks)}. That is too few to try. Come back with {n} or more, "
                     f"or with its key: {reason}.")
@@ -449,7 +450,8 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
         why = f"{UNSEEN}: {reason}. "
     if p is None or p >= 0.2 and picks > 3:
         return why.strip() or None
-    if not worth_it(level, skill, picks, door=door):
+    if not (_by_picks(session, target.get("ref"), level, skill, picks) if door
+            else worth_it(level, skill, picks, door=False)):
         if it:
             return f"{why}{says(level, skill, picks)}. That will hardly do. {_with(it)}"
         return f"{says(level, skill, picks)}. Not worth it: find the key, or leave it."
