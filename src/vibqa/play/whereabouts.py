@@ -37,6 +37,7 @@ _OWN_FLAGS, _CREATED, _MOVED, _OTHER_CELL = 0x1, 0x2, 0xC, 0x80000000
 _OFF = 0x820  # switched off or deleted
 _HOME_WORLD = 0x11  # ExtraPersistentCell
 _DEAD = (1, 2)
+_MADE = 0xFF000000  # from here on things made while she plays: no file places them
 _THING = 49  # a placed thing in a save
 _BARE = 0x10000  # the change that a plant was picked and has yet to grow back
 _NOWHERE = (0.0, 0.0, 0.0)
@@ -216,6 +217,11 @@ def _meet(session: Any, obs: dict[str, Any]) -> None:
     here, hours = P.parse_hex_id(obs.get("cell_id")), _hours(session)
     known, bodies = getattr(session.world, "person", None), _bodies(session)
     for e in obs.get("nearby") or ():
+        if P.FORM_TYPES.get(e.get("ft")) == "CREA":  # a beast too. Its kind comes back after days, alive
+            ref = P.parse_hex_id(e.get("ref"))
+            if ref and ref < _MADE and bool(e.get("dead")) != (ref in bodies):
+                (bodies.append if e.get("dead") else bodies.remove)(ref)
+            continue
         if e.get("dead") and known and P.FORM_TYPES.get(e.get("ft")) == "NPC_":
             ref = P.parse_hex_id(e.get("ref"))
             if ref not in bodies and known(ref):
@@ -228,8 +234,8 @@ def _meet(session: Any, obs: dict[str, Any]) -> None:
 
 
 def _bodies(session: Any) -> list[int]:
-    """The people that she has seen dead. Kept with the save, which does not tell it of everybody: it had
-    Jayred where he fell, and not a word that he was dead."""
+    """The people and beasts that she has seen dead. Kept with the save, which does not tell it of everybody:
+    it had Jayred where he fell, and not a word that he was dead."""
     state = getattr(session, "_stash", None)
     return state.setdefault("seen_dead", []) if isinstance(state, dict) else world_memory(session).seen_dead
 

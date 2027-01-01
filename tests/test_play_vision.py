@@ -258,6 +258,23 @@ def test_named_target_search_does_not_hide_survivors_behind_corpses():
     assert not vision.survey(s, "path to living rat")
 
 
+@pytest.mark.parametrize("bodies", [2, 8, 12])
+def test_bodies_here_do_not_hide_the_living_elsewhere(monkeypatch, bodies):
+    """Mograsha killed the eight trolls of one cave. Two stood in the next. She was told of bodies."""
+    s = _scene()
+    s.name_of = lambda *_: "Swamp Troll"
+    s.cur["nearby"] = [dict(ref=f"{i:08X}", ft=36, dead=1, hostile=0, pos=[0, i * 100, 0])
+                       for i in range(1, bodies + 1)]
+    next_door = dict(name="Swamp Troll", type="SPAWN", static=True, cell="000000BB", pos=[50, 50, 0],
+                     at_save="0004D049")
+    s.world = SimpleNamespace(search=lambda *_, **__: [dict(next_door)], area_kind=lambda *_: "interior",
+                              same_space=lambda *_: False)
+    monkeypatch.setattr(vision, "where_it_goes_on", lambda *_: [])
+    monkeypatch.setattr(vision, "laid_out", lambda session, hits, *_: hits)
+    hits = vision._survey(s, "Swamp Troll")
+    assert hits[0].get("at_save") == "0004D049" and len(hits) == min(8, bodies + 1)
+
+
 @pytest.mark.parametrize("label", ["Gate", "Gate to Foothills"])
 def test_live_door_search_keeps_destination_matches_ahead_of_other_cells(label):
     s = _scene()

@@ -67,7 +67,7 @@ class WorldMemory:
     last_save: tuple[Path, float] | None = None
     left: dict[str, Any] = field(default_factory=dict)
     met: dict[int, tuple[float, Any]] = field(default_factory=dict)
-    seen_dead: list[int] = field(default_factory=list)  # people whose bodies she has seen
+    seen_dead: list[int] = field(default_factory=list)  # people and beasts whose bodies she has seen
     sunken: list[int] = field(default_factory=list)  # bodies that nobody gets at any more
     missed: dict[int, tuple[float, tuple]] = field(default_factory=dict)
     goal_focus: Row = field(default_factory=lambda: {"id": None})
