@@ -729,6 +729,26 @@ def test_a_supposed_passage_is_given_up_when_she_is_stopped_there():
     assert floorroute.part_at(grid, here) != floorroute.part_at(grid, there)
 
 
+@pytest.mark.parametrize("used", [18, 24, None])
+def test_what_she_was_stopped_at_is_tried_again_once_a_handle_was_used(used):
+    """Brienne ran into the secret wall of Fort Bulwark, then turned the four statues that open it."""
+    from vibqa.play import floorroute, levers
+
+    grid = _pit_and_hall()
+    here, there, as_it_was = [0.0, 0.0, 0.0], [920.0, 0.0, 0.0], [sorted(a) for a in grid.adj]
+    prices = dict(grid.risk)
+    for a, b in ((1, 2), (1, 2), (2, 3)):
+        assert grid.block(list(grid.pts[a]), list(grid.pts[b]))
+    s = SimpleNamespace(nav=SimpleNamespace(for_cell=lambda cell: grid), levers=levers.Levers({}, {}), seq=1)
+    target = {} if used is None else {"target": {"ref": "0x01001442", "form_type": used}}
+    s.cur = {"mode": 1, "cell_id": "0x01001432", "cflags": 17, "pos": here, **target}
+    levers.observe(s, s.cur, f"key_down 0x{P.KEY_DIK['activate']:02X}")
+    moved = used == 18  # a door or nothing at all moves no wall
+    assert ([sorted(a) for a in grid.adj] == as_it_was) is moved and bool(grid.gaps) is moved
+    assert (floorroute.part_at(grid, here) == floorroute.part_at(grid, there)) is moved
+    assert (grid.risk == prices) is moved
+
+
 def test_a_way_found_on_the_floors_gets_dearer_before_it_is_given_up():
     # One stumble on a broken edge cost batch1_good_133 the only way out of the Shrine of the Crusader.
     from vibqa.play import floorroute
@@ -770,5 +790,8 @@ def test_a_drop_leads_down_and_never_up():
     assert grid.drops_here([30.0, 10.0, 620.0], [60.0, 10.0, 560.0])  # over the lip, on the way down
     assert not grid.drops_here([-400.0, 300.0, 620.0], [-400.0, 330.0, 560.0])  # another edge of it
     assert not grid.drops_here([30.0, 10.0, 620.0], [60.0, 10.0, 200.0])  # and deeper than it goes
+    grid.block(list(grid.pts[2]), list(grid.pts[3]))
+    grid.try_again()
+    assert grid.drops == {2: 3}
     assert grid.block(list(grid.pts[2]), list(grid.pts[3])) and not grid.drops  # there is a rail
     assert grid.off_ledge(above, below, []) == []
