@@ -36,3 +36,28 @@ Live profiling on `:8770` and `E:\ViblivionQA` identified compounding backend, f
 - Worker 1 (`qa-codex-1`, `perf/webui-backend-db`): DB retention + drain threads, slim/coalesced `ops_chat_delta` + compact chat API + on-demand message endpoint, `/api/events` off-loop serialization, `/api/ai/sessions/{sid}` early ETag/304 & frame wait semaphore, caches for history/bridge/tracker/CLI, and zero-disk `src/vibqa/web/metrics.py`.
 - Worker 2 (`qa-codex-scen`, `perf/webui-frontend-ui`): O(1) revision-gated chat rendering + lazy closed thoughts + throttled streaming markdown, pointer-interaction guards against SSE click-eating, `#ai` watch cadence/hover-intent/panel memoization, `#live` connection reduction, `perf_telemetry.js` + `#doctor` card, and Playwright responsiveness tests.
 - Deploy via runtime export, compact `vibqa.sqlite` and `ops.sqlite` safely (without stopping `viblivion-qa-chat`), prune stale runtime exports, and re-benchmark.
+
+## Resolution & Live Verification (2027-01-01, PR #481, `web-c89e96b6`)
+
+Merged [PR #481](https://github.com/gnarlyman/viblivion-qa/pull/481) (`c89e96b6b39af631ba1f3aecaba5e202c93e52dd`), deployed `E:\ViblivionQA\runtime\web-c89e96b6` to `viblivion-qa-web-local` (`:8770`), pruned 15 old `web-*` runtime exports (`225.22 MB`) and stale `tmpd0q6w3l4` (`10.25 MB`), pruned `1,249,537` old `vibqa.sqlite:events` rows (keeping `4,000`), and compacted both SQLite databases with `auto_vacuum = INCREMENTAL` (`2`) and zero non-event rows lost.
+
+### Live Before / After (`:8770`)
+
+| Metric | Baseline (`web-c14fa80a`) | After (`web-c89e96b6`) | Delta |
+| :--- | :--- | :--- | :--- |
+| `vibqa.sqlite` size | `17,182.45 MB` (`auto_vacuum=0`) | `491.38 MB` (`auto_vacuum=2`, `events` span `4,000`) | **-97.1%** (`-16,691 MB`) |
+| `ops.sqlite` size | `8,576.39 MB` (`auto_vacuum=0`) | `61.75 MB` (`auto_vacuum=2`, `ops_events` span `2,000`) | **-99.3%** (`-8,515 MB`) |
+| `GET /api/ai/sessions/vanilla_new_knight_048?since=-1` (`If-None-Match`) | `200` / `43.4 ms` (`325.3 ms` cold) | **`304` / `3.9–4.2 ms` (`0 B`)** (`17.2 ms` miss) | **304 hits restored** |
+| `GET /api/ai/sessions?recent=0` (`If-None-Match`) | `304` / `2.5 ms` | `304` / `2.1–2.2 ms` (`0 B`) | Fast |
+| `GET /api/comparisons?history=true&compact=true` | `2,019.1 ms` / `4.58 MB` | **`116.1–135.5 ms`** (`328 KB` gzip) | **~16x faster** |
+| `GET /api/comparisons?history=true&compact=true&include_scenarios=true&history_version=<ver>` | `5.15 s` / `4.93 MB` every re-entry | **`66.5–76.7 ms` / `67 B`** (`724.9 ms` cold) | **~70x faster / -99.999%** |
+| `GET /api/ops/chat/agy-lead?compact=true` | `951,640 B` (default) | `648,626 B` (`-31.8%`; trimmed `thoughts > 1600`) | Metadata `411 KB` left as follow-up candidate |
+| `GET /api/perf/webui` | N/A | `200` / `20.5 ms` (`app;dur=3.60 ms`, `Server-Timing`) | Live |
+
+### Verification
+- `ruff check src tests tools/test_webui_responsiveness.py`: passed
+- `pytest` (16 files including 12 Playwright responsiveness tests): `186 passed`
+- Isolated `vibqa serve` + `tools/ui_check.py` (8 routes): exit `0`, `errors: []`, all 8 screenshots inspected clean
+- Post-compaction row counts: all persistent tables in `vibqa.sqlite` and `ops.sqlite` verified `>=` pre-compaction (`builds=415`, `scenarios=453`, `runs=15551`, `artifacts=437348`, `finding_signatures=10317`, `run_observations=156575`, `comparison_summaries=8498`, `batches=773`, `work_orders=24->25`, `raw_incidents=543`, `chat_messages=1368->1370`)
+- `viblivion-qa-chat` left running (PID `28780`) with Scheduled Task updated to `web-c89e96b6` and `refresh_requested=1` for cooperative idle upgrade
+- Follow-up `src/vibqa/play/**` ticket `#25` remains queued for Team 2 (`qa-claude-1`)

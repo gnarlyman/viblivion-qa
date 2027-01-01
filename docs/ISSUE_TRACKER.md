@@ -513,7 +513,7 @@
 | **[H-532](issues/H-532/README.md)** | AI play careers | FIXED (#410; hand-over on a newer build not yet seen live) | A newer certified build made a career end its healthy game and start one on an older build (411 to 408) | #410 |
 | **[H-533](issues/H-533/README.md)** | Harness | FIXED (#422), seen live: 93 bundles became 8 | Every code change leaves a 200 MB catalog bundle behind | #422 |
 | ~~**[H-534](issues/H-534/README.md)**~~ | Career supervisor | FIXED in ops file (2027-01-01): build_id 415, on_game_stop_build_id 417; verified live at the session changes of batch1_good and vanilla_new_evil | Supervisors older than #328 ignore defer_while_game_running and end a parked game at the next session change | - |
-| **[H-535](issues/H-535/README.md)** | Harness / WebUI Performance | **OPEN** | Fix click/video freezes during chat & browsing, add bounded WebUI/storage metrics, and reclaim ~25 GB SQLite event bloat. | - |
+| ~~**[H-535](issues/H-535/README.md)**~~ | Harness / WebUI Performance | **RESOLVED** (PR #481, runtime `web-c89e96b6`) | Fix click/video freezes during chat & browsing, add bounded WebUI/storage metrics, and reclaim ~25 GB SQLite event bloat. | PR #481 (c89e96b6) |
 
 ---
 
