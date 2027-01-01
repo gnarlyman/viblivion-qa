@@ -19,6 +19,7 @@ from vibqa.play import (
     errands,
     foes,
     hazards,
+    heels,
     keeper,
     kit,
     leveling,
@@ -553,13 +554,17 @@ def by_map(session: Any, hit: dict[str, Any], on_foot: Any = False) -> bool:
 
 
 MAP_LOOKS = 4  # for one request
+FOE_FIRST = ("The game refuses the map while {} ({}) is after you, and on foot it is a very long way. You "
+             "can beat it: attack it now, then ask for the same place again.")
 
 
 def ride(session: Any, hit: dict[str, Any], walk: Callable[[], dict[str, Any]]) -> dict[str, Any]:
     """Go by the map, and walk what it does not spare.
 
     The game refuses the map while someone fights her. shara_after_006 was refused it for a bear cub, and then
-    walked Martin the 88,000 units to Weynon Priory. Away from them she looks again: see trip.heed."""
+    walked Martin the 88,000 units to Weynon Priory. Away from them she looks again: see trip.heed. But in the
+    wild there is always the next one. A Minotaur followed Mograsha out of a cave, and she walked 66,000 units
+    to a farm that the map knew. So one that she can beat comes first."""
     parts, took = [], {}
 
     def total(out: dict[str, Any]) -> dict[str, Any]:
@@ -571,6 +576,10 @@ def ride(session: Any, hit: dict[str, Any], walk: Callable[[], dict[str, Any]]) 
         if out["outcome"] == "travelled":
             return total({**out, "hint": f"You took the map to {out['place']}. Survey again and go on from "
                                          "here."})
+        if out.get("enemies_near") and (foe := heels.keeps_her_here(session)):
+            name = session.name_of(foe["ref"], foe["base"]) or "an enemy"
+            return total({"outcome": "hostile_near", "hostile": foe["ref"],
+                          "hint": FOE_FIRST.format(name, foe["ref"])})
         session._map_refused_at = (
             list(session.cur["pos"]) if out.get("enemies_near") and look < MAP_LOOKS else None)
         try:

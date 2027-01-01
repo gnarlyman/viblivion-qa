@@ -30,6 +30,7 @@ KEPT = 60 * P.SHIM_FPS  # how long she remembers that running from this one did 
 SLOWEST = 1.5  # units a frame: she has to count as moving at all
 HELD, SLOW = 4 * P.SHIM_FPS, 1.0  # a run that covers less than so many units a frame in this time is none
 COSTS = 0.1  # share of full health that this time has cost her
+TELLS = 2  # times that she is stopped for the same enemy
 HEMMED = ("You are not getting away: they are all around you, and running only costs health. Fight the "
           "weakest of them, drink a potion, or take a door beside you that they did not come through.")
 HINT = ("It keeps up with you and strikes you as you run: you would be dead before you got there. Turn round "
@@ -117,6 +118,19 @@ def chaser(session: Any, far: float | None = None,
         if row is not None and beatable(session, obs, row):
             return row
     return None
+
+
+def keeps_her_here(session: Any) -> dict[str, Any] | None:
+    """The enemy beside her to fight before a long way, because the game refuses the map for it. Only one she
+    can beat, and not again and again: a fight with one that nobody gets at ends by itself."""
+    obs, told = getattr(session, "cur", None) or {}, world_memory(session).kept_off_map
+    foe = min(prospects._foes(obs).values(), key=lambda r: r["dist"], default=None)
+    if foe is None or told.get(foe["ref"], 0) >= TELLS or not isinstance(obs.get("hp"), (int, float)):
+        return None
+    if not beatable(session, obs, foe) or prospects.too_much(session):
+        return None
+    told[foe["ref"]] = told.get(foe["ref"], 0) + 1
+    return foe
 
 
 def hemmed_in(session: Any) -> bool:

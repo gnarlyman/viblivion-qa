@@ -91,6 +91,7 @@ class WorldMemory:
     truces: dict[str, int] = field(default_factory=dict)
     impact_pauses: dict[str, int] = field(default_factory=dict)
     approach_pauses: dict[tuple, int] = field(default_factory=dict)
+    kept_off_map: dict[str, int] = field(default_factory=dict)  # enemies the map was refused for
     at_her_heels: dict[float, Row] = field(default_factory=dict)
     hemmed_in: int | None = None
     flare_pair: set[str] = field(default_factory=set)
