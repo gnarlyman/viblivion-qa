@@ -118,3 +118,7 @@ Open question for the rule: a fight in which more is lost than dealt should be b
 Near the end three enemies were at hand, with 204, 306 and 337 health left. The trace's last `margin` was -898.
 
 From reading the code: the way out of a fight against two or more (`ESCAPE`, end "outnumbered") asks for a door within 1,200 units, and "hp_low" does not leave while an enemy is within 250 units. So deep in a cave nothing ends a fight that is being lost. Not checked step by step for this fight.
+
+## Data point 2027-01-01: a fight to the death with 90 magicka unused
+`vanilla_new_evil_071` (Veyrala, Darkfathom Cave, Spider Daedra `FF005923`): 2,860 frames, 19 blows taken, health 319 to 0, magicka 90 of 90 from 64 health to the end, `mend: ["ok", 0, 0, 20]`, nothing drunk. `mend_ready` wants every foe beyond its reach + 20 or blocking, recoiling or staggered; this one stood 100 to 250 away all the time.
+Measured over the last 130 sessions, fights that cost 80 health or more with a heal spell at hand: 18 ended at low health or death, 6 of them without one heal, 5 of these with a potion instead. So it is rare, and a question for the fight redesign: near death, with magicka left and no window for seconds, a heal under blows may beat a raised shield.
