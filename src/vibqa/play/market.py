@@ -377,7 +377,10 @@ def buy(session: Any, item: str | None = None, count: int = 1, *, stay: bool = F
                       if (session.name_of(None, f) or "").casefold() == want)
             gold = (loot._menu(session).get("barter") or {}).get("your_gold")
             if not got:
-                return end("not_bought", item=row["label"], your_gold=gold)
+                short = None not in (price, purse) and price > purse
+                return end("not_bought", item=row["label"], your_gold=gold, hint=(
+                    f"It costs {price:.0f} gold, and you have {purse:.0f}." if short else
+                    "They have it and you can pay for it, but the click did not take. Ask for it once more."))
             worn = []
             if not stay and row["stats"].get("armor") is not None and _leave(run):
                 from vibqa.play import chores

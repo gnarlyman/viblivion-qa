@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import breadcrumb_audit, care, checkpoints, combat_magic, field_repair, loot, skills, v3
+from vibqa.play.ui import menus
 
 PANE, ROW = 6, 81.0
 
@@ -165,6 +166,28 @@ def test_all_copies_of_a_thing_come_into_view(monkeypatch):
     assert skills.bring_up(p, "Cuirass")["outcome"] == "shown" and p.turns == ["wheel"]
     assert [o["label"] for o in v3.menu_of(p.cur)["options"]].count("Cuirass") == 2
     assert skills.bring_up(p, "Cuirass")["outcome"] == "shown" and p.turns == ["wheel"]
+
+
+@pytest.mark.parametrize("whole", [True, False])
+@pytest.mark.parametrize("edge", ["_clipped", "_scroll_px"])
+def test_a_row_at_the_edge_is_brought_in_before_it_is_clicked(monkeypatch, whole, edge):
+    """Two wares stood half hidden at the end of the page. `buy` was given the row as it was, could not click
+    it and said "not_bought", with 15,340 gold in hand (batch1_knight_210, AI-1140)."""
+    p = pack(monkeypatch, [f"Book {i:02}" for i in range(20)], whole)
+    plain = v3.menu_of
+
+    def read(obs, **kw):
+        out = plain(obs, **kw)
+        last = [o for o in out["options"] if "_place" in o][-1]
+        if last["_place"] + 1 < len(p.names):
+            last[edge] = True
+        return out
+
+    monkeypatch.setattr(v3, "menu_of", read)
+    found = menus.rows(menus.Clicks(p), "inventory", "Book 05")
+    assert [o["label"] for o in found] == ["Book 05"]
+    assert p.turns == (["wheel"] if whole else [])  # an older shim does not tell where the row is
+    assert bool(found[0].get(edge)) is not whole
 
 
 def chest(rows, whole=True):
