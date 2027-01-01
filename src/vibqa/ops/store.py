@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from vibqa.config import AppConfig
+from vibqa.db import drain_event_log
 
 DEFAULT_POOL_ROOT = Path(r"E:\ViblivionQA\worktrees\pool")
 
@@ -297,11 +298,13 @@ class OpsStore:
         self.init_schema()
 
     @contextmanager
-    def _conn(self) -> Iterator[sqlite3.Connection]:
+    def _conn(self, *, initializing: bool = False) -> Iterator[sqlite3.Connection]:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(self.db_path), timeout=30.0, isolation_level=None)
         conn.row_factory = sqlite3.Row
         try:
+            if initializing and conn.execute("PRAGMA page_count").fetchone()[0] == 0:
+                conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
             conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute("PRAGMA synchronous=NORMAL;")
             conn.execute("PRAGMA foreign_keys=ON;")
@@ -312,7 +315,7 @@ class OpsStore:
 
     def init_schema(self) -> None:
         now = _now_iso()
-        with self._lock, self._conn() as conn:
+        with self._lock, self._conn(initializing=True) as conn:
             conn.executescript(OPS_SCHEMA_SQL)
             conn.execute("BEGIN IMMEDIATE")
             try:
@@ -378,20 +381,7 @@ class OpsStore:
             return int(cur.lastrowid or 0)
 
     def drain_old_events(self, stop: threading.Event) -> None:
-        """Catch up once after upgrading. Yield to all other writers between small batches."""
-        with self._conn() as conn:
-            conn.execute("PRAGMA busy_timeout=0")
-            while not stop.is_set():
-                try:
-                    deleted = conn.execute(
-                        f"DELETE FROM ops_events WHERE id IN ({_OLD_EVENTS} 32)"
-                    ).rowcount
-                    if deleted < 32:
-                        return
-                except sqlite3.OperationalError as exc:
-                    if exc.sqlite_errorcode & 0xFF != sqlite3.SQLITE_BUSY:
-                        raise
-                stop.wait(0.05)
+        drain_event_log(self.db_path, f"DELETE FROM ops_events WHERE id IN ({_OLD_EVENTS} ?)", 32, stop)
 
     def max_event_id(self) -> int:
         with self._conn() as conn:
@@ -1144,8 +1134,23 @@ class OpsStore:
                 raise KeyError(f"Message #{msg_id} not found")
             d = self._unpack_msg(row)
             if emit:
-                self.emit_event("chat_delta", {"message": d}, conn=conn)
+                message = d
+                if d["status"] == "streaming":
+                    keys = ("id", "lead_id", "role", "status", "delivery", "created_at", "updated_at")
+                    message = {k: d[k] for k in keys}
+                    message.update(thoughts_len=len(d["thoughts"]), partial=True)
+                    for key in ("content", "thoughts", "tool_calls", "usage"):
+                        if key in updates or f"{key}_json" in updates:
+                            message[key] = d[key]
+                self.emit_event("chat_delta", {"message": message}, conn=conn)
             return d
+
+    def get_chat_message(self, lead_id: str, msg_id: int) -> dict[str, Any] | None:
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM chat_messages WHERE lead_id = ? AND id = ?", (lead_id, msg_id)
+            ).fetchone()
+        return self._unpack_msg(row) if row else None
 
     def list_chat_messages(self, lead_id: str, *, limit: int = 80) -> list[dict[str, Any]]:
         with self._conn() as conn:

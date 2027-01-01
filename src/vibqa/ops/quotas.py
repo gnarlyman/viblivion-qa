@@ -8,6 +8,7 @@ import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -216,6 +217,10 @@ def _loopback_port_open(port: int, timeout_s: float = 0.15) -> bool:
         return False
 
 
+_BRIDGE_LOCK = threading.Lock()
+_BRIDGE_CACHE: dict[bool, tuple[Path, float, dict[str, Any]]] = {}
+
+
 def read_bridge_and_stack_status(
     *,
     state_dir_override: Path | None = None,
@@ -230,6 +235,17 @@ def read_bridge_and_stack_status(
         os.environ.get("MULTI_AGENT_BRIDGE_STATE_DIR") or DEFAULT_BRIDGE_STATE_DIR
     )
     cli_srv_path = cli_server_json_override or DEFAULT_AGY_CLI_SERVER_JSON
+    if state_dir_override is not None or cli_server_json_override is not None:
+        return _bridge_status(state_dir, cli_srv_path, check_ports)
+    with _BRIDGE_LOCK:
+        hit = _BRIDGE_CACHE.get(check_ports)
+        if hit is None or hit[0] != state_dir or time.monotonic() >= hit[1]:
+            result = _bridge_status(state_dir, cli_srv_path, check_ports)
+            hit = _BRIDGE_CACHE[check_ports] = state_dir, time.monotonic() + 5.0, result
+        return hit[2].copy()
+
+
+def _bridge_status(state_dir: Path, cli_srv_path: Path, check_ports: bool) -> dict[str, Any]:
     agy_plugin = Path.home() / ".gemini" / "config" / "plugins" / "multi-agent-bridge"
     claude_plugin = Path.home() / "plugins" / "multi-agent-bridge"
 
@@ -278,7 +294,13 @@ def read_bridge_and_stack_status(
         files = sorted(diag_dir.glob("bridge-*.jsonl"), reverse=True)[:2]
         for f in files:
             try:
-                for line in reversed(f.read_text(encoding="utf-8", errors="replace").splitlines()[-25:]):
+                with f.open("rb") as stream:
+                    offset = max(0, stream.seek(0, os.SEEK_END) - 32768)
+                    stream.seek(offset)
+                    tail = stream.read(32768)
+                if offset:
+                    tail = tail.partition(b"\n")[2]
+                for line in reversed(tail.decode("utf-8", errors="replace").splitlines()[-25:]):
                     if line.strip():
                         recent_diag.append(json.loads(line))
                         if len(recent_diag) >= 15:

@@ -10,7 +10,7 @@ import re
 import threading
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -65,6 +65,7 @@ from vibqa.web.ai_start import register_start_routes
 from vibqa.web.ai_video import register_video_routes
 from vibqa.web.comparison_history import ComparisonHistory
 from vibqa.web.disks import disk_usage
+from vibqa.web.metrics import WebUiMetrics, WebUiMiddleware, storage_health
 from vibqa.web.mods import register_mods_routes
 from vibqa.web.motion import register_motion_routes
 from vibqa.web.ops import register_ops_routes
@@ -126,12 +127,38 @@ class RegisterBuildRequest(BaseModel):
     label: str = ""
 
 
+def _event_frames(db: Database, last_id: int) -> tuple[int, list[str]]:
+    """Fold each message into its last event, preserving the order of everything else."""
+    events = db.fetch_events_since(last_id, 80)
+    latest = {}
+    superseded = set()
+    for event in events:
+        last_id = max(last_id, event["id"])
+        if event["topic"] != "ops_chat_delta":
+            continue
+        payload = event["payload"]
+        msg = payload.get("message")
+        if not isinstance(msg, dict) or "lead_id" not in msg or "id" not in msg:
+            continue
+        key = msg["lead_id"], msg["id"]
+        if previous := latest.get(key):
+            superseded.add(previous["id"])
+            if msg.get("partial") and msg.get("status", "streaming") == "streaming":
+                payload["message"] = previous["payload"]["message"] | msg
+        latest[key] = event
+    return last_id, [
+        f"id: {ev['id']}\nevent: {ev['topic']}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n"
+        for ev in events if ev["id"] not in superseded
+    ]
+
+
 def create_app(cfg: AppConfig) -> FastAPI:
     """Construct the FastAPI application wired to cfg and its SQLite database."""
     cfg.ensure_runtime_dirs()
     db = Database(cfg.db_path)
     db.init_schema()
     comparison_history = ComparisonHistory(cfg, db)
+    metrics = WebUiMetrics()
     entries = load_scenario_index(cfg.scenarios_dir)
     if entries:
         db.sync_scenarios_from_index(entries)
@@ -329,17 +356,30 @@ def create_app(cfg: AppConfig) -> FastAPI:
         reaper_thread.start()
         warmup_thread = threading.Thread(target=_warmup_worker, name="vibqa-cmp-warmup", daemon=True)
         warmup_thread.start()
+        drain_stop = threading.Event()
+        drain_thread = threading.Thread(
+            target=db.drain_old_events, args=(drain_stop,), name="vibqa-event-retention", daemon=True
+        )
+        drain_thread.start()
+        monitor = asyncio.create_task(metrics.monitor(), name="webui-loop-lag")
         try:
             yield
         finally:
             warmup_stop.set()
             reaper_stop.set()
+            drain_stop.set()
+            monitor.cancel()
+            with suppress(asyncio.CancelledError):
+                await monitor
+            await run_in_threadpool(drain_thread.join, timeout=1.5)
             if warmup_thread is not None and warmup_thread.is_alive():
                 warmup_thread.join(timeout=1.5)
 
     app = FastAPI(title="viblivion-qa", version=__version__, lifespan=_lifespan)
     # Compression runs on the event loop. Favor a quick pass on large lists and reports.
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=2)
+    app.add_middleware(WebUiMiddleware, metrics=metrics)
+    app.state.webui_metrics = metrics
     app.state.cfg = cfg
     app.state.db = db
     register_motion_routes(app, cfg.artifacts_root)
@@ -359,6 +399,15 @@ def create_app(cfg: AppConfig) -> FastAPI:
             if path.suffix in {".html", ".js", ".css"}
         )
         return hashlib.blake2s(repr(files).encode(), digest_size=12).hexdigest()
+
+    @app.get("/api/perf/webui")
+    def api_webui_metrics() -> dict[str, Any]:
+        return metrics.snapshot(storage_health(cfg))
+
+    @app.post("/api/perf/webui/reset")
+    def reset_webui_metrics() -> dict[str, bool]:
+        metrics.reset()
+        return {"ok": True}
 
     @app.get("/api/health")
     def api_health() -> dict[str, Any]:
@@ -872,17 +921,15 @@ def create_app(cfg: AppConfig) -> FastAPI:
             # limited Retail index, including suggestions that have no saved report yet.
             if compact:
                 data = db.list_comparisons(running_only=True, include_scenarios=include_scenarios)
-                entries = comparison_history.completed([], oracle=_expected_oracle_fp())
+                entries, version = comparison_history.completed_with_version([], oracle=_expected_oracle_fp())
             else:
                 data = _list_comparisons(limit=None, include_scenarios=include_scenarios)
-                entries = comparison_history.completed(data.pop("comparisons"))
+                entries, version = comparison_history.completed_with_version(data.pop("comparisons"))
             if scenario:
                 entries = [c for c in entries if c["scenario_name"] == scenario]
                 data["running"] = [r for r in data["running"] if r["scenario_name"] == scenario]
-            version = hashlib.blake2s(digest_size=16)
-            for c in entries:
-                version.update(f"{c['retail_run_id']}/{c['viblivion_run_id']}/{c['compared_at']}\n".encode())
-            data["history_version"] = version.hexdigest()
+                version = comparison_history.version(entries)
+            data["history_version"] = version
             if history_version == data["history_version"]:
                 return _json({"history_version": history_version, "running": data["running"]})
             data["comparisons"] = entries
@@ -1191,12 +1238,10 @@ def create_app(cfg: AppConfig) -> FastAPI:
             ticks_since_ping = 0
             while max_polls is None or polls < max_polls:
                 polls += 1
-                rows = await run_in_threadpool(db.fetch_events_since, last_id, 50)
-                if rows:
-                    for ev in rows:
-                        last_id = int(ev["id"])
-                        payload = json.dumps(ev)
-                        yield f"id: {last_id}\nevent: {ev['topic']}\ndata: {payload}\n\n"
+                last_id, frames = await run_in_threadpool(_event_frames, db, last_id)
+                if frames:
+                    for frame in frames:
+                        yield frame
                     ticks_since_ping = 0
                 else:
                     ticks_since_ping += 1

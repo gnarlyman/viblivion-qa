@@ -2753,8 +2753,9 @@ export async function renderCompare(root) {
     });
   }
 
+  const knownVersion = viewState.comparisons.length && viewState.scenarios.length ? viewState.historyVersion : "";
   const [payload, runsPayload, buildsMap] = await Promise.all([
-    apiGet(historyUrl()),
+    apiGet(historyUrl(knownVersion)),
     apiGet("/api/runs?limit=500&compact=true").catch(() => ({ runs: [] })),
     buildsById().catch(() => new Map()),
   ]);

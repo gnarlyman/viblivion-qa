@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import stat
 import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
-from threading import Lock
+from threading import RLock
 from typing import Any
 
 from vibqa.config import AppConfig
@@ -62,7 +64,11 @@ class ComparisonHistory:
     def __init__(self, cfg: AppConfig, db: Database) -> None:
         self._artifacts_dir = cfg.artifacts_dir
         self._db = db
-        self._lock = Lock()
+        self._lock = RLock()
+        self._history_key = None
+        self._expires = 0.0
+        self._entries: list[dict[str, Any]] = []
+        self._version = ""
         self._index = db.db_path.with_name("web-comparison-index-v1.json")
         self._cache = self._restore()
 
@@ -155,6 +161,58 @@ class ComparisonHistory:
         self, entries: list[dict[str, Any]], *, oracle: dict[str, Any] | None = None
     ) -> list[dict[str, Any]]:
         """Return every completed ordered pair, newest first."""
+        return self.completed_with_version(entries, oracle=oracle)[0]
+
+    @staticmethod
+    def version(entries: list[dict[str, Any]]) -> str:
+        digest = hashlib.blake2s(digest_size=16)
+        for c in entries:
+            digest.update(f"{c['retail_run_id']}/{c['viblivion_run_id']}/{c['compared_at']}\n".encode())
+        return digest.hexdigest()
+
+    def _reports_changed(self) -> bool:
+        # For a small disk-only index check replacements immediately. Bound the number
+        # of stat calls per poll on large hosts, where the TTL covers nested changes.
+        if len(self._cache) > 64:
+            return False
+        for (base, cand), (stamp, _) in self._cache.items():
+            try:
+                info = (self._artifacts_dir / f"cmp_{base}_{cand}" / _CACHE_FILENAME).stat()
+            except OSError:
+                return True
+            if stamp != (info.st_mtime_ns, info.st_size, info.st_ino):
+                return True
+        return False
+
+    def completed_with_version(
+        self, entries: list[dict[str, Any]], *, oracle: dict[str, Any] | None = None
+    ) -> tuple[list[dict[str, Any]], str]:
+        with self._lock:
+            try:
+                mtime = self._artifacts_dir.stat().st_mtime_ns
+            except OSError:
+                mtime = None
+            key = (self._db.data_fingerprint(), repr(oracle), mtime)
+            if key != self._history_key or time.monotonic() >= self._expires or self._reports_changed():
+                self._entries = self._scan(oracle)
+                self._version = self.version(self._entries)
+                self._history_key = key
+                self._expires = time.monotonic() + 15.0
+            rows, version = [row.copy() for row in self._entries], self._version
+
+        # Caller-supplied badges may change independently of the saved scores.
+        if entries:
+            items = {(e["retail_run_id"], e["viblivion_run_id"]): e for e in entries}
+            for row in rows:
+                if oracle is not None and not row["is_build_pair"]:
+                    continue
+                previous = items.get((row["retail_run_id"], row["viblivion_run_id"]), {})
+                for field in ("needs_triage_count", "ref_errors", "retail_oracle_stale"):
+                    if field in previous:
+                        row[field] = previous[field]
+        return rows, version
+
+    def _scan(self, oracle: dict[str, Any] | None) -> list[dict[str, Any]]:
         with self._db.connect() as conn:
             runs = {
                 row["id"]: dict(row)
@@ -202,27 +260,22 @@ class ComparisonHistory:
                 fields["hard_gate_failed"] = bool(fields["hard_gate_failed"])
                 saved[pair] = (compared_at, fields)
 
-        items = {(entry["retail_run_id"], entry["viblivion_run_id"]): entry for entry in entries}
         completed = self._cached_pairs(runs, set(saved)) | saved
         ordered = sorted(completed, key=lambda pair: (completed[pair][0], pair[1], pair[0]), reverse=True)
         out = []
         for pair in ordered:
             compared_at, fields = completed[pair]
             base, cand = (runs[run_id] for run_id in pair)
-            previous = items.get(pair, {})
+            badges = {}
             if oracle is not None and base["engine_kind"] == "retail":
-                previous = {
+                badges = {
                     "retail_oracle_stale": base["stale"],
                     "ref_errors": {"retail": base["ref_errors"], "viblivion": cand["ref_errors"]},
                 }
             out.append(
                 {
                     **fields,
-                    **{
-                        k: previous[k]
-                        for k in ("needs_triage_count", "ref_errors", "retail_oracle_stale")
-                        if k in previous
-                    },
+                    **badges,
                     "scenario_name": cand["scenario_name"],
                     "subsystem": cand["subsystem"] or "",
                     "retail_run_id": pair[0],

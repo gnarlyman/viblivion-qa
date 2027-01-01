@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
@@ -124,13 +124,14 @@ def _json(request: Request, body: dict[str, Any], tag: str) -> Response:
     if request.headers.get("if-none-match") == tag:
         return Response(status_code=304, headers=headers)
     try:
-        return JSONResponse(body, headers=headers)
+        raw = json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     except ValueError as exc:
         if "Out of range float" not in str(exc):
             raise
         # Legacy telemetry can contain infinite estimates. Pay for a walk
         # only on that exceptional path and leave the cached source untouched.
-        return JSONResponse(_finite(body), headers=headers)
+        raw = json.dumps(_finite(body), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    return Response(raw.encode("utf-8"), media_type="application/json", headers=headers)
 
 
 def _finite(value):
@@ -182,7 +183,7 @@ def _written(p: Path) -> bool:
         return False
 
 
-async def _awaited(d: Path, name: str) -> Path | None:
+async def _awaited(d: Path, name: str, frame_wait_sem: asyncio.Semaphore) -> Path | None:
     """The file of this picture. In real time a turn names its picture before it is converted: the page asks
     for it at once, and got nothing for 211 of the 258 turns of rt_life_15 (AI-640)."""
     def probe():
@@ -192,11 +193,19 @@ async def _awaited(d: Path, name: str) -> Path | None:
         return p, (p and _written(p)) or not store.is_active(d)
 
     until = time.monotonic() + FRAME_WAIT_S
-    while True:
-        p, ready = await asyncio.to_thread(probe)
-        if ready or time.monotonic() >= until:
-            return p
-        await asyncio.sleep(0.05)
+    p, ready = await asyncio.to_thread(probe)
+    if ready or time.monotonic() >= until:
+        return p
+    try:
+        async with asyncio.timeout(until - time.monotonic()):
+            async with frame_wait_sem:
+                while True:
+                    await asyncio.sleep(0.05)
+                    p, ready = await asyncio.to_thread(probe)
+                    if ready:
+                        return p
+    except TimeoutError:
+        return (await asyncio.to_thread(probe))[0]
 
 
 def _newest_frame(d: Path, frame: Any) -> Any:
@@ -700,6 +709,14 @@ def _incident_dirs(root: Path, sid: str) -> list[Path]:
         return []
 
 
+def _incidents_sig(root: Path, sid: str) -> tuple:
+    return tuple(
+        (child.name, tuple(_sig(path) if (path := _local_file(child, name)) else None
+                           for name in _INCIDENT_FILES))
+        for child in _incident_dirs(root, sid)
+    )
+
+
 def _incidents_list(root: Path, sid: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for child in _incident_dirs(root, sid):
@@ -907,7 +924,7 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False,
         "last_action": last.get("action"),
         "last_outcome": lres.get("outcome") or st.get("stop_reason"),
     }
-    if active:
+    if active and not details:
         card["now"] = _now(d)
     if isinstance(res, dict):
         checks = res.get("judge_checks") if isinstance(res.get("judge_checks"), dict) else {}
@@ -934,21 +951,8 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False,
     level = (node.get("advancement") or {}).get("level") or (mo.get("last_checkpoint") or {}).get("level")
     card["level"] = level if type(level) is int and level > 0 else None
     card["gold"] = st.get("gold") if type(st.get("gold")) is int else None  # live, from the session status
-    location = st.get("location") or mo.get("place")
-    saved_place, card["character_name"] = "", None
-    if node and (path := _local_file(d.parent, "_nodes", node["node_id"], "save.ess")):
-        saved_level, saved_place, name = _saved_header(path, _sig(path))
-        card["level"], card["character_name"] = card["level"] or saved_level, name or None
-    if not card["character_name"] and not soak:
-        card["character_name"] = _autosave_name(d)
-    cell = mo.get("cell")
-    if not location and saved_place and cell and str(node.get("cell_id")).upper() == "0X" + str(cell).upper():
-        location = saved_place
-    if not location and mo.get("current_area") == "open world":
-        location = "Cyrodiil wilderness"
-    if not location and cell:
-        location = "Cell " + str(cell)
-    card["location"] = location or (f"Last save · {saved_place}" if saved_place else None)
+    if not details:
+        _add_save_header(card, d, st, node, mo)
     plan = _session_plan(d, st) if active or details else None
     cur_goal = st.get("goal") or (man.get("goal") if isinstance(man, dict) else None)
     plan_src = plan.get("source_session") if isinstance(plan, dict) else None
@@ -972,11 +976,27 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False,
         card["checkpoint_id"] = node.get("node_id")
         card["campaign"] = bool(node) and is_new_game_lineage(node.get("goal"))
         card["_plan"] = plan
-        sheet = _character(d.parent, node)
-        if sheet:
-            card["level"] = sheet["level"]
-        card["_character"] = sheet
+        # Detail polls defer the save reads until their ETag has missed.
+        card["_node"] = node
     return card
+
+
+def _add_save_header(card: dict, d: Path, st: dict, node: dict, mo: dict) -> None:
+    location = st.get("location") or mo.get("place")
+    saved_place, card["character_name"] = "", None
+    if node and (path := _local_file(d.parent, "_nodes", node["node_id"], "save.ess")):
+        saved_level, saved_place, name = _saved_header(path, _sig(path))
+        card["level"], card["character_name"] = card["level"] or saved_level, name or None
+    if not card["character_name"] and not card["soak"]:
+        card["character_name"] = _autosave_name(d)
+    cell = mo.get("cell")
+    if not location and saved_place and cell and str(node.get("cell_id")).upper() == "0X" + str(cell).upper():
+        location = saved_place
+    if not location and mo.get("current_area") == "open world":
+        location = "Cyrodiil wilderness"
+    if not location and cell:
+        location = "Cell " + str(cell)
+    card["location"] = location or (f"Last save · {saved_place}" if saved_place else None)
 
 
 class _ThumbCache:
@@ -1661,19 +1681,21 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
                      "available": sum(1 for e in snapshot.get("entries", []) if e.get("status") != "retired")}
         review_path = _local_file(root, sid, "breadcrumbs_review.json")
         review_sig = _sig(review_path) if review_path else None
-        review = store.read_json_cached(review_path) if review_path else None
         since = int(since)
         mo = _model_obs(d, st)
-        character = card.pop("_character")
-        wear = character.pop("_wear", {}) if character else {}
-        made = character.pop("_made", None) if character else None
+        node = card.pop("_node")
+        save = _local_file(root, "_nodes", node["node_id"], "save.ess") if node else None
+        autosave = _local_file(root, sid, "saves", "autosave.ess")
+        ckpt_sig = (st.get("checkpoint_id"), node.get("node_id"), node.get("save_sha256"),
+                    _sig(save) if save else None, _sig(autosave) if autosave else None)
         plan = card.pop("_plan")
         sit_sig = tuple(_sig(d / "situation" / name) for name in (
             "beliefs.jsonl", "decisions.jsonl", "forecasts.jsonl", "reflex.jsonl",
             "anomalies.jsonl", "meta.json"))
         stats_sig = _stats_sig(d)
+        mt, size = _sig(d / "flight_log" / "telemetry_10hz.jsonl")
         rt_sig = (
-            _sig(d / "flight_log" / "telemetry_10hz.jsonl"),
+            (mt // 1_000_000_000, int(size > 0)),
             _sig(d / "flight_log" / "decisions.jsonl"),
             _sig(d / "incidents"),
         )
@@ -1694,11 +1716,12 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
                     refresh = BackgroundTask(view.schedule, replay, turns_sig, _Same(mo, event_sig), master)
         card["decisions"] = calls.of(sid)
         recordings = live_state.recordings(artifacts_root, sid)
-        incidents = _incidents_list(root, sid)
+        incidents_sig = _incidents_sig(root, sid)
         timeline = f"/api/ai/sessions/{sid}/timeline.html" if (d / "timeline.html").is_file() else None
         tag = _etag(
             sid, status_sig, event_sig, _sig(d / "result.json"), review_sig, sit_sig,
-            rt_sig, stats_sig, card["active"], incidents, turns_sig, published, timeline, character, plan,
+            _sig(d / "manifest.json"), rt_sig, stats_sig, card["active"], incidents_sig,
+            turns_sig, published, timeline, ckpt_sig, plan,
             card["vitals"], card["frame"],
             card.get("video"), card.get("recording"), recordings, since, limit, card["decisions"]
         )
@@ -1706,6 +1729,16 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             response = _json(request, {}, tag)
             response.background = refresh
             return response
+        _add_save_header(card, d, st, node, mo)
+        if card["active"]:
+            card["now"] = _now(d)
+        character = _character(root, node)
+        if character:
+            card["level"] = character["level"]
+        wear = character.pop("_wear", {}) if character else {}
+        made = character.pop("_made", None) if character else None
+        incidents = _incidents_list(root, sid)
+        review = store.read_json_cached(review_path) if review_path else None
         turns_sig, _ = published
         events = []
         if since < 0 or _turn(store.last_event(d)) > since:
@@ -1792,11 +1825,13 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         response.background = refresh
         return response
 
+    frame_wait_sem = asyncio.Semaphore(3)
+
     @app.get("/api/ai/sessions/{sid}/frames/{name}")
     async def ai_frame(sid: str, name: str, w: int | None = None) -> Response:
         if not re.fullmatch(r"t[0-9]{4,6}\.(?:png|webp)", name):
             raise HTTPException(404, "Frame not found")
-        p = await _awaited(await asyncio.to_thread(session_dir, sid), name)
+        p = await _awaited(await asyncio.to_thread(session_dir, sid), name, frame_wait_sem)
         if p is None:
             raise HTTPException(404, "Frame not found")
         return await asyncio.to_thread(frame_response, p, w)

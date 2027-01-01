@@ -77,7 +77,22 @@ def _default_extra_dirs() -> list[str]:
     return [str(p) for p in candidates if p.is_dir()]
 
 
+_CLI_LOCK = threading.Lock()
+_CLI_CACHE: tuple[tuple[str | None, ...], float, dict[str, str | None]] | None = None
+
+
 def discover_cli_binaries() -> dict[str, str | None]:
+    global _CLI_CACHE
+    key = tuple(os.getenv(name) for name in (
+        "PATH", "MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN", "MULTI_AGENT_BRIDGE_CODEX_BIN"
+    ))
+    with _CLI_LOCK:
+        if _CLI_CACHE is None or _CLI_CACHE[0] != key or time.monotonic() >= _CLI_CACHE[1]:
+            _CLI_CACHE = key, time.monotonic() + 30.0, _find_cli_binaries()
+        return _CLI_CACHE[2].copy()
+
+
+def _find_cli_binaries() -> dict[str, str | None]:
     agy = (
         os.environ.get("MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN")
         or shutil.which("agy")
@@ -90,6 +105,37 @@ def discover_cli_binaries() -> dict[str, str | None]:
         "claude": shutil.which("claude"),
         "codex": os.environ.get("MULTI_AGENT_BRIDGE_CODEX_BIN") or shutil.which("codex"),
     }
+
+
+_FLUSH_INTERVAL = 0.12
+
+
+@dataclass
+class _StreamDelta:
+    # Text and thoughts are append-only lists of chunks within one reply.
+    sent_text_len: int = 0
+    sent_thoughts_len: int = 0
+    sent_tools_json: str = "[]"
+    sent_usage_json: str = "{}"
+
+    def changes(self, output: dict[str, Any]) -> dict[str, Any]:
+        changed = {}
+        text, thoughts = output["acc_text"], output["acc_thoughts"]
+        if len(text) != self.sent_text_len:
+            changed["content"] = "".join(text)
+            self.sent_text_len = len(text)
+        if len(thoughts) != self.sent_thoughts_len:
+            changed["thoughts"] = "".join(thoughts)
+            self.sent_thoughts_len = len(thoughts)
+        tools_json = json.dumps(output["tool_calls"], ensure_ascii=False)
+        usage_json = json.dumps(output["usage"], ensure_ascii=False)
+        if tools_json != self.sent_tools_json:
+            changed["tool_calls"] = output["tool_calls"]
+            self.sent_tools_json = tools_json
+        if usage_json != self.sent_usage_json:
+            changed["usage"] = output["usage"]
+            self.sent_usage_json = usage_json
+        return changed
 
 
 @dataclass
@@ -490,7 +536,15 @@ class LeadChatCoordinator:
         stderr.start()
         codex = CodexTurn(proc.stdin, lead, self.workdir, prompt) if harness == "codex" else None
         last_flush = 0.0
+        delta = _StreamDelta()
         dirty = False
+
+        def continue_reply() -> None:
+            nonlocal delta
+            self._continue_reply(lid, turn, output)
+            # Running tools were already saved with the new message.
+            delta = _StreamDelta(sent_tools_json=json.dumps(output["tool_calls"], ensure_ascii=False))
+
         sid = lead["native_session_id"]
         agy = (
             AgyTurn(
@@ -518,19 +572,15 @@ class LeadChatCoordinator:
                     proc.stdin.close()
             while not turn.stopped:
                 now = time.monotonic()
-                if dirty and now - last_flush >= 0.08:
+                if dirty and now - last_flush >= _FLUSH_INTERVAL:
                     dirty = False
                     last_flush = now
-                    self.store.update_chat_message(
-                        turn.continuation_id or turn.reply_id,
-                        content="".join(output["acc_text"]),
-                        thoughts="".join(output["acc_thoughts"]),
-                        tool_calls=output["tool_calls"],
-                        usage=output["usage"],
-                        status="streaming",
-                    )
+                    if fields := delta.changes(output):
+                        self.store.update_chat_message(
+                            turn.continuation_id or turn.reply_id, status="streaming", **fields
+                        )
                 # Flush a trailing delta even if the next tool is silent for minutes.
-                timeout = max(0, last_flush + 0.08 - now) if dirty else None
+                timeout = max(0, last_flush + _FLUSH_INTERVAL - now) if dirty else None
                 if claude and claude.close_at is not None:
                     remaining = max(0, claude.close_at - now)
                     timeout = remaining if timeout is None else min(remaining, timeout)
@@ -586,7 +636,7 @@ class LeadChatCoordinator:
                                 self.store.update_chat_message(
                                     turn.sending.pop(next_key), delivery="delivered"
                                 )
-                            self._continue_reply(lid, turn, output)
+                            continue_reply()
                         if key == 4 and agy.ready:
                             self._send_pending(turn, proc.stdin, agy)
                     if agy.finished:
@@ -606,7 +656,7 @@ class LeadChatCoordinator:
                             delivery="" if state == "queued" else state,
                         )
                         if state == "delivered":
-                            self._continue_reply(lid, turn, output)
+                            continue_reply()
                         continue
                     normalized = codex.consume(event, output["acc_text"])
                     if event.get("id") == 3:
@@ -636,7 +686,7 @@ class LeadChatCoordinator:
                     if event.get("isReplay") and event.get("uuid") in turn.sending:
                         mid = turn.sending.pop(event["uuid"])
                         self.store.update_chat_message(mid, delivery="delivered")
-                        self._continue_reply(lid, turn, output)
+                        continue_reply()
                         if mid == claude.queued_id:
                             with self._lock:
                                 claude.queued_id = None
@@ -1031,7 +1081,13 @@ def read_worker_tail(worker_id: str, max_lines: int = 30) -> dict[str, Any]:
     if target is None:
         raise KeyError(f"Worker transcript {worker_id!r} not found")
     path = Path(target["path"])
-    raw_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-max_lines:]
+    with path.open("rb") as stream:
+        offset = max(0, stream.seek(0, os.SEEK_END) - 65536)
+        stream.seek(offset)
+        tail = stream.read(65536)
+    if offset:
+        tail = tail.partition(b"\n")[2]
+    raw_lines = tail.decode("utf-8", errors="replace").splitlines()[-max_lines:]
     entries: list[dict[str, str]] = []
     for ln in raw_lines:
         if not ln.strip():

@@ -94,10 +94,35 @@ class IssueTrackerManager:
         self.issues_dir = self.repo_root / "docs" / "issues"
         self.lock_path = lock_path or (self.repo_root / "var" / "ops" / "tracker.lock")
         self.github_slug = github_slug
+        self._cache_lock = threading.Lock()
+        self._tracker_sig = None
+        self._rows: list[dict[str, Any]] = []
+        self._issues_mtime = None
+        self._readmes: set[str] = set()
 
     def parse_rows(self) -> list[dict[str, Any]]:
-        if not self.tracker_path.is_file():
-            return []
+        with self._cache_lock:
+            try:
+                stat = self.tracker_path.stat()
+            except OSError:
+                return []
+            sig = stat.st_mtime_ns, stat.st_size
+            if sig != self._tracker_sig:
+                self._rows = self._parse_tracker()
+                self._tracker_sig = sig
+            try:
+                mtime = self.issues_dir.stat().st_mtime_ns
+                if mtime != self._issues_mtime:
+                    self._readmes = {
+                        p.name for p in self.issues_dir.iterdir() if (p / "README.md").is_file()
+                    }
+                    self._issues_mtime = mtime
+            except OSError:
+                self._issues_mtime = None
+                self._readmes = set()
+            return [{**r, "readme_exists": r["id"] in self._readmes} for r in self._rows]
+
+    def _parse_tracker(self) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         section = ""
         for idx, raw in enumerate(self.tracker_path.read_text(encoding="utf-8").splitlines(), 1):
@@ -126,7 +151,6 @@ class IssueTrackerManager:
                     "status": parts[2] if len(parts) > 2 else "",
                     "summary": parts[3] if len(parts) > 3 else "",
                     "refs": parts[4] if len(parts) > 4 else "",
-                    "readme_exists": (self.issues_dir / iid / "README.md").is_file(),
                 }
             )
         return rows
