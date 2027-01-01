@@ -28,3 +28,6 @@ The bridge she was sent over ends broken over the lava 1,700 units further on (l
 - 356 links of the outdoor paths have no way by the floor map in either direction, 17 of them were walked all the same. Idea: try such a link once and then drop it.
 - The other 7 doors without a floor.
 - "fruitless return" (#563) was said of the same door that was recommended as untried. With the right plan the door is the first step; the wording is not changed.
+
+## Checked, part 2
+Lab `lab_lava4` (build 407, real time) from Brienne's spot on the bridge: survey, `travel` to the Nether Tunnels door, in, survey, `travel`: down the ledge without a scratch (484 of 484 health) to 1,890 units before the far exit, where two spiders met her.
