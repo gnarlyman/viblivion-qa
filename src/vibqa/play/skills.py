@@ -1088,6 +1088,11 @@ def _open_state(session: Any, ref: str) -> int | None:
     return _state_in(getattr(session, "cur", None) or {}, ref)
 
 
+def _locked_now(obs: dict[str, Any], ref: str) -> bool:
+    return any(n.get("locked") == 1 and P.fmt_id(P.parse_hex_id(n.get("ref"))) == ref
+               for n in obs.get("nearby") or ())
+
+
 def _state_in(obs: dict[str, Any], ref: str | None) -> int | None:
     """The game's own GetOpenState: 1 open, 2 opening, 3 closed, 4 closing."""
     return next((n.get("open_state") for n in obs.get("nearby") or ()
@@ -2572,6 +2577,12 @@ def swing_note(session: Any, ref: str | None) -> str | None:
         )
     if not is_load_door(session, ref) and (seen := gate_seen(session, ref)):
         if seen == "shut":
+            if _locked_now(session.cur, ref):
+                key = lock_hint(session, session.cur, ref) or {}
+                name = f" ({key['name']})" if key else ""
+                return "shut and locked: " + (
+                    f"you carry its key{name}, activate it." if key.get("carried") else
+                    f"it takes its key{name}, a lockpick or a spell.")
             return "shut: activate it once, then walk through."
         goal = door_memory(session).barred.get(ref)
         return "open: walk through it. Activating it would shut it." + (

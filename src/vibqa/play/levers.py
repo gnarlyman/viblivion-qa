@@ -2815,6 +2815,8 @@ def at_gate(session: Any, ref: str) -> str | None:
     gate = next((g for g in here(session) if g.ref == ref), None)
     if gate is None:
         return None
+    if gate.locked:
+        return None  # a door: the crosshair finds it, and says what lock it has
     if is_open(session, gate):
         return f"The {gate.name} stands open. There is nothing to use here: go on to what lies behind it."
     for switch in gate.switches:
