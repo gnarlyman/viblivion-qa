@@ -513,7 +513,7 @@
 
 ---
 
-## Open AI Play Issues (394)
+## Open AI Play Issues (395)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1403,6 +1403,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-1157](issues/AI-1157/README.md)**~~ | AI play | FIXED (PR #459, c4d599b6) | A lock that the quest wants her caught at is never offered to a lawful character | #458 · PR #459, c4d599b6 |
 | **[AI-1158](issues/AI-1158/README.md)** | AI play | IN SOAK (#458, checked on saves, unverified live) | People whom a quest has taken out of the world are still searched for | #458 |
 | ~~**[AI-1159](issues/AI-1159/README.md)**~~ | AI play | FIXED (#460, #461; seen live in vanilla_new_evil_066) | A letter that works only when read from the pack is never read | #460 · follow-up: left_behind · vanilla_new_evil_066 (raw_incident #506) |
+| **[AI-1160](issues/AI-1160/README.md)** | AI play | **OPEN** | Veyra kept looking for quest givers who are gone for good: lost trainings were still offered | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
