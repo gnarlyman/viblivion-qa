@@ -16,3 +16,5 @@ When nothing else has helped and somebody peaceful stands in the way, the walk p
 ## Open
 - Somebody who does not give way at all still ends the walk.
 - The staff itself: bringing it to Darkfathom Cave ends the escort (AI-796).
+
+**2027-01-01, #473 merged.** `nav/walker.py` pushes on while ten steps bring at least 5 units. In the last 26 hours 40 walks in 5 sessions ended with "Someone stands in the way", 36 of them at the Everscamps. Not yet seen in a live career.
