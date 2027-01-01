@@ -522,7 +522,7 @@
 
 ---
 
-## Open AI Play Issues (456)
+## Open AI Play Issues (457)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1474,6 +1474,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1219](issues/AI-1219/README.md)** | AI play | **OPEN** | Nornal: the chest does not say that its gate needs a key, and followers block the passage | - |
 | **[AI-1220](issues/AI-1220/README.md)** | AI play | IN SOAK (#523, unverified live) | Running over a corner of the path within one long step, and back, until the time is up | #523 |
 | **[AI-1221](issues/AI-1221/README.md)** | AI play | IN SOAK (#524, proven in a lab, unverified live) | Refused fast travel for one enemy beside them, a character walks 66,000 units instead of dealing with it | #524 |
+| **[AI-1222](issues/AI-1222/README.md)** | AI play | **OPEN** | Up on a broken wall, she runs to and fro for the exact spot and falls down again | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
