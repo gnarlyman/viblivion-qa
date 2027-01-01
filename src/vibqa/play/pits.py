@@ -7,7 +7,12 @@ boxes in seven places, all at the bottom of something deep.
 
 So whoever is over one and has come off the path, sideways and down, goes straight back to it before anything
 else, whatever keys the walk, the fight or the step aside had in mind. It turns nobody's view: she runs
-sideways or backwards too."""
+sideways or backwards too.
+
+Just as far as the path, and not when she stands on level ground a step below it. Veyra stood on such a block
+of the walkway, 50 units beside the path, and meant to jump on over the rubble. This took the jump, of 84
+frames, for a slip and made it a run back to the path of that length: across the walkway, off the other side
+and down into the pit at full health."""
 
 from __future__ import annotations
 
@@ -16,6 +21,7 @@ import re
 from typing import Any, NamedTuple
 
 from vibqa.play import protocol as P
+from vibqa.play import solid
 
 # Half the sides of the boxes at scale 1, by model, as their collision shapes have them.
 BOXES = {"killbox01.nif": (222.0, 157.0, 30.0)}
@@ -27,6 +33,8 @@ HELD, EACH = 8, 6  # steps on one spot until she tries it at an angle, and how m
 ANGLES = (1, -1, 2, -2)  # eighths of a circle off the straight way back
 MOVED = 12.0  # units: she gets on
 HOP = 4  # she jumps on each such step that brings her no higher
+LEVEL = 0.9  # of the ground under her feet, upright: on the side of the walkway it is 0.7 and less
+PACE = 6.5  # units a frame she runs
 KEYS = {(1, 0): ("forward",), (1, 1): ("forward", "right"), (0, 1): ("right",), (-1, 1): ("back", "right"),
         (-1, 0): ("back",), (-1, -1): ("back", "left"), (0, -1): ("left",), (1, -1): ("forward", "left")}
 _KILLS = re.compile(r"begin\s+ontrigger(?:actor)?\b[^\n]*\n(?P<body>.*?)^\s*end\b", re.S | re.M)
@@ -92,7 +100,13 @@ def slipping(session: Any, obs: dict[str, Any]) -> tuple[float, float, float] | 
     way = nearest(grid, obs["pos"]) if hasattr(grid, "near") else None
     if way is None or way[0] <= ASIDE or obs["pos"][2] >= way[1][2] - DOWN:
         return None
-    return way[1]
+    return None if _stands(obs) and obs["pos"][2] >= way[1][2] - solid.STEP else way[1]
+
+
+def _stands(obs: dict[str, Any]) -> bool:
+    """Whether level ground holds her up."""
+    body = obs.get("body") or {}
+    return body.get("support") == 2 and ((body.get("ground_normal") or [0.0])[-1] or 0.0) >= LEVEL
 
 
 def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile) -> P.TurnFile:
@@ -120,7 +134,7 @@ def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile) -> P.TurnFile:
     dx, _ = P.look_counts(bearing - 45.0 * eighth, 0.0)
     rad = math.radians(45.0 * eighth)
     names = KEYS[round(math.cos(rad) * 1.2), round(math.sin(rad) * 1.2)]
-    last = turn.frames - 1
+    last = min(turn.frames - 1, math.ceil(math.dist(obs["pos"][:2], back[:2]) / PACE))
     lines = [f"0 mouse_move {dx} 0"] if dx else []
     for dik in [P.KEY_DIK[k] for k in (*names, "run")]:
         lines += [f"0 key_down 0x{dik:02X}", f"{last} key_up 0x{dik:02X}"]

@@ -68,6 +68,26 @@ def test_on_the_path_and_elsewhere_the_keys_stay(ledge):
     assert pits.mind(s, s.cur, look).lines == ["0 mouse_move 5 0"]
 
 
+@pytest.mark.parametrize("z, support, upright, slips", [
+    (280, 2, 0.99, False),  # Veyra on a level block of the walkway: she may jump on from it
+    (280, 2, 0.69, True),  # its side
+    (280, 0, None, True),  # in the air
+    (200, 2, 0.99, True),  # level, but far below the path
+])
+def test_who_stands_on_level_ground_beside_the_path_does_not_slip(ledge, z, support, upright, slips):
+    s = ledge([90, 500, z])
+    s.cur["body"] = {"support": support, "ground_normal": [0.0, 0.0, upright] if upright else None}
+    assert (pits.slipping(s, s.cur) is not None) is slips
+
+
+def test_the_way_back_ends_at_the_path_however_long_the_step_was(ledge):
+    # A jump of 84 frames became a run of that length: over the path, and off the other side.
+    s = ledge([90, 500, 280])
+    turn = pits.mind(s, s.cur, skills.walk_step(0, 0.0, frames=84))
+    ups = [int(line.split()[0]) for line in turn.lines if " key_up " in line]
+    assert turn.frames == 84 and max(ups) * pits.PACE < 90 + pits.ASIDE
+
+
 def test_she_jumps_when_she_gets_no_higher_and_is_let_go_in_the_end(ledge):
     s = ledge([90, 500, 280])
     seen = [_keys(s) for _ in range(pits.TRIES + 1)]
