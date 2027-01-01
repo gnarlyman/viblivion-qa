@@ -1465,7 +1465,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1211](issues/AI-1211/README.md)** | AI play | IN SOAK (#516, proven in a lab, unverified live) | A quest's thing to be used somewhere is never looked for, and its locked case stays a crime | #516 · batch1_neutral_223 · incidents 653, 188 |
 | **[AI-1212](issues/AI-1212/README.md)** | AI play | IN SOAK (#517, unverified live) | Two rules for one spike plate: every walk across ends on it | #517 |
 | **[AI-1213](issues/AI-1213/README.md)** | AI play | **OPEN** | Nobody knows that a fish cannot leave the water | - |
-| **[AI-1214](issues/AI-1214/README.md)** | AI play | **OPEN** | Who talks only to a friend, and says so in the greeting | gnarlyman/viblivion-qa#518 |
+| **[AI-1214](issues/AI-1214/README.md)** | AI play | IN SOAK (#518, #519, proven in a lab, unverified live) | Who talks only to a friend, and says so in the greeting | gnarlyman/viblivion-qa#518 · #519 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
