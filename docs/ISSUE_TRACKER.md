@@ -518,7 +518,7 @@
 
 ---
 
-## Open AI Play Issues (429)
+## Open AI Play Issues (430)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1443,6 +1443,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1192](issues/AI-1192/README.md)** | AI play | IN SOAK (#494, unverified live) | A gate that opens from behind counts as open beside its middle, and the way over the rail is unknown | #494 |
 | **[AI-1193](issues/AI-1193/README.md)** | AI play | FIXED (#495, seen live in batch1_knight_223); three smaller points open | A shut War Gate on the short way: no way round the ring is known, and leaves of gates at an angle were mirrored | #495 |
 | **[AI-1194](issues/AI-1194/README.md)** | AI play | **OPEN** | Long walks lead past an open Oblivion Gate where the character has just died | - |
+| **[AI-1195](issues/AI-1195/README.md)** | AI play | **OPEN** | After a foe cannot be reached, quarantined attack still suppresses retreats and spins 20-30 wait 500 ms turns | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
