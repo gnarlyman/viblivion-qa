@@ -299,6 +299,7 @@ def test_driver_level_and_location_display() -> None:
         assert "4" in page.locator(".ai-recent tbody td").all_inner_texts()
         page.evaluate("""async () => {
             location.hash = '#ai?s=a';
+            sessionStorage.setItem('vibqa.ai.panel', 'Guide');
             window.fetch = async () => Response.json({
                 session: {session_id: 'a', driver: 'codex-cli', cost_usd: 1.5, active: false,
                           level: 3, location: "Chorrol"},
@@ -313,6 +314,5 @@ def test_driver_level_and_location_display() -> None:
         stats = page.locator(".ai-stats").inner_text()
         assert "Level" in stats and "3" in stats and "$1.50" not in stats
         assert "codex-cli" in stats
-        page.get_by_role("button", name="Guide", exact=True).click()
-        assert "AI requested" in page.locator(".ai-guidance").inner_text()
+        assert page.get_by_role("button", name="Guide", exact=True).count() == 0
         browser.close()

@@ -224,7 +224,7 @@ export async function renderWatch(root, sid) {
   const button = Object.fromEntries(["pause", "sound", "full", "record", "back"].map((name) => [name, $(`[data-do=${name}]`)]));
   const events = new Map(); // model turn -> event
   const ask = { open: false, stopping: false };
-  let data = null, past = null, since = -1, previousPage = null, tabsAt = -Infinity;
+  let data = null, past = null, since = -1, tabsAt = -Infinity;
   let panel = PANELS.includes(sessionStorage.getItem(PANEL_KEY)) ? sessionStorage.getItem(PANEL_KEY) : "";
 
   const updateVitals = watchVitals(root);
@@ -358,7 +358,7 @@ export async function renderWatch(root, sid) {
     if (!panel) { panelInputs = null; return; }
     if (panel === "Lifetime") refreshLifetime();
     if (panel === "Incidents") refreshCrashes();
-    const inputs = [panel, data, previousPage, view.state, view.recording, view.busy, view.saved,
+    const inputs = [panel, data, view.state, view.recording, view.busy, view.saved,
       ask.open, ask.stopping, lifetime, lifeError, crashData, decisionSpan];
     if (panelInputs && inputs.every((value, i) => value === panelInputs[i])) return;
     panelInputs = inputs;
@@ -377,7 +377,7 @@ export async function renderWatch(root, sid) {
       shownNode = data.character?.node_id;
       shownError = lifeError;
     }
-    let parts = panelParts(panel, data, { previous: previousPage, view, ask, lifetime, lifeError, crashData });
+    let parts = panelParts(panel, data, { view, ask, lifetime, lifeError, crashData });
     if (!parts.some(([, html]) => html)) parts = [["nothing", '<p class="aip-note">Nothing to show yet.</p>']];
     const have = new Map([...panelBody.children].map((el) => [el.dataset.part, el]));
     parts.forEach(([key, html], i) => {
@@ -401,10 +401,7 @@ export async function renderWatch(root, sid) {
   function addTurns(list) {
     const fresh = (list || []).filter((e) => Number(e.model_turn) > since);
     if (fresh.length) {
-      for (const ev of fresh) {
-        events.set(String(ev.model_turn), ev);
-        if (ev.guidance?.hint?.page) previousPage = { driver: data.session.driver, ...ev.guidance };
-      }
+      for (const ev of fresh) events.set(String(ev.model_turn), ev);
       turns.querySelector(".aiw-empty")?.remove();
       turns.insertAdjacentHTML("afterbegin", fresh.slice().reverse().map(turnRow).join(""));
       since = Math.max(since, ...fresh.map((e) => Number(e.model_turn)));
@@ -425,7 +422,6 @@ export async function renderWatch(root, sid) {
       const title = name ? `${name} · viblivion-qa` : "viblivion-qa";
       if (document.title !== title) document.title = title;
     }
-    if (d.guidance?.hint?.page) previousPage = { driver: d.session.driver, ...d.guidance };
     addTurns(d.events);
     view.sync(d.session, d.recordings);
     paint();
