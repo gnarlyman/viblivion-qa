@@ -14,3 +14,8 @@
 - `endure` holds the shield towards the one who strikes, if a shield is on.
 
 **Open:** Helvius Cecia (Hand to Hand) wants to be hurt with bare fists and calls it off when a weapon is drawn. `attack` would still draw one.
+
+## Update 2026-12-31 (claude-lead), #454
+- **It happened twice:** `batch1_neutral_211` (Veyra), turns 476-478, the same way. Andragil is dead in the saves of both Urzara and Veyra. Veyra's Block was at 100 already, so nothing was lost there but the quest.
+- **Seen in the game** (lab `lab_and1`, from `batch1_neutral_211_t07927`): test agreed to, the same `attack` chosen. The shield was held for the 40 seconds (2,432 frames), health 535 to 530, and then Andragil said "Nicely done. You want training from me, you've got it." The training menu opened.
+- Kynareth's bear: covered by a unit test only.
