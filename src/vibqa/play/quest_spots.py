@@ -855,7 +855,10 @@ def told(session: Any, obs: dict[str, Any]) -> str | None:
         if spot.speaks and session.world.same_space(cell, P.fmt_id(spot.cell)) and (
                 says := _speaker(session, obs, title, spot)):
             return says
-    for hit in rows(session) if ahead else ():
+    # Ways are dear: those to every quest of the land took most of a second before each decision.
+    close = {title for (title, _), spot in ahead.items() if _off(spot, pos) - spot.radius < CLOSE
+             and session.world.same_space(cell, P.fmt_id(spot.cell))}
+    for hit in rows(session, among=lambda _: [x for x in waiting(session) if x[0] in close]) if close else ():
         spot = ahead.get((hit["name"], hit["ref"]))
         if spot is None or hit.get("getting_there") or not session.world.same_space(cell, hit["cell"]):
             continue

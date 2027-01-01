@@ -343,6 +343,9 @@ def travel(session: Any, query: str, to: dict[str, Any] | None = None, saves: fl
     for _ in range(40):
         obs = session.cur
         if obs.get("mode") == 1 and not obs.get("fade_lock") and obs.get("cell_id") != start:
+            # The first look at a new place takes seconds, and whoever waits there does not wait.
+            # vanilla_new_evil_073 lost 197 of 319 health before her first step. The next one lets it go on.
+            session.stand_still(paused=True)
             return {**out, "outcome": "travelled", "place": name}
         step(protocol.TurnFile(session.seq, 30, False), "map_wait")
     return {**out, "outcome": "travel_unconfirmed", "place": name}
