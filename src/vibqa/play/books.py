@@ -24,6 +24,8 @@ from vibqa.play.state.memory import world_memory
 _BLOCK = re.compile(r"^\s*begin\s+(onadd|onactivate|onequip|gamemode)\b(.*?)^\s*end\b", re.I | re.M | re.S)
 _TAKEN = {"onadd", "gamemode"}  # Agnar's Journal marks three places as soon as she carries it
 _DOES = re.compile(r"^[^;\n]*\b(setstage|startquest|addtopic|showmap)\b", re.I | re.M)
+# A quest can watch a number of its own instead: Dark09RetirementFIN moves on when its `orders` is 1.
+_TELLS = re.compile(r"^[^;\n]*\bset\s+\w+\.\w+\s+to\b", re.I | re.M)
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,7 @@ class Book:
     on_taking: bool  # and does so when it is taken, so a look is not enough
     value: int
     weight: float
+    from_pack: bool = False  # only when it is opened from the pack: on the ground its pages do nothing
 
 
 def load(master: Path, plugins: E.Plugins = None) -> dict[str, Book]:
@@ -51,7 +54,8 @@ def _load(paths: E.Files, _: str) -> dict[str, Book]:
         subs = dict(E._subrecords(data))
         if kind == b"SCPT":
             text = bytes(subs.get(b"SCTX", b"")).decode("latin-1")
-            blocks = {m[1].casefold() for m in _BLOCK.finditer(text) if _DOES.search(m[2])}
+            blocks = {m[1].casefold() for m in _BLOCK.finditer(text) if _DOES.search(m[2])
+                      or m[1].casefold() not in _TAKEN and _TELLS.search(m[2])}
             if blocks:
                 scripts[fid] = blocks
             continue
@@ -66,25 +70,36 @@ def _load(paths: E.Files, _: str) -> dict[str, Book]:
         blocks = scripts.get(script, ())
         if name and (skill or blocks):
             key = f"{fid:08X}"
-            out[key] = Book(key, name, skill, bool(blocks), bool(_TAKEN & set(blocks)), value, weight)
+            out[key] = Book(key, name, skill, bool(blocks), bool(_TAKEN & set(blocks)), value, weight,
+                            not skill and set(blocks) == {"onequip"})
     return out
 
 
 def read(session: Any) -> set[str]:
-    """What this character has opened already. Saved with the storage state."""
+    """What this character has opened already, where that does something. Saved with the storage state."""
     state = getattr(session, "_stash", None)
     known = getattr(getattr(session, "progress", None), "opened_books", None) or ()
     kept = state.get("read") or () if isinstance(state, dict) else ()
-    return {*known, *kept, *world_memory(session).books_read}
+    held = state.get("read_from_pack") or () if isinstance(state, dict) else ()
+    seen = {*known, *kept, *world_memory(session).books_read}
+    return {b for b in seen if not _from_pack(session, b)} | {*held, *world_memory(session).books_from_pack}
 
 
-def note(session: Any, base: str | None) -> None:
+def _from_pack(session: Any, base: str) -> bool:
+    book = (getattr(session, "books", None) or {}).get(base)
+    return bool(book and book.from_pack)
+
+
+def note(session: Any, base: str | None, held: bool = False) -> None:
+    """She has opened it: `held` from her pack, or else where it lay."""
     if not base:
         return
-    world_memory(session).books_read.add(base)
-    state = getattr(session, "_stash", None)
-    if isinstance(state, dict) and base not in (done := state.setdefault("read", [])):
-        done.append(base)
+    memory, state = world_memory(session), getattr(session, "_stash", None)
+    places = [(memory.books_read, "read"), *([(memory.books_from_pack, "read_from_pack")] if held else [])]
+    for seen, key in places:
+        seen.add(base)
+        if isinstance(state, dict) and base not in (done := state.setdefault(key, [])):
+            done.append(base)
 
 
 def fits(session: Any, book: Book) -> bool:

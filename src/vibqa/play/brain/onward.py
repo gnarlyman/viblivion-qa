@@ -13,6 +13,7 @@ class OnwardState:
     lava_tries: int = 0
     charm_next: str | None = None
     left_here: set[tuple[str, str]] = field(default_factory=set)
+    opened: set[str] = field(default_factory=set)  # books opened from her pack without being asked
     lingered: dict[tuple[str, str, str], int] = field(default_factory=dict)
     did_use: set[tuple[str, tuple]] = field(default_factory=set)
     crouched: bool = False  # for a door that nobody may see her open

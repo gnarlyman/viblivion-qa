@@ -30,6 +30,7 @@ from vibqa.play import (
     afoot,
     alignment,
     belongings,
+    books,
     breath,
     companions,
     creation,
@@ -228,6 +229,7 @@ def _step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
                or _make_peace(session, seen) or _sent_away(session, seen)
                or _off_it(session, seen) or _arm(session, seen) or _rest(session, seen)
                or _guided(session, seen) or _mend(session, seen) or _leave_it(session, seen)
+               or _read(session, seen)
                or _level_up(session, seen)
                or _persuade(session, seen) or _hear_out(session, seen) or _only_answer(session, seen)
                or _charm_them(session, seen) or _win_over(seen) or _trusted(session, seen)
@@ -360,6 +362,21 @@ def _leave_it(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     tried.add(due)
     title, thing = due
     return {"action": {"type": "drop", "item": thing}, "why": f"{title} waits for {thing} to be left here"}
+
+
+def _read(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """A book in her pack does something once it is opened there. Somebody handed vanilla_new_evil_062 her
+    orders. She put them on, cast them and dropped them, and only a search would have opened them."""
+    obs = getattr(session, "cur", None) or {}
+    if (seen.get("mode") != "game" or any(seen.get(k) for k in ("busy", "stalled", "pursuit"))
+            or skills._submerged(obs) or skills._hostiles(obs, skills.HOSTILE_NEAR)):
+        return None
+    tried = onward_state(session).opened
+    book = next((b for b in books.unread(session) if b.form not in tried), None)
+    if book is None:
+        return None
+    tried.add(book.form)
+    return {"action": {"type": "wear", "item": book.name}, "why": f"{book.name}: {books.says(book)}"}
 
 
 def _locked(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:

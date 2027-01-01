@@ -76,6 +76,7 @@ class WorldMemory:
     said: dict[str, Row] = field(default_factory=dict)
     held_doors: dict[Any, dict[str, str]] = field(default_factory=dict)  # by where the quests stand
     books_read: set[str] = field(default_factory=set)
+    books_from_pack: set[str] = field(default_factory=set)
     told_out: int | None = None  # the room that somebody told her to leave (welcome.py)
     character: str | None = None
     kinds: dict[str, list[Row]] | None = None

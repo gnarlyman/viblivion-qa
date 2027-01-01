@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import belongings, books, leveling, loot, onward, protocol, skills, v3
+from vibqa.play import belongings, books, leveling, loot, onward, protocol, shed, skills, v3
 
 ARMORER, HERETICS, XARXES, PLAIN = "000243D9", "00026B1D", "00005599", "00000777"
 SHELF = {
@@ -35,14 +35,21 @@ def test_the_game_data_says_what_a_book_does(tmp_path):
     script = b"scn X\nBegin OnActivate\n  SetStage MS11 70\nEnd\n"
     taken = b"scn Y\nbegin onAdd player\n  setstage MQ05 45\nend\n"
     idle = b"scn Z\nBegin OnAdd\n  ; setstage MS11 70\n  Disable\nEnd\n"
+    orders = b"scn O\nbegin OnEquip player\n  ;SetStage Fin 30\n  set Fin.orders to 1\nend\n"
+    proof = b"scn P\nbegin OnActivate\n  set Following.TookJournal to 1\nend\n"
+    counts = b"scn C\nbegin OnAdd\n  set Lex.ListInDesk to 1\nend\n"
     esm.write_bytes(
         _rec(b"TES4", 0)
-        + _group(b"SCPT", *(_rec(b"SCPT", n, (b"SCTX", t)) for n, t in ((1, script), (2, taken), (3, idle))))
+        + _group(b"SCPT", *(_rec(b"SCPT", n, (b"SCTX", t)) for n, t in (
+            (1, script), (2, taken), (3, idle), (4, orders), (5, proof), (6, counts))))
         + _group(b"BOOK", _book(0x10, "Heavy Armor Repair", 0), _book(0x11, "Journal", 255, 1),
                  _book(0x12, "Commentaries", 255, 2), _book(0x13, "House Area", 255, 3),
-                 _book(0x14, "A Song", 255)))
+                 _book(0x14, "A Song", 255), _book(0x15, "Orders", 255, 4), _book(0x16, "Diary", 255, 5),
+                 _book(0x17, "Forged List", 255, 6)))
     known = books.load(esm)
+    assert [b.name for b in known.values() if b.from_pack] == ["Orders"]
     assert {b.name: (b.skill, b.quest, b.on_taking) for b in known.values()} == {
+        "Orders": (None, True, False), "Diary": (None, True, False),
         "Heavy Armor Repair": ("Armorer", False, False), "Journal": (None, True, False),
         "Commentaries": (None, True, True)}
     assert known["00000010"].value == 25
@@ -71,6 +78,35 @@ def test_each_book_counts_once_and_a_major_skill_waits_for_the_next_level(monkey
     row = {"label": "The Armorer's Challenge", "category": "Books", "stats": {"weight": 1.0, "value": 2}}
     assert loot.wanted(s, row, loot._Pack(s)) == "book"  # but it comes along
     assert loot.wanted(s, {**row, "label": "A Song"}, loot._Pack(s)) is None
+
+
+def test_a_letter_that_works_only_from_the_pack_is_not_read_on_the_ground(monkeypatch):
+    """vanilla_new_evil_062 dropped Lucien's orders, opened them on the ground and waited for the quest."""
+    orders = "00035E03"
+    s = _session(monkeypatch, held=[orders])
+    s.books = {orders: books.Book(orders, "Orders From Lucien Lachance", None, True, False, 0, 1.0, True)}
+    s.name_of = lambda ref, base: "Orders From Lucien Lachance"
+    books.note(s, orders)
+    assert [b.form for b in books.unread(s)] == [orders]
+    assert shed.to_wear(s, "Orders From Lucien Lachance") == ("Orders From Lucien Lachance", False)
+    monkeypatch.setattr(loot._Search, "read", lambda run, only: books.note(s, only.form, held=True) or {
+        only.name: books.says(only)})
+    went = onward._read(s, {"mode": "game"})
+    assert went["action"] == {"type": "wear", "item": "Orders From Lucien Lachance"}
+    assert onward._read(s, {"mode": "game"}) is None  # once, whatever came of it
+    done = shed.put_on(s, went["action"]["item"])
+    assert done["outcome"] == "done" and done["read"] and books.unread(s) == []
+    assert s._stash["read_from_pack"] == [orders]  # goes with the save
+    s.cur["nearby"] = [_lying(orders)]
+    s._stash.clear(), books.world_memory(s).books_from_pack.clear()
+    assert [r["base"] for r in loot.places(s)] == [orders]
+    assert loot._only_look(s, {"ref": "000000A1", "base": orders, "type": "BOOK"}, s.cur, False) is None
+
+
+def test_nobody_opens_a_book_with_an_enemy_near(monkeypatch):
+    s = _session(monkeypatch, held=[HERETICS])
+    monkeypatch.setattr(onward.skills, "_hostiles", lambda obs, near: ["000000C1"])
+    assert onward._read(s, {"mode": "game"}) is None
 
 
 def _lying(base, ref="000000A1", **more):

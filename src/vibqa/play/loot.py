@@ -518,9 +518,10 @@ class _Search(menus.Clicks):
             self.step(None, "loot_wait")
         return None
 
-    def read(self) -> dict[str, str]:
-        """Open the books in her pack that do something, once each. What each does, by name."""
-        todo, out = books.unread(self.s)[:MOST_READ], {}
+    def read(self, only: books.Book | None = None) -> dict[str, str]:
+        """Open the books in her pack that do something, once each, or `only` this one. What each does, by
+        name."""
+        todo, out = [only] if only else books.unread(self.s)[:MOST_READ], {}
         if not todo or self.s.cur.get("mode") != 1:
             return out
         self.step({"type": "press", "key": "inventory"}, "loot_read")
@@ -530,7 +531,7 @@ class _Search(menus.Clicks):
                 continue
             for _ in range(OPEN_WAITS):
                 if (kind := _menu(self.s).get("kind")) == "book":
-                    books.note(self.s, book.form)
+                    books.note(self.s, book.form, held=True)
                     out[book.name] = books.says(book)
                     if not self.shut_book():
                         return out
@@ -861,7 +862,7 @@ def _only_look(session: Any, row: dict[str, Any], obs: dict[str, Any], asked: bo
     """The book to open and leave where it lies. That is no crime, whoever owns it. The letter that a quest
     waits for is no such book: Brienne only read it, three times, and never had it for Garrus."""
     book = books.worth(session, row["base"]) if row["type"] == "BOOK" else None
-    if not book or book.on_taking or to_steal(session, row, asked):
+    if not book or book.on_taking or book.from_pack or to_steal(session, row, asked):
         return None
     if obs.get("crime_warning") is False and (asked or _keeps(session, row, _Pack(session))):
         return None
@@ -883,7 +884,7 @@ def _loose(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
             return True  # read or not: somebody will ask for it (AI-452)
         # The Mysterium Xarxes lies on an altar with a cult around it. Taking that is no part of a search.
         book = books.worth(session, row["base"])
-        return bool(book) and (not book.on_taking or (
+        return bool(book) and (not (book.on_taking or book.from_pack) or (
             _alone(session) and not someone_elses(session, row["ref"])))
     if row["type"] not in LOOSE:
         return False
