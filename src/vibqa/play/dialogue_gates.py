@@ -33,7 +33,7 @@ import operator
 import re
 import struct
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -194,12 +194,21 @@ class Gates:
                 break
         return None
 
+    @cached_property
+    def _bearers(self) -> dict[int, list[tuple[str, tuple[tuple[int, int], ...], Reply]]]:
+        """By quest: (topic, what it takes, the answer). A few hundred answers of twenty thousand."""
+        out: dict[int, list[tuple[str, tuple[tuple[int, int], ...], Reply]]] = {}
+        for topic, rows in self.replies.items():
+            for r in rows:
+                if r.who and not r.gold and (wanted := r.lacks({})):
+                    out.setdefault(r.quest, []).append((topic, wanted, r))
+        return out
+
     def takes(self, quest: int, stages: dict[int, int]) -> list[tuple[str, tuple[tuple[int, int], ...], str]]:
         """(topic, ((item, how many), ...), who) for every answer of this quest to whoever carries something,
         with the quests at these stages."""
-        return [(topic, wanted, r.who) for topic, rows in self.replies.items() for r in rows
-                if r.quest == quest and r.who and not r.gold and (wanted := r.lacks({})) and all(
-                    at in stages and _COMPARE[op](stages[at], value) for at, op, value in r.at)]
+        return [(topic, wanted, r.who) for topic, wanted, r in self._bearers.get(quest, ()) if all(
+            at in stages and _COMPARE[op](stages[at], value) for at, op, value in r.at)]
 
     def price(self, speaker: str, topic: str, stages: dict[int, int] | None = None,
               score: int | None = None) -> Reply | None:
