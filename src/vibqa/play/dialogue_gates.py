@@ -25,6 +25,11 @@ AI-663: some hang on a variable of a script that nobody outside the game can rea
 soldiers to Bruma once the gate before Anvil is closed. rt_shara_41 had asked her before that, closed the
 gate, came back three times and did not ask again. `stirs` has the topics where one person has any answer that
 sets a stage of a quest: they are worth another question when things have moved on.
+
+AI-1227: to a question of theirs, often just one answer goes on with the quest. Eridor asked batch1_knight_228
+where the vampires are. She named Bloodcrust Cavern, the first of three answers, where "They're already dead."
+was the third. He never asked again, and no quest of hers could end there without blood any more. `asks` has
+the answers to each question, with the stages that each of them leads to.
 """
 
 from __future__ import annotations
@@ -120,9 +125,22 @@ class Gates:
     stirs: dict[tuple[str, str], frozenset[int]] = field(default_factory=dict)
     # {(speaker or "", topic), both casefolded: quests started/set from stage 0 by StartQuest/SetStage}
     starts: dict[tuple[str, str], frozenset[int]] = field(default_factory=dict)
+    # {speaker (casefolded): one {answer, casefolded: {quest: (the stage it leads to, title)}} per question}
+    asks: dict[str, tuple[dict[str, dict[int, tuple[int, str]]], ...]] = field(default_factory=dict)
 
     def __bool__(self) -> bool:
-        return bool(self.opens or self.replies or self.moves or self.stirs or self.starts)
+        return bool(self.opens or self.replies or self.moves or self.stirs or self.starts or self.asks)
+
+    def goes_on(self, speaker: str, answers: set[str], stages: dict[int, int]) -> tuple[str, str] | None:
+        """(the one of these answers, casefolded, that takes a quest she has further, its title). None when
+        several do, or when it depends on which question this is."""
+        found = set()
+        for question in self.asks.get(speaker.casefold(), ()):
+            if answers <= question.keys():
+                on = {label: title for label in answers for quest, (stage, title) in question[label].items()
+                      if stage > stages.get(quest, stage)}
+                found.add(next(iter(on.items())) if len(on) == 1 else None)
+        return found.pop() if len(found) == 1 else None
 
     def _said(self, speaker: str, topic: str) -> list[Reply]:
         return [r for r in self.replies.get(topic.casefold(), ()) if r.who in ("", speaker.casefold())]
@@ -319,6 +337,7 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
     starters: list[
         tuple[int | None, int, dict[int, list[tuple[int, float]]], list[tuple[str, str]], list[str]]
     ] = []
+    titles: dict[int, str] = {}  # of the quests
     scripts: dict[int, str] = {}
     scripted: dict[int, int] = {}  # which of them a person has
     for kind, form, record in E.records(paths, {b"NPC_", b"QUST", b"SCPT"}):
@@ -336,6 +355,7 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
                     names[form] = name
             else:
                 quests[name.casefold()] = form
+                titles[form] = E._zstr(row.get(b"FULL", b""))
     for kind, _, topic, record in E.talk(paths):
         fields = list(E._subrecords(record))
         if kind == b"DIAL":
@@ -480,9 +500,37 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
             conds = at.get(quest)
             if not conds or all(_COMPARE[op](0, value) for op, value in conds):
                 starts.setdefault((who, title), set()).add(quest)
+    lines = [(who, topic, said_back[topic][n], {} if reply.loss else {
+        quests[name.casefold()]: int(stage) for name, stage in sets if name.casefold() in quests})
+        for topic, rows in replies.items() for n, (who, reply, sets) in enumerate(rows) if who is not None]
+    asks: dict[str, list[dict[str, dict[int, tuple[int, str]]]]] = {}
+    ahead = _ahead([line for line in lines if line[2] or line[3]])
+    for speaker, _, back, _ in lines:
+        question = {topics[form].casefold(): {
+            quest: (stage, titles[quest]) for quest, stage in ahead.get((speaker, form), {}).items()
+            if titles[quest]} for form in back if topics.get(form)}
+        if len(question) > 1 and (who := speaker_key(speaker)) and question not in asks.setdefault(who, []):
+            asks[who].append(question)
     return Gates(opens, said, {k: tuple(v) for k, v in moves.items()},
                  {k: frozenset(v) for k, v in stirs.items()},
-                 {k: frozenset(v) for k, v in starts.items()})
+                 {k: frozenset(v) for k, v in starts.items()}, {k: tuple(v) for k, v in asks.items() if v})
+
+
+def _ahead(lines: list[tuple[int, int, tuple[int, ...], dict[int, int]]]) -> dict[
+        tuple[int, int], dict[int, int]]:
+    """{(person, topic): {quest: the highest stage that the answer sets, or one of hers to what they ask
+    next}}. `lines`: (person, topic, her answers to it, the stages it sets)."""
+    out: dict[tuple[int, int], dict[int, int]] = {}
+    grows = True
+    while grows:
+        grows = False
+        for who, topic, back, sets in lines:
+            found = out.setdefault((who, topic), {})
+            for quest, stage in (*sets.items(), *(
+                    at for form in back for at in tuple(out.get((who, form), {}).items()))):
+                if stage > found.get(quest, -1):
+                    found[quest], grows = stage, True
+    return out
 
 
 MOST_BRIBES = 6
@@ -620,8 +668,12 @@ def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None
             if isinstance(pair, list) and len(pair) == 2 and type(pair[1]) is int and type(last) is not int:
                 last = pair[1]
     gated = gates.gated(speaker, stages, last if type(last) is int else None)
+    labels = {" ".join(str(o.get("label") or "").split()).casefold() for o in menu.get("options") or ()}
+    onward = gates.goes_on(speaker, labels, stages or {}) if len(labels) > 1 else None
     for option in menu.get("options", []):
         label = option.get("label")
+        if onward and " ".join(str(label or "").split()).casefold() == onward[0]:
+            option["goes_on"] = f"Of these answers, only this one goes on with {onward[1]}."
         if not isinstance(label, str):
             continue
         _for_the_bearer(option, gates.shows(speaker, label, stages, last, pack, past), name_of)

@@ -463,3 +463,56 @@ def test_a_person_whose_own_script_waits_to_be_liked(tmp_path):
     dialogue_gates._catalog.cache_clear()
     gates = dialogue_gates.catalog(path)
     assert [gates.gated("Ajum-Kajin", {90: n}, 56) for n in (30, 40, 45)] == [{}, {"GREETING": 70}, {}]
+
+
+def _eridor(tmp_path):
+    """He asks where the vampires are. Only "They're already dead." leads on, by a second question."""
+    quest, him = 0x3960, 0x39A6
+
+    def says(ref, *back, script=""):
+        return _rec(b"INFO", ref, _cond(72, 1, him, op=0) + (_script(script) if script else b"") + b"".join(
+            _sub(b"TCLT", struct.pack("<I", topic)) for topic in back))
+
+    talk = {70: ("Information", says(90, 71, 72, 73)), 71: ("Yes, Bloodcrust Cavern", says(91)),
+            72: ("No.", says(92)), 73: ("They're already dead.", says(93, 74, 75)),
+            74: ("Yes, here's some Vampire Dust.", says(94, script="SetStage MG13Information 50")),
+            75: ("No.", says(95)), 76: ("Another day", says(96, 72, 77)), 77: ("Good luck.", says(97))}
+    path = tmp_path / "Hunters.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"NPC_", _rec(b"NPC_", him, _full("Eridor")))
+        + _group(0, b"DIAL", *(part for topic, (title, info) in talk.items() for part in (
+            _rec(b"DIAL", topic, _full(title)), _group(7, topic, info))))
+        + _group(0, b"QUST", _rec(
+            b"QUST", quest, _sub(b"EDID", b"MG13Information\0") + _full("Information at a Price"))))
+    dialogue_gates._catalog.cache_clear()
+    return dialogue_gates.catalog(path), quest
+
+
+def test_the_one_answer_that_goes_on_with_the_quest_is_marked(tmp_path):
+    """batch1_knight_228 gave the cave away with the first answer, and Eridor never asked again (AI-1227)."""
+    gates, quest = _eridor(tmp_path)
+
+    def marked(*labels, at):
+        menu = {"kind": "dialogue", "text": ["Eridor"],
+                "options": [{"i": i, "label": label} for i, label in enumerate(labels)]}
+        dialogue_gates.annotate(menu, gates, {}, at)
+        return {o["label"]: o["goes_on"] for o in menu["options"] if "goes_on" in o}
+
+    three = "Yes, Bloodcrust Cavern", "No.", "They're already dead."
+    on = "Of these answers, only this one goes on with Information at a Price."
+    assert marked(*three, at={quest: 30}) == {"They're already dead.": on}
+    assert marked("Yes, here's some Vampire Dust.", "No.", at={quest: 30}) == {
+        "Yes, here's some Vampire Dust.": on}
+    assert not marked(*three, at={quest: 50})  # it is past that
+    assert not marked(*three, at={})  # a quest she does not have is for her to find out
+    assert not marked("No.", "Good luck.", at={quest: 30})
+    assert not marked(*three[:2], at={quest: 30})  # the one that leads on is not offered
+
+
+def test_an_answer_that_means_two_things_is_not_marked():
+    quest = {7: (20, "A Deal")}
+    gates = dialogue_gates.Gates(asks={"volanaro": (
+        {"yes.": quest, "no.": {}}, {"yes.": {}, "no.": {}}, {"fine.": quest, "done.": quest})})
+    assert gates.goes_on("Volanaro", {"yes.", "no."}, {7: 10}) is None
+    assert gates.goes_on("Volanaro", {"fine.", "done."}, {7: 10}) is None  # two ways: that is hers to decide
