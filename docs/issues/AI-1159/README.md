@@ -20,3 +20,5 @@ it on the ground. Nothing moved.
 
 **Checked in the game** (build 407, save `vanilla_new_evil_062_t05262`): the letter picked up, `wear` -> opened from
 the pack -> "I have read the sealed orders from Lucien Lachance. I am to meet him at Fort Farragut".
+
+**Seen live, 2027-01-01, `vanilla_new_evil_066`:** t32 `survey` told "You put it down yourself in Cheydinhal", the character went back and picked the letter up. t57 `wear` came by itself (`onward._read`), t60 "I have read the sealed orders ... Fort Farragut", t100 entered Fort Farragut.

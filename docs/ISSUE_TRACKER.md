@@ -1402,7 +1402,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-1156](issues/AI-1156/README.md)**~~ | AI play | IN SOAK (#459 + #462, unverified live: waits for Mograsha's next battle before Bruma) | After a quest notice that changes everything, she goes on with the old plan | PR #459, c4d599b6 · PR #462, 1955e566 |
 | ~~**[AI-1157](issues/AI-1157/README.md)**~~ | AI play | FIXED (PR #459, c4d599b6) | A lock that the quest wants her caught at is never offered to a lawful character | #458 · PR #459, c4d599b6 |
 | **[AI-1158](issues/AI-1158/README.md)** | AI play | IN SOAK (#458, checked on saves, unverified live) | People whom a quest has taken out of the world are still searched for | #458 |
-| **[AI-1159](issues/AI-1159/README.md)** | AI play | IN SOAK (#460 and its follow-up, checked in a lab game, unverified in a career) | A letter that works only when read from the pack is never read | #460 · follow-up: left_behind · vanilla_new_evil_066 (raw_incident #506) |
+| ~~**[AI-1159](issues/AI-1159/README.md)**~~ | AI play | FIXED (#460, #461; seen live in vanilla_new_evil_066) | A letter that works only when read from the pack is never read | #460 · follow-up: left_behind · vanilla_new_evil_066 (raw_incident #506) |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
