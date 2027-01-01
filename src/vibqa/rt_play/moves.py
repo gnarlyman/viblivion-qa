@@ -144,8 +144,39 @@ def listed(
         keys.add(key)
         out.append(Move(key, row.text, action, row.source))
     if not seen.get("menu") and retreat_pointless(seen):
-        out = [r for r in out if r.source == "plan" or r.action["type"] != "retreat"] or out
+        out = [
+            r
+            for r in out
+            if r.source == "plan"
+            or (
+                r.action["type"] != "retreat"
+                and (not r.action.get("past_enemies") or _through_door(r, seen))
+            )
+        ] or out
     return _no_lost_cause(seen, out)[:most]
+
+
+def _through_door(row: Move, seen: Mapping[str, Any]) -> bool:
+    """Whether an escape move crosses or heads to a door rather than running over open ground."""
+    if row.key == "way_back" or row.key.startswith("withdraw_via_"):
+        return True
+    act = row.action
+    if act["type"] == "go_to" and (ref := str(act.get("ref") or "").upper()):
+        return any(
+            isinstance(r, Mapping)
+            and str(r.get("ref") or "").upper() == ref
+            and (r.get("type") == "DOOR" or bool(r.get("leads_to")))
+            for r in seen.get("nearby") or ()
+        )
+    if act["type"] == "travel" and "option" in act:
+        opt = act.get("option")
+        return any(
+            isinstance(r, Mapping)
+            and r.get("i") == opt
+            and (r.get("type") == "DOOR" or bool(r.get("leads_to")))
+            for r in seen.get("survey") or ()
+        )
+    return False
 
 
 def retreat_pointless(seen: Mapping[str, Any]) -> bool:

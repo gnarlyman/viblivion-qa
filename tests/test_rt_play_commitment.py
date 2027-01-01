@@ -2157,3 +2157,196 @@ def test_ai1083_pilot_persists_no_getaway_across_heal_and_clears_on_change(
     s.cur = {**s.cur, "cell_id": "0x00009999", "nearby": [foe1, foe2]}
     rows_after_cell = p._moves({"nearby": [foe1, foe2]}, lambda a: a)
     assert any(r.action["type"] == "retreat" for r in rows_after_cell)
+
+
+# --- 18. AI-1154: idle wait source & guaranteed replan ---
+
+def test_ai1154_empty_moves_wait_is_idle_and_does_not_stall_progress(flying, monkeypatch):
+    import time
+
+    from vibqa.play.progress import Progress
+
+    monkeypatch.setattr(pilot.quest_spots, "waiting", lambda s: [])
+    planner = life._Planner(_plan_reply(None, {"type": "survey", "query": "town"}))
+    s, p = flying(life._Mind(), planner=planner)
+    p.minds.planner = planner
+    p.plan = pilot.Plan("done", [], turn=1, journal=p._journal())
+    empty = p._moves({}, lambda a: a)
+    assert [(m.key, m.source) for m in empty] == [("wait", "idle")]
+
+    p._plan_after = time.monotonic() + 60.0
+    progress = Progress()
+    for turn in range(2, 8):
+        reply, dec = p.consult({}, turn, "", nearby_refs=set())
+        assert reply["action"]["type"] == "wait"
+        assert dec["from"] == "idle"
+        progress.observe({
+            "model_turn": turn,
+            "frame": turn * 60,
+            "action": reply["action"],
+            "decision": dec,
+            "model_obs": {},
+            "model_obs_after": {
+                "cell": "TestCell",
+                "pos": [0.0, 0.0, 0.0],
+                "hp": 100,
+                "stop_reason": "done",
+                "last": {"action": "wait", "result": {"outcome": "done"}},
+            },
+        })
+        assert progress.stalled is False
+
+    assert p.planning is None
+    assert p._idle_wait is True
+    p._plan_after = 0.0
+    with pytest.raises(pilot.P.Overtaken):
+        p.consult({}, 8, "", nearby_refs=set())
+    assert p.planning is not None
+    assert p.planning.done.wait(3)
+    assert p._idle_wait is False
+
+
+def test_ai1154_fresh_plan_idle_wait_and_menu_wait_wake_planner(flying, monkeypatch):
+    monkeypatch.setattr(pilot.quest_spots, "waiting", lambda s: [])
+    planner = life._Planner(_plan_reply(None, {"type": "survey", "query": "Chorrol"}))
+    s, p = flying(life._Mind(), planner=planner)
+    p.minds.planner = planner
+    step_action = {"type": "survey", "query": "Bruma"}
+    p.plan = pilot.Plan(
+        "fresh",
+        [pilot.Step(step_action, "look around")],
+        turn=10,
+        journal=p._journal(),
+    )
+    key = p._move_key(M.Move("plan_1", "look", step_action, "plan"), {}, p._stage())
+    p.quarantine.fail(*key, "blocked")
+    p._plan_after = 0.0
+
+    # turn == plan.turn (< AFRESH) with non-empty plan.open still wakes the planner on idle wait.
+    p.consult({}, 10, "", nearby_refs=set())
+    assert p.planning is not None
+    assert p._asked[1] == pilot.NO_MOVE
+    assert p._idle_wait is False
+    assert p.planning.done.wait(3)
+
+    # _in_doubt checks move.key == "wait" even when a menu dict is present.
+    p.planning = None
+    p._wish = None
+    p._idle_wait = False
+    wait_move = M.Move("wait", "Wait", {"type": "wait", "ms": 1000.0}, "idle")
+    assert p._in_doubt(
+        {"menu": {"kind": "generic", "options": []}}, 11, wait_move, minds.Choice("wait", sure=0.9)
+    ) is False
+    assert p._wish == pilot.NO_MOVE
+    assert p._idle_wait is True
+
+
+# --- 19. AI-1155: pointless retreat suppresses overland past_enemies & outdoor seam continuity ---
+
+def test_ai1155_pointless_retreat_drops_overland_past_enemies_but_keeps_doors_and_plan():
+    foe = {
+        "ref": "0000AAA1",
+        "type": "CREA",
+        "name": "Mountain Lion",
+        "dist": 200.0,
+        "hostile": True,
+        "health_pct": 95,
+    }
+    door = {
+        "ref": "0000CCCC",
+        "type": "DOOR",
+        "name": "Cave Door",
+        "leads_to": "Cave",
+        "dist": 180.0,
+    }
+    survey = [
+        {"i": 0, "name": "Lady's Mantle", "destination_area": "exterior"},
+        {"i": 1, "name": "Waygate", "type": "DOOR", "leads_to": "Inside"},
+    ]
+    kept_up = {
+        "action": "retreat",
+        "result": {
+            "outcome": "danger",
+            "hint": "It kept up with you: running on does not shake it off. Fight it here.",
+        },
+    }
+    situation = {
+        "hostiles": [foe],
+        "options": [
+            {
+                "id": "pull_and_isolate",
+                "summary": "Pull one away",
+                "action": {"type": "retreat", "ref": foe["ref"]},
+            },
+            {
+                "id": "escape_via_travel",
+                "summary": "Break contact along surveyed pathgrid route to Lady's Mantle",
+                "action": {"type": "travel", "option": 0, "past_enemies": True},
+            },
+            {
+                "id": "withdraw_via_P1",
+                "summary": "Leave through P1",
+                "action": {"type": "go_to", "ref": door["ref"], "past_enemies": True},
+            },
+            {
+                "id": "run_to_door_ref",
+                "summary": "Sprint to Cave Door",
+                "action": {"type": "go_to", "ref": "0000DDDD", "past_enemies": True},
+            },
+            {
+                "id": "run_to_survey_door",
+                "summary": "Sprint to Waygate",
+                "action": {"type": "travel", "option": 1, "past_enemies": True},
+            },
+        ],
+    }
+    extra_door = {"ref": "0000DDDD", "type": "DOOR", "name": "Other Door", "dist": 250.0}
+    plan = [("plan_1", "Run to Chorrol", {"type": "travel", "query": "Chorrol", "past_enemies": True})]
+
+    for extra in ({"last": kept_up}, {"no_getaway": True}):
+        rows = M.listed(
+            {"nearby": [foe, door, extra_door], "survey": survey, "situation": situation, **extra},
+            plan=plan,
+        )
+        keys = {r.key for r in rows}
+        assert "pull_and_isolate" not in keys
+        assert "leave_Mountain_Lion_0000AAA1" not in keys
+        assert "escape_via_travel" not in keys
+        assert "plan_1" in keys
+        assert "withdraw_via_P1" in keys
+        assert "run_to_door_ref" in keys
+        assert "run_to_survey_door" in keys
+        assert "fight_Mountain_Lion_0000AAA1" in keys
+
+
+def test_ai1155_no_getaway_persists_across_outdoor_grid_seams_only(flying):
+    foe1 = {"ref": "0000FF01", "type": "CREA", "name": "Mountain Lion", "dist": 200.0, "hostile": True}
+    foe2 = {"ref": "0000FF02", "type": "CREA", "name": "Clannfear", "dist": 260.0, "hostile": True}
+    s, p = flying(life._Mind())
+    s.world = SimpleNamespace(
+        same_space=lambda a, b: {a, b} == {"00004494", "00004495"},
+    )
+    p._no_getaway = ("00004494", frozenset({"0000FF01", "0000FF02"}))
+
+    # Outdoor grid seam in the same exterior worldspace keeps _no_getaway active.
+    s.cur = {**s.cur, "cell_id": "0x00004495", "cflags": 0, "nearby": [foe1, foe2]}
+    assert p._getaway_spent({"nearby": [foe1, foe2]}) is True
+
+    # Missing cflags fails closed on cell change instead of assuming exterior.
+    s.cur = {k: v for k, v in s.cur.items() if k != "cflags"}
+    assert p._getaway_spent({"nearby": [foe1, foe2]}) is False
+
+    # Interior cell change clears _no_getaway even if same_space would say True.
+    p._no_getaway = ("00004494", frozenset({"0000FF01", "0000FF02"}))
+    s.cur = {**s.cur, "cell_id": "0x00004495", "cflags": 1, "nearby": [foe1, foe2]}
+    assert p._getaway_spent({"nearby": [foe1, foe2]}) is False
+
+    # Re-arm and confirm different exterior worldspace clears _no_getaway.
+    p._no_getaway = ("00004494", frozenset({"0000FF01", "0000FF02"}))
+    s.cur = {**s.cur, "cell_id": "0x00009999", "cflags": 0, "nearby": [foe1, foe2]}
+    assert p._getaway_spent({"nearby": [foe1, foe2]}) is False
+
+    # Re-arm and confirm losing a pursuer clears _no_getaway across the seam.
+    p._no_getaway = ("00004494", frozenset({"0000FF01", "0000FF02"}))
+    s.cur = {**s.cur, "cell_id": "0x00004495", "cflags": 0, "nearby": [foe1]}
+    assert p._getaway_spent({"nearby": [foe1]}) is False
