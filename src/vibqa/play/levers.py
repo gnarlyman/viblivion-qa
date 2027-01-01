@@ -25,7 +25,7 @@ from vibqa.play import dialogue_gates, holes
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play import zones as Z
-from vibqa.play.nav import moved, pathside
+from vibqa.play.nav import cages, moved, pathside
 from vibqa.play.nav.memory import fall_place
 from vibqa.play.navgrid import ARM_UP
 from vibqa.play.state.memory import world_memory
@@ -99,6 +99,7 @@ class Gate(NamedTuple):
     resets: tuple[tuple[float, float, float], ...] = ()
     stairs: tuple[tuple[float, ...], tuple[float, ...]] | None = None  # moving mesh bounds
     slow: int = 0  # ms until it begins to move
+    over: cages.Box | None = None  # a cage, and the room under it (see nav/cages.py)
 
 
 class Drop(NamedTuple):
@@ -150,6 +151,7 @@ class Levers(NamedTuple):
     inert: frozenset[int] = frozenset()
     # Of a gate that is only made to move: what does so, whose variable tells (see nav/moved.py).
     told_by: dict[int, int] = {}  # noqa: RUF012
+    cages: dict[int, tuple[Gate, ...]] = {}  # noqa: RUF012 - over things, by place. They bar no way
 
 
 def load(master: Path, plugins: Iterable[str | Path] | None = None) -> Levers:
@@ -497,6 +499,42 @@ def _bridges(placed: dict[int, Any], outside: dict[int, Any], called: dict[str, 
         until=99 if ref in zoned else 2) for ref in sorted(decks & by.keys()))
 
 
+def _bounds(data: Path, model: str, at: tuple[float, ...], size: float) -> cages.Box | None:
+    """The room that this model takes up where it stands, before anything has moved it."""
+    from vibqa.play import nif, solid
+
+    mesh = nif.of(data, model, rest=True)
+    if mesh is None or not len(mesh.corners):
+        return None
+    points = mesh.corners @ (solid._turn(*at[3:]).T * size) + at[:3]
+    return tuple(points.min(0).tolist()), tuple(points.max(0).tolist())
+
+
+def _cages(refs: set[int], placed: dict[int, Any], rooms: dict[int, int], goods: dict[int, list[Any]],
+           name: Callable[[int], str], script: Callable[[int], str],
+           bounds: Callable[[int], cages.Box | None]) -> list[tuple[Gate, tuple[str, int]]]:
+    """The cages over things, with what raises them, and how each keeps that it is up. What moves in the same
+    way and has nothing under it is none: the wards round a Sigil Stone, the great gates of a citadel."""
+    kinds = {ref: kept for ref in refs if (text := script(ref)) and (
+        kept := cages.raised(_guarded(_block(text, "onactivate")), text))}
+    by: dict[int, list[Switch]] = {}
+    for ref, (_, pos, parent) in placed.items():
+        if ref in kinds or not name(ref) or (
+                ".activate" not in (text := script(ref)) or "getparentref" not in text):
+            continue
+        for _ in range(CHAIN):  # one cage raises the next
+            if parent in kinds:
+                by.setdefault(parent, []).append(Switch(P.fmt_id(ref), name(ref), pos))
+            if parent not in placed:
+                break
+            parent = placed[parent][2]
+    return [(Gate(P.fmt_id(ref), name(ref) or "cage", rooms[ref], (), tuple(switches), marked=False,
+                  first=True, over=box), kinds[ref])
+            for ref, switches in sorted(by.items()) if rooms[ref] in goods and (box := bounds(ref))
+            and any(cages.inside(box, spot) for spot in goods[rooms[ref]])
+            and not any(cages.inside(box, switch.pos) for switch in switches)]
+
+
 def _block(script: str, name: str) -> str:
     found = re.search(rf"begin\s+{name}\b(.*?)\n\s*end\b", script, re.S)
     return found.group(1) if found else ""
@@ -519,7 +557,7 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
     closed: dict[int, tuple[int, tuple[tuple[float, float, float], ...]]] = {}
     grids: dict[int, tuple[bytes, bytes]] = {}
     outside: dict[int, tuple[int, tuple[float, ...]]] = {}
-    stairs = {}  # the land, and how it is turned
+    poised: dict[int, tuple[tuple[float, ...], float]] = {}  # how each thing stands, and its size
     boxes: dict[int, Z.Zone] = {}  # of the trigger zones
     called: dict[str, int] = {}
     pieces: dict[int, tuple[float, float, float, float]] = {}
@@ -532,11 +570,14 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
     worked: set[str] = set()  # activated by name in some script
     items: dict[str, tuple[int, str]] = {}  # by the name that scripts use
 
+    goods: dict[int, list[tuple[float, float, float]]] = {}  # where something lies that she can take
+
     source = E.IndexRecords(files, _FORMS | _ITEMS | _PLACES)
     for _, flags, fid, _, _, rec in source.select(_ITEMS):
         row = dict(E._subrecords(rec))
         if b"EDID" in row and not flags & E.DELETED:
             items[E._zstr(row[b"EDID"]).lower()] = fid, E._zstr(row.get(b"FULL", b""))
+    takeable = {fid for fid, _ in items.values()}
     for tag, flags, fid, land, cell, rec in chain(source.select(_FORMS), source.select(_PLACES)):
         if flags & E.DELETED:
             continue
@@ -565,6 +606,8 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
                 pieces[fid] = piece
         elif tag == b"REFR" and len(row.get(b"NAME", b"")) == 4 and len(row.get(b"DATA", b"")) >= 12:
             base = struct.unpack("<I", row[b"NAME"])[0]
+            if base in takeable and cell:
+                goods.setdefault(cell, []).append(struct.unpack_from("<3f", row[b"DATA"]))
             if base in pieces and cell and len(row[b"DATA"]) >= 24:
                 size = struct.unpack("<f", row[b"XSCL"])[0] if len(row.get(b"XSCL", b"")) == 4 else 1.0
                 open_floors.setdefault(cell, []).append(
@@ -585,8 +628,7 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
                     size = struct.unpack("<f", grown)[0] if len(grown) == 4 else 1.0
                     if abs(at[3]) < 0.05 and abs(at[4]) < 0.05:
                         upright_scales[fid] = size
-                    if "stair" in models.get(base, ""):
-                        stairs[fid] = at, size
+                    poised[fid] = at, size
                     if box := Z.zone(models.get(base, ""), at[:3], size, at[5]):
                         boxes[fid] = box
                 if land and len(row[b"DATA"]) >= 24:
@@ -654,15 +696,10 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
     for ref in sorted((gates | doors) - switches.keys() - triggers.keys() - plates.keys()):
         base, pos, _ = placed[ref]
         if own := _self_switch(ref, things[base][0], pos, script(ref), items):
-            if ref in stairs and ref not in closed:
-                from vibqa.play import nif, solid
-
-                pose, size = stairs[ref]
-                mesh = nif.of(files[0].parent, models[base], rest=True)
-                if mesh and len(mesh.corners):
-                    points = mesh.corners @ (solid._turn(*pose[3:]).T * size) + pos
-                    bounds[ref] = tuple(points.min(0).tolist()), tuple(points.max(0).tolist())
-                    own = own._replace(pos=(*pos[:2], bounds[ref][1][2]))
+            if "stair" in models[base] and ref in poised and ref not in closed and (
+                    box := _bounds(files[0].parent, models[base], *poised[ref])):
+                bounds[ref] = box
+                own = own._replace(pos=(*pos[:2], box[1][2]))
             if own.needs:
                 requirements.append(own)
             switches[ref] = [own]
@@ -735,6 +772,15 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
         cells.setdefault(gate.cell, []).append(gate)
         for switch in gate.switches:
             works.setdefault(switch.ref, []).append(gate)
+    over = _cages({ref for ref in placed.keys() & poised.keys() if ref not in gates}, placed, rooms, goods,
+                  lambda ref: things[placed[ref][0]][0], script,
+                  lambda ref: _bounds(files[0].parent, models[placed[ref][0]], *poised[ref]))
+    for gate, (var, up) in over:
+        form = things[placed[ref := P.parse_hex_id(gate.ref)][0]][1]
+        if var in variables[form]:
+            states[ref] = form, variables[form][var], up
+        for switch in gate.switches:
+            works.setdefault(switch.ref, []).append(gate)
     lifts_map = _lifts(placed, rooms, lambda ref: things[placed[ref][0]][0], script)
     poses: dict[int, tuple[float, float]] = {}
     if gates:
@@ -760,7 +806,9 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
                   {ref: tuple(rows) for ref, rows in works.items()}, drops,
                   lifts_map, walls,
                   {cell: tuple(rows) for cell, rows in open_floors.items()},
-                  _smashers(placed, rooms, models, boxes), tuple(requirements), states, poses, inert, told_by)
+                  _smashers(placed, rooms, models, boxes), tuple(requirements), states, poses, inert, told_by,
+                  {cell: tuple(gate for gate, _ in over if gate.cell == cell) for cell in {
+                      gate.cell for gate, _ in over}})
 
 
 # --- What she knows of the gates here ---
@@ -846,7 +894,8 @@ def _by_its_levers(session: Any, gate: Gate, states: dict[int, Any], stands: dic
 def _by_ref(session: Any, levers: Levers) -> dict[str, Gate]:
     memory = world_memory(session)
     if memory.gates_by_ref is None or memory.gates_by_ref[0] is not levers:
-        memory.gates_by_ref = levers, {g.ref: g for gates in levers.cells.values() for g in gates}
+        memory.gates_by_ref = levers, {
+            g.ref: g for place in (levers.cells, levers.cages) for gates in place.values() for g in gates}
     return memory.gates_by_ref[1]
 
 
@@ -1217,7 +1266,8 @@ def observe(session: Any, before: dict[str, Any], text: str) -> None:
     for gate in works:
         if any(s.ref == ref and _lacks(before, s) for s in gate.switches):
             continue  # nothing happened
-        _opened(session, gate, gate.facing is not None or bool(gate.stairs) or not is_open(session, gate))
+        _opened(session, gate, gate.facing is not None or bool(gate.stairs or gate.over)
+                or not is_open(session, gate))
 
 
 def _lacks(obs: dict[str, Any], switch: Switch) -> bool:
@@ -1740,11 +1790,12 @@ class _Floor:
 
 
 def _floor(session: Any, bare: bool = False) -> _Floor | None:
-    """`bare`: also when no gate stands on a path here."""
+    """`bare`: also when no gate stands on a path here, or none at all and there is a cage to raise."""
     from vibqa.play import skills
 
     gates, obs = here(session), session.cur
-    grid = skills.nav_for(session, obs) if gates and obs.get("pos") else None
+    some = gates or bare and _cages_here(session)
+    grid = skills.nav_for(session, obs) if some and obs.get("pos") else None
     if grid is None or not hasattr(grid, "near"):
         return None
     if getattr(grid, "z_tol", None) is None:  # an open land: `floorroute` knows its great gates
@@ -2119,6 +2170,19 @@ def known_shut(session: Any, goal: Any, seen: tuple[_Floor, Any, frozenset[Gate]
     return kept[key]
 
 
+def _cages_here(session: Any) -> tuple[Gate, ...]:
+    levers = getattr(session, "levers", None)
+    cell = P.parse_hex_id((getattr(session, "cur", None) or {}).get("cell_id"))
+    return levers.cages.get(cell, ()) if isinstance(levers, Levers) else ()
+
+
+def caged(session: Any, goal: Any) -> Gate | None:
+    """The cage over this spot, unless she has raised it. Brienne ran past wraiths to the helm of Vahtacen
+    twice, stood before it, and heard "wrong floor"."""
+    return next((gate for gate in _cages_here(session) if goal
+                 and cages.inside(gate.over, goal) and not is_open(session, gate)), None)
+
+
 def shut_now(session: Any) -> tuple[_Floor, Any, frozenset[Gate]] | None:
     """The paths of this place, the point she is at, and the gates that are shut to her from there."""
     if (floor := _floor(session)) is None or (start := floor.spot(session.cur["pos"])) is None:
@@ -2402,7 +2466,8 @@ def _shut(gate: Gate, near: Switch | None = None, empty: Switch | None = None) -
         return (f"The {gate.name} {gate.ref} on the only way there is locked. She has no key for it, and too "
                 "little skill or too few lockpicks to pick it. Look for its key or for another way out, or "
                 "leave it.")
-    text = f"The {gate.name} is shut across the only way there. "
+    text = (f"It is under a {gate.name}, which nobody raises by hand. " if gate.over else
+            f"The {gate.name} is shut across the only way there. ")
     if near:
         return text + (f"{near.name} {near.ref} opens it, on this side, but the walk to it ended early: "
                        "go_to that ref and activate it.")
