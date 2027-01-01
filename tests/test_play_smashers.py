@@ -97,6 +97,30 @@ def test_without_path_data_she_takes_the_nearest_edge():
     assert smashers._beside(hall, PLATE)[:2] == [336.0, -40.0]
 
 
+def test_off_one_plate_is_not_onto_the_next(walks):
+    hall = _Hall([-150.0, 0.0])
+    row = tuple(PLATE._replace(pos=(x, 0.0, 0.0)) for x in (-512.0, 0.0, 512.0))
+    hall.levers = levers.Levers({}, {}, smashers={1: row})
+    assert smashers._beside(hall, PLATE) == [-400.0, -400.0, 0.0]  # not the nearer point on the one beside it
+    hall.grid = None
+    assert smashers._beside(hall, PLATE)[0] == -150.0  # sideways, not along the row
+
+
+@pytest.mark.parametrize(("z", "on", "carried"), [
+    (182.7, True, False), (150.0, True, True), (-346.8, True, True), (400.0, False, False)])
+def test_a_floor_that_sinks_is_waited_for_too(z, on, carried):
+    hall = _Hall([0.0, 0.0])
+    plate = PLATE._replace(pos=(0.0, 0.0, 160.0), sinks=True)
+    hall.levers = levers.Levers({}, {}, smashers={1: (plate,)})
+    hall.cur["pos"][2] = z
+    assert (smashers.on(hall) is not None) == on
+    assert on and smashers._riding(plate, hall.cur["pos"]) == carried or not on
+    steps = iter((-346.8, -100.0, 120.0, 182.7))
+    hall.step = lambda turn, kind: hall.cur.update(pos=[0.0, 0.0, next(steps)], frames_run=30) or hall.cur
+    out = smashers.ride(hall)
+    assert (out is not None) == carried and (not carried or hall.cur["pos"][2] == 182.7)
+
+
 def test_rejoin_path_leaves_the_plate_first(walks):
     hall = _Hall([100.0, 0.0], since=-100)
     assert navguide.rejoin_path(hall)["off_plate"]
@@ -123,6 +147,7 @@ def test_a_way_round_the_plate_is_preferred():
 def test_only_a_plate_with_a_zone_over_it_goes_up():
     placed = {1: (10, (0.0, 0.0, 0.0), 0), 2: (11, (0.0, 0.0, 100.0), 1), 3: (10, (900.0, 0.0, 0.0), 0),
               4: (12, (5.0, 0.0, 0.0), 0)}
-    models = {10: r"dungeons\ayleidruins\interior\arfloorsmasher01.nif", 12: "x.nif"}
-    found = levers._smashers(placed, dict.fromkeys(placed, 7), models, {2: ZONE})
-    assert found == {7: (levers.Smasher("00000001", (0.0, 0.0, 0.0), ZONE),)}
+    for name, sinks in (("arfloorsmasher01", False), ("traps\\artrapspikepit01", True)):
+        models = {10: rf"dungeons\ayleidruins\interior\{name}.nif", 12: "x.nif"}
+        found = levers._smashers(placed, dict.fromkeys(placed, 7), models, {2: ZONE})
+        assert found == {7: (levers.Smasher("00000001", (0.0, 0.0, 0.0), ZONE, sinks),)}

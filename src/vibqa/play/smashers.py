@@ -7,7 +7,11 @@ rides. batch1_good_101 took eight.
 
 The plate then lies on the floor for two seconds. That is time enough for the whole way across. So a walk that
 is carried up waits until the plate is down, and goes on. Nothing else is done on it: she steps off first.
-There are 16 of them. Round half of those there is a way, and `navgrid.load` puts a price on the plate."""
+There are 16 of them. Round half of those there is a way, and `navgrid.load` puts a price on the plate.
+
+Other floors sink into spikes, 530 units deep, and come up again after seven seconds. In Lindai the middle of
+one is a path node. Eleven walks of batch1_knight_215 fell in there, for 48 health each, and took it for a
+cliff. Plates can lie in a row: off one is not off them all."""
 
 from __future__ import annotations
 
@@ -19,7 +23,7 @@ from vibqa.play import protocol as P
 
 HALF = 256.0  # from its middle to its edge
 UP = 60.0  # units above where it lies: she is being carried. On it she stands at 25
-TOP = 900.0  # the ceiling
+TOP = 900.0  # the ceiling, or the spikes below
 STEP = P.SHIM_FPS // 8
 RIDE = 15 * P.SHIM_FPS  # it takes eight seconds
 SPARE, FAR, LEVEL = 40.0, 700.0, 90.0  # units beyond the edge to the next point of the path
@@ -36,7 +40,16 @@ def on(session: Any) -> Any | None:
     if not pos or obs.get("mode", 1) != 1 or not isinstance(data, levers.Levers) or not data.smashers:
         return None
     return next((s for s in data.smashers.get(P.parse_hex_id(obs.get("cell_id")), ())
-                 if _over(s, pos) < HALF and -LEVEL < pos[2] - s.pos[2] < TOP), None)
+                 if _over(s, pos) < HALF and -LEVEL < _away(s, pos) < TOP), None)
+
+
+def _away(plate: Any, pos: Any) -> float:
+    """How far it has carried her, up or down. Negative is the other way."""
+    return plate.pos[2] - pos[2] if plate.sinks else pos[2] - plate.pos[2]
+
+
+def _riding(plate: Any, pos: Any) -> bool:
+    return _away(plate, pos) >= (0.0 if plate.sinks else UP)  # a wall is round her until it is up
 
 
 def _over(plate: Any, pos: Any) -> float:
@@ -44,11 +57,11 @@ def _over(plate: Any, pos: Any) -> float:
 
 
 def ride(session: Any) -> dict[str, Any] | None:
-    """Carried up: stand still until it is down again. None when it lies on the floor."""
-    if not (plate := on(session)) or session.cur["pos"][2] - plate.pos[2] < UP:
+    """Carried off: stand still until it is back. None when it lies level with the floor."""
+    if not (plate := on(session)) or not _riding(plate, session.cur["pos"]):
         return None
     out = {"steps": 0, "frames": 0}
-    while out["frames"] < RIDE and on(session) and session.cur["pos"][2] - plate.pos[2] >= UP and (
+    while out["frames"] < RIDE and on(session) and _riding(plate, session.cur["pos"]) and (
             session.cur.get("hp") or 0) > 0:
         obs = session.step(P.TurnFile(session.seq, STEP, False), "ride")
         out["steps"] += 1
@@ -57,21 +70,29 @@ def ride(session: Any) -> dict[str, Any] | None:
 
 
 def _beside(session: Any, plate: Any) -> list[float]:
-    """The nearest point of the path that is not on it, best one that a link joins to it."""
+    """The nearest point of the path that is on no plate, best one that a link joins to this one."""
     from vibqa.play import skills
 
     pos = session.cur["pos"]
     grid = skills.nav_for(session, session.cur)
     near = [i for _, i in grid.near(plate.pos[0], plate.pos[1], FAR)
             if abs(grid.pts[i][2] - plate.pos[2]) < LEVEL] if hasattr(grid, "near") else []
-    off = [i for i in near if _over(plate, grid.pts[i]) >= HALF + SPARE]
+    row = [s for s in session.levers.smashers.get(P.parse_hex_id(session.cur.get("cell_id")), ())
+           if abs(s.pos[2] - plate.pos[2]) < LEVEL]
+
+    def free(at: Any) -> bool:
+        return all(_over(s, at) >= HALF + SPARE for s in row)
+
+    off = [i for i in near if free(grid.pts[i])]
     linked = [i for i in off if any(_over(plate, grid.pts[j]) < HALF for j in grid.adj[i])]
     if found := linked or off:
         return [float(v) for v in min((grid.pts[i] for i in found), key=lambda p: math.dist(p, pos))]
-    side = max((0, 1), key=lambda k: abs(pos[k] - plate.pos[k]))
-    aim = [pos[0], pos[1], plate.pos[2]]
-    aim[side] = plate.pos[side] + math.copysign(HALF + 2 * SPARE, pos[side] - plate.pos[side])
-    return aim
+    edges = []
+    for side, way in ((0, 1), (0, -1), (1, 1), (1, -1)):
+        aim = [pos[0], pos[1], plate.pos[2]]
+        aim[side] = plate.pos[side] + way * (HALF + 2 * SPARE)
+        edges.append(aim)
+    return min(edges, key=lambda aim: (not free(aim), math.dist(aim[:2], pos[:2])))
 
 
 def aside(session: Any) -> dict[str, Any] | None:
