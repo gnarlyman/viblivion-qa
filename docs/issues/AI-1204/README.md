@@ -18,3 +18,7 @@
 - With #507 the way in worked, the way out of the pool hung at x = -3310.7. A thin arch lies over the passage there, and the height for a swimmer was taken from above it.
 - `footing.opening` now follows all passages with room from column to column and leaves out those above the water line.
 - Not seen live yet.
+
+## Seen live (2027-01-01)
+
+`vanilla_new_evil_096` t172-212: in and out of the pool of Nornal several times. The chest is not reached yet: a hidden door before it, see AI-1207.

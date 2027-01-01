@@ -1454,7 +1454,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1201](issues/AI-1201/README.md)** | AI play | IN SOAK (#503, unverified live) | An enemy behind a locked door counts as a threat with every step to the side | #503 |
 | **[AI-1202](issues/AI-1202/README.md)** | AI play | IN SOAK (#504, #505, #506; flight seen live, hint unverified) | "Get away" leads back through the door to the enemies just left | #504 · #505 · #506 |
 | **[AI-1203](issues/AI-1203/README.md)** | AI play | IN SOAK (#507, unverified live) | Led to and fro inside a gas cloud until the session is given up | #507 |
-| **[AI-1204](issues/AI-1204/README.md)** | AI play | IN SOAK (#507, #508, unverified live) | Flooded corridor without path points: no way in or out, and ranged spells cast under water | #507 · #508 |
+| **[AI-1204](issues/AI-1204/README.md)** | AI play | IN SOAK (#507, #508; the way in and out of the water seen live) | Flooded corridor without path points: no way in or out, and ranged spells cast under water | #507 · #508 |
 | ~~**[AI-1205](issues/AI-1205/README.md)**~~ | AI play | FIXED (#509), seen live in batch1_knight_226 | The way out of the Realm of Peryite leads into the lava: a door's landing place in another room | #509 |
 | **[AI-1206](issues/AI-1206/README.md)** | AI play | IN SOAK (#510, unverified live) | Stuck in the cage at the start of the Tournament of Ten Bloods, which opens to the hand | #510 |
 | **[AI-1207](issues/AI-1207/README.md)** | AI play | **OPEN** | A switch above eye height is looked at once, from the way to it, and given up | - |
