@@ -522,7 +522,7 @@
 
 ---
 
-## Open AI Play Issues (452)
+## Open AI Play Issues (453)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1470,6 +1470,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1215](issues/AI-1215/README.md)** | AI play | IN SOAK (#520, proven in a lab, unverified live) | An attack on an enemy the paths do not lead to runs in circles | #520 |
 | **[AI-1216](issues/AI-1216/README.md)** | AI play | **OPEN** | Waiting for a date a quest has set counts as a stall | - |
 | **[AI-1217](issues/AI-1217/README.md)** | AI play | IN SOAK (#521, proven in a lab, unverified live) | A survey full of bodies hides the living ones of the next cave | #521 |
+| **[AI-1218](issues/AI-1218/README.md)** | AI play | **OPEN** | A win never takes back "too strong": the dead have no health reading | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
