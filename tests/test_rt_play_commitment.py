@@ -3605,3 +3605,105 @@ def test_ai1189_steps_away_from_loss_strips_near_prefix_for_outdoor_deaths(flyin
     p._go_on({"place": "West Weald Inn", "lost_before": lost, "nearby": []}, 0)
     assert p.plan is not None and p.plan.steps == []
     assert p.focus is not None and p.focus.quest == q
+
+
+def test_ai1194_deaths_at_weighs_way_cells_and_outdoor_foot_corridor_and_annotates_survey(flying):
+    # Tamriel exterior cells around (-100900, 13000): grid (-25, 3) and adjacent (-24, 3).
+    gate_cell_a = 0x00007D59  # (-25, 3)
+    gate_cell_b = 0x00007D38  # (-24, 3)
+    start_cell = 0x00007C00   # (-20, 3) east of the gate
+    dest_cell = 0x00007E00    # (-35, 3) far west past the gate
+    away_cell = 0x00007B00    # (-15, 3) east, walking away from the gate
+    cells = {
+        gate_cell_a: SimpleNamespace(world=0x3C, grid=(-25, 3)),
+        gate_cell_b: SimpleNamespace(world=0x3C, grid=(-24, 3)),
+        start_cell: SimpleNamespace(world=0x3C, grid=(-20, 3)),
+        dest_cell: SimpleNamespace(world=0x3C, grid=(-35, 3)),
+        away_cell: SimpleNamespace(world=0x3C, grid=(-15, 3)),
+    }
+    s, p = flying(life._Mind())
+    s.world = SimpleNamespace(_cells=cells, place=lambda _c: "")
+    s.saved_stats = {"level": 20}
+    s.cur["cell_id"] = "00007C00"
+    s.cur["pos"] = [-80000.0, 13000.0, 100.0]
+    losses = [
+        {
+            "cell": "00007D59",
+            "place": "Near A Gate to Oblivion",
+            "foes": {"Storm Atronach": 1},
+            "level": 20,
+            "reason": "dead",
+        },
+        {
+            "cell": "00007D38",
+            "place": "Near A Gate to Oblivion",
+            "foes": {"Daedroth": 1},
+            "level": 20,
+            "reason": "dead",
+        },
+    ]
+    s.opt.career = {"losses": losses}
+
+    # Explicit way_cells passing gate_cell_b matches both adjacent exterior loss cells.
+    via_cells = commitment.deaths_at(
+        s,
+        way_cells=["00007D38"],
+        level=20,
+    )
+    assert len(via_cells) == 2
+
+    # Foot-walk corridor past the gate matches both loss cells.
+    via_corridor = commitment.deaths_at(
+        s,
+        origin_cell="00007C00",
+        origin_pos=[-80000.0, 13000.0, 100.0],
+        dest_points=[("00007E00", [-141000.0, 13000.0, 100.0])],
+        level=20,
+    )
+    assert len(via_corridor) == 2
+
+    # Walking away from a death cell behind the start does not match.
+    assert (
+        commitment.deaths_at(
+            s,
+            origin_cell="00007C00",
+            origin_pos=[-96000.0, 13000.0, 100.0],
+            dest_points=[("00007B00", [-60000.0, 13000.0, 100.0])],
+            level=20,
+        )
+        == []
+    )
+
+    # Fast travel starting near the destination (by_map_from) bypasses the gate corridor.
+    ft_offer = {
+        "i": 0,
+        "name": "Aloe Vera",
+        "cell": "00007E00",
+        "pos": [-141000.0, 13000.0, 100.0],
+        "dist": 72000,
+        "by_map_from": {"cell": "00007E00", "pos": [-140000.0, 13000.0, 100.0]},
+    }
+    assert commitment.way_deaths(s, ft_offer, origin_cell=s.cur["cell_id"], origin_pos=s.cur["pos"]) == []
+
+    # Long foot-walk survey offer is annotated with [DANGER: died 2 times on this way (...)].
+    walk_offer = {
+        "i": 0,
+        "name": "Aloe Vera",
+        "cell": "00007E00",
+        "pos": [-141000.0, 13000.0, 100.0],
+        "dist": 72000,
+    }
+    rows = p._moves(
+        {"nearby": [], "survey_query": "Aloe Vera", "survey": [walk_offer]},
+        lambda a: a,
+    )
+    found_0 = next(r for r in rows if r.key == "found_0")
+    assert "[DANGER: died 2 times on this way (Near A Gate to Oblivion:" in found_0.text
+    assert "Storm Atronach" in found_0.text and "Daedroth" in found_0.text
+
+    # Play-side `on_the_way` / `way_danger` field is also surfaced in `[DANGER: ...]`.
+    on_way_rows = M.listed(
+        {"survey_query": "Aloe Vera", "survey": [{**walk_offer, "on_the_way": "open Oblivion Gate"}]},
+        allowed=lambda a: a,
+    )
+    assert "[DANGER: open Oblivion Gate]" in next(r for r in on_way_rows if r.key == "found_0").text
