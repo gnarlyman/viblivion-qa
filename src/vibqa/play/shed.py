@@ -171,17 +171,30 @@ def named(session: Any, what: str) -> list[tuple[int, bool, str, str, str]]:
 
 
 def to_wear(session: Any, what: str) -> tuple[str, bool] | None:
-    """(name, whether it is on) of what she can put on or take in hand by this name, or None."""
+    """(name, whether it is on) of what she can put on or take in hand by this name, or None. A book that does
+    something is taken in hand to be read."""
     held = [(more, not on, name) for more, on, name, tab, _ in named(session, what)
             if tab in ("Weapons tab", "Armor and clothing tab")]
-    return (min(held)[2], not min(held)[1]) if held else None
+    if held:
+        return min(held)[2], not min(held)[1]
+    return (book.name, False) if (book := to_read(session, what)) else None
+
+
+def to_read(session: Any, what: str) -> Any:
+    """The book in her pack by this name, when reading it can do something, or None."""
+    known = getattr(session, "books", None) or {}
+    held = [(more, fid) for more, _, _, _, fid in named(session, what) if fid in known]
+    return known[min(held)[1]] if held else None
 
 
 def put_on(session: Any, what: str) -> dict[str, Any]:
     """The `wear` action: she puts on one thing she carries, by its name, whatever it is worth as gear.
 
     A quest can want that. Kud-Ei's Dreamworld Amulet works only on somebody who sleeps with it on. Five plans
-    of batch1_good_054 said to equip it, no step did, and she slept twice for nothing (AI-843)."""
+    of batch1_good_054 said to equip it, no step did, and she slept twice for nothing (AI-843).
+
+    A book opens from her pack this way. The game calls that equipping too, and one letter of Lucien Lachance
+    does nothing when it is read anywhere else."""
     from vibqa.play import loot
 
     run = loot._Search(session)
@@ -190,6 +203,10 @@ def put_on(session: Any, what: str) -> dict[str, Any]:
         return {"outcome": "not_carried", "steps": 0, "frames": 0,
                 "hint": f"She carries nothing to wear or wield that is called {what}."}
     name, on = got
+    if (book := to_read(session, what)) and book.name == name:
+        read = run.read(only=book)
+        return {"outcome": "done" if read else "not_put_on", "steps": run.steps, "frames": run.frames,
+                **({"read": read} if read else {"hint": f"{name} did not open. Try again in a quiet place."})}
     if on:
         return {"outcome": "not_needed", "steps": 0, "frames": 0, "hint": f"{name} is on already."}
     worn = run.wear([name], blunt=True)
