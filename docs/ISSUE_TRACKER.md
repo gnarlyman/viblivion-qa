@@ -136,7 +136,7 @@
 | **[G-225](issues/G-225/README.md)** | Memory / teardown | READY PR | Fixed: ReleaseForm in DeleteForm + idempotent TESObjectList guard + AddCreatedBaseObject for EnchantmentMenu/SigilStoneMenu; V#15552 (2 stale) -> V#15553/V#15554 (0 stale); fork PR #124 | gnarlyman/viblivion#124 (stack:actor-save) |
 | **[G-226](issues/G-226/README.md)** | Game Issue (viblivion) / Threads, textures | FIXED ON FORK (gnarlyman/viblivion#125, stack:threading-render) | Fast travel crash: unused texture deleted twice (BSTexturePalette purge against GetTexture) | gnarlyman/viblivion#125, S-46 |
 | **[G-227](issues/G-227/README.md)** | Game Issue (viblivion) | OPEN | Original Gamebryo OOB read when fTime > last key in NiPSysEmitterCtlr (V#15556, --guard-heap 1). | V#15556, G-226 |
-| **[G-228](issues/G-228/README.md)** | FaceGen / crash | **OPEN** | Crash in BSFaceGenModel::ApplyCoordinateToExistingMesh while a vampire's face is aged | - |
+| **[G-228](issues/G-228/README.md)** | FaceGen / crash | Fixed (fork PR #126, soaking pending) | Crash in BSFaceGenModel::ApplyCoordinateToExistingMesh while a vampire's face is aged | gnarlyman/viblivion#126 |
 
 ---
 
