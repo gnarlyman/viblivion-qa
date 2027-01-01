@@ -10,3 +10,9 @@
 `shut_to_her` believes the game's live word on the lock, and asks for the key that it names.
 
 The armor at 12 percent played its part too: AI-1223.
+
+## 2027-01-01: the dead-end half is dropped after measuring
+
+634 recorded flights of 140 sessions: 41 ended badly within six decisions. Only 3 of them (`escape_stuck`) ran into a dead end, all at the same locked gate of the Gatekeeper's yard, which the lock half (#531) now rules out. A rule of its own for dead ends is not worth its cost.
+
+What does matter, for AI-1083: in 107 flights the enemy kept up all the way ("It kept up with you"), and 16 of those ended badly, often after 100 to 180 steps of running. That is 40 % of all flights that ended badly.
