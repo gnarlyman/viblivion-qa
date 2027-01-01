@@ -1481,7 +1481,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1224](issues/AI-1224/README.md)** | AI play | **OPEN** | Flees from an enemy to a door that is locked, though the game tells that it is | - |
 | **[AI-1225](issues/AI-1225/README.md)** | AI play | DESIGN CONVERGED (implementation split: codex shim, claude v3/talk/onward/dialogue_gates) | DialogMenu bTopicIsNew missing from shim; talk/curiosity choice sorting & onward._goodbye hide unread topics | - |
 | **[AI-1226](issues/AI-1226/README.md)** | AI play | IN SOAK (#530, unit-verified; unverified live) | Uncast cast steps marked done in _settle; reachable door plan_1 stripped by ambient revisits.in_vain | AI-1219 · #530, AI-1219 |
-| **[AI-1227](issues/AI-1227/README.md)** | AI play | **OPEN** | To a quest question with three answers the first was taken, and the peaceful end was shut for good (Eridor) | - |
+| **[AI-1227](issues/AI-1227/README.md)** | AI play | IN SOAK (#534, unverified live) | To a quest question with three answers the first was taken, and the peaceful end was shut for good (Eridor) | #534, H-539 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
