@@ -1378,7 +1378,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1132](issues/AI-1132/README.md)** | AI play | **OPEN** | Back and forth through the same door while the planner thinks; plans search places that do not have the plant (Elara, Nirnroot) | - |
 | **[AI-1133](issues/AI-1133/README.md)** | AI play | IN SOAK (#435, seen in the game lab for Phillida, unverified live) | Who dies of one hit with a quest's weapon is refused as too strong, and no bow can be shot (Phillida, Rose of Sithis) | #435 · PR #436, 596578ed |
 | **[AI-1134](issues/AI-1134/README.md)** | AI play | IN SOAK (#435, tests only, unverified live) | cast refuses her own powers as unknown (Pilgrim's Grace) | #435 · PR #436, 596578ed |
-| **[AI-1135](issues/AI-1135/README.md)** | AI play | **OPEN** | A lock cannot be opened with a scroll or spell: the plan's step is dropped without a word | - |
+| **[AI-1135](issues/AI-1135/README.md)** | AI play | IN SOAK (#438, seen in two game labs, unverified live) | A lock cannot be opened with a scroll or spell: the plan's step is dropped without a word | #438 |
 | **[AI-1136](issues/AI-1136/README.md)** | AI play | **OPEN** | A plan's step still runs after what it was for has come about (trial of breath) | - |
 | **[AI-1137](issues/AI-1137/README.md)** | AI play / trade & quest_things | OPEN (triaged from raw_incident #431; non-engine) | Upgrade counter quests (Battlehorn Castle): missing 9th receipt hidden from planner, false engine_bug filed | batch1_knight_210 · raw_incident #431 |
 

@@ -17,3 +17,15 @@ One owner for "what opens this lock": picks, or the weakest scroll or spell with
 
 ## State
 Not fixed yet. In work after AI-1115.
+
+## Fixed (2026-12-31, #438)
+
+`play/locks.py` answers "what opens this lock?" for every character: picks where they are likely enough, else the weakest Open spell or scroll that is strong enough by the game's own rule. Used by the `cast` action, Auto Attempt, the note at the crosshair, the walk that goes on by itself, and the search for a route.
+
+Seen in the game, from the save before that door (`batch1_good_208_t11399`):
+- `lab_open2`: `cast "Open Very Hard Lock"` opened the Hard lock in 5 s, and the cellar was entered.
+- `lab_open4`: Auto Attempt in the lock menu closed the menu, cast the scroll and opened it.
+
+Two more gaps came up in the labs and are fixed in the same PR: this scroll has an area of 1 foot, and every spell with an area was refused, harmful or not; and a lock opened as the very first step after a load did not count as a door's.
+
+Open: no scroll is spent on a mere chest (own spells are). The powers Tower Key and Warden Key are not used. The planner's description of `cast` (`rt_play/minds.py:254`) does not name locks yet.
