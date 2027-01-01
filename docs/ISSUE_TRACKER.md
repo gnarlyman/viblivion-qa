@@ -513,7 +513,7 @@
 
 ---
 
-## Open AI Play Issues (385)
+## Open AI Play Issues (386)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1394,6 +1394,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1148](issues/AI-1148/README.md)** | AI play | IN SOAK (#449, unverified live) | The guide sent Urzara back to Ranarr-Jo with only half the work done | #449 |
 | **[AI-1149](issues/AI-1149/README.md)** | AI play | IN SOAK (#450, seen in a game lab, unverified live) | A body that only tells its news at first was never searched | #450 |
 | ~~**[AI-1150](issues/AI-1150/README.md)**~~ | Harness / AI play | FIXED (PR #451, 6ccb0695) | Refusals without a mover ahead trigger visual diagnosis and four 400 ms obstacle waits | PR #451, 6ccb0695 |
+| **[AI-1151](issues/AI-1151/README.md)** | AI play | **OPEN** | Andragil killed in the shield test: a fight was chosen where the blows are only to be borne | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
