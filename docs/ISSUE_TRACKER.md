@@ -513,7 +513,7 @@
 
 ---
 
-## Open AI Play Issues (390)
+## Open AI Play Issues (391)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1399,6 +1399,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1153](issues/AI-1153/README.md)** | AI play | IN SOAK (#456, seen in a game lab, unverified live) | From the paving before a castle no way over land is found, and a door is ruled out from every side | #456 |
 | ~~**[AI-1154](issues/AI-1154/README.md)**~~ | AI play | FIXED (PR #457, 5043c1a5) | Five one-second waits for a plan end the session as stalled | PR #457, 5043c1a5 |
 | ~~**[AI-1155](issues/AI-1155/README.md)**~~ | AI play | FIXED (PR #457, 5043c1a5) | After a run that did not help, the same run is offered again as a journey past the enemies | PR #457, 5043c1a5 |
+| **[AI-1156](issues/AI-1156/README.md)** | AI play | **OPEN** | After a quest notice that changes everything, she goes on with the old plan | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
