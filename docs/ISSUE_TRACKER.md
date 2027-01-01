@@ -1446,7 +1446,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1195](issues/AI-1195/README.md)** | AI play | IN SOAK (#496, unverified live) | After a foe cannot be reached, quarantined attack still suppresses retreats and spins 20-30 wait 500 ms turns | #496 |
 | **[AI-1196](issues/AI-1196/README.md)** | AI play | IN SOAK (#497, unverified live) | Two notes on a locked door contradict each other, and neither says that it is locked | #497 |
 | **[AI-1197](issues/AI-1197/README.md)** | AI play | IN SOAK (#498, unverified live) | A lock that the quest itself wants opened counts as a mere crime | #498 |
-| **[AI-1198](issues/AI-1198/README.md)** | AI play | **OPEN** | Nearly dead in the water every heal is refused while a foe is about | - |
+| **[AI-1198](issues/AI-1198/README.md)** | AI play | IN SOAK (#500, unverified live) | Nearly dead in the water every heal is refused while a foe is about | #500 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
