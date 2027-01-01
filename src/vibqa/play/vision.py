@@ -287,8 +287,11 @@ def _lay_way(session: Any, obs: dict[str, Any], hit: dict[str, Any], *, remember
         hit.pop(old, None)
     if found.steps:
         hit.update(world.told(found, bool(at) or hit.get("type") == "CELL"))
-        if remember and ask.apart(session, obs):
-            world.atlas.heading = cell, at or None
+        if ask.apart(session, obs):
+            if remember:
+                world.atlas.heading = cell, at or None
+            if gate := ask.locked_out(session, obs, cell, at or None, found):
+                hit["nearer_way"] = f"shut off {levers.shut_by(session, gate)}"
     elif "estimated_walk" in hit or hit.get("type") == "DOOR":
         hit["route_length"] = round(found.walk)
 
@@ -1479,6 +1482,7 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "floor_change_dz",
                 "there",
                 "shut_off",
+                "nearer_way",
                 "no_way",
                 "searched",
                 "note",

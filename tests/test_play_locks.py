@@ -1,8 +1,10 @@
 """AI-487: a lock is tried when the picks she carries are likely to open it."""
 
+import struct
 from types import SimpleNamespace
 
 import pytest
+from test_play_world import _cell, _full, _group, _placed, _rec, _sub
 
 from vibqa.play import alignment, locks, preparation, quest_things, skills
 
@@ -205,6 +207,36 @@ def test_a_key_that_lies_about_is_named_and_found():
     assert locks.to_fetch(_by_the_armory(carried=1), "00053025") is None
     for gone in (_by_the_armory(owner=False), _by_the_armory(cell="00054766")):  # no theft, and no test room
         assert locks.whereabouts(gone, {}, KEY) is None is locks.to_fetch(gone, "00053025")
+
+
+def test_a_key_in_a_chest_is_named_and_found(tmp_path):
+    s = _by_the_armory()
+    s.keys_lying = {KEY: (locks.Lying("0006C30C", 0x10343, (0.0, 0.0, 0.0), "Ayleid Chest"),)}
+    assert locks.whereabouts(s, {}, KEY) == (
+        'One lies in the Ayleid Chest 0006C30C in Vitharn Keep: travel with query "Vitharn Armory Key" goes '
+        "there and takes it.")
+    hit, = locks.rows(s, "vitharn armory key")
+    assert (hit["type"], hit["name"], hit["take"], hit["from"]) == (
+        "CONT", "Ayleid Chest", "Vitharn Armory Key", "Ayleid Chest")
+
+
+def test_chests_with_a_key_are_read_from_the_game_data(tmp_path):
+    def chest(form, *keys):
+        return _rec(b"CONT", form, _full("Chest") + b"".join(
+            _sub(b"CNTO", struct.pack("<Ii", key, 1)) for key in keys))
+
+    every = range(0x500, 0x520)
+    data = _rec(b"TES4", 0) + _group(0, b"KEYM", b"".join(_rec(b"KEYM", key) for key in every)) + _group(
+        0, b"CONT", chest(0x10, 0x500) + chest(0x11, *every) + chest(0x12)) + _group(0, b"CELL", _cell(
+            1, "Ruin", _placed(0xA1, 0x10, (5.0, 0.0, 0.0)), *(
+                _placed(ref, base, (0.0, 0.0, 0.0))
+                for ref, base in ((0xA2, 0x11), (0xA3, 0x12), (0xA4, 0x501)))))
+    (path := tmp_path / "Oblivion.esm").write_bytes(data)
+    found = locks.load(path)
+    assert set(found) == {"00000500", "00000501"}  # and not the developers' box
+    (box,), (loose,) = found["00000500"], found["00000501"]
+    assert (box.ref, box.box, box.pos[0]) == ("000000A1", "Chest", 5.0)
+    assert (loose.ref, loose.box) == ("000000A4", "")
 
 
 def test_a_lock_that_is_a_crime_to_pick_says_so():
