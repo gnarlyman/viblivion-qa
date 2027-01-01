@@ -255,20 +255,23 @@ class NavGrid:
         if gates and not blocked:
             return []
 
-        def anchor(pos, tolerance):
+        def anchor(pos, tolerance, reach):
             beyond = levers.behind(self, pos)
             return min(
                 (
                     i
-                    for _, i in self.near(*pos[:2], 260 if drops is None else 400)
+                    for _, i in self.near(*pos[:2], reach)
                     if i not in blocked and i not in beyond and abs(self.pts[i][2] - pos[2]) <= tolerance
                 ),
                 key=lambda i: math.dist(self.pts[i], pos),
                 default=None,
             )
 
-        first = anchor(start, self.z_tol)
-        last = anchor(goal, max(self.z_tol, GOAL_Z_BELOW) if gates else self.z_tol)
+        # By a ledge the ends of the way are as long as on any route. In the Hate Tunnels both doors are more
+        # than 500 from the first point, and the way on was "no connected path down" (AI-1186).
+        ends = (260.0, 260.0) if drops is None else (START_RADIUS, INDOOR_STRAIGHT)
+        first = anchor(start, self.z_tol, ends[0])
+        last = anchor(goal, max(self.z_tol, GOAL_Z_BELOW) if gates else self.z_tol, ends[1])
         if first is None or last is None:
             return []
         component: dict[int, int] = {}

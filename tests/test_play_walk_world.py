@@ -309,6 +309,18 @@ def test_a_rim_before_a_thing_out_of_reach_is_stepped_over(low):
     assert (w.pos[1] > at(0, 515)[1]) is low
 
 
+@pytest.mark.parametrize("far", [88, 0])
+def test_a_door_in_the_floor_is_looked_at_from_right_beside_it(far):
+    """The trap door of the Northwest Watch hides in the stones from 88 units, and under her feet."""
+    hatch = dict(ref="000511D9", ft=24, pos=at(0, 88), mid=at(0, 88), rad=51.1, open_state=3)
+    w = World(grid=network([(0, 0), (0, 88), (0, 250)]), refs=[hatch])
+    w.pos, w.walks, whole = at(0, 88 - far), 2.0, w.target
+    w.target = lambda: whole() if 45 <= math.dist(w.pos, hatch["mid"]) <= 70 else None
+    w.cur = w.obs(0)
+    out = skills.go_to(w, "000511D9")
+    assert out["outcome"] == "arrived" and out["frames"] < 1200, out
+
+
 def _raynils_room():
     """Olav's Tap and Tack, upstairs: Raynil's room, the hall, and the room beside his past the wall."""
     grid = network([(504, 355), (506, 234), (563, 137), (548, 40)], [(504, 355), (415, 357), (307, 357)],

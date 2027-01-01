@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 
 from tests.walk_world import Rocks, network
+from vibqa.play import edges, lava, navguide, onward, skills, solid
 from vibqa.play import ground as G
-from vibqa.play import lava, navguide, onward, skills, solid
 from vibqa.play import protocol as P
 from vibqa.play.nav import near
 
@@ -52,9 +52,10 @@ def _session(pos, yaw=0.0, wet=0, **more):
                            survey_query="", _trail=[], names_index=None, **more)
 
 
-def _walks(s, bearing=0.0, frames=12):
+def _walks(s, bearing=0.0, frames=12, kind=None):
     turn = skills.walk_step(0, bearing, frames=frames)
-    return any(f"key_down 0x{P.KEY_DIK['forward']:02X}" in line for line in lava.mind(s, s.cur, turn).lines)
+    return any(f"key_down 0x{P.KEY_DIK['forward']:02X}" in line
+               for line in lava.mind(s, s.cur, turn, kind).lines)
 
 
 def test_no_key_leads_into_it():
@@ -88,6 +89,28 @@ def test_a_bridge_is_no_lava_and_from_high_up_the_edge_is_too_late():
     assert not _walks(_session([3000, 2500, 300], yaw=90.0), frames=30)  # over its side
     # rt_shara_17 stood on a rock 550 above the land and ran after a Dremora: 312 units on there was lava.
     assert not _walks(_session([2000, 1750, 700])) and _walks(_session([2000, 1750, 150]))
+
+
+def test_a_floor_over_the_lava_is_dry_as_far_as_it_goes(monkeypatch):
+    # vanilla_new_good_052 and 053: a blade lay across the path of a wide bridge. Free were 40 units at
+    # its rim, 160 from the path. The floor search led there, and every step to it lost its key.
+    rim = 3250.0
+
+    class Floors:
+        def column(self, x, y):
+            return 0, 0
+
+        def heights(self, x, y):
+            return [300.0] if abs(x - 3000) <= rim - 3000 else [-400.0]
+
+    monkeypatch.setattr(edges, "_map", lambda session, obs: Floors())
+    at = [3180, 2500, 300]
+    east = _session(at, yaw=90.0)
+    assert not _walks(east, frames=10)  # a run that way would not stop at the rim
+    assert _walks(east, frames=10, kind="footing") and not _walks(east, frames=18, kind="footing")
+    assert _walks(_session(at), frames=10)  # along the rim
+    assert not lava.between(east, east.cur, [3240.0, 2900.0, 300.0])
+    assert lava.between(east, east.cur, [3600.0, 2500.0, 300.0])
 
 
 def test_water_and_rooms_are_left_alone():

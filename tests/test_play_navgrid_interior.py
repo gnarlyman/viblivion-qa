@@ -760,6 +760,8 @@ def test_a_drop_leads_down_and_never_up():
     above, below = [-400.0, 0.0, 624.0], [874.0, 0.0, 403.0]
     assert [p[0] for p in grid.off_ledge(above, below, [])] == [-400.0, -200.0, 0.0, 274.0, 574.0, 874.0]
     assert grid.off_ledge(below, above, []) == [] and grid.descent(above, below, []) == []
+    # The doors of the Hate Tunnels are more than 500 from the nearest points.
+    assert len(grid.off_ledge([-930.0, 0.0, 624.0], [1400.0, 0.0, 460.0], [])) == 6
     assert grid.drops_here([30.0, 10.0, 620.0], [60.0, 10.0, 560.0])  # over the lip, on the way down
     assert not grid.drops_here([-400.0, 300.0, 620.0], [-400.0, 330.0, 560.0])  # another edge of it
     assert not grid.drops_here([30.0, 10.0, 620.0], [60.0, 10.0, 200.0])  # and deeper than it goes

@@ -15,6 +15,10 @@ but they have paths: with a path within PATH_NEAR, not above her, a step is safe
 planes where somebody once stood dry this is wrong for 17. Indoors the land has no height: there only the last
 two rules hold.
 
+A bridge can be wider than that. One before Leyawiin has a fallen blade across its path, and only 40 units at
+its rim are free, 160 from the path. Brienne was kept from them for two sessions, by this. So a floor on the
+map of the shapes is dry too, and a step on a way that was found on those floors needs no room to stop in.
+
 The way to a shore comes from the shapes of the rocks (`solid`, AI-671). The land alone does not know them:
 rt_shara_44 swam against the same rock in three tries, 60 units beside the place where one can walk out, and
 then against one that leans over. It pushed her under, and she swam on for five seconds, 156 -> 0. Whoever is
@@ -39,6 +43,7 @@ PATH_NEAR = 130.0
 PATH_ABOVE = 150.0  # a path higher above her than this is no help
 PACE = 5.0  # units in a frame, running
 MARGIN = 60.0  # to stop in
+KNOWS = {"climb", "footing"}  # steps on a way that was found on the floors
 HIGH = 150.0  # above the land: from here she falls or slides
 FALL = 450.0  # so far, over the ground
 PROBE = 40.0
@@ -128,6 +133,7 @@ class _Map:
     def __init__(self, session: Any, obs: dict[str, Any]) -> None:
         from vibqa.play import skills
 
+        self.session, self.obs, self.floors = session, obs, None
         self.land = getattr(session, "ground", None)
         self.top = level(session, obs)
         self.world = None
@@ -139,6 +145,19 @@ class _Map:
     def deep(self, x: float, y: float) -> bool:
         floor = self.land.height(self.world, x, y) if self.world else None
         return floor is not None and floor < self.top - WADE
+
+    def dry(self, x: float, y: float, z: float) -> bool:
+        """Whether something carries her over it there."""
+        return self.path(x, y, z) or self.floor(x, y, z)
+
+    def floor(self, x: float, y: float, z: float) -> bool:
+        """Whether there is a floor over the lava at this spot, about as high as she is."""
+        from vibqa.play import edges, solid
+
+        if self.floors is None:
+            self.floors = edges._map(self.session, self.obs) or False
+        return bool(self.floors) and self.floors.column(x, y) is not None and any(
+            h > self.top - WADE and z - edges.LOW <= h <= z + solid.STEP for h in self.floors.heights(x, y))
 
     def path(self, x: float, y: float, z: float) -> bool:
         """Whether a path runs near this spot, not above her."""
@@ -166,9 +185,9 @@ class _Map:
         far = max(reach, FALL) if high else reach
         for n in range(1, math.ceil(far / PROBE) + 1):
             k = min(n * PROBE, far)
-            if self.deep(x + ux * k, y + uy * k) and not self.path(x + ux * k, y + uy * k, z):
+            if self.deep(x + ux * k, y + uy * k) and not self.dry(x + ux * k, y + uy * k, z):
                 edge = min(k, reach)
-                return k <= reach or not self.path(x + ux * edge, y + uy * edge, z)
+                return k <= reach or not self.dry(x + ux * edge, y + uy * edge, z)
         return False
 
 
@@ -192,13 +211,13 @@ def without(turn: P.TurnFile, shut: set[int]) -> P.TurnFile:
     return turn
 
 
-def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile) -> P.TurnFile:
+def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile, kind: str | None = None) -> P.TurnFile:
     """The same step without the keys that lead into lava. Without the jump too, which carries a runner on:
     batch1_good_065 ran to the broken end of a bridge, and with no key but that one flew over it (AI-854)."""
     pressed = {int(line.split()[2], 16) for line in turn.lines if " key_down " in line} & set(ARROWS)
     if not pressed or not (here := _map(session, obs)) or inside(session, obs):
         return turn
-    yaw, reach = facing(obs, turn), MARGIN + PACE * turn.frames
+    yaw, reach = facing(obs, turn), PACE * turn.frames + (0.0 if kind in KNOWS else MARGIN)
     shut = {key for key in pressed if here.into(obs["pos"], yaw + ARROWS[key], reach)}
     if not shut:
         return turn
@@ -226,7 +245,7 @@ def between(session: Any, obs: dict[str, Any], goal: list[float], start: list[fl
         return False
     x, y, z = (float(v) for v in (start or obs["pos"])[:3])
     far = math.hypot(goal[0] - x, goal[1] - y)
-    return any(here.deep(px, py) and not here.path(px, py, z) for px, py in (
+    return any(here.deep(px, py) and not here.dry(px, py, z) for px, py in (
         (x + (goal[0] - x) * k / far, y + (goal[1] - y) * k / far)
         for k in (min(n * PROBE, far) for n in range(1, math.ceil(far / PROBE) + 1)))) if far else False
 

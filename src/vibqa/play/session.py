@@ -2809,7 +2809,8 @@ class PlaySession:
         ) -> dict[str, Any]:
             t_step0 = time.monotonic()
             before = self.cur
-            tf = edges.mind(self, before, lava.mind(self, before, tf), action.get("kind"))
+            tf = edges.mind(self, before, lava.mind(self, before, tf, action.get("kind")),
+                            action.get("kind"))
             tf = deadly.mind(self, before, tf, action.get("kind"))
             text = pits.mind(self, before, tf).text()
             had_carry = "carry " in text
