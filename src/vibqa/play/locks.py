@@ -23,6 +23,7 @@ from vibqa.play.quests import struck
 from vibqa.play.state.memory import world_memory
 
 PICK = "0000000A"
+SKELETON_KEY, NO_END = "0000000B", 1000  # it is a lockpick that never breaks: so many tries are no limit
 TUMBLERS = {"very easy": 1, "easy": 2, "average": 3, "hard": 4, "very hard": 5}
 OPENS = "OPEN"  # the effect of the spells for it
 STRENGTH = (7, 20, 40, 80, 99)  # up to this strength such a spell opens the lock of that number of tumblers
@@ -53,7 +54,7 @@ def worth_it(level: Any, skill: Any, picks: Any, *, door: bool) -> bool:
     p = chance(level, skill)
     if not p or type(picks) is not int:
         return False
-    return opens(level, skill, picks) >= LIKELY if door else (
+    return opens(level, skill, picks) >= LIKELY if door or picks >= NO_END else (
         1.0 / p <= WORTH and opens(level, skill, picks - 1) >= LIKELY)
 
 
@@ -169,13 +170,21 @@ def enough(level: Any, skill: Any) -> int | None:
 def says(level: Any, skill: Any, picks: int) -> str:
     p = chance(level, skill) or 0.0
     each = f"one try in {round(1.0 / p)}" if p >= 0.005 else "hardly any try"
+    if picks >= NO_END:
+        return f"{level} lock at your Security {skill}: {each} opens it, and your Skeleton Key never breaks"
     return (f"{level} lock at your Security {skill}: {each} opens it, each other one breaks a pick. "
             f"You carry {picks}")
 
 
 def picks_carried(session: Any) -> int:
     items = ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ()
-    return sum(i.get("count") or 0 for i in items if P.fmt_id(P.parse_hex_id(i.get("id"))) == PICK)
+    had = {P.fmt_id(P.parse_hex_id(i.get("id"))): i.get("count") or 0 for i in items}
+    return NO_END if had.get(SKELETON_KEY) else had.get(PICK, 0)
+
+
+def picks_left(session: Any, lock: dict[str, Any]) -> Any:
+    """How many tries she has at the open lock. Its menu counts the Skeleton Key as one more lockpick."""
+    return NO_END if picks_carried(session) == NO_END else lock.get("picks_left")
 
 
 def security(session: Any) -> int | None:
@@ -320,12 +329,13 @@ def _shut(session: Any) -> dict[str, list[Any]]:
     return state.setdefault("locked", {}) if isinstance(state, dict) else world_memory(session).locked_chests
 
 
-def _has_key(session: Any, ref: str) -> bool:
+def has_key(session: Any, ref: str) -> bool:
+    """Whether she carries the key to this chest or door."""
     return bool((skills.lock_key(session, session.cur, ref) or {}).get("carried"))
 
 
 def left_shut(session: Any, ref: str, level: Any) -> None:
-    _shut(session)[ref] = [str(level or ""), *_means(session), _has_key(session, ref)]
+    _shut(session)[ref] = [str(level or ""), *_means(session), has_key(session, ref)]
 
 
 def worth_another_look(session: Any) -> list[str]:
@@ -339,7 +349,7 @@ def worth_another_look(session: Any) -> list[str]:
     picks, skill = _means(session)
     again = [ref for ref, (level, had, knew, key) in shut.items()
              if (picks > had or skill > knew) and loot.can_pick(session, level, skill, picks)
-             or not key and _has_key(session, ref)]
+             or not key and has_key(session, ref)]
     for ref in again:
         del shut[ref]
     return again
@@ -350,7 +360,7 @@ def still_shut(session: Any, ref: str | None) -> str | None:
     rt_life_07 walked up to Falcar's drawers six times within ten seconds (AI-589)."""
     picks, skill, text = world_memory(session).left_locked.get(ref) or (0, 0, None)
     now, then = _means(session), (picks, skill)
-    if text is None or now[0] > then[0] or now[1] > then[1] or _has_key(session, ref):
+    if text is None or now[0] > then[0] or now[1] > then[1] or has_key(session, ref):
         return None
     return text
 
@@ -369,7 +379,7 @@ def _open_lock(session: Any, menu: dict[str, Any]) -> tuple[str | None, bool, An
     faced, lock = P.fmt_id(P.parse_hex_id((getattr(session, "_faced", None) or {}).get("ref"))), menu.get(
         "lock") or {}
     return (faced, is_door(session) or bool(quest_things.kept_in(session, faced)),
-            lock.get("difficulty"), lock.get("skill_shown"), lock.get("picks_left"))
+            lock.get("difficulty"), lock.get("skill_shown"), picks_left(session, lock))
 
 
 def _do(session: Any, menu: dict[str, Any]) -> bool:
@@ -436,15 +446,19 @@ def _with(it: struck.Spell) -> str:
 
 def pick(session: Any, option: int, menu_now: Any) -> dict[str, Any]:
     """Auto Attempt again and again until the lock opens or is no longer worth it, as one decision. Then
-    comes the spell or scroll that opens it, if she has one. `menu_now`: reads the menu that is open."""
+    comes the spell or scroll that opens it, if she has one. `menu_now`: reads the menu that is open.
+
+    A miss breaks a pick, so the menu changes. With the Skeleton Key it stays as it was: Veyra had it, took
+    each miss for a click that had not landed, and left eight locks after one try (AI-1142)."""
     out: dict[str, Any] = {"outcome": "no_change", "steps": 0, "frames": 0}
     had, tries = picks_carried(session), 0
+    missed = {"clicked", "unconfirmed"} if had == NO_END else {"clicked"}
     while tries < MOST_TRIES and _do(session, menu_now()):
         click = skills.menu_select(session, option)
         out = {**click, "steps": out["steps"] + click["steps"], "frames": out["frames"] + click["frames"]}
         tries += 1
         menu = menu_now()
-        if click["outcome"] != "clicked" or not auto(menu, option):
+        if click["outcome"] not in missed or not auto(menu, option):
             break
     menu = menu_now()
     still = menu.get("kind") == "lockpick"

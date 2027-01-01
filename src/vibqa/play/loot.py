@@ -454,7 +454,8 @@ class _Search(menus.Clicks):
         lock = menu.get("lock") or {}
         go = next((o["i"] for o in menu.get("options") or () if o.get("label") == "Auto Attempt"), None)
         if go is None or self.tries >= LOCK_TRIES or not can_pick(
-                self.s, lock.get("difficulty"), lock.get("skill_shown"), lock.get("picks_left"), self.needed):
+                self.s, lock.get("difficulty"), lock.get("skill_shown"), locks.picks_left(self.s, lock),
+                self.needed):
             return False
         self.tries += 1
         self.pick(go)
@@ -1296,7 +1297,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             level = next((t for line in obs.get("hud") or ()
                           if (t := str(line).strip().casefold()) in P.LOCK_PROMPTS), None)
             if row["type"] != "CONT" or not (
-                    skills.key_held(session, obs, row["ref"]) or can_pick(session, level, needed=run.needed)
+                    locks.has_key(session, row["ref"]) or can_pick(session, level, needed=run.needed)
                     ) or not run.open(row["ref"], risky):
                 why, run.locked = "locked", False
         elif row["type"] in NAMED:
