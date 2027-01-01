@@ -513,7 +513,7 @@
 
 ---
 
-## Open AI Play Issues (377)
+## Open AI Play Issues (378)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1386,6 +1386,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1140](issues/AI-1140/README.md)** | AI play | IN SOAK (#443, unverified live) | buy gives up on a ware at the edge of the page (two furnishings in Novaroma) | #443 |
 | **[AI-1141](issues/AI-1141/README.md)** | AI play | IN SOAK (#445, seen in a game lab, unverified live) | loot never uses a key on a chest (Arnora's chest, key in the pack) | #445 |
 | **[AI-1142](issues/AI-1142/README.md)** | AI play | IN SOAK (#445, seen in a game lab, unverified live) | With the Skeleton Key, Auto Attempt gives up after one try | #445 |
+| **[AI-1143](issues/AI-1143/README.md)** | AI play | **OPEN** | Spike pits under a cover that sinks count as firm floor | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
