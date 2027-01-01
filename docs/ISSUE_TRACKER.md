@@ -1382,7 +1382,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-1136](issues/AI-1136/README.md)**~~ | AI play | FIXED (PR #440, d9664229) | A plan's step still runs after what it was for has come about (trial of breath) | PR #440, d9664229 |
 | **[AI-1137](issues/AI-1137/README.md)** | AI play / trade & quest_things | OPEN (triaged from raw_incident #431; non-engine) | Upgrade counter quests (Battlehorn Castle): missing 9th receipt hidden from planner, false engine_bug filed | batch1_knight_210 · raw_incident #431 |
 | **[AI-1138](issues/AI-1138/README.md)** | AI play | PARTLY FIXED, IN SOAK (#439, recorded visits only, unverified live) | Test of Perception: the guard against the deadly pit ran Veyra off the other side of the walkway; a walled-up door is taken for the way out | #439 |
-| **[AI-1139](issues/AI-1139/README.md)** | AI play | **OPEN** | No way to get arrested when a quest needs her in jail (Two Sides of the Coin) | - |
+| **[AI-1139](issues/AI-1139/README.md)** | AI play | IN SOAK (#452; the way itself seen live in batch1_neutral_212, the new guide text not yet) | No way to get arrested when a quest needs her in jail (Two Sides of the Coin) | #452 |
 | **[AI-1140](issues/AI-1140/README.md)** | AI play | IN SOAK (#443, unverified live) | buy gives up on a ware at the edge of the page (two furnishings in Novaroma) | #443 |
 | **[AI-1141](issues/AI-1141/README.md)** | AI play | IN SOAK (#445, seen in a game lab, unverified live) | loot never uses a key on a chest (Arnora's chest, key in the pack) | #445 |
 | **[AI-1142](issues/AI-1142/README.md)** | AI play | IN SOAK (#445, seen in a game lab, unverified live) | With the Skeleton Key, Auto Attempt gives up after one try | #445 |
