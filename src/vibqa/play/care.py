@@ -6,7 +6,19 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import combat_magic, danger, engagement, foes, getaway, potions, reach, skills, trip, v3
+from vibqa.play import (
+    approach,
+    combat_magic,
+    danger,
+    engagement,
+    foes,
+    getaway,
+    potions,
+    reach,
+    skills,
+    trip,
+    v3,
+)
 from vibqa.play import protocol as P
 from vibqa.play.combat import combat_memory
 from vibqa.play.ui import menus
@@ -1988,7 +2000,14 @@ def _strike(session: Any, ref: str, style: str) -> dict[str, Any]:
         pulled = _duel.pull(session, ref)  # AI-352: take it through a door, away from its sleeping kin
         if pulled is not None and pulled["outcome"] != "pulled":
             return pulled
+        walked = None if pulled else approach.to(session, ref)
+        if walked and (session.cur.get("mode") != 1 or approach.lost(session, _duel._raw(session.cur, ref))):
+            return {**walked, "approach": walked["outcome"]}  # no way there either, or something came up
         result = _duel.duel(session, (pulled or {}).get("first") or ref)
+        if walked:
+            result["approach"] = walked["outcome"]
+            for key in ("steps", "frames"):
+                result[key] += walked[key]
         result["fought"] = (pulled or {}).get("first") or ref
         if pulled is not None:
             result["pull"] = dict(pulled["pull"])
