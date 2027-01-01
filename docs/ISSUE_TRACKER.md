@@ -518,7 +518,7 @@
 
 ---
 
-## Open AI Play Issues (416)
+## Open AI Play Issues (417)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1430,6 +1430,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1179](issues/AI-1179/README.md)** | AI play | **OPEN** | A person's weekday hours are told as 'on some days' | - |
 | **[AI-1180](issues/AI-1180/README.md)** | AI play | IN SOAK (#485, unverified live) | The Arena's exit passes for locked after the match is won | #485 |
 | ~~**[AI-1181](issues/AI-1181/README.md)**~~ | AI play | NON-ISSUE (duplicate of AI-1180) | The Arena's exit passes for locked after the match is won | - |
+| **[AI-1182](issues/AI-1182/README.md)** | AI play | **OPEN** | After repeated deaths the old plan leads back to the same place before the new plan is there | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
