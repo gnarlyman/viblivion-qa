@@ -32,3 +32,12 @@
 3. **Stateful Replay & Sequence Verification:**
    - Replay `vanilla_new_knight_055` (`mt=543..616`, Roland Jenseric) in both legacy missing-trait and `topic_is_new` modes (including shuffled indices and explicit `False` vs absent `None`), verifying `"Vampire"` ranks ahead of `"Seridur"`/`"Rumors"` with no premature `"Goodbye"` through `"I'm not going to kill you."`.
    - Replay `batch1_knight_229` (`t=35..39`, Eridor `"Nevermind"` loop) verifying clean exit, close/reopen + handover re-entry suppression, stage/option-change reopen, and negative controls.
+
+## 2027-01-01: harness half merged (#537), IN SOAK
+
+- `play/quests/branches.py`: for each person and topic, the questions that came of it and the answers she tried, kept with the save. Nothing left to try = heard. `talk.topics`, the menu marks (`already_heard`, `all_answers_given`, `tried_before`) and `talk.ask` use it.
+- `talk.ask` answers `nothing_new` at once for somebody who only ever asks the same: every answer given, three talks in a row without a quest moving, for 24 game hours.
+- `v3.menu_of` and `public_menu` pass the optional boolean `topic_is_new` on. `true` = worth asking about, once per talk, after work and named topics. `false` and absent = the rules from before.
+- Recorded data: 84 sessions replayed, 30 talks held back, all with Eridor, none of which had brought anything.
+
+Open: the shim field itself (`6839da8f`, codex) is not merged; running games get it with their next process start.
