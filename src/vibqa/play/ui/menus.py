@@ -271,6 +271,44 @@ def choose(run: Any, name: str, fits: Callable[[Row], bool]) -> ActionResult:
                         ActionCause.NONE if met else ActionCause.UNCONFIRMED, goal_met=met)
 
 
+def _health(row: Row) -> float:
+    return (row.get("stats") or {}).get("condition") or 0.0
+
+
+def _turn(run: Any, name: str, tab: str, pick: Callable[[list[Row]], Row], on: bool) -> bool:
+    """Put this copy on or take it off, by the mark on its own row: two copies have one name."""
+    for left in reversed(range(TRIES + 1)):
+        row = pick(rows(run, "inventory", name, tab=tab) or [{}])
+        if not row or bool(row.get("equipped")) == on:
+            return bool(row)
+        if not left or run.pick(row["i"]) not in (*MOVED, *AGAIN):
+            break
+        run.read_message()
+    return False
+
+
+def exchange(run: Any, name: str, tab: str) -> bool | None:
+    """Put the best copy of a worn piece on in place of it. Whether it is on; None: no better copy is there.
+
+    The game refuses a piece whose enchantment works on her already, and that of the worn copy does. So the
+    worn one comes off first. Refused all the same, it goes back on."""
+    alike = rows(run, "inventory", name, tab=tab)
+    worn = next((o for o in alike if o.get("equipped")), None)
+    if worn is None or max(map(_health, alike)) <= _health(worn):
+        return None
+
+    def old(found: list[Row]) -> Row:
+        return min(found, key=lambda o: abs(_health(o) - _health(worn)))
+
+    def best(found: list[Row]) -> Row:
+        return max(found, key=_health)
+
+    if _turn(run, name, tab, old, on=False) and _turn(run, name, tab, best, on=True):
+        return True
+    _turn(run, name, tab, old, on=True)
+    return False
+
+
 def answer(run: Any, verb: str, name: str, count: int, say: str | None = None) -> bool:
     """What the game asks after a click: how many, and whether for this price. Yes only to its own question,
     and never to one about loading a game. `say`: her answer to another one, as to a poison for her blade."""
