@@ -516,7 +516,7 @@
 
 ---
 
-## Open AI Play Issues (405)
+## Open AI Play Issues (406)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1417,6 +1417,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1168](issues/AI-1168/README.md)** | AI play | IN SOAK (#473, unverified live) | A retreat indoors runs into parts of the cave nobody has seen | #473 |
 | **[AI-1169](issues/AI-1169/README.md)** | AI play | IN SOAK (#473, unverified live) | A walk gives up at followers in the only way, although they give way slowly | #473 |
 | **[AI-1170](issues/AI-1170/README.md)** | AI play | IN SOAK (#475, unverified live) | A cave door of Oblivion is called a local gate, and where it led is not said afterwards | #475 |
+| **[AI-1171](issues/AI-1171/README.md)** | AI play | **OPEN** | A gate that opens by itself is called 'no switch known', and a path leads through the bars of a wide gate | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
