@@ -329,6 +329,24 @@ def test_from_the_side_of_a_rock_only_the_way_back_is_free(monkeypatch, east, ki
     assert _held(edges.mind(s, s.cur, _press(*keys), kind)) == held
 
 
+@pytest.mark.parametrize("east, high, kind, keys, held", [
+    (60.0, 0.0, "duel_casting", {"back"}, set()),  # from the walkway onto the side of the mountain
+    (500.0, -800.0, "duel_casting", {"back"}, set()),  # on it, and farther down
+    (500.0, -800.0, "duel_casting", {"forward"}, {"forward"}),  # up again
+    (500.0, -800.0, "walk", {"back"}, {"back"}),  # it follows a path
+    (500.0, -600.0, "duel_casting", {"back"}, {"back"}),  # in the air over it
+])
+def test_the_side_of_a_mountain_is_an_edge(monkeypatch, east, high, kind, keys, held):
+    """Veyra ran after a foe down a side too steep to be a floor, with none within reach of the look: nothing
+    was known, every key was free, and it ended 1,300 units farther down (batch1_neutral_205, AI-1115)."""
+    side = _quad((100, -900, 0), (900, -900, -1600), (900, 900, -1600), (100, 900, 0))
+    s = _session(monkeypatch)
+    monkeypatch.setattr(solid, "surfaces", lambda *a, **k: _floors(WALKWAY, side))
+    s.cur["pos"] = [east, 8.0, high]
+    monkeypatch.setattr(edges.lava, "facing", lambda obs, turn: 270.0)
+    assert _held(edges.mind(s, s.cur, _press(*keys), kind)) == held
+
+
 @pytest.mark.parametrize("top, held", [(None, {"forward"}), (-300.0, set()), (-900.0, {"forward"})])
 def test_no_fall_into_lava_is_a_short_one(monkeypatch, top, held):
     s = _session(monkeypatch, fall=-400)
