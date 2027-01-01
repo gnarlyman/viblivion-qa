@@ -17,8 +17,8 @@ def look(y, hp, **more):
 def walk(*looks, **more):
     """A session after these looks, as `session.deliver` reports them."""
     s = SimpleNamespace(cur=looks[0], seq=0, new_game=True, driver=SimpleNamespace(name="codex-cli"), **more)
-    for obs in looks:
-        before, s.cur = s.cur, obs
+    for frame, obs in enumerate(looks):
+        before, s.cur = s.cur, {"world_frame": frame, **obs}
         navguide.note_trail(s, obs)
         hurting.observe(s, before, obs)
     return s
@@ -132,15 +132,17 @@ def test_a_trip_does_not_go_on_through_it():
 
 def test_ground_that_she_has_crossed_is_no_barrier():
     """onward_try_053 ran down over a landing between two dart traps, and was led back from it four times."""
-    down = [look(2777, 255.0), look(2706, 248.5), look(2621, 235.1), look(2595, 232.0), look(2520, 232.0)]
+    down = [look(2790, 255.0), look(2777, 255.0), look(2706, 248.5), look(2621, 235.1),
+            look(2595, 232.0), look(2520, 232.0)]
     s = walk(*[{**o, "possessions": {"max_hp": 255.0}} for o in down])
     assert s._hurting == [{"cell": CELL, "safe": [0.0, 2777.0, 0.0], "times": 0, "crossed": 23}]
     # The way back up: the step holds her in the darts.
-    for y, hp in ((2600, 255.0), (2671, 248.0), (2678, 240.0), (2678, 232.0), (2678, 223.0), (2678, 214.0)):
-        before, s.cur = s.cur, {**look(y, hp), "possessions": {"max_hp": 255.0}}
+    up = (2600, 255.0), (2671, 248.0), (2678, 240.0), (2678, 232.0), (2678, 223.0), (2678, 214.0)
+    for frame, (y, hp) in enumerate(up, 10):
+        before, s.cur = s.cur, {**look(y, hp, world_frame=frame), "possessions": {"max_hp": 255.0}}
         hurting.observe(s, before, s.cur)
         assert hurting.passing(s) is (hp < 255.0) and not hurting.turn_back(s)
-    before, s.cur = s.cur, {**look(2678, 190.0), "possessions": {"max_hp": 255.0}}
+    before, s.cur = s.cur, {**look(2678, 190.0, world_frame=20), "possessions": {"max_hp": 255.0}}
     hurting.observe(s, before, s.cur)
     assert hurting.turn_back(s) and not hurting.passing(s)  # a quarter of her health
 
@@ -149,8 +151,8 @@ def test_ground_that_she_has_crossed_is_no_barrier():
 def test_a_long_look_into_it_may_cost_more(frames, looks):
     """vanilla_new_evil_066, seq 9324 to 9326, in the gas of Fort Farragut. In a short look it is a blow."""
     full = {"possessions": {"max_hp": 289.0}}
-    gas = [{**look(1081, 288.6), **full}, {**look(1141, 280.9, frames_run=13), **full},
-           {**look(1187, 228.8, frames_run=frames), **full}]
+    gas = [{**look(1070, 288.6), **full}, {**look(1081, 288.6), **full},
+           {**look(1141, 280.9, frames_run=13), **full}, {**look(1187, 228.8, frames_run=frames), **full}]
     burn = hurting.turn_back(walk(*gas))
     assert (burn["looks"] if burn else 0) == looks
 
@@ -159,3 +161,27 @@ def test_who_turned_back_has_not_crossed_it():
     s = walk(*WARD, look(2000, 235.0), look(1850, 229.0), look(1700, 229.0))
     assert not s.__dict__.get("_hurting") and not hurting.passing(s)
     assert not hurting.passing(walk(*WARD))  # nobody knows it yet: a walk ends at the first hits
+
+
+CRAB = {"nearby": [{"ref": "0x00000099", "base": "0x1", "ft": 36, "hostile": 1, "dead": 0,
+                    "pos": [0.0, 2100.0, 0.0]}]}
+
+
+def test_she_goes_back_to_where_it_did_not_hurt_and_not_to_where_the_fight_ended():
+    """batch1_good_219 fought a crab in the gas of Vindasel, and was led to and fro in it afterwards."""
+    fight = [look(1815, 264.0, **CRAB), look(1899, 258.3, **CRAB), look(1984, 252.3, **CRAB)]
+    burn = hurting.burning(walk(*WARD[:2], *fight, *WARD[5:]))
+    assert burn["safe"] == [0.0, 1730.0, 0.0] and burn["lost"] == pytest.approx(11.6)
+
+
+def test_a_second_look_at_the_same_moment_says_nothing():
+    s = walk(*WARD[:4])
+    before, again = s.cur, dict(s.cur)
+    hurting.observe(s, before, again)
+    assert hurting.burning(s)["safe"] == [0.0, 1730.0, 0.0]
+
+
+def test_who_knows_no_place_without_it_goes_on(monkeypatch):
+    """batch1_good_220 was loaded in the same gas. There is nothing to go back to, and no walk ends there."""
+    s = walk(*WARD[2:], look(2214, 235.0), look(2300, 220.0), look(2400, 200.0))
+    assert not hurting.burning(s) and not hurting.turn_back(s) and hurting.passing(s)

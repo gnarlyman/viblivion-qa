@@ -343,6 +343,17 @@ def test_an_area_keeps_only_a_harmful_spell_from_being_cast_at_a_thing():
         assert bool(struck._does(s, OWN)) is does
 
 
+@pytest.mark.parametrize("swims, name", [(0, "Open Hard Lock"), (1, "Open Very Hard Lock")])
+def test_who_swims_cannot_cast_at_a_distance(swims, name):
+    """Veyrala cast at the gate under the pool of Nornal six times. Only a touch works there."""
+    s = _opens(spells=(OWN,))
+    s.cur["body"] = {"swimming": swims}
+    assert locks.opener(s, "Hard").name == name
+    alone = _opens(scrolls=(), spells=(OWN,))
+    alone.cur["body"] = {"swimming": swims}
+    assert bool(locks.opener(alone, "Hard")) != bool(swims)
+
+
 def test_her_own_spell_comes_before_a_scroll():
     s = _opens(spells=(OWN,))
     assert locks.opener(s, "Average").name == locks.opener(s, "Hard").name == "Open Hard Lock"

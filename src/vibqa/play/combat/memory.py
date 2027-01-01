@@ -60,6 +60,7 @@ class CombatMemory:
     foe_paths: dict[str, list[tuple[int, Point]]] = field(default_factory=dict)
 
     burn: Observation | None = None
+    unhurt: tuple[str, Point] | None = None  # the cell and the last place where a look cost no health
     hurting: list[Observation] = field(default_factory=list)
     knocked_away: Observation | None = None
     opened_bodies: set[str] = field(default_factory=set)

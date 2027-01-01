@@ -133,13 +133,17 @@ def _masters(session: Any, form: str, code: str) -> bool:
 
 
 def spells(session: Any, code: str) -> list[tuple[float, Spell]]:
-    """(strength, what) she can strike with this effect: her own spells before scrolls, the weakest first."""
+    """(strength, what) she can strike with this effect: her own spells before scrolls, the weakest first.
+    Whoever swims cannot cast at a distance (`Actor::CheckCast`)."""
+    swims = ((getattr(session, "cur", None) or {}).get("body") or {}).get("swimming") == 1
     book = (getattr(session, "cur", None) or {}).get("possessions") or {}
     found = []
     for row in (*(book.get("spells") or ()), *(book.get("items") or ())):
         form = P.fmt_id(P.parse_hex_id(row.get("id")))
         does = _does(session, form) if form and row.get("count", 1) else None
-        if does and does.get("code") == code and (does["scroll"] or _masters(session, form, code)):
+        if not does or does.get("code") != code or swims and does["range"] == "target":
+            continue
+        if does["scroll"] or _masters(session, form, code):
             found.append((does["scroll"], does.get("magnitude") or 0,
                           Spell(form, does["name"], does["scroll"], does["range"] == "touch")))
     return [(strength, it) for _, strength, it in sorted(found, key=lambda row: row[:2])]

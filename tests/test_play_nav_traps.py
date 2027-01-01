@@ -96,8 +96,8 @@ def test_a_blade_that_comes_down_on_her_is_such_a_trap():
 
 
 # batch1_neutral_183 on the ledge of Fort Bulwark: even losses, as in a barrier.
-LEDGE = [look(hp, [SPOT[0], SPOT[1] - 30.0 * n, SPOT[2]], foe=3000.0) for n, hp in enumerate(
-    (435.0, 411.0, 388.0, 363.0, 339.0, 316.0))]
+LEDGE = [{**look(hp, [SPOT[0], SPOT[1] - 30.0 * n, SPOT[2]], foe=3000.0), "world_frame": n}
+         for n, hp in enumerate((435.0, 411.0, 388.0, 363.0, 339.0, 316.0))]
 
 
 def test_the_area_of_a_trap_is_no_barrier(monkeypatch):
@@ -119,7 +119,8 @@ def test_the_area_of_a_trap_is_no_barrier(monkeypatch):
     assert trip.heed(s, s.cur, 300.0, SPOT) == {"outcome": "hp_drop"}  # she could not pay for the way back
     s.trap_areas = frozenset()  # nobody knows what hurts there
     s.trap_memory.struck = None
-    for before, s.cur in pairwise(LEDGE):
+    unhurt = {**LEDGE[0], "world_frame": -1}
+    for before, s.cur in pairwise([{**unhurt, "world_frame": -2}, unhurt, *LEDGE]):
         traps.observe(s, before, s.cur)
         hurting.observe(s, before, s.cur)
     assert hurting.burning(s) and trip.heed(s, s.cur) == {"outcome": hurting.NAME}

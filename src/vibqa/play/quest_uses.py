@@ -611,9 +611,10 @@ def cast(session: Any, what: str) -> dict[str, Any]:
             return _read_out(session, *spell, scroll=False)
         if scroll := to_read(session, what):
             return _read_out(session, *scroll)
+        wet = " Nobody casts at a distance while swimming." if skills.swimming(session.cur) else ""
         return {"outcome": "no_confirmed_spell", "steps": 0, "frames": 0,
                 "hint": f"No open quest gave her a spell called {what}, and she has no spell or scroll "
-                        "of that name for herself. She heals and fights by herself."}
+                        "of that name for herself. She heals and fights by herself." + wet}
     if gift.to and skills._find(session.cur, gift.to) is None:
         return {"outcome": "gone", "steps": 0, "frames": 0,
                 "hint": f"{gift.name} is for {_name(session, gift)}, who is not here. travel with that name "
