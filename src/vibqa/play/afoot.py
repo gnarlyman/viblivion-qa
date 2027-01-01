@@ -161,7 +161,7 @@ def _out_of_reach(session: Any) -> dict[str, str]:
             continue
         ends = where.get(ref) or [[]]
         walks = skills.given_up(session, ref, "DOOR", ends[-1][:3] or None)
-        if walks and len(ends[-1]) > 3:
+        if walks and len(ends[-1]) > 3 and ends[-1][3]:
             before = session.world._by_ref.get(P.parse_hex_id(ends[-1][3]))
             name = session.world._name(before) if before else "a door"
             out[ref] = f"it is behind {name} {ends[-1][3]}, and that is locked"

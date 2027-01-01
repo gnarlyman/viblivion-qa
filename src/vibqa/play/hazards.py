@@ -60,9 +60,9 @@ def classify(source: str, restorative_spells: dict[str, str] | None = None,
     return risk
 
 
-def catalog(placements, parents, forms, scripts, boxes=None) -> dict[str, dict]:
+def catalog(placements, parents, forms, scripts, boxes=None, sizes=None) -> dict[str, dict]:
     """Associate trigger volumes only when they activate a known hazardous parent. `boxes`: the model, the
-    scale and the turn of those whose size is known."""
+    scale and the turn of those whose size is known. `sizes`: the scale and the turn of any."""
     out = {}
     for ref, placed in placements.items():
         spec = forms.get(placed.base)
@@ -73,6 +73,8 @@ def catalog(placements, parents, forms, scripts, boxes=None) -> dict[str, dict]:
         if not risk or risk.keys() & {"trigger", "plate", "pit"}:
             continue
         out[P.fmt_id(ref)] = row = dict(base=P.fmt_id(placed.base), name=name, type=kind, **risk)
+        if risk.get("swings") and ref in (sizes or {}):
+            row.update(size=round(sizes[ref][0], 3), turn=round(sizes[ref][1], 4))
         if Z.lid((boxes or {}).get(ref, ("",))[0]) and (box := _box(ref, placed, boxes)):
             row.update(zone=box, lid=True)
         if row.pop("deadly", False) and (box := _box(ref, placed, boxes)):
@@ -140,7 +142,7 @@ def nearby(session, obs: dict, *, limit: float = math.inf, restorative: bool = F
 
 
 def compact(hit: dict, obs: dict) -> dict:
-    row = {k: v for k, v in hit.items() if k not in ("base", "pos", "zone", "lid")}
+    row = {k: v for k, v in hit.items() if k not in ("base", "pos", "zone", "lid", "size", "turn")}
     row["bearing_deg"] = round(P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0, hit["pos"]))
     row["dz"] = round(hit["pos"][2] - obs["pos"][2])
     return row

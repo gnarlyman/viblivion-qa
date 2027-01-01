@@ -27,12 +27,40 @@ def test_the_scamp_on_the_ledge_is_let_go_after_two_seconds_and_counts_again_wit
     reach.observe(s, later)
     assert not skills._hostiles(later, 1500.0) and later["nearby"][0]["hostile_game"] == 1
     assert "no way between you" in reach.refusal(later, "FF00186E")["hint"]
-    down = _obs(1300, can=1)
+    down = _obs(1300, can=1, pos=(0.0, 700.0, 500.0))
     reach.observe(s, down)
     assert skills._hostiles(down, 1500.0) and reach.refusal(down, "FF00186E") is None
     again = _obs(1310)
     reach.observe(s, again)
     assert skills._hostiles(again, 1500.0)  # the two seconds start over
+
+
+def test_a_flag_that_comes_and_goes_is_no_way(monkeypatch):
+    # batch1_good_216: a Vampire Sorcerer behind a gate in Fanacas, 46 times within a quarter of an hour.
+    s = SimpleNamespace()
+    for frame in (1000, 1000 + reach.SETTLE):
+        reach.observe(s, _obs(frame))
+    for frame in range(1150, 2000, 50):
+        obs = _obs(frame, can=frame // 150 % 2, pos=(frame % 100, 900.0, 750.0))
+        reach.observe(s, obs)
+        assert reach.away(obs, "FF00186E") == reach.NO_WAY
+    step = 0
+    while not skills._hostiles(obs := _obs(2000 + step, can=1, pos=(0.0, 900.0 - step, 750.0)), 1500.0) or (
+            obs["nearby"][0].get("away") or not step):
+        reach.observe(s, obs)
+        if not obs["nearby"][0].get("away"):
+            break
+        step += 6
+    assert step < 120  # it comes: that is no flicker
+    monkeypatch.setattr(reach, "_mapped", lambda *_: True)
+    s = SimpleNamespace()
+    monkeypatch.setattr(reach, "_mapped", lambda *_: False)
+    for frame in (1000, 1000 + reach.SETTLE):
+        reach.observe(s, _obs(frame))
+    monkeypatch.setattr(reach, "_mapped", lambda *_: True)  # she went to where a way leads to it
+    there = _obs(1200, can=1)
+    reach.observe(s, there)
+    assert skills._hostiles(there, 1500.0)
 
 
 def test_one_shut_away_does_not_end_every_walk_past_its_door(monkeypatch):
@@ -189,7 +217,7 @@ def test_an_unreachable_attacker_does_not_bar_the_way_until_it_can_come():
         reach.observe(s, obs)
         attackers.observe(s, obs)
     assert s._attackers["FF00186E"]["let_go"] and not attackers.outstanding(s)
-    back = _obs(1400, can=1)
+    back = _obs(1400, can=1, pos=(0.0, 800.0, 600.0))
     reach.observe(s, back)
     attackers.observe(s, back)
     assert "FF00186E" in attackers.outstanding(s)

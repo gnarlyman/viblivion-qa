@@ -17,6 +17,9 @@ The spike pits of the Ayleids are such areas too. Their cover sinks under whoeve
 again with her on it. It sinks anew ten seconds later: in Vahtacen Lorsel Brienne stood still on it to heal,
 and lay in the pit again. So there is no blow to wait for. Down there she waits for the cover to rise, and
 then the first thing she does is to walk off it.
+
+The blades over the walkways of the Ayleids come down every ten seconds on whoever stands below. Elara healed
+there, and got ready for a fight.
 """
 
 from __future__ import annotations
@@ -30,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.play import esm_names as E
-from vibqa.play import hazards, levers, turning, zones
+from vibqa.play import hazards, levers, swings, turning, zones
 from vibqa.play import protocol as P
 from vibqa.play.nav import walks
 
@@ -94,8 +97,10 @@ def _around(session: Any, obs: dict[str, Any]) -> list[tuple[str, zones.Zone]]:
     again = getattr(session, "trap_areas", None) or ()
     if not obs.get("pos") or obs.get("mode") != 1:
         return []
-    return [(hit["ref"], zones.read(hit["zone"])) for hit in hazards.nearby(session, obs, limit=hazards.TRAPS)
-            if hit.get("zone") and (hit["base"] in again or hit.get("lid"))]
+    near = hazards.nearby(session, obs, limit=hazards.TRAPS)
+    return [(hit["ref"], zones.read(hit["zone"])) for hit in near
+            if hit.get("zone") and (hit["base"] in again or hit.get("lid"))] + [
+        (hit["ref"], area) for hit in near if (area := swings.area(hit, hit["pos"]))]
 
 
 def _in(area: zones.Zone, pos: Any) -> bool:

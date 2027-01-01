@@ -8,6 +8,10 @@ On its bridges other blades fall down from above, bar the way for five seconds a
 after the other. rt_shara_28 ran against each of them, jumped on top and was cut for 18 health as it rose.
 She waits before one until she can pass beneath it.
 
+Most of them hang in pairs, 96 or 128 units from each other, and fall in turns. In a corridor of Fanacas Elara
+waited for the second one right below the first: 28 blows in a quarter of an hour. So she waits where none
+of them comes down, and between two of them she takes as short a step as that needs.
+
 Rocks lie over the walkway too. They come down when somebody steps below them, and take a second to do it.
 rt_shara_31 ran right under them: 119 health, and over the edge. The same goes for the maces and logs in caves
 and the columns in ruins. When such a thing starts to move over her way, she stops until it lies still.
@@ -24,6 +28,7 @@ import math
 from typing import Any, NamedTuple
 
 from vibqa.play import protocol as P
+from vibqa.play import zones
 from vibqa.play.combat.memory import combat_memory
 
 SWEEP = 113.0  # frames from one side to the other, and it turns back at once or a little later
@@ -44,12 +49,16 @@ OFF = 15.0  # units its middle has to be aside before that tells which way it sw
 FRESH = 45  # frames between two looks that still tell which way it moves
 
 # Blades that fall, by the start of their name: how far the middle of one that is down is above its own point,
-# and how much higher it hangs before it falls. rt_shara_28: down at once, up from the sixth second on.
-FALLS = {"artrapbridgeblade": (358.0, 264.0)}
-BENEATH, TOO_LATE = 140.0, 232.0  # so far up it lets her pass, and from here on it soon falls again
+# and how much higher it hangs before it falls, at the size it was made. rt_shara_28: down at once, up from
+# the sixth second on.
+FALLS = {"artrapbridgeblade": (219.5, 162.0)}
+BENEATH, SOON = 140.0, 32.0  # so far up it lets her pass, and so far below the top it soon falls again
+LEAST = 10.0  # units of its way up in which she may set out, for a small one
+BROAD, FLAT = 119.0, 31.0  # half of its breadth, and how near its plane it touches her (`zones.BODY` more)
+BELOW, STANDS = 120.0, 60.0  # how far below its point the floor is, more or less
 ASLEEP = 45  # frames at the top: one that runs is there for half of that
 BESIDE = 90.0  # units: a way that passes no nearer is not barred
-BEFORE, UNDER = 150.0, 50.0  # units of her way to it: she waits there, and here she is in it already
+BEFORE, UNDER = 150.0, 45.0  # units of her way to it: she waits there, and here she is in it already
 PASSING = 70  # frames it takes her to get through
 FALL_PATIENCE = 900
 
@@ -210,18 +219,52 @@ def _coming(session: Any, obs: dict[str, Any], path: list[list[float]]) -> int:
     return hold
 
 
+def area(info: dict[str, Any], at: Any) -> zones.Zone | None:
+    """Where a blade comes down again and again on whoever stands there. None for another thing."""
+    if not info.get("swings") or not _kind(info):
+        return None
+    size = info.get("size", 1.0)
+    return zones.Zone((at[0], at[1], at[2] - BELOW * size), (FLAT, BROAD * size, STANDS),
+                      info.get("turn", 0.0))
+
+
+def _kind(info: dict[str, Any]) -> str | None:
+    name = str(info.get("name") or "").casefold()
+    return next((kind for kind in FALLS if name.startswith(kind)), None)
+
+
+def _below(session: Any, obs: dict[str, Any], pos: Any) -> bool:
+    """Whether one that falls comes down on whoever stands there."""
+    rows = getattr(getattr(session, "world", None), "hazards", None) or {}
+    known = _known(session)
+    return any((spot := area(rows[ref], row["pos"])) and spot.crossed(pos[:3], pos[:3])
+               for row in obs.get("nearby") or () if row.get("pos") and (ref := _id(row.get("ref"))) in known)
+
+
+def stride(session: Any, obs: dict[str, Any], way: list[list[float]], most: int) -> int:
+    """Frames for the next step, `most` if nothing speaks against it. From below one blade she goes as far
+    as no other one comes down on her, and waits there."""
+    if obs.get("mode") != 1 or not way or not obs.get("pos") or not _known(session) or not (
+            _below(session, obs, obs["pos"])):
+        return most
+    path = [list(obs["pos"][:3]), *(list(p[:3]) if len(p) > 2 else [*p[:2], obs["pos"][2]] for p in way)]
+    for frames in range(2, most):
+        if not _below(session, obs, [*_along(path, frames * sum(PACES) / 2)[:2], obs["pos"][2]]):
+            return frames
+    return most
+
+
 def _falling(session: Any, obs: dict[str, Any], path: list[list[float]]) -> int:
     """Frames to wait before a blade that falls across the way and is drawn up again."""
     rows, known = getattr(getattr(session, "world", None), "hazards", None), _known(session)
-    now, hold = obs.get("world_frame"), 0
+    now, ahead = obs.get("world_frame"), []
     for row in (obs.get("nearby") or ()) if known and isinstance(now, int) else ():
         ref, at, mid = _id(row.get("ref")), row.get("pos"), row.get("mid")
         if ref not in known or not at or not mid or math.dist(at[:2], path[0][:2]) > NEAR:
             continue
-        name = str(rows[ref].get("name") or "").casefold()
-        if (kind := next((k for k in FALLS if name.startswith(k)), None)) is None:
+        if (kind := _kind(rows[ref])) is None:
             continue
-        low, high = FALLS[kind]
+        low, high = (v * rows[ref].get("size", 1.0) for v in FALLS[kind])
         up = mid[2] - at[2] - low
         seen = combat_memory(session).swings.setdefault(ref, {})
         then, was = seen.get("last") or (None, up)
@@ -232,18 +275,23 @@ def _falling(session: Any, obs: dict[str, Any], path: list[list[float]]) -> int:
             if abs(up - was) >= 3.0:
                 seen["still"] = now
         seen["last"] = now, up
-        far = _to(path, at)
-        if far is None or far <= UNDER or 0 <= now - seen.get("goes", -PASSING) < PASSING:
+        far = _to(path, at, BEFORE + BESIDE)
+        if far is not None and UNDER < far <= BEFORE:
+            ahead.append((far, seen, up, high))
+    # Only the next one matters, and what hangs so near behind it that she cannot wait between the two.
+    first, hold = min((row[0] for row in ahead), default=0.0), 0
+    for far, seen, up, high in ahead:
+        if far - first >= 2 * UNDER or 0 <= now - seen.get("goes", -PASSING) < PASSING:
             continue
         if (up >= high - 8.0 and now - seen["still"] > ASLEEP
-                or seen["moves"] > 1.0 and BENEATH <= up <= TOO_LATE):
+                or seen["moves"] > 1.0 and BENEATH <= up <= max(high - SOON, BENEATH + LEAST)):
             seen["goes"] = now
             continue
         if not 0 <= now - seen.get("began", now) <= 2 * FALL_PATIENCE:
             seen["began"] = now  # another visit
         if now - seen.setdefault("began", now) <= FALL_PATIENCE:
             hold = STEP
-    return hold
+    return 0 if hold and _below(session, obs, path[0]) else hold
 
 
 def pause(session: Any, obs: dict[str, Any], way: list[list[float]]) -> int:

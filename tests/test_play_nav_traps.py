@@ -74,6 +74,27 @@ def test_what_strikes_her_in_there_is_the_trap_and_not_an_enemy_far_away():
     assert not traps.firing(stand(look(346.0), look(276.0), kinds=()))  # rocks fall once
 
 
+def test_a_blade_that_comes_down_on_her_is_such_a_trap():
+    # batch1_good_216 in Fanacas: she healed below one, and it took 52 to 92 health at each turn.
+    def under(hp, y):
+        obs = look(hp, [3123.0, y, -105.0])
+        obs["nearby"].append(dict(ref="0x0004F3BF", base="0x0004BC70", ft=18, pos=[3136.0, -448.0, 0.0]))
+        return obs
+
+    def after(*looks):
+        s = stand(*looks[:1])
+        s.world.hazards["0004F3BF"] = dict(base="0004BC70", type="ACTI", name="ARTrapBridgeBlade01",
+                                           effect="impact", swings=True, size=1.0, turn=1.5708)
+        for obs in looks[1:]:
+            before, s.cur = s.cur, obs
+            traps.observe(s, before, obs)
+        return s
+
+    assert traps.firing(after(under(400.0, -418.0), under(328.0, -418.0)))
+    assert not traps.firing(after(under(400.0, -418.0), under(328.0, -418.0), under(328.0, -512.0)))
+    assert not traps.firing(after(under(400.0, -512.0), under(328.0, -512.0)))
+
+
 # batch1_neutral_183 on the ledge of Fort Bulwark: even losses, as in a barrier.
 LEDGE = [look(hp, [SPOT[0], SPOT[1] - 30.0 * n, SPOT[2]], foe=3000.0) for n, hp in enumerate(
     (435.0, 411.0, 388.0, 363.0, 339.0, 316.0))]
