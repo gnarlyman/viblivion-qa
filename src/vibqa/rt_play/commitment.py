@@ -798,6 +798,169 @@ def deaths_at(
     return out
 
 
+def sanitize_expedition_region(expedition: Expedition, world: Any) -> bool:
+    """Drop foreign cells from a non-Oblivion expedition's region list outside `world.site(root_cell)`."""
+    if expedition.kind == "oblivion" or not (hasattr(world, "site") and hasattr(world, "space_of")):
+        return False
+    site = world.site(expedition.root_cell)
+    if not site:
+        return False
+    valid = [
+        rc
+        for rc in expedition.region_cells
+        if rc == expedition.root_cell or world.space_of(rc) in site
+    ]
+    if valid != expedition.region_cells:
+        expedition.region_cells = valid
+        return True
+    return False
+
+
+def quest_goes_on_in_site(session: Any, quest: str, site: frozenset[Any] | set[Any]) -> bool | None:
+    """Determine whether `quest` still has active work inside `site`, consulting QSTA targets when needed."""
+    if session is None or not quest or not site:
+        return None
+    site_set = frozenset(site)
+    try:
+        from vibqa.play import afoot
+
+        res = afoot.goes_on_in(session, quest, site_set)
+    except Exception:
+        res = None
+    if isinstance(res, bool):
+        return res
+
+    world = getattr(session, "world", None)
+    try:
+        from vibqa.play import quest_spots, quest_things, quest_uses
+
+        if hasattr(world, "same_space"):
+            for row in quest_spots.in_here(session) or ():
+                if (
+                    isinstance(row, Mapping)
+                    and str(row.get("name") or "").casefold() == quest.casefold()
+                ):
+                    return True
+        if hasattr(world, "space_of"):
+            for mod in (quest_things, quest_uses):
+                for row in mod.rows(session, quest) or ():
+                    if (
+                        isinstance(row, Mapping)
+                        and (cid := norm_cell(row.get("cell")))
+                        and world.space_of(cid) in site_set
+                    ):
+                        return True
+    except Exception:
+        pass
+
+    try:
+        from vibqa.play import quest_targets, whereabouts
+    except ImportError:
+        return None
+
+    form = next(
+        (
+            fid
+            for fid, q_obj in (getattr(session, "quest_catalog", None) or {}).items()
+            if str(getattr(q_obj, "title", "") or "").casefold() == quest.casefold()
+        ),
+        None,
+    )
+    if form is None or not hasattr(world, "space_of"):
+        return None
+    rows = (getattr(session, "quest_targets", None) or {}).get(form) or ()
+    saved = quest_targets._progress(session, form)
+    if not rows or saved is None:
+        return None
+
+    by_ref: dict[int, list[Any]] = {}
+    for ref, asks in rows:
+        by_ref.setdefault(ref, []).append(asks)
+
+    try:
+        tell = whereabouts.of(session)
+    except Exception:
+        tell = None
+
+    def _target_space(ref: int) -> Any | None:
+        if callable(tell):
+            try:
+                pl = tell(ref)
+            except Exception:
+                pl = None
+            if (
+                pl is not None
+                and not getattr(pl, "gone", False)
+                and isinstance(getattr(pl, "cell", None), int)
+                and pl.cell
+            ):
+                return world.space_of(f"{pl.cell:08X}")
+        rec = world._person_record(ref) if hasattr(world, "_person_record") else None
+        if rec is None and isinstance(getattr(world, "_by_ref", None), Mapping):
+            rec = world._by_ref.get(ref)
+        if rec is not None and isinstance(getattr(rec, "cell", None), int) and rec.cell:
+            return world.space_of(f"{rec.cell:08X}")
+        return None
+
+    active_in_site = False
+    inactive_in_site = False
+    active_count = 0
+    active_all_located = True
+    for ref, asks_group in by_ref.items():
+        fin = quest_targets.finished_with(session, form, ref)
+        active = (not fin) and any(
+            quest_targets._all_met(asks, saved) is not False for asks in asks_group
+        )
+        sp = _target_space(ref)
+        if active:
+            active_count += 1
+            if sp is None:
+                active_all_located = False
+            elif sp in site_set:
+                active_in_site = True
+        elif sp is not None and sp in site_set:
+            inactive_in_site = True
+
+    if active_in_site:
+        return True
+    if inactive_in_site:
+        return False
+    if active_count > 0 and active_all_located:
+        return False
+    return None
+
+
+def expedition_milestone(session: Any, quest: str, entry: str) -> str:
+    """Short milestone text for an expedition, preferring live targets on branching quests."""
+    default = " ".join(str(entry or "").split()[:16])
+    if session is None or not quest:
+        return default
+    found = next(
+        (
+            (fid, q_obj)
+            for fid, q_obj in (getattr(session, "quest_catalog", None) or {}).items()
+            if str(getattr(q_obj, "title", "") or "").casefold() == quest.casefold()
+        ),
+        None,
+    )
+    if found is None or not getattr(found[1], "branches", False):
+        return default
+    form, q_obj = found
+    try:
+        from vibqa.play import quest_targets
+
+        how_text = quest_targets.how(session, quest)
+    except Exception:
+        how_text = None
+    if isinstance(how_text, str) and how_text.startswith("It points at "):
+        return " ".join(how_text.split()[:20])
+    sj = getattr(session, "saved_journal", None)
+    for fid, _st, item in (getattr(sj, "entries", None) or ()):
+        if fid == form and 0 <= item < len(q_obj.entries) and (txt := q_obj.entries[item][1]):
+            return " ".join(str(txt).split()[:16])
+    return default
+
+
 def verify_leave(
     leaves_spec: Any,
     expedition: Expedition | None,
