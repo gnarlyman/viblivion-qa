@@ -802,7 +802,11 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             if plan["floors"][-1] in levers.drops(session) and plan.setdefault("falls", 0) < 2:
                 plan["falls"] += 1  # it takes a second or two
                 return {"action": {"type": "wait", "ms": 1500}, "why": "the floor gives way"}
-            if plan.get("unlocked") != plan["floors"][-1] and seen.get("last", {}).get("clicked_label"):
+            if (
+                plan.get("unlocked") != plan["floors"][-1]
+                and seen.get("last", {}).get("clicked_label")
+                and plan["floors"][-1] not in told.refused_doors(session)
+            ):
                 plan["unlocked"] = plan["floors"][-1]  # "Door opened with Ulrich Leland's Key." It opens now
                 return {"action": {"type": "wait", "ms": 1500}, "why": "the door opens"}
             return None  # it did not open
@@ -884,8 +888,13 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             # floor, and nothing went on from there (AI-565).
             plan["floors"].append(plan["door"])
             return _look(plan)
-        if read and cell in plan["cells"] and not plan.get("opens"):
-            # "Door opened with Mages Guild Key." The door leads on as soon as she has read it (AI-547).
+        if (
+            read
+            and cell in plan["cells"]
+            and not plan.get("opens")
+            and plan["door"] not in told.refused_doors(session)
+        ):
+            # "Door opened with Mages Guild Key." The door leads on as soon as she has read it.
             plan["opens"] = True
             return {"action": {"type": "wait", "ms": 500}, "why": "the door opens"}
         if cell == plan["cells"][-1] or not plan["beyond"] or plan["door"] in plan["passed"]:
@@ -1295,6 +1304,19 @@ def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None,
             fits = has if len(has) == 1 else _in_town(hits, has)
             if not fits and len(hits) == 1 and hits[0].get("type") == quest_spots.KIND:
                 fits = [0]  # a quest goes on there. It bears the name of the quest, whatever she called it
+        if not town:
+            local_has = [
+                i for i, hit in enumerate(hits)
+                if str(hit.get("has") or "").casefold() == want
+                and not hit.get("searched")
+                and hit.get("can_approach")
+                and hit.get("ref")
+                and _in_here(hit, here)
+            ]
+            if len(local_has) == 1 and not any(
+                _in_here(hits[i], here) and not hits[i].get("searched") for i in fits
+            ):
+                fits = local_has
         first = {(hits[i].get("getting_there") or hits[i]).get("ref") for i in fits}
         if len(first) == 1 and None not in first:
             fits = sorted(fits, key=lambda i: hits[i].get("type") == "DOOR")[:1]

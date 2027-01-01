@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from vibqa.play import errands, quest_log, quest_spots
+from vibqa.play import afoot, errands, quest_log, quest_spots
 from vibqa.play import protocol as P
+from vibqa.play import told as _told
 from vibqa.play.nav import untried
 from vibqa.play.quests.visits import TWICE, Now, Visits, why
 from vibqa.play.ui.memory import ledger
@@ -37,13 +38,32 @@ def observe(session: Any, quest: str | None, last: dict[str, Any]) -> None:
     updates = getattr(session, "quest_updates", None)
     moves, visits.book["quest"] = getattr(updates, "moves", 0), quest
     before, visits.book["moves"] = visits.book.get("moves", moves), moves  # each session counts anew
+    world = getattr(session, "world", None)
+    untried_here = bool(
+        indoors
+        and obs.get("cell_id")
+        and hasattr(world, "site")
+        and (afoot.open_ways(session, region(session)) or {}).get("untried")
+    )
+    ranks = tuple(sorted(
+        (str(k), v)
+        for k, v in ((getattr(session, "saved_stats", None) or {}).get("faction_ranks") or {}).items()
+        if isinstance(v, int) and not isinstance(v, bool)
+    ))
+    try:
+        short_items = errands.short(session) or {}
+    except Exception:  # noqa: BLE001 - mock sessions in tests may omit errand indexes
+        short_items = {}
+    progress = (ranks, tuple(sorted((str(k), int(v)) for k, v in short_items.items())))
     visits.observe(Now(
         cell=_cell(obs["cell_id"]), indoors=indoors, hour=quest_spots._hours(session), quest=quest,
         journal=quest_log.current(session), news=moves > before,
-        moved=getattr(updates, "moved", None), bound=_behind_gate(session),
+        moved=getattr(updates, "moved", None),
+        bound=_behind_gate(session) or bool(_told.refused_doors(session)),
         served=last.get("action") in SERVED and result.get("outcome") in ("done", "complete")
         or any(result.get(deal) for deal in DEALS),
-        wanted=lambda: errands.short(session), held=lambda: errands._held(session)))
+        wanted=lambda: errands.short(session), held=lambda: errands._held(session),
+        progress=progress, untried=untried_here))
 
 
 def _behind_gate(session: Any) -> bool:

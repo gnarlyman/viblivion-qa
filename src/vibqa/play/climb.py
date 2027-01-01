@@ -247,7 +247,7 @@ def _hop(session: Any, obs: dict[str, Any], top: list[float], back: int, side: s
 
 def up(session: Any) -> dict[str, Any] | None:
     """Jump onto the walkway above her. None when there is none in reach, or it has been tried here."""
-    from vibqa.play import navguide, skills
+    from vibqa.play import footing, navguide, skills
 
     obs = session.cur
     pos = obs.get("pos")
@@ -257,6 +257,10 @@ def up(session: Any) -> dict[str, Any] | None:
         return None
     grid = skills.nav_for(session, obs)
     if (top := ledge(grid, pos)) is None:
+        return None
+    if (ground := footing._surfaces(session, obs, footing.REACH[0])) is not None and not ground.way(
+        [float(v) for v in pos[:3]], [(top, 0.0)]
+    ):
         return None
     tried = world_memory(session).climbs
     if sum(cell == obs.get("cell_id") and math.dist(p, pos[:3]) < 150.0 for cell, p in tried) >= SERIES:

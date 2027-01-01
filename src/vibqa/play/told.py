@@ -16,11 +16,13 @@ from vibqa.play import esm_names as E
 from vibqa.play import locks, quest_log, quest_spots, quest_things, skills
 from vibqa.play import protocol as P
 from vibqa.play.state.memory import world_memory
+from vibqa.play.ui.memory import ui_memory
 
 USED = {b"DOOR", b"ACTI"}
 KINDS = {24: "door", 18: "thing"}  # what can say it, by the form type under the crosshair
 BACK = 3  # rows of the record between using it and reading what it says
 ACTED = {"attack", "loot", "gather", "ask", "wait_hour", "fast_travel"}  # after these it may answer otherwise
+_REFUSAL_WORDS = ("may not exit", "until you have", "cannot leave", "authorized")
 
 
 Wants = tuple[tuple[tuple[str, str], ...], ...]  # any one of these, and each is all of (item, name)
@@ -313,16 +315,21 @@ def held(session: Any) -> dict[str, str]:
 
 
 def shut(session: Any) -> dict[str, str]:
-    """The doors that will not open for her now, each with what it takes (AI-697). rt_life_41 went for the
+    """The doors that will not open for her now, each with what it takes. rt_life_41 went for the
     Forbidden Grotto without the Bands of the Chosen, was held up at its smooth door with two Daedra behind
     her, and died there."""
-    return held(session) | {ref: " or ".join(_takes(session, way) for way in lacks)
-                            for ref, lacks in _sealed(session).items()}
+    return (
+        held(session)
+        | {ref: " or ".join(_takes(session, way) for way in lacks)
+           for ref, lacks in _sealed(session).items()}
+        | {ref: f'by a door that refused to open ("{text}")'
+           for ref, text in refused_doors(session).items()}
+    )
 
 
 def shut_doors(session: Any) -> set[str]:
     """Which doors those are, without the words: a search for a way asks for that only."""
-    return held(session).keys() | _sealed(session).keys()
+    return held(session).keys() | _sealed(session).keys() | refused_doors(session).keys()
 
 
 def _sealed(session: Any) -> dict[str, list[list[tuple[str, str, bool]]]]:
@@ -399,8 +406,70 @@ def note(session: Any, text: str) -> str | None:
     old = said.get(ref) or {}
     bag, lacks, day = _bag(session), missing(session, target.get("base")), _day(session, text)
     times = old.get("times", 0) + 1 if (old.get("text"), old.get("bag")) == (text, bag) else 1
-    said[ref] = {"text": text, "bag": bag, "times": times, "use": rows[-1], "lacks": lacks, "day": day}
+    cell = (getattr(session, "cur", None) or {}).get("cell_id")
+    moves = getattr(getattr(session, "quest_updates", None), "moves", 0)
+    said[ref] = {
+        "text": text,
+        "bag": bag,
+        "times": times,
+        "use": rows[-1],
+        "lacks": lacks,
+        "day": day,
+        "cell": cell,
+        "moves": moves,
+        "acted_n": _acted_count(session),
+    }
     return lacks or day
+
+
+def _acted_count(session: Any) -> int:
+    seen = ui_memory(session).unsaved.get("told_acted_n")
+    if isinstance(seen, int):
+        return seen
+    return sum(
+        1 for row in (getattr(session, "turns", None) or ())
+        if row.get("actor") == "model" and (row.get("action") or {}).get("type") in ACTED
+    )
+
+
+def _refusal_active(session: Any, ref: str, row: dict[str, Any]) -> bool:
+    if not row or not row.get("text") or row.get("bag") != _bag(session):
+        return False
+    cur_cell = (getattr(session, "cur", None) or {}).get("cell_id")
+    if row.get("cell") and cur_cell and row["cell"] != cur_cell:
+        return False
+    moves_now = getattr(getattr(session, "quest_updates", None), "moves", 0)
+    if "moves" in row and row["moves"] != moves_now:
+        return False
+    turns = getattr(session, "turns", None) or ()
+    use = row.get("use")
+    if use in turns:
+        return not _acted_since(session, use, ref)
+    return False
+
+
+def refused_doors(session: Any) -> dict[str, str]:
+    """Active refused doors (immediate for latched doors or exit/match refusals, or repeated refusals)."""
+    said = world_memory(session).said
+    if not said:
+        return {}
+    latches = getattr(session, "door_latches", None) or ()
+    out: dict[str, str] = {}
+    for ref, row in said.items():
+        if not isinstance(row, dict) or not _refusal_active(session, ref, row):
+            continue
+        text = str(row.get("text") or "").strip()
+        if not text:
+            continue
+        low = text.casefold()
+        if (
+            ref in latches
+            or any(word in low for word in _REFUSAL_WORDS)
+            or row.get("times", 0) >= 2
+            or row.get("lacks")
+        ):
+            out[ref] = text
+    return out
 
 
 def _day(session: Any, text: str) -> str | None:
@@ -434,8 +503,7 @@ def refusal(session: Any) -> dict[str, Any] | None:
     target = (getattr(session, "cur", None) or {}).get("target") or {}
     ref = P.fmt_id(P.parse_hex_id(target.get("ref"))) if target.get("ref") else None
     said = world_memory(session).said.get(ref)
-    if not said or said["bag"] != _bag(session) or not said["lacks"] and (
-            said["times"] < 2 or _acted_since(session, said["use"], ref)):
+    if not said or not ref or ref not in refused_doors(session):
         return None
     return {"outcome": "says_the_same", "steps": 0, "frames": 0, "said": said["text"],
             "hint": said["lacks"] or said["day"] or (

@@ -187,7 +187,22 @@ def ahead(session: Any, obs: dict[str, Any], wps: list[list[float]]) -> list[lis
     memory.stretch = (obs["cell_id"], to), at[:2], far <= LEG
     share = min(1.0, LEG / far)
     middle = [at[k] + (to[k] - at[k]) * share / 2 for k in range(3)]
-    ground = _surfaces(session, {**obs, "pos": middle}, far * share / 2 + ROOM, keep=False)
+    need = far * share / 2 + ROOM
+    space = None if P.is_interior(obs) else P.parse_hex_id(
+        session.world.worldspace(P.fmt_id(P.parse_hex_id(obs["cell_id"]))))
+    hot = lava.level(session, obs)
+    place = (space or obs["cell_id"], hot)
+    kept = world_memory(session).ground_map
+    if (
+        kept
+        and kept[0][0] == place[0]
+        and kept[0][2] == place[1]
+        and abs(kept[1][2] - middle[2]) < 500.0
+        and max(abs(middle[0] - kept[1][0]), abs(middle[1] - kept[1][1])) + need <= kept[0][1]
+    ):
+        ground = kept[2]
+    else:
+        ground = _surfaces(session, {**obs, "pos": middle}, max(REACH[0], need), keep=True)
     if ground is None:
         return []
     if share < 1.0:
