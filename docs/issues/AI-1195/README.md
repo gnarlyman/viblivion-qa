@@ -11,3 +11,10 @@
 - Pass `blocked` into `M.listed(...)` so quarantined attacks cannot suppress retreats/doors in `_sole_fast_duel` or `_door_chase_cost`.
 - Skip quarantined plan steps in `pilot._moves` (setting `_wish` if `first` is blocked and stopping at `RESTS_ON`).
 - Bypass `_plan_after` (when not failed) and hold in `_stand_by(until_unblocked=True)` when `rows` collapses to `[wait]` while a planner job is active.
+
+## Fix (In Soak)
+- **PR #496** (`da6d93c499b170cfbaf923a3b6ce016fddf6f388`, unverified live):
+  - `moves.listed` now accepts `blocked` so quarantined attacks no longer suppress `retreat`/doors in `_sole_fast_duel` or `_door_chase_cost`.
+  - `pilot._moves` skips quarantined plan steps (marking `_wish` unreachable only for a blocked first `attack`, preserving `AI-1154` `NO_MOVE`).
+  - `pilot.consult` wakes the planner past `PLAN_REST_S` when moves collapse to quarantined `wait` (500 ms, even when `plan.open` is empty), then calls `_stand_by(until_unblocked=True)` while `planning` is active.
+  - Verified: `ruff check src tests` (`All checks passed!`); 8 `tests/test_rt_play*.py` files (`501 passed, 1 warning in 9.50s`).
