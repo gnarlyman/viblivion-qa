@@ -1408,7 +1408,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1161](issues/AI-1161/README.md)** | AI play | IN SOAK (#466, unverified live) | Floors that sink into spikes were taken for cliffs: eleven falls in Lindai, and off one plate was onto the next | #466 |
 | **[AI-1162](issues/AI-1162/README.md)** | AI play | IN SOAK (#467, unverified live) | Veyrala waited in a gas trap from 229 health down to 3: long looks made steady harm pass for blows | #467 |
 | ~~**[AI-1163](issues/AI-1163/README.md)**~~ | AI Play Issue (viblivion-qa) | IN SOAK — merged PR #468 (5f838f63). 8,853 passed / 0 failed across 373 files, ruff clean, replay 32/32 + 4/4, 0 _CHECKED_BY overlap. Picks up naturally on next session start (no live handovers). | rt-play: basis-gated quest resting, stale focus clear on leads/chores, and fresh-leads-first steering | PR #468 (5f838f63) |
-| **[AI-1164](issues/AI-1164/README.md)** | AI play | **OPEN** | Drowned at full health: no spell when the air could not last to the surface, and "Bravil" led to a grotto on the sea bed | - |
+| **[AI-1164](issues/AI-1164/README.md)** | AI play | IN SOAK (#469, unverified live) | Drowned at full health: no spell when the air could not last to the surface, and "Bravil" led to a grotto on the sea bed | #469 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
