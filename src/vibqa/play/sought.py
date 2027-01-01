@@ -133,6 +133,16 @@ def takers(session: Any, title: str) -> str:
     return " ".join(out)
 
 
+def asked_for(session: Any) -> set[str]:
+    """Everything that somebody would take for an open quest as it stands now, ordinary goods too.
+
+    Veyra found both rare wines for the master of alchemy and brought them to him. He is a merchant as well:
+    what she had no use for was sold to him first, and the wines were among it."""
+    gates, stages = getattr(session, "dialogue_gates", None), quest_log.stages_now(session)
+    return {P.fmt_id(item) for form, *_ in quest_spots.open_stages(session) if gates
+            for _, wanted, _ in gates.takes(form, stages) for item, _ in wanted}
+
+
 def due(session: Any) -> list[dict[str, Any]]:
     """What is still to be fetched or shown. A row goes when that answer can no longer come."""
     rows, out = _rows(session), []

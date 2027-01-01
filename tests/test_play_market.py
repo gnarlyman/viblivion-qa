@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import apparel, lands, loot, market, preparation, skills, world, world_map
+from vibqa.play import apparel, dialogue_gates, lands, loot, market, preparation, skills, world, world_map
 from vibqa.play.ui import holdings
 
 NAMES = {"0000000F": "Gold", "0000000C": "Repair Hammer", "00000001": "Iron Arrow", "00000002": "Fur Boots",
@@ -524,6 +524,19 @@ def test_quest_items_are_neither_sold_nor_stored(monkeypatch, tmp_path):
     s.quest_items = {"00000006", *(i["id"] for i in s.cur["possessions"]["items"] if i["ft"] == 33)}
     assert before[0] - set(market.unused(s)) == {"Shirt", "Club", "Iron Mace"}
     assert not {n for _, n in market.spare(s)} & {NAMES[f] for f in s.quest_items if f in NAMES}
+
+
+@pytest.mark.parametrize("stage, over, sold", [(20, False, False), (10, False, True), (20, True, True)])
+def test_what_somebody_takes_for_an_open_quest_is_not_sold(monkeypatch, stage, over, sold):
+    """batch1_neutral_211 brought two rare wines to Sinderion, who wanted them, and sold them to him first."""
+    s, training = _session(monkeypatch), 0x18BA2A
+    s.dialogue_gates = dialogue_gates.Gates(replies={"training": (
+        dialogue_gates.Reply("sinderion", at=((training, 0, 20.0),), items=((0x6, 3, 1.0),), quest=training),
+        dialogue_gates.Reply("", quest=training))})
+    s.quest_catalog = {training: SimpleNamespace(title="Alchemy Training", entries=(), completes=())}
+    s.saved_journal = SimpleNamespace(entries=[(training, stage, 0)], done={training} if over else set())
+    assert ("Shirt" in market.unused(s)) is sold
+    assert "Iron Mace" in market.unused(s)
 
 
 def test_what_a_quest_is_after_is_known_by_its_name(tmp_path):

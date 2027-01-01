@@ -294,9 +294,9 @@ def bound(session: Any) -> set[str]:
 def _stays(session: Any, seen: tuple[StackView, ...], names: dict[str, str],
            records: Records) -> dict[str, str]:
     """What is not to be given away, whatever it is worth, and why."""
-    from vibqa.play import errands
+    from vibqa.play import errands, sought
 
-    out, about, fixed = {}, errands.at_stake(session), bound(session)
+    out, about, fixed = {}, errands.at_stake(session), bound(session) | sought.asked_for(session)
     asked = getattr(session, "quest_names", None) or ()
     prices, library = getattr(session, "commerce", None) or {}, getattr(session, "books", None) or {}
     opened = books.read(session) if library else set()
