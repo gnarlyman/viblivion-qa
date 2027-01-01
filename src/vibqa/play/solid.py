@@ -15,6 +15,7 @@ import uuid
 from bisect import bisect_left
 from collections.abc import Iterable, Iterator, Sequence
 from functools import cached_property, lru_cache
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -493,6 +494,13 @@ class Surfaces:
         a, b = self._first[c := at[0] * self.n + at[1]], self._first[c + 1]
         k = bisect_left(self._all, z, a, b)
         return self._all[k - 1] if k > a else -math.inf, self._all[k] if k < b else math.inf
+
+    def rooms(self, x: float, y: float) -> list[tuple[float, float]]:
+        """All that is free at a spot, from what is under it to what is over it."""
+        at = self.column(x, y)
+        c = at and at[0] * self.n + at[1]
+        faces = self._all[self._first[c]:self._first[c + 1]] if at else ()
+        return list(pairwise([*faces, math.inf])) if len(faces) else [(-math.inf, math.inf)]
 
     def _between(self, i: int, j: int, low: float, high: float) -> bool:
         """Whether anything is in this column between two heights."""

@@ -152,6 +152,15 @@ def test_a_swimmer_who_is_held_up_goes_to_the_height_of_the_opening(monkeypatch,
         assert w.pitch(obs, at(0, 200, 0), 0.0) > 0  # the view goes down
 
 
+@pytest.mark.parametrize("aside, depth", [(100.0, -240.0), (30.0, None)])
+def test_past_the_arch_she_comes_up_to_the_point_of_the_path(aside, depth):
+    world = World()
+    w = Walker(world, None, _NoGates())
+    w.points, w.depth = [at(0, 0, -110), at(0, 900, 0)], -240.0
+    w.advance({**world.cur, "body": {"swimming": 1, "underwater": 1}, "pos": at(aside, 0, -240)})
+    assert w.depth == depth and len(w.points) == 2
+
+
 def test_a_lock_far_back_is_no_reason():
     w = Walker(World(), None, _NoGates())
     w.locks = {"000000D5": at(0, 0), "000000D6": at(0, 5000)}

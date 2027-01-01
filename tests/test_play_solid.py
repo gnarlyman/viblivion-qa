@@ -218,6 +218,20 @@ def test_under_a_rock_she_ducks_no_deeper_than_a_step():
     assert tunnel(solid.BODY - 20).way(start, beyond) and tunnel(solid.BODY - 60).way(start, beyond) is None
 
 
+@pytest.mark.parametrize("level, z, feet", [
+    (-50.0, -151.0, -236.0),  # Veyrala hung at the arch, was sent up, and never got out of the pool
+    (-50.0, -240.0, None),  # she fits under it
+    (100.0, -151.0, -18.0)])  # the water is so high that she swims over it
+def test_a_swimmer_goes_under_a_thin_arch_when_she_cannot_get_over_it(monkeypatch, level, z, feet):
+    bed = _quad((-900, -900, -350), (900, -900, -350), (900, 900, -350), (-900, 900, -350))
+    water = solid.Surfaces(np.array([*bed, *_box(-900, 100, 900, 300, -84, -58)], float), 0.0, 0.0, 800.0)
+    monkeypatch.setattr(footing, "_surfaces", lambda *_, **__: water)
+    session = SimpleNamespace(world=SimpleNamespace(water=lambda cell: level))
+    obs = {"pos": [8.0, 80.0, z], "cell_id": "0x1", "cflags": 1}
+    depth = footing.opening(session, obs, [8.0, 320.0, -110.0])
+    assert depth == (feet and pytest.approx(feet, abs=1.0))
+
+
 @pytest.mark.parametrize("z, inside, level, dives", [
     (-114.0, False, 0.0, False), (-150.0, False, 0.0, True), (-114.0, True, 0.0, True),
     (-114.0, False, None, True)])
