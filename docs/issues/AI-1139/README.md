@@ -22,3 +22,7 @@ It costs a few gold of bounty and a day in jail (a skill may drop by a point). G
 ## Also seen
 - "Watch for changes at the obstacle" four times in a row at a locked door, three times over.
 - `listen` is offered again after it was quiet three times.
+
+## What the game asks for (read from the master file)
+The quest's own script (`MS09Script`) only asks: `IsPlayerInJail == 1` while she is in `BrumaCastleDungeon`. It sets `BeenJailed`, and from then on the quest can go on.
+So it has to be the jail of **Bruma**, once; a theft in another city is no use. This is the only quest in the game that cannot go on without jail. For `TG00FindThievesGuild` it is one way of several.
