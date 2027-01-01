@@ -15,7 +15,7 @@ import math
 import re
 import struct
 import zlib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Container, Iterable
 from functools import lru_cache
 from itertools import chain
 from pathlib import Path
@@ -38,6 +38,10 @@ HOURS = 72.0  # a place is as it was after three days
 ALL_USED = "bridges have been extended"  # what a lever says once the other one was used too
 AGAIN = 3.0  # hours until a gate without a switch is worth another look, twice as many each time it is shut
 SWING = 2500  # ms for a gate to open
+UNMOVED = ("You stood on the spot that opens the {} and it did not move. Something else has to happen first, "
+           "such as the fight before it.")
+SLIDES = 45.0  # units that a gate goes up or down by, for its middle to tell
+WIDE = 150.0  # the radius of one that swings: its middle goes far enough
 LOWER = 10000  # ms for a drawbridge: its handle takes 2 seconds, it takes 4.5, and she must not be early
 CHAIN = 6
 DROPS = "floor she stands on, and she falls to the level below: the way on when no other is left"
@@ -156,6 +160,8 @@ class Levers(NamedTuple):
     cages: dict[int, tuple[Gate, ...]] = {}  # noqa: RUF012 - over things, by place. They bar no way
     # Of a thing that some script opens: the quests that do so, by title. None named: it may be any time.
     opened_by: dict[str, tuple[str, ...]] = {}  # noqa: RUF012
+    # Gates that swing, not by hand: where in the world the middle of each is while it is at rest.
+    swings: dict[int, tuple[float, float, float]] = {}  # noqa: RUF012
 
 
 def load(master: Path, plugins: Iterable[str | Path] | None = None) -> Levers:
@@ -527,7 +533,7 @@ def _span(data: Path, model: str, at: tuple[float, ...], size: float) -> cages.B
     if high[wide] - low[wide] < 2 * (high[thin] - low[thin]):
         return None
     low[thin] = high[thin] = (low[thin] + high[thin]) / 2
-    a, b = ((solid._turn(*at[3:]).T @ end * size + at[:3]).tolist() for end in (low, high))
+    a, b = ((solid._turn(*at[3:]) @ end * size + at[:3]).tolist() for end in (low, high))
     return tuple(a), tuple(b)
 
 
@@ -827,15 +833,22 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
             works.setdefault(switch.ref, []).append(gate)
     lifts_map = _lifts(placed, rooms, lambda ref: things[placed[ref][0]][0], script)
     poses: dict[int, tuple[float, float]] = {}
+    swings: dict[int, tuple[float, float, float]] = {}
     if gates:
         from vibqa.play import nif
 
         decks = {P.parse_hex_id(lift.ref) for rows in lifts_map.values() for lift in rows}
         for ref in gates | decks:
-            if (scale := upright_scales.get(ref)) is None:
+            if (scale := upright_scales.get(ref)) is None or not (
+                    rest := nif.rest_bound(files[0].parent, models.get(placed[ref][0], ""))):
                 continue
-            if vb := nif.rest_vertical_bound(files[0].parent, models.get(placed[ref][0], "")):
-                poses[ref] = (vb[0] * scale, scale)
+            (x, y, z), radius, slides = rest
+            if slides >= SLIDES:
+                poses[ref] = (z * scale, scale)
+            elif ref in gates and radius * scale >= WIDE and P.fmt_id(ref) not in works:
+                at = poised[ref][0]
+                c, s = math.cos(at[5]) * scale, math.sin(at[5]) * scale
+                swings[ref] = (at[0] + x * c + y * s, at[1] - x * s + y * c, at[2] + z * scale)
     active_bases = (
         {placed[r][0] for s in works if (r := P.parse_hex_id(s)) in placed}
         | {placed[d.ref][0] for d in drops.values() if d.ref in placed}
@@ -857,7 +870,7 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
                   {cell: tuple(rows) for cell, rows in open_floors.items()},
                   _smashers(placed, rooms, models, boxes), tuple(requirements), states, poses, inert, told_by,
                   {cell: tuple(gate for gate, _ in over if gate.cell == cell) for cell in {
-                      gate.cell for gate, _ in over}}, opened_by)
+                      gate.cell for gate, _ in over}}, opened_by, swings)
 
 
 # --- What she knows of the gates here ---
@@ -1092,6 +1105,16 @@ def _at_hand(levers: Levers, ref: str, row: dict[str, Any]) -> None:
                    pos=list(hand), mid=list(hand), rad=HAND)
 
 
+def _stands(levers: Levers, row: dict[str, Any]) -> bool | None:
+    """Whether this gate has moved from where its mesh rests, by the middle that the game tells."""
+    ref, mid, pos = P.parse_hex_id(row.get("ref")), row.get("mid"), row.get("pos")
+    if not mid or not pos or ref not in levers.poses and ref not in levers.swings:
+        return None
+    rest, scale = levers.poses.get(ref, (0.0, 1.0))
+    off = math.dist(mid, levers.swings[ref]) if ref in levers.swings else abs(mid[2] - pos[2] - rest)
+    return True if off >= 28.0 * scale else False if off <= 15.0 * scale else None
+
+
 def observe_live(session: Any, obs: dict[str, Any] | None) -> None:
     """Update gate open/shut state and interior door locks from live shim `obs['nearby']` telemetry."""
     from vibqa.play import skills
@@ -1115,16 +1138,11 @@ def observe_live(session: Any, obs: dict[str, Any] | None) -> None:
         ref_str = P.fmt_id(ref_int)
         if "own" in row:
             continue  # seen to already
-        if ft == 18 and ref_int in levers.poses and row.get("pos") and row.get("mid"):
-            rest_dz, scale = levers.poses[ref_int]
-            diff = abs((row["mid"][2] - row["pos"][2]) - rest_dz)
+        if ft == 18 and (ref_int in levers.poses or ref_int in levers.swings):
             gate = by_ref.get(ref_str)
-            if gate is not None:
-                want = (
-                    gate.first if diff >= 28.0 * scale
-                    else (not gate.first if diff <= 15.0 * scale else None)
-                )
-                if want is not None and (known.get(ref_str) or {}).get("open") is not want:
+            if gate is not None and (moved := _stands(levers, row)) is not None:
+                want = gate.first if moved else not gate.first
+                if (known.get(ref_str) or {}).get("open") is not want:
                     _opened(session, gate, want)
                     changed = True
         elif ft == 24 and interior:
@@ -1681,6 +1699,15 @@ class _NodeSet:
         return self.__and__(other)
 
 
+def _crosses(gate: Gate, p: Any, q: Any) -> bool:
+    """Whether the straight way from one spot to the other leads through the leaf of this gate."""
+    a, b = gate.span
+    before, behind = _side(p, a, b), _side(q, a, b)
+    if before * behind >= 0 or _side(a, p, q) * _side(b, p, q) >= 0:
+        return False
+    return a[2] - Z.TALL <= p[2] + (q[2] - p[2]) * before / (before - behind) <= b[2]
+
+
 def _side(at: Any, a: Any, b: Any) -> float:
     """More than 0 when it lies to the left of the line from `a` to `b`, less to the right of it."""
     return (b[0] - a[0]) * (at[1] - a[1]) - (b[1] - a[1]) * (at[0] - a[0])
@@ -1758,12 +1785,8 @@ class _Floor:
             for j in self.adj[i]:
                 if i in self.of or j in self.of or j >= len(self.grid.pts):
                     continue
-                p, q = self.pts[i], self.pts[j]
-                before, behind = _side(p, a, b), _side(q, a, b)
-                if before * behind < 0 and _side(a, p, q) * _side(b, p, q) < 0:
-                    floor = p[2] + (q[2] - p[2]) * before / (before - behind)
-                    if a[2] - Z.TALL <= floor <= b[2]:
-                        found.add((min(i, j), max(i, j)))
+                if _crosses(gate, self.pts[i], self.pts[j]):
+                    found.add((min(i, j), max(i, j)))
         return sorted(found)
 
     def _cut(self, a: int, b: int, gate: Gate) -> None:
@@ -1776,11 +1799,12 @@ class _Floor:
         self.adj.append([a, b])
         self.of[new], self.links[new] = gate, [(a, b)]
 
-    def spot(self, pos: Any) -> int | None:
+    def spot(self, pos: Any, passed: Container[Gate] = ()) -> int | None:
+        """The point of the path that one is at there. One of a gate is none, unless it is in `passed`."""
         beyond = self._beyond(pos)
         rows = [(math.dist(self.grid.pts[i], pos), i) for _, i in self.grid.near(
                     *pos[:2], SPOT + NEAR if beyond else SPOT)
-                if i not in self.of and i not in beyond and abs(
+                if (i not in self.of or self.of[i] in passed) and i not in beyond and abs(
                     self.grid.pts[i][2] - pos[2]) <= pathside.FLOOR]
         return min(rows)[1] if rows else None
 
@@ -1838,6 +1862,9 @@ class _Floor:
                     out |= {i for side in sides if side is not mine for i in side}
                 continue
             if len(sides) != 2:  # there is another way between its two sides
+                if (gate := self.of.get(c)) and gate.span and not gate.hole:
+                    out |= {i for _, i in self.grid.near(*pos[:2], SPOT + NEAR) if _crosses(
+                        gate, pos, self.grid.pts[i])}
                 continue
             mid = [[sum(self.pts[j][k] for j in own) / len(own) for k in (0, 1)]
                    for own in ([j for j in self.adj[c] if j in side] for side in sides)]
@@ -2009,6 +2036,15 @@ def tell(session: Any) -> None:
         told.update(now)
 
 
+def _place(session: Any, floor: _Floor, pos: Any) -> int | None:
+    """The point of the path at `pos`. In an open gateway every point may be one of the gate. Urzara stood in
+    one 1,190 wide, so no way from there was known to lead through a shut gate, and the walk to the last
+    fight went round the whole ring, up to the bars that open only from behind."""
+    at = floor.spot(pos)
+    return at if at is not None else floor.spot(
+        pos, {gate for gate in dict.fromkeys(floor.of.values()) if is_open(session, gate)})
+
+
 def behind(grid: Any, pos: Any) -> set[int]:
     """The points beyond a shut gate that one stands at. The nearest point of the path may be one of them."""
     if (made := split(grid)) is None:
@@ -2085,11 +2121,11 @@ def across(session: Any, goal: Any, bars: Callable[[Gate], bool] = lambda gate: 
     floor = _floor(session) if goal else None
     if floor is None:
         return None
-    start, end = floor.spot(session.cur["pos"]), floor.spot(goal)
+    start, end = _place(session, floor, session.cur["pos"]), _place(session, floor, goal)
     if start is None or end is None:
         return None
-    cond = floor._condensation(True)
-    on_supers = {cond.super_of[i]: gate for i, gate in floor.of.items() if bars(gate)}
+    cond, own = floor._condensation(True), {floor.of.get(start), floor.of.get(end)}  # they stand open
+    on_supers = {cond.super_of[i]: gate for i, gate in floor.of.items() if gate not in own and bars(gate)}
     if cond.super_of[end] in cond.reach_super(start, frozenset(on_supers)):
         return None
     return cond.first_gate(start, end, on_supers)
@@ -2123,8 +2159,8 @@ def shorter(session: Any, goal: Any) -> Gate | None:
     """A shut gate whose lever is at hand and that saves a long way round. The lever of the rock wall in
     Bleak Flats Cave hangs on the far side: 9,000 units to the door instead of 14,000 (AI-546)."""
     floor = _floor(session) if goal and P.is_interior(session.cur) else None
-    start = floor.spot(session.cur["pos"]) if floor else None
-    end = floor.spot(goal) if floor else None
+    start = _place(session, floor, session.cur["pos"]) if floor else None
+    end = _place(session, floor, goal) if floor else None
     if start is None or end is None:
         return None
     opened = {i for i, gate in floor.of.items() if not _bars(session, gate)}
@@ -2151,7 +2187,7 @@ def _reach(session: Any, floor: _Floor) -> tuple[Any, set[Gate]]:
     is a wall, and so is everything behind it, until she has seen it open. It is one of the short ways out of
     a ruin, and no way in (AI-656). It does not matter whether another way there is known: rt_life_25 was
     sent through the gate of Miscarcand again and again, as none was (AI-661)."""
-    start = floor.spot(session.cur["pos"])
+    start = _place(session, floor, session.cur["pos"])
     if start is None:
         return {}, set()
     state = {gate: is_open(session, gate) for gate in dict.fromkeys(floor.of.values())}
@@ -2176,7 +2212,7 @@ def _reach(session: Any, floor: _Floor) -> tuple[Any, set[Gate]]:
 
 def _our_side(session: Any, floor: _Floor, gate: Gate) -> set[int]:
     """Exclude a return lever accessible only after solving the sequence."""
-    start = floor.spot(session.cur["pos"])
+    start = _place(session, floor, session.cur["pos"])
     if start is None:
         return set()
     cond = floor._condensation(True)
@@ -2314,7 +2350,7 @@ def known_shut(session: Any, goal: Any, seen: tuple[_Floor, Any, frozenset[Gate]
     if not goal or not (seen := seen or shut_now(session)):
         return None
     floor, start, bars = seen
-    if (end := floor.spot(goal)) is None:
+    if (end := _place(session, floor, goal)) is None:
         return None
     key, kept = (start, end, bars), floor.first
     if key not in kept:
@@ -2345,7 +2381,8 @@ def caged(session: Any, goal: Any) -> Gate | None:
 
 def shut_now(session: Any) -> tuple[_Floor, Any, frozenset[Gate]] | None:
     """The paths of this place, the point she is at, and the gates that are shut to her from there."""
-    if (floor := _floor(session)) is None or (start := floor.spot(session.cur["pos"])) is None:
+    if (floor := _floor(session)) is None or (
+            start := _place(session, floor, session.cur["pos"])) is None:
         return None
     walls = _reach(session, floor)[1]
 
@@ -2386,6 +2423,37 @@ def parts(session: Any, pos: Any, spot: Any) -> Gate | None:
     return None
 
 
+def way_round(session: Any, goal: Any) -> tuple[Gate, list[list[float]]] | None:
+    """In a plane: the shut gate on the short way to `goal`, and the points of the way round it. Urzara stood
+    before the bars of the last War Gate with the last fighter behind them, 220 units off, and ran into them
+    for five minutes. Round the ring it was 48,000, through nine gates that stood open, and any price for a
+    step through the bars was less than that."""
+    from vibqa.play import ground
+
+    obs, world = getattr(session, "cur", None), getattr(session, "world", None)
+    if not goal or not obs or P.is_interior(obs) or not hasattr(world, "worldspace") or P.parse_hex_id(
+            world.worldspace(P.fmt_id(P.parse_hex_id(obs.get("cell_id"))))) == ground.WORLD or not (
+            seen := shut_now(session)):
+        return None
+    floor, start, bars = seen
+    if not bars or (end := _place(session, floor, goal)) is None:
+        return None
+    _, came = floor.ways(start, lambda i: True, stop_at={end})
+    short = _steps(came, end)
+    if (gate := next((floor.of[i] for i in short if floor.of.get(i) in bars), None)) is None:
+        return None
+    _, came = floor.ways(start, lambda i: floor.of.get(i) not in bars, stop_at={end})
+    steps = _steps(came, end)
+    return (gate, [[float(v) for v in floor.pts[i][:3]] for i in steps]) if steps else None
+
+
+def _steps(came: dict[int, int], end: int) -> list[int]:
+    out = [end] if end in came else []
+    while out and came[out[-1]] >= 0:
+        out.append(came[out[-1]])
+    return out[::-1]
+
+
 def between(session: Any, foe: Any, still: bool = False) -> tuple[bool, dict[str, Any]]:
     """(whether the only way to this enemy leads through a gate that may be shut, what to say when it is).
     `still`: she runs at it and does not get on.
@@ -2393,7 +2461,12 @@ def between(session: Any, foe: Any, still: bool = False) -> tuple[bool, dict[str
     rt_life_10 stood before a gate for 55 seconds, waiting for a guard behind it to come round, with the lever
     a few steps away (AI-601)."""
     if across(session, foe, lambda gate: is_open(session, gate) is not True) is None:
-        return False, {}
+        gate = parts(session, session.cur.get("pos"), foe) if still else None
+        if gate is None or way_round(session, foe) is None:
+            return False, {}
+        return True, {"blocked_by": gate.ref, "hint": (
+            f"The {gate.name} between you is shut, and no blow gets through. An open way leads round to "
+            "the other side: go_to this one walks it.")}
     gate = known_shut(session, foe) or (met(session, {"outcome": "stuck"}, foe) if still else None)
     if gate is None or _plates_here(session, gate):  # it opens when she walks there
         return True, {}
@@ -2470,7 +2543,7 @@ def _behind(session: Any) -> set[str]:
     for door in floorroute._doors_by_cell(world).get(cell, ()) if seen else ():
         if (front := floorroute._front(door)) and (gate := barred(session, front, seen)):
             off[P.fmt_id(door.ref)] = gate.ref
-    if (floor := _floor(session)) and floor.spot(session.cur["pos"]) is not None:
+    if (floor := _floor(session)) and _place(session, floor, session.cur["pos"]) is not None:
         for gate in dict.fromkeys(floor.of.values()):
             if (row := _known(session).get(gate.ref)) is not None:
                 row["doors"] = sorted(door for door, by in off.items() if by == gate.ref)
@@ -2568,6 +2641,20 @@ def before(session: Any, ref: str | None) -> list[float] | None:
     return list(min(gate.points, key=lambda p: math.dist(p, session.cur["pos"])))
 
 
+def come(session: Any, ref: str, walk: dict[str, Any]) -> dict[str, Any]:
+    """What a walk to the spot `before` such a gate has led to. The crosshair never finds the gate down there.
+    Urzara was sent to the one that opens the way to the last fight, and heard six times that it lies in the
+    lava and that nobody gets it out again."""
+    gate = next((g for g in here(session) if g.ref == ref), None)
+    if walk.get("outcome") != "arrived" or gate is None:
+        return walk
+    if not is_open(session, gate) and _plates_here(session, gate):
+        done = pull(session, gate)
+        walk = {**walk, **done, "outcome": "arrived" if done["outcome"] == OVER else done["outcome"],
+                **{k: walk[k] + done[k] for k in ("steps", "frames")}}
+    return walk if walk["outcome"] != "arrived" else {**walk, "hint": at_gate(session, ref)}
+
+
 def _let_down(session: Any) -> None:
     """The bridge at the door she came out of begins to move only as she comes. Wait for it once."""
     pos = session.cur.get("pos")
@@ -2633,6 +2720,11 @@ def pull(session: Any, gate: Gate) -> dict[str, Any]:
             continue
         if walk["outcome"] == "arrived" or is_open(session, gate):
             obs = session.step(P.compile_action({"type": "wait", "ms": SWING}, session.seq), "lever")
+            if _stands(session.levers, next((row for row in obs.get("nearby") or () if P.fmt_id(
+                    P.parse_hex_id(row.get("ref"))) == gate.ref), {})) == (not gate.first):
+                _note(session, gate.ref, False)
+                return {"outcome": SHUT, "steps": steps + 1, "blocked_by": gate.ref,
+                        "frames": frames + int(obs.get("frames_run") or 0), "hint": UNMOVED.format(gate.name)}
             _opened(session, gate)
             late = _until_it_stands(session, gate)
             session.failed_walk = None

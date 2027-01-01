@@ -130,13 +130,17 @@ def test_what_turns_too_slowly_to_tell_is_still_the_floor(rows, kind, goes):
 
 
 def test_a_mesh_that_bends_has_no_height_that_the_file_could_tell(monkeypatch):
-    shape = {"scale": 1.0, "move": np.zeros(3), "turn": np.eye(3), "data": 1}
+    shape = {"name": b"Gate", "scale": 1.0, "move": np.zeros(3), "turn": np.eye(3), "data": 1}
     gate = [(b"NiTriShape", shape), (b"NiTriShapeData", {"bound": (0.0, 0.0, -131.0, 484.0)}),
             (b"NiTransformData", {"z_span": 131.0})]
     monkeypatch.setattr(nif, "_raw_bytes", lambda folder, model: b"mesh")
     monkeypatch.setattr(nif, "blocks", lambda data: (gate, None))
-    nif.rest_vertical_bound.cache_clear()
-    assert nif.rest_vertical_bound(Path(), "slides.nif") == (-131.0, 131.0)
+    nif.rest_bound.cache_clear()
+    assert nif.rest_bound(Path(), "slides.nif") == ((0.0, 0.0, -131.0), 484.0, 131.0)
     gate.append((b"NiGeomMorpherController", {}))  # the game draws its middle elsewhere, shut or open
-    assert nif.rest_vertical_bound(Path(), "bends.nif") is None
-    nif.rest_vertical_bound.cache_clear()
+    assert nif.rest_bound(Path(), "bends.nif") is None
+    nif.rest_bound.cache_clear()
+    still = [(b"NiTriShape", shape), (b"NiTriShapeData", {"bound": (0.0, 0.0, -131.0, 484.0)})]
+    monkeypatch.setattr(nif, "blocks", lambda data: (still, None))
+    assert nif.rest_bound(Path(), "stands.nif") is None
+    nif.rest_bound.cache_clear()

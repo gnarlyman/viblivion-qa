@@ -8,14 +8,19 @@ saves made since then are no use either.
 Indoors, where the shapes around her show a closed hole, two failed walks are enough (AI-704). Shara fell into
 the pit of the Anguish Keep in four sessions, and spent up to five minutes and ten plans on it each time.
 Outdoors she can walk up slopes that the map takes for walls.
+
+Nobody has to ask for two walks where she cannot take one step. Brienne was pushed over rubble into a pocket
+of Miscarcand, 50 units deep and too narrow to turn round in, and pressed every key there for eight minutes
+(AI-1185). Who has tried to go to most sides and is still on the same spot is wedged in.
 """
 
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 from typing import Any
 
-from vibqa.play import climb, floorroute, lava, solid
+from vibqa.play import climb, edges, floorroute, lava, solid
 from vibqa.play import protocol as P
 from vibqa.play.combat.movement import WalkResult
 
@@ -27,6 +32,10 @@ HOLE, MOST = 1200.0, 7000  # how far to each side it is looked at, and how many 
 SURE = 2  # failed walks before it is looked at
 FEW = 20  # columns: less than this is no hole, but a corner that is not known
 AT_DOOR = 160.0
+SPOT = 24.0  # who has not left it has not moved
+SIDES, TRIED = 5, 60 * P.SHIM_FPS  # of eight: pressed towards so many, and for so long in all. 12 of 17 who
+# had done so for 15 s got away by themselves, the last one after 43
+PRESSED = P.SHIM_FPS // 5  # a side counts when a key led there so long
 
 
 def closed(session: Any, obs: dict[str, Any]) -> bool:
@@ -61,10 +70,23 @@ def closed(session: Any, obs: dict[str, Any]) -> bool:
             grid, "near") else ())) and not any(there(d.pos, AT_DOOR, AT_DOOR) for d in doors if d.pos)
 
 
+def pressed(rec: dict[str, Any]) -> int | None:
+    """The side of the world that the keys of this step led to, one of eight."""
+    lines, before = str(rec.get("compiled") or "").split("\n"), rec.get("before") or {}
+    keys = {int(line.split()[2], 16) for line in lines if " key_down " in line}
+    keys |= {int(key, 16) for line in lines if line.startswith("carry") for key in line.split()[1:]}
+    way = edges.heading(keys & set(lava.ARROWS))
+    if way is None:
+        return None
+    return round((lava.facing(before, SimpleNamespace(lines=lines)) + way) % 360.0 / 45.0) % 8
+
+
 class Stranded:
     def __init__(self) -> None:
         self.frames = self.fails = 0
         self.closed = False  # nothing leads out of where she is
+        self.tried: dict[int, int] = {}  # frames that she pressed to each side without leaving this spot
+        self._spot: tuple[Any, list[float], int | None] | None = None  # and the record that came here
         self.since: int | None = None  # the record that last saw her beside a path
         self._at: tuple[Any, list[float]] | None = None
 
@@ -76,6 +98,7 @@ class Stranded:
         if not isinstance(obs, dict) or not obs.get("pos"):
             return
         cell, pos = obs.get("cell_id"), [float(v) for v in obs["pos"][:3]]
+        self._press(rec, cell, pos)
         self.frames += int(obs.get("frames_run") or 0)
         result = rec.get("result") or {}
         stop = result.get("stop_reason") if isinstance(result, dict) else result
@@ -93,10 +116,26 @@ class Stranded:
             self.closed = False
             self.since = rec.get("turn")
 
+    def _press(self, rec: dict[str, Any], cell: Any, pos: list[float]) -> None:
+        from vibqa.play import skills
+
+        obs = rec["after"]
+        if self._spot is None or self._spot[0] != cell or math.dist(self._spot[1], pos) > SPOT or (
+                skills._too_heavy(obs)):
+            self._spot, self.tried = (cell, pos, rec.get("turn")), {}
+        elif obs.get("mode") == 1 and (side := pressed(rec)) is not None:
+            self.tried[side] = self.tried.get(side, 0) + int(obs.get("frames_run") or 0)
+
+    @property
+    def wedged(self) -> bool:
+        return sum(n >= PRESSED for n in self.tried.values()) >= SIDES and sum(self.tried.values()) >= TRIED
+
     @property
     def lost(self) -> bool:
-        return self.closed or self.fails >= FAILS and self.frames >= LONG
+        return self.wedged or self.closed or self.fails >= FAILS and self.frames >= LONG
 
     def told(self) -> dict[str, Any] | None:
+        if self.wedged and self._spot:
+            return {"since": self._spot[2], "walks": self.fails, "wedged": True}
         return {"since": self.since, "walks": self.fails, **(
             {"closed": True} if self.closed else {})} if self.lost else None

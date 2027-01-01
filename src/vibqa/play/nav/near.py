@@ -12,7 +12,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
-from vibqa.play import footing, ground, solid
+from vibqa.play import footing, ground, levers, solid
 from vibqa.play import protocol as P
 from vibqa.play.nav import Way, ask, walks
 from vibqa.play.nav.motor import WAYPOINT_ARRIVE, body_of, can_walk_path, dist_xy, swimming
@@ -42,6 +42,8 @@ def path(session: Any, grid: Any, obs: dict[str, Any], goal: Sequence[float],
     avoid, goal, indoors = list(avoid), [float(v) for v in goal[:3]], P.is_interior(obs)
     if grid is None or in_a_lake(session, obs, goal):
         return None if _falls(obs["pos"], goal, BLIND_DROP_SLOPE) and not swimming(obs) else Near([])
+    if around := None if indoors else levers.way_round(session, goal):
+        return Near(around[1], frozenset((around[0].ref,)))
     to = to_level(session, grid, obs, goal)
     way = _round_gates(grid, obs["pos"], to, avoid, shut or {}) or _down(session, grid, obs, to, avoid)
     if way is None:

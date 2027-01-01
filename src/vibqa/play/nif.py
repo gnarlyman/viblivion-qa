@@ -550,10 +550,11 @@ def _merge_bound(
 
 
 @lru_cache(maxsize=512)
-def rest_vertical_bound(data_folder: Path, model: str) -> tuple[float, float] | None:
-    """Gamebryo rest-pose `(center_z, z_span)` for vertically translating NIFs (`z_span >= 45`). None for a
-    mesh that bends: the game works out anew where the middle of a bent shape is, and what the file says of it
-    is never drawn. The 23 root gates of the Shivering Isles all passed for open."""
+def rest_bound(data_folder: Path, model: str) -> tuple[tuple[float, float, float], float, float] | None:
+    """Where the middle of a mesh with a moving part is while it rests, its radius, and how far some part
+    slides up or down. None for a mesh that stands still, and for one that bends: the game works out anew
+    where the middle of a bent shape is, and what the file says of it is never drawn. The 23 root gates of the
+    Shivering Isles all passed for open."""
     data = _raw_bytes(data_folder, model)
     if data is None:
         return None
@@ -561,7 +562,7 @@ def rest_vertical_bound(data_folder: Path, model: str) -> tuple[float, float] | 
         all_of, unknown = blocks(data)
     except (ValueError, IndexError, struct.error, KeyError, zlib.error):
         return None
-    if unknown or (z_span := nifmoves.vertical_span(all_of)) < 45.0:
+    if unknown or not ((slides := nifmoves.vertical_span(all_of)) or nifmoves.moving(all_of)):
         return None
     if any(kind == b"NiGeomMorpherController" for kind, _ in all_of):
         return None
@@ -593,7 +594,8 @@ def rest_vertical_bound(data_folder: Path, model: str) -> tuple[float, float] | 
     merged = walk(0, np.eye(3), np.zeros(3), 1.0)
     if merged is None or not np.isfinite(merged[0]).all():
         return None
-    return (float(merged[0][2]), float(z_span))
+    x, y, z = map(float, merged[0])
+    return (x, y, z), merged[1], slides
 
 
 @lru_cache(maxsize=8192)
