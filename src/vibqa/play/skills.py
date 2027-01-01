@@ -1347,6 +1347,16 @@ def reached(session: Any, ref: str) -> None:
     for kept in (getattr(session, "stuck_targets", None), getattr(session, "stuck_where", None)):
         if isinstance(kept, dict):
             kept.pop(ref, None)
+    world_memory(session).stuck_outdoors.pop(ref, None)
+
+
+def failed_from_here(session: Any, obs: dict[str, Any], ref: str) -> int:
+    """Failed walks to it that tell something about the way from here. Under the open sky there are many sides
+    to come from. The castle stood between Veyrala and a cave by the sea. She swam 60 meters from it later on,
+    and was sent back round the castle, as no way was to lead through that door any more."""
+    count = (getattr(session, "stuck_targets", None) or {}).get(ref, 0)
+    ended = world_memory(session).stuck_outdoors.get(ref, ())
+    return count - sum(cell != P.parse_hex_id(obs.get("cell_id")) for cell in ended)
 
 
 def _lets_by(session: Any, door: str, pos: list[float] | None) -> bool:
@@ -1734,6 +1744,9 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             stuck = getattr(session, "stuck_targets", None)
             if isinstance(stuck, dict):
                 stuck[ref] = stuck.get(ref, 0) + 1
+                if not P.is_interior(last):
+                    world_memory(session).stuck_outdoors.setdefault(ref, []).append(
+                        P.parse_hex_id(last.get("cell_id")))
                 if ent.get("pos") and isinstance(where := getattr(session, "stuck_where", None), dict):
                     door = extra.get("blocked_by") if outcome == "locked_door" else None
                     where.setdefault(ref, []).append([*ent["pos"][:3], *([door] if door else [])])

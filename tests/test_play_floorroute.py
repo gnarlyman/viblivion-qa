@@ -197,6 +197,11 @@ def test_a_survey_leads_round_through_the_other_doors(monkeypatch, query, chain)
     assert first["ref"] == "0000000A" and "outside" in first["note"]  # 20 leads to private rooms
     s.stuck_targets = {"0000000A": 2}  # two walks there failed
     assert vision.no_go(s, s.cur) == {"0000000A"}
+    # Under the open sky they failed from one side: Veyrala swam before the cave, and was sent away from it.
+    skills.world_memory(s).stuck_outdoors["0000000A"] = [7, 7]
+    assert not vision.no_go(s, s.cur) and vision.no_go(s, {**s.cur, "cell_id": "0x00000007"}) == {"0000000A"}
+    skills.reached(s, "0000000A")
+    assert not s.stuck_targets and not skills.world_memory(s).stuck_outdoors
 
 
 def test_the_way_outside_is_in_the_list_however_many_doors_are_nearer():
