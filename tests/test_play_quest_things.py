@@ -569,3 +569,48 @@ def test_later_plugin_can_delete_a_quest_item_or_make_its_name_ambiguous(tmp_pat
     data = quest_things.index(esm, order, tmp_path)
     assert data.items == {"02000001"} and not data.names
     assert not data.needs
+
+
+def test_what_a_quest_only_counts_is_known_by_name_and_by_who_sells_it(tmp_path):
+    """Urzara had eight of nine rooms for Battlehorn Castle. The ninth was for sale, and nobody said so."""
+    esm, hall = tmp_path / "Oblivion.esm", 1 << 24
+    esm.write_bytes(_rec(b"TES4", 0))
+    plugin = tmp_path / "Hall.esp"
+
+    def deed(n, key, name, *more):
+        return _rec(b"BOOK", hall + n, _text(b"EDID", key), _text(b"FULL", name), *more)
+
+    def script(n, *lines):
+        return _rec(b"SCPT", hall + n, _text(b"SCTX", "\n".join(lines)))
+
+    def raises(name):
+        return "begin onadd player", "if doonce == 0", f"set {name} to ( {name} + 1 )", "endif", "end"
+
+    plugin.write_bytes(
+        _rec(b"TES4", 0, _text(b"MAST", esm.name))
+        + _group(b"QUST", 0, _rec(b"QUST", hall + 5, _text(b"EDID", "hall"), _text(b"FULL", "The Hall"),
+                                  _sub(b"SCRI", _id(hall + 6))))
+        + _group(b"SCPT", 0, script(
+            6, "begin gamemode", "if player.getitemcount bed == 1 && once == 0",
+            "set total to ( total + 1 )", "endif", "if candles == 2 && twice == 0", "set total to total + 1",
+            "endif", "if total == 3", "setstage hall 50", "endif", "hallwares.setownership seller", "end"),
+            script(7, *raises("hall.total")), script(8, *raises("hall.candles")))
+        + _group(b"BOOK", 0, deed(1, "bed", "Hall Bedroom"),
+                 deed(2, "cellar", "Hall Cellar", _sub(b"SCRI", _id(hall + 7))),
+                 deed(3, "candle", "Hall Candles", _sub(b"SCRI", _id(hall + 8))))
+        + _group(b"NPC_", 0, _rec(b"NPC_", hall + 10, _text(b"EDID", "seller"), _text(b"FULL", "Nilphas")))
+        + _group(b"CONT", 0, _rec(b"CONT", hall + 11, _text(b"FULL", "Chest"), *(
+            _sub(b"CNTO", _id(hall + n) + _id(1)) for n in (1, 2, 3))))
+        + _group(_id(hall + 4), 6, _rec(b"REFR", hall + 12, _text(b"EDID", "hallwares"), _sub(
+            b"NAME", _id(hall + 11)), _sub(b"DATA", struct.pack("<6f", *range(6))))))
+    needs = quest_things.load(esm, [plugin])
+    things = needs[hall + 5].things
+    assert {(t.name, t.count, t.stage, t.collection, t.seller, t.places) for t in things} == {
+        (name, count, 50, True, "Nilphas", ()) for name, count in (
+            ("Hall Bedroom", 1), ("Hall Cellar", 1), ("Hall Candles", 2))}
+    s = SimpleNamespace(cur={"active_quest": f"{hall + 5:08X}", "active_quest_stage": 40, "possessions": {
+        "items": [{"id": f"{hall + 1:08X}", "count": 1}, {"id": f"{hall + 3:08X}", "count": 1}]}},
+        quest_catalog={hall + 5: quest_log.Quest("The Hall", ())}, quest_things=needs)
+    said = quest_things.how(s, "The Hall")
+    assert "Hall Cellar" in said and "Hall Candles (2)" in said and "Nilphas sells" in said
+    assert "Bedroom" not in said

@@ -43,6 +43,9 @@ UNSEEN = "It is somebody else's. This quest is worth the theft to you, but only 
 _IS = ("==", "!=", ">", ">=", "<", "<=")
 _HAS = re.compile(r"player\s*\.\s*getitemcount\s+\"?(\w+)\"?\s*(==|>=|>)\s*(\d+)")
 _SETS = re.compile(r"setstage\s+\"?(\w+)\"?[\s,]+(\d+)")
+_COUNTS = re.compile(r"set\s+(?:(\w+)\.)?(\w+)\s+to\s+\(?\s*(?:\w+\.)?\2\s*\+\s*1\s*\)?")
+_REACHES = re.compile(r"(?:(\w+)\.)?(\w+)\s*(?:>=|==)\s*(\d+)")
+_GIVES = re.compile(r"(\w+)\"?\s*\.\s*setownership[\s,]+\"?(\w+)")
 _PUTS = re.compile(r"(\w+)\"?\s*\.\s*additem\s+\"?(\w+)")
 
 
@@ -90,6 +93,7 @@ class Thing(NamedTuple):
     places: tuple[Place, ...]
     collection: bool = False  # each part is required, even after another has been found
     carriers: tuple[str, ...] = ()  # kinds of people and creatures that have it on them
+    seller: str = ""  # the merchant whose chest it is in
 
     def waits(self, stage: int | None) -> bool:
         return quest_spots.holds(self.asks, self.stage, stage)
@@ -219,6 +223,43 @@ def _collections(goods: dict[str, tuple[int, str, int]], kept: set[int],
                         yield quest, fid, label, int(change[2]), tuple(asks)
 
 
+def _counted(goods: dict[str, tuple[int, str, int]], scripts: dict[int, str],
+             quests: dict[str, tuple[int, int]]
+             ) -> list[tuple[int, int, str, int, int, tuple[tuple[str, int], ...]]]:
+    """The same for a quest that only counts how many of them she has got, and waits for the last one, with
+    how many of each. The thing raises the count as she gets it, or the quest does. Urzara bought eight of
+    nine rooms for Battlehorn Castle, and nothing said that the bedroom was missing."""
+    owner = {script: name for name, (_, script) in quests.items() if script}
+    taken: dict[int, list[tuple[int, str]]] = {}
+    for fid, label, script in goods.values():
+        if script and "onadd" in scripts.get(script, "").lower():
+            taken.setdefault(script, []).append((fid, label))
+    counts: dict[tuple[str, str], list[tuple[int, str, int]]] = {}
+    lines = [(owner.get(ident, ""), ident, " && ".join(stack), line) for ident, text in scripts.items()
+             if ident in taken or ident in owner for stack, line in quest_spots._under(text)]
+    nested = []  # Frostcrag Spire counts its two candles, and then the pair of them as one of five
+    for quest, ident, under, line in lines:
+        if match := _COUNTS.fullmatch(line):
+            key, thing = (match[1] or quest, match[2]), _HAS.search(under)
+            parts = taken.get(ident) or ([goods[thing[1]][:2]] if thing and thing[1] in goods else [])
+            counts.setdefault(key, []).extend((*part, 1) for part in parts)
+            nested += [(key, (of or quest, name), int(n)) for of, name, n in _REACHES.findall(under)
+                       if not parts]
+    for key, inner, least in nested:
+        if len(parts := counts.get(inner, [])) == 1:
+            counts[key].append((*parts[0][:2], least))
+    found = set()
+    for quest, _, under, line in lines:
+        if (change := _SETS.fullmatch(line)) and change[1] in quests:
+            asks = tuple((op, int(n)) for name, op, n in quest_spots._STAGE.findall(under)
+                         if name == change[1])
+            for of, variable, least in _REACHES.findall(under):
+                parts = counts.get((of or quest, variable), [])
+                if 1 < len(parts) <= int(least):  # of more than that it is not known which she can leave
+                    found.update((quests[change[1]][0], *part, int(change[2]), asks) for part in parts)
+    return sorted(found)
+
+
 class Needs(NamedTuple):
     things: tuple[Thing, ...]
     ways: tuple[Way, ...] = ()
@@ -257,7 +298,7 @@ def index(master: Path, plugins: Iterable[str | Path] | None = None,
 
 @lru_cache(maxsize=2)
 def _index(files: tuple[Path, ...], signature: str, cache_dir: Path | None) -> QuestData:
-    path = cache_dir / f"quest_data_{signature}_v4.json" if cache_dir else None
+    path = cache_dir / f"quest_data_{signature}_v5.json" if cache_dir else None
     if path and path.is_file():
         try:
             return _restore(json.loads(path.read_text(encoding="utf-8")))
@@ -292,6 +333,8 @@ def _load(source: quest_spots.Records) -> QuestData:
     quests: dict[str, tuple[int, int]] = {}
     goods: dict[str, tuple[int, str, int]] = {}
     puts: dict[str, set[str]] = {}  # chests a quest puts something into, by their name in the scripts
+    given: dict[str, str] = {}  # a chest and the merchant a script gives it to, by their names there
+    people: dict[str, str] = {}
     has: dict[int, tuple[str, set[int], bool]] = {}
     calm: set[int] = set()  # scripts of people who start no fight
     drawn: dict[int, list[int]] = {}  # lists that the game draws one creature from, by her level
@@ -309,8 +352,9 @@ def _load(source: quest_spots.Records) -> QuestData:
             if row.get(b"FULL"):
                 quests[name] = form, script
             for kind, data in rows:
-                for chest, thing in _PUTS.findall("\n".join(quest_spots._lines(E._zstr(data)))
-                                                  ) if kind == b"SCTX" else ():
+                text = "\n".join(quest_spots._lines(E._zstr(data))) if kind == b"SCTX" else ""
+                given.update(_GIVES.findall(text))
+                for chest, thing in _PUTS.findall(text):
                     puts.setdefault(chest, set()).add(thing)
         elif tag in GOODS or tag in commerce.GOODS:
             label = E._zstr(row.get(b"FULL", b"")).strip()
@@ -323,11 +367,14 @@ def _load(source: quest_spots.Records) -> QuestData:
         else:
             if tag == b"NPC_" and script and row.get(b"AIDT", b"\xff")[0] <= CALM:
                 calm.add(script)
+            if tag == b"NPC_":
+                people[name] = E._zstr(row.get(b"FULL", b"")).strip()
             has[form] = E._zstr(row.get(b"FULL", b"")).strip(), {
                 struct.unpack_from("<I", data)[0] for kind, data in rows
                 if kind == b"CNTO" and len(data) == 8}, tag in PEOPLE
     late: dict[str, set[tuple[int, int, int]]] = {}  # (thing, quest, stage) by the chest's name
     for script in scripts.values():
+        given.update(_GIVES.findall("\n".join(quest_spots._lines(script))))
         for chest, thing, quest, stage in _put_by(script):
             if thing in goods and quest in quests:
                 late.setdefault(chest, set()).add((goods[thing][0], quests[quest][0], stage))
@@ -355,8 +402,10 @@ def _load(source: quest_spots.Records) -> QuestData:
             if thing in kept and thing in named:
                 wanted.setdefault(form, []).append((thing, named[thing], count, line.stage, asks))
     collections = set()
-    for quest, fid, label, stage, asks in _collections(goods, kept, scripts, quests):
-        wanted.setdefault(quest, []).append((fid, label, 1, stage, asks))
+    for quest, fid, label, count, stage, asks in (
+            *((quest, fid, label, 1, *rest) for quest, fid, label, *rest in _collections(
+                goods, kept, scripts, quests)), *_counted(goods, scripts, quests)):
+        wanted.setdefault(quest, []).append((fid, label, count, stage, asks))
         collections.add((quest, fid, stage))
     forms = {row[0] for rows in wanted.values() for row in rows}
     open_ways: dict[int, set[Way]] = {}
@@ -376,15 +425,19 @@ def _load(source: quest_spots.Records) -> QuestData:
                 Way(line.stage, line.asks, form, line.hidden, line.behind))
     holders = {base: (name, mine, person) for base, (name, items, person) in has.items()
                if (mine := items & forms)}
-    places = _places(source, forms, holders,
-                     {chest: mine for chest, things in puts.items()
-                      if (mine := {goods[thing][0] for thing in things if thing in goods} & forms)},
-                     {base: name for base, (name, _, person) in has.items() if not person}, late)
+    places, sellers = _places(
+        source, forms, holders,
+        {chest: mine for chest, things in puts.items()
+         if (mine := {goods[thing][0] for thing in things if thing in goods} & forms)},
+        {base: name for base, (name, _, person) in has.items() if not person}, late,
+        {chest: people[who] for chest, who in given.items() if who in people},
+        {base: name for base, (name, _, person) in has.items() if person})
     needs = {}
     for quest, rows in wanted.items():
         things = tuple(Thing(P.fmt_id(form), name, count, stage, asks, tuple(places.get(form, ())),
                              (quest, form, stage) in collections,
-                             tuple(sorted(P.fmt_id(base) for base, items in carry.items() if form in items)))
+                             tuple(sorted(P.fmt_id(base) for base, items in carry.items() if form in items)),
+                             sellers.get(form, ""))
                        for form, name, count, stage, asks in dict.fromkeys(rows) if name)
         needs[quest] = Needs(things, tuple(sorted(open_ways.get(quest, ()))))
 
@@ -462,19 +515,22 @@ def _said(source: quest_spots.Records) -> set[Line]:
 
 def _places(source: quest_spots.Records, forms: set[int], holders: dict[int, tuple[str, set[int], bool]],
             puts: dict[str, set[int]], chests: dict[int, str],
-            late: dict[str, set[tuple[int, int, int]]]) -> dict[int, list[Place]]:
-    """Where these things lie, and the placed chests and people that have one. A quest can put its thing into
-    a chest itself: Jeanne's Manual of Spellcraft is a book of its own, and the data has it only in a room for
-    tests. rt_shara_09 took the map to another copy, at Cloud Ruler Temple (AI-569)."""
+            late: dict[str, set[tuple[int, int, int]]], given: dict[str, str],
+            people: dict[int, str]) -> tuple[dict[int, list[Place]], dict[int, str]]:
+    """Where these things lie, and the placed chests and people that have one, and who sells them. A
+    quest can put its thing into a chest itself: Jeanne's Manual of Spellcraft is a book of its own, and
+    the data has it only in a room for tests. rt_shara_09 took the map to another copy, at Cloud Ruler
+    Temple (AI-569)."""
     out: dict[int, list[Place]] = {}
-    shops: set[int] = set()  # what lies in a merchant's chest is for sale, and nobody gets at the chest
+    shops: dict[int, str] = {}  # what lies in a merchant's chest is for sale, and nobody gets at the chest
 
     for tag, flags, fid, cell, record in source.placed():
         if tag == b"PGRD":
             continue
         row = dict(E._subrecords(record))
         if len(row.get(b"XMRC", b"")) == 4:
-            shops.add(struct.unpack("<I", row[b"XMRC"])[0])
+            who = struct.unpack("<I", row[b"NAME"])[0] if len(row.get(b"NAME", b"")) == 4 else 0
+            shops[struct.unpack("<I", row[b"XMRC"])[0]] = people.get(who, "")
         if len(row.get(b"NAME", b"")) != 4 or len(row.get(b"DATA", b"")) < 12:
             continue
         base = struct.unpack("<I", row[b"NAME"])[0]
@@ -483,6 +539,8 @@ def _places(source: quest_spots.Records, forms: set[int], holders: dict[int, tup
                       bool(flags & OFF))
         if base in chests and b"EDID" in row:
             called = E._zstr(row[b"EDID"]).lower()
+            if called in given:
+                shops[fid] = given[called]
             mine = mine | puts.get(called, set())
             for form, *at in sorted(late.get(called, ())):
                 if form in forms and form not in mine:
@@ -490,8 +548,10 @@ def _places(source: quest_spots.Records, forms: set[int], holders: dict[int, tup
         for form in mine:
             out.setdefault(form, []).append(place)
 
-    return {form: [place for place in places if int(place.ref, 16) not in shops]
-            for form, places in out.items()}
+    return ({form: [place for place in places if int(place.ref, 16) not in shops]
+             for form, places in out.items()},
+            {form: who for form, places in out.items() for place in places
+             if (who := shops.get(int(place.ref, 16)))})
 
 
 # --- What she still has to get ---
@@ -764,6 +824,10 @@ def how(session: Any, title: str) -> str | None:
                    f"travel with query \"{title}\" goes there and takes it."
                    f"{' ' if 'theft' in hits[0] else ''}{hits[0].get('theft', '')}"))
     known = _known(session, title) if _ready(session) else []
+    if not known and (lacks := [t for t in waiting(session, title) if t.collection and t.seller]):
+        names = ", ".join(t.name + (f" ({t.count})" if t.count > 1 else "") for t in lacks)
+        return (f"It ends once you have got all it counts. Not in your pack: {names}. {lacks[0].seller} "
+                "sells that: `buy` it by this name. What is no more for sale there you have had before.")
     if who := [(thing.name, place.holder) for thing, place in known if place.person and place.holder]:
         return f"It goes on once you have the {who[0][0]}. By the game data {who[0][1]} has it."
     if known and not known[0][1].person:
