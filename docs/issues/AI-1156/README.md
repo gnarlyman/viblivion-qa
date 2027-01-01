@@ -53,3 +53,9 @@ Proposal:
 3. Test: session whose `stand_still` fills `active_quest` from None; the reply must be taken.
 
 Mograsha (046) is back at a save before Miscarcand, so there is time, about 1-2 h of play. I hand them over once this is merged.
+
+### Follow-up Resolution (`vanilla_new_knight_045` turn 72, seq 1825-1826)
+Fixed in PR #462 (`1955e566`) in `src/vibqa/rt_play/pilot.py`:
+- `_stage()` now hashes only `(stages, self._journal())` (removed `active_quest` and `active_quest_stage`, which flicker `None -> populated` on the `hold` frame after a message box).
+- `_await_news()` now calls `self._advance_planner()` immediately after `stand_still(paused=True)` and loops within the same deadline budget to re-wake and await any replacement `MOVED_ON` plan instead of falling through to the old plan.
+- Tests: updated `tests/test_rt_play_pilot_cutover.py` to mutate `active_quests`; added `test_ai1156_stand_still_filling_active_quest_from_none_does_not_drop_plan` and `test_ai1156_await_news_rewakes_within_budget_when_real_stage_moves_on_hold` in `tests/test_rt_play_commitment.py`.
