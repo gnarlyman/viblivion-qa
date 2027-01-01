@@ -3857,3 +3857,61 @@ def test_ai1194_way_deaths_matches_indoor_destination_site_and_via_ref_without_w
         level=20,
     )
     assert [h["cell"] for h in ext_hits] == ["00007D59"]
+
+
+def test_ai1208_cast_optional_ref_schema_planner_guidance_and_gone_hint(flying):
+    assert 'cast {"item", "ref"}' in minds.PLANNER
+    assert "going to jail" in minds.PLANNER and "paying the fine" in minds.PLANNER
+
+    closed = minds.closed_plan()
+    actions = closed["properties"]["steps"]["items"]["properties"]["action"]["anyOf"]
+    cast_reqs = [
+        row["required"]
+        for row in actions
+        if "cast" in (row["properties"]["type"].get("enum") or ())
+    ]
+    assert ["type", "item"] in cast_reqs
+    assert ["type", "item", "ref"] in cast_reqs
+
+    strict = codex_driver.closed_schema(closed)
+    _assert_strict_openai_object(strict)
+
+    plan_res = pilot.read_plan(
+        {
+            "strategy": "Cast Stark Reality on a dinner guest; choose going to jail if arrested.",
+            "steps": [
+                {
+                    "action": {"type": "cast", "item": "Stark Reality", "ref": "000352AD"},
+                    "why": "Hit all five guests during the dinner.",
+                }
+            ],
+        }
+    )
+    assert plan_res is not None
+    parsed_plan, _, _ = plan_res
+    assert parsed_plan.steps[0].action == {
+        "type": "cast",
+        "item": "Stark Reality",
+        "ref": "000352AD",
+    }
+
+    _s, p = flying(life._Mind())
+    allowed = p._allowed({}, {"000352AD"}, 0, 0)
+    ok_act = allowed({"type": "cast", "item": "Stark Reality", "ref": "000352AD"})
+    assert ok_act is not None
+    assert ok_act["type"] == "cast" and ok_act["item"] == "Stark Reality"
+    assert int(ok_act["ref"], 16) == 0x000352AD
+    assert allowed({"type": "cast", "item": "Stark Reality", "ref": "00099999"}) is None
+
+    hint_text = "Stark Reality works on somebody else. Cast it with the ref of somebody alive nearby."
+    step = pilot.Step({"type": "cast", "item": "Stark Reality"}, "cast quest spell")
+    p.plan = pilot.Plan("Sanguine dinner.", [step], turn=1, journal=p._journal())
+    p._doing = (M.same(step.action), "cast", step)
+    p._ends = []
+    p._wish = None
+    p._hear({"last": {"action": "cast", "result": {"outcome": "gone", "hint": hint_text}}})
+    p._judge(2, {})
+    assert hint_text in p.since_plan[-1]
+    assert step.tries == 1
+    assert step.cut == 0
+    assert p._wish is not None and p._wish.startswith(pilot.FAILED)

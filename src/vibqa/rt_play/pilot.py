@@ -2819,7 +2819,7 @@ class RtPilot(SituationController):
                 self._words = str(why)[:SAID]
             if (
                 last.get("action") == "cast"
-                and result.get("outcome") in ("recharging", "no_confirmed_spell", "refused")
+                and result.get("outcome") != "cast"
                 and (why := result.get("hint"))
             ):
                 self._words = str(why)[:SAID]
@@ -3444,7 +3444,7 @@ class RtPilot(SituationController):
                 and follows.action.get("ref") in (None, self._spoke)
             ):
                 follows.state = "done"  # `onward` asked them on arrival
-        elif receipt.status is ActionStatus.INTERRUPTED:
+        elif receipt.status is ActionStatus.INTERRUPTED and not (kind == "cast" and end == "gone"):
             step.cut += 1
         elif is_aside:
             step.state = "done"

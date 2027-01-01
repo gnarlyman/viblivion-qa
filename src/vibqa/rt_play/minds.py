@@ -255,10 +255,14 @@ Actions for `steps`:
   Ordinary armor and weapons she changes by herself, and she puts her sigil stones on them by herself too.
   Do not write wear before attack for a quest weapon or arrow that kills in one hit: attack equips the blade
   or bow and arrow by itself and puts her weapon back afterward.
-- `cast {"item"}` casts a spell or power that a quest gave her to use, one of her own spells or powers that
-  works on herself, or reads a carried scroll that works on herself or by script, or casts a spell or scroll
-  that opens the lock before her, by its name, when a lock needs it, somebody asks to see it, or `guide`
-  says so. Everything else she casts by herself.
+- `cast {"item"}` (or `cast {"item", "ref"}` with a live person's `ref` from `nearby` when a quest gave
+  her a spell meant for other people) casts a spell or power that a quest gave her to use, one of her
+  own spells or powers that works on herself, or reads a carried scroll that works on herself or by
+  script, or casts a spell or scroll that opens the lock before her, by its name, when a lock needs it,
+  somebody asks to see it, or `guide` says so. When casting a quest spell on people will provoke a
+  guard to arrest her at once, tell `strategy` to choose going to jail rather than paying the fine:
+  going to jail is fine, while paying the fine takes her away and can fail the quest. Everything else
+  she casts by herself.
 - `stash` takes no arguments: she goes to the storage in `your_stash` and puts in what `would_go_in`. A walk
   there alone puts nothing away. When `your_stash` names something `first`, a chest here waits for that thing,
   and `stash` puts it into the right one.
@@ -360,6 +364,7 @@ SHAPES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("query", "style"), ("attack",)),
     (("item", "count"), ("buy",)),
     (("item",), ("drop", "wear", "cast")),
+    (("item", "ref"), ("cast",)),
     (("until",), ("wait_hour",)),
     (("unseen",), ("listen",)),
     (("endure",), ("listen",)),
