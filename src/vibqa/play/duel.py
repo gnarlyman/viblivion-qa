@@ -3597,6 +3597,7 @@ ESCAPE_HP = 0.2  # not below this share of health: the walk to the door is under
 # sig_p47 t3114: the door picked 240 away stood 250 up a ramp; the walk wandered to 793 away under fire
 # and lost 58 HP before timing out. An escape door must be close and level with us.
 ESCAPE_DOOR = float(os.environ.get("VIBQA_DUEL_ESCAPE_DOOR", "1200"))
+LEFT_THERE = 3600  # frames for which enemies are taken to be where she left them
 ESCAPE_DZ = 150.0
 ESCAPE_MAX = 3  # escapes per cell
 ESCAPE_ENGAGED = 900.0  # a foe this close in sight (or within 300 unseen) is on us
@@ -3737,10 +3738,27 @@ def escape_door(session: Any, obs: dict[str, Any],
     doors = sorted(
         (r for r in P.nearby_raw(obs) if r.get("type") == "DOOR" and r["dist"] < ESCAPE_DOOR
          and not r.get("destroyed") and fits(r) and _refuge(session, r["ref"])
+         and not _back_to_them(session, obs, r["ref"])
          and not skills.shut_to_her(session, obs, r["ref"]) and _same_floor(session, obs, r, escape=True)),
         key=lambda r: r["dist"],
     )
     return doors[0]["ref"] if doors else None
+
+
+def _back_to_them(session: Any, obs: dict[str, Any], door: str) -> bool:
+    """Whether enemies she has just left are behind this door. vanilla_new_good_056 got away from five of the
+    dead into the shrine it was looking for, and fled from the one that followed straight back to the others.
+    In 150 sessions that was done 17 times, and never got her away (AI-1202)."""
+    world, memory, now = getattr(session, "world", None), combat_memory(session), obs.get("world_frame")
+    cell = world.door_destination(door) if hasattr(world, "door_destination") else None
+    beyond = world.space_of(cell) if cell and hasattr(world, "space_of") else None
+    if not beyond or not isinstance(now, int):
+        return False
+    where = "outside" if beyond[0] else P.fmt_id(P.parse_hex_id(cell))
+    here = {P.fmt_id(P.parse_hex_id(r.get("ref"))) for r in obs.get("nearby") or ()}
+    places = {at for ref, at in memory.left_at.items() if ref not in here}
+    return any(now - memory.left_when.get(at, -LEFT_THERE) < LEFT_THERE and (
+        at if at == "outside" else P.fmt_id(P.parse_hex_id(at))) == where for at in places)
 
 
 def space(obs: dict[str, Any]) -> str:
