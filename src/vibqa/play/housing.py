@@ -899,8 +899,7 @@ def _home_state(
         is_closed
         or (stage is not None and stage >= home.owned_stage)
         or any(s >= home.owned_stage for s in done_stages)
-        or has_key
-        or has_deed
+        or ((stage is None or stage >= home.owned_stage) and (has_key or has_deed))
     )
     if is_closed and home.furnished_stage is not None:
         effective_stage = home.furnished_stage

@@ -40,6 +40,8 @@ class Now:
     served: bool = False  # she just traded, or put something by
     wanted: Callable[[], Mapping[str, int]] = dict  # what she still has to get, by name
     held: Callable[[], Mapping[str, int]] = dict  # what she carries
+    progress: Any = None  # measurable quest progress (ranks / remaining errand counts)
+    untried: bool = False  # untried doors remain inside the current site
 
 
 class Visits:
@@ -52,7 +54,8 @@ class Visits:
 
     def observe(self, now: Now) -> None:
         """Called with every decision. A visit begins as she goes in, and is judged as she comes out."""
-        self._count(now)
+        new_room = bool(now.indoors and now.cell not in self.book.get("rooms", ()))
+        self._count(now, new_room=new_room)
         visit = self.book.get("visit")
         for title in [t for t, row in self._vain.items() if now.journal.get(t) != row["entry"]]:
             del self._vain[title]
@@ -78,17 +81,35 @@ class Visits:
         if now.quest in now.journal:
             visit["quests"].setdefault(now.quest, now.journal[now.quest])
 
-    def _count(self, now: Now) -> None:
+    def _count(self, now: Now, *, new_room: bool = False) -> None:
         spent = self.book.setdefault("spent", {})
-        for title in [t for t, row in spent.items() if now.journal.get(t) != row["entry"]
-                      or now.news and t.casefold() == (now.moved or "").casefold()]:
+        for title in [
+            t for t, row in spent.items()
+            if now.journal.get(t) != row["entry"]
+            or (now.news and t.casefold() == (now.moved or "").casefold())
+            or (
+                t == now.quest
+                and (
+                    new_room
+                    or (now.news and now.indoors)
+                    or (
+                        "progress" in row
+                        and now.progress is not None
+                        and row["progress"] is not None
+                        and now.progress != row["progress"]
+                    )
+                )
+            )
+        ]:
             del spent[title]
         if now.quest not in now.journal or now.bound or self.worn(now.quest, now.hour):
             return
         row = spent.setdefault(now.quest, {
-            "entry": now.journal[now.quest], "steps": 0, "rests": 0, "at": 0.0})
+            "entry": now.journal[now.quest], "steps": 0, "rests": 0, "at": 0.0,
+            "progress": now.progress})
+        row["progress"] = now.progress
         row["steps"] += 1
-        if row["steps"] >= ENOUGH + MORE * row["rests"]:
+        if row["steps"] >= ENOUGH + MORE * row["rests"] and not now.untried:
             row.update(rests=row["rests"] + 1, at=round(now.hour, 2))
 
     def worn(self, quest: str, hour: float) -> tuple[int, float] | None:

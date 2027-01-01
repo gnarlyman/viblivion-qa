@@ -13,7 +13,8 @@ import contextlib
 import dataclasses
 import re
 from collections.abc import Iterable
-from functools import cached_property
+from functools import cached_property, lru_cache
+from pathlib import Path
 from typing import Any
 
 from vibqa.play import (
@@ -44,6 +45,7 @@ from vibqa.play import (
     sunken,
     v3,
 )
+from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play.combat import combat_memory
 from vibqa.play.state import world_memory
@@ -107,6 +109,80 @@ _CRUSADER_RE = re.compile(r"of the crusader|crusader['\u2019]s", re.IGNORECASE)
 _TRANSIENT_EQUIP_RE = re.compile(
     r"while attacking|cannot change weapons while|cannot equip while", re.IGNORECASE
 )
+_ONACTIVATE_BLK_RE = re.compile(r"(?ims)^\s*begin\s+onactivate\b(.*?)^\s*end\b")
+_ONACTIVATE_OK_RE = re.compile(r"\b(?:activate|setstage|additem|addspell)\b", re.IGNORECASE)
+_CORPSE_REFUSAL_RE = re.compile(
+    r"\b(?:may not|cannot|can't|unable to|forbidden|not allowed)\b.*\b(?:loot|search|open|take|tamper)\b"
+    r"|\b(?:loot|search|tamper)\b.*\b(?:forbidden|not allowed|crime)\b",
+    re.IGNORECASE,
+)
+
+
+def unlootable_actors(master: Path, plugins: E.Plugins = None) -> frozenset[str]:
+    """Base NPC_/CREA forms whose OnActivate script never activates or grants quest progress."""
+    return _unlootable_actors(*E.active(master, plugins))
+
+
+@lru_cache(maxsize=2)
+def _unlootable_actors(paths: E.Files, signature: str) -> frozenset[str]:
+    import struct
+
+    actor_scripts: dict[int, list[str]] = {}
+    blocked_scripts: set[int] = set()
+    for _tag, form, rec in E.records(paths, {b"NPC_", b"CREA"}):
+        subs = dict(E._subrecords(rec))
+        scri = subs.get(b"SCRI", b"")
+        if len(scri) == 4:
+            actor_scripts.setdefault(struct.unpack("<I", scri)[0], []).append(P.fmt_id(form))
+    if not actor_scripts:
+        return frozenset()
+    for _tag, form, rec in E.records(paths, {b"SCPT"}):
+        if form not in actor_scripts:
+            continue
+        subs = dict(E._subrecords(rec))
+        sctx = E._zstr(subs.get(b"SCTX", b""))
+        blocks = _ONACTIVATE_BLK_RE.findall(sctx)
+        if not blocks:
+            continue
+        cleaned = [
+            "\n".join(ln.split(";", 1)[0].strip() for ln in blk.splitlines())
+            for blk in blocks
+        ]
+        if not any(_ONACTIVATE_OK_RE.search(blk) for blk in cleaned):
+            blocked_scripts.add(form)
+    out: set[str] = set()
+    for scri in blocked_scripts:
+        out.update(actor_scripts.get(scri, ()))
+    return frozenset(out)
+
+
+def corpse_unlootable(session: Any, base: Any) -> bool:
+    """Whether a dead NPC_/CREA base form blocks corpse looting in ESM script data."""
+    norm = P.fmt_id(P.parse_hex_id(base)) if base else None
+    if not norm or session is None:
+        return False
+    pre = getattr(session, "unlootable_actors", None)
+    if pre is not None:
+        return norm in pre
+    master = (
+        getattr(session, "esm_path", None)
+        or getattr(getattr(session, "opt", None), "esm_path", None)
+        or getattr(getattr(session, "world", None), "master", None)
+    )
+    if master is None:
+        cfg = getattr(session, "cfg", None)
+        gdir = getattr(cfg, "game_dir", None)
+        if gdir is not None:
+            cand = Path(gdir) / "Data" / "Oblivion.esm"
+            if cand.is_file():
+                master = cand
+    if master is None:
+        return False
+    plugins = getattr(session, "plugins", None)
+    try:
+        return norm in unlootable_actors(Path(master), plugins)
+    except OSError:
+        return False
 
 
 def observe_restriction(session: Any, text: str) -> None:
@@ -1089,8 +1165,15 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
             steal_ok = bool(alignment.of(session).for_gain and _alone(session))
         return steal_ok
 
+    refused_corpses = {
+        norm for r in (ui_memory(session).unsaved.get("refused_corpses") or ())
+        if (norm := P.fmt_id(P.parse_hex_id(r)))
+    }
     candidates = [r for r in rows if r["ref"] not in skip and (
-        r["type"] in ("NPC_", "CREA") and r["dead"] or r["type"] == "CONT" or r["type"] in LOOSE
+        r["type"] in ("NPC_", "CREA") and r["dead"]
+        and r["ref"] not in refused_corpses
+        and not corpse_unlootable(session, r.get("base"))
+        or r["type"] == "CONT" or r["type"] in LOOSE
         or r["type"] == "BOOK"
     ) and allowed(r)]
     if not candidates:
@@ -1361,16 +1444,39 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
                 why = "not picked up"
                 if session.cur.get("mode") == 2:
                     run.close()  # something else opened in its place
-        elif not (run.open(row["ref"], risky) or row["type"] in ("NPC_", "CREA") and not run.locked
-                  and run.notices[heard:] and run.open(row["ref"], risky)):
-            # The body of Zahrasha tells its news first, and shows its list only the next time. Veyrala never
-            # found the key it carries, and tried the cliff by that door for a quarter of an hour.
+        elif not (
+            (is_corpse := row["type"] in ("NPC_", "CREA"))
+            and (
+                run.open(row["ref"], risky)
+                or (
+                    not run.locked
+                    and not corpse_unlootable(session, row.get("base"))
+                    and bool(run.notices[heard:])
+                    and not any(_CORPSE_REFUSAL_RE.search(str(m)) for m in run.notices[heard:])
+                    and run.open(row["ref"], risky)
+                )
+            )
+            or (not is_corpse and run.open(row["ref"], risky))
+        ):
+            # A body that tells quest news first (e.g. Zahrasha) opens on the second try;
+            # a body whose notice forbids looting is never retried.
             why, run.locked = "locked" if run.locked else "did not open", False
         if row["type"] not in ("NPC_", "CREA"):
             owned = owned + 1 if why == "owned" else 0
         lost = lost + run.frames - before if why == "out of reach" else 0
         if why:
-            not_opened(row["ref"])
+            corpse_refused = (
+                why == "did not open"
+                and row["type"] in ("NPC_", "CREA")
+                and (
+                    corpse_unlootable(session, row.get("base"))
+                    or any(_CORPSE_REFUSAL_RE.search(str(m)) for m in run.notices[heard:])
+                )
+            )
+            if corpse_refused:
+                ui_memory(session).unsaved.setdefault("refused_corpses", set()).add(row["ref"])
+            else:
+                not_opened(row["ref"])
             if why == "locked":
                 locks.left_shut(session, row["ref"], level)
             if why == "out of reach" and walk.get("blocked_by"):

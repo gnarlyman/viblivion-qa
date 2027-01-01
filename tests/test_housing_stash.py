@@ -303,3 +303,19 @@ def test_stash_unlocks_unseeded_home_persists_receipts_and_routes_nearest(monkey
     }
     with pytest.raises(P.ActionError, match="house key or furnishing receipt"):
         stash.check_action(s, s.cur, {}, {"type": "menu_select", "option": 0})
+
+
+def test_dlc_mailed_teaser_key_at_stage_10_not_owned(monkeypatch):
+    # Frostcrag Spire (slot 06) and Deepscorn Hollow (slot 05) mail keys at stage 10 before ownership at 20.
+    s = _make_session(
+        stages={0x06000D53: 10, 0x050041C4: 10},
+        items=[{"id": "06000D50", "count": 1}, {"id": "050046AD", "count": 1}],
+    )
+    _patch_quests(monkeypatch, s)
+    assert housing.status(s) == []
+    assert housing.owns_cell(s, "0001540D") is False
+
+    s._fake_stages[0x06000D53] = 20
+    rows = housing.status(s)
+    assert [r["home_id"] for r in rows] == ["dlcfrostcragspire"]
+    assert housing.owns_cell(s, "0001540D") is True
