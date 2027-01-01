@@ -8,16 +8,17 @@
    "at": [
     10
    ],
-   "do": "The house is yours: a shack in the Waterfront. Use the key and go in."
+   "do": "The house is yours: a shack in the Waterfront. Use the key and go in once: only then are its furnishings for sale."
   },
   {
    "at": [
     20
    ],
-   "do": "Furnishings come one set at a time from the keeper of Three Brothers Trade Goods: Sergius Verus. There are five sets."
+   "do": "Buy its furnishings from Sergius Verus, who keeps Three Brothers Trade Goods. That shop is not your house. Of the five sets only the Storage Area is worth the gold, and only if you have no safe place to store things yet. The others are decoration: leave them."
   }
  ],
  "watch": [
+  "One house is enough. If you own one, leave this.",
   "Carry the full price when you ask. A low liking blocks the offer: raise it first."
  ],
  "reward": "A home to sleep in and to store things safely.",
@@ -40,16 +41,17 @@
    "at": [
     10
    ],
-   "do": "The house is yours: a shack on the east side of the canal. Use the key and go in."
+   "do": "The house is yours: a shack on the east side of the canal. Use the key and go in once: only then are its furnishings for sale."
   },
   {
    "at": [
     20
    ],
-   "do": "Furnishings come one set at a time from the keeper of The Fair Deal: Nilawen. There are six sets."
+   "do": "Buy its furnishings from Nilawen, who keeps The Fair Deal. That shop is not your house. Of the six sets only the Storage Area is worth the gold, and only if you have no safe place to store things yet. The others are decoration: leave them."
   }
  ],
  "watch": [
+  "One house is enough. If you own one, leave this.",
   "Carry the full price when you ask. A low liking blocks the offer: raise it first."
  ],
  "reward": "A home to sleep in and to store things safely.",
@@ -72,16 +74,17 @@
    "at": [
     10
    ],
-   "do": "The house is yours: a house next to the main gate. Use the key and go in."
+   "do": "The house is yours: a house next to the main gate. Use the key and go in once: only then are its furnishings for sale."
   },
   {
    "at": [
     20
    ],
-   "do": "Furnishings come one set at a time from the keeper of Novaroma: Suurootan. There are nine sets."
+   "do": "Buy its furnishings from Suurootan, who keeps Novaroma. That shop is not your house. Of the nine sets only the Lower Storage Area is worth the gold, and only if you have no safe place to store things yet. The others are decoration: leave them."
   }
  ],
  "watch": [
+  "One house is enough. If you own one, leave this.",
   "Carry the full price when you ask. A low liking blocks the offer: raise it first."
  ],
  "reward": "A home to sleep in and to store things safely.",
@@ -104,16 +107,17 @@
    "at": [
     10
    ],
-   "do": "The house is yours: a house next to the town statue. Use the key and go in."
+   "do": "The house is yours: a house next to the town statue. Use the key and go in once: only then are its furnishings for sale."
   },
   {
    "at": [
     20
    ],
-   "do": "Furnishings come one set at a time from the keeper of Borba's Goods and Stores: Borba gra-Uzgash. There are ten sets."
+   "do": "Buy its furnishings from Borba gra-Uzgash, who keeps Borba's Goods and Stores. That shop is not your house. Of the ten sets only the Storage Area is worth the gold, and only if you have no safe place to store things yet. The others are decoration: leave them."
   }
  ],
  "watch": [
+  "One house is enough. If you own one, leave this.",
   "Carry the full price when you ask. A low liking blocks the offer: raise it first."
  ],
  "reward": "A home to sleep in and to store things safely.",
@@ -136,16 +140,17 @@
    "at": [
     10
    ],
-   "do": "The house is yours: Arborwatch, on the main plaza by the chapel. Use the key and go in."
+   "do": "The house is yours: Arborwatch, on the main plaza by the chapel. Use the key and go in once: only then are its furnishings for sale."
   },
   {
    "at": [
     20
    ],
-   "do": "Furnishings come one set at a time from the keeper of Northern Goods and Trade: Seed-Neeus. There are eleven sets."
+   "do": "Buy its furnishings from Seed-Neeus, who keeps Northern Goods and Trade. That shop is not your house. Of the eleven sets only the Suite Area, which has the storage, is worth the gold, and only if you have no safe place to store things yet. The others are decoration: leave them."
   }
  ],
  "watch": [
+  "One house is enough. If you own one, leave this.",
   "Carry the full price when you ask. A low liking blocks the offer: raise it first."
  ],
  "reward": "A home to sleep in and to store things safely.",
@@ -168,16 +173,17 @@
    "at": [
     10
    ],
-   "do": "The house is yours: a house in the middle of town. Use the key and go in."
+   "do": "The house is yours: a house in the middle of town. Use the key and go in once: only then are its furnishings for sale."
   },
   {
    "at": [
     20
    ],
-   "do": "Furnishings come one set at a time from the keeper of Best Goods and Guarantees: Gundalas. There are seven sets."
+   "do": "Buy its furnishings from Gundalas, who keeps Best Goods and Guarantees. That shop is not your house. Of the seven sets only the Storage Area is worth the gold, and only if you have no safe place to store things yet. The others are decoration: leave them."
   }
  ],
  "watch": [
+  "One house is enough. If you own one, leave this.",
   "Carry the full price when you ask. A low liking blocks the offer: raise it first."
  ],
  "reward": "A home to sleep in and to store things safely.",
@@ -206,16 +212,17 @@
    "at": [
     10
    ],
-   "do": "Rosethorn Hall is yours, just inside the main gate by the chapel bridge. Go in with the key."
+   "do": "Rosethorn Hall is yours, just inside the main gate by the chapel bridge. Go in once with the key: only then are its furnishings for sale."
   },
   {
    "at": [
     20
    ],
-   "do": "Buy the furnishings from Gunder at Colovian Traders. There are fifteen sets, including servants' quarters and the kitchen."
+   "do": "Buy the furnishings from Gunder at Colovian Traders. Of the fifteen sets only the Storage Area is worth the gold, and only if you have no safe place to store things yet. The others are decoration: leave them."
   }
  ],
  "watch": [
+  "One house is enough. If you own one, leave this.",
   "The servants' quarters and kitchen sets lead to hiring a maid.",
   "A note upstairs in Rosethorn Hall starts a small hidden cache."
  ],

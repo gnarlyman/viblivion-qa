@@ -12,6 +12,7 @@ from vibqa.play import (
     fell,
     hazards,
     hearsay,
+    housing,
     lava,
     levers,
     locks,
@@ -893,6 +894,7 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
     """The search as asked, then plainer. "path to Cloud Top" found nothing in nat_01_zzi and "Cloud Top" is a
     place on the map. "Great Chapel of Stendarr" cost nat_01_zn six searches."""
     ask.atlas(session, session.cur)
+    query = housing.meant(session, query)
     if itself(session, query):
         return ways_instead(session, query)
     near = match[1] if (match := _NEAR.search(query)) else ""
@@ -979,6 +981,7 @@ def _close_by(hit: dict[str, Any]) -> bool:
 BED_RIGHTS = {
     "rented": "the one the innkeeper rents out: yours for a day once you have paid",
     "member": "free for members of your guild",
+    "hers": "your own",
     "nobody": "nobody's, free to use",
     "other": "someone else's: a crime",
     "taken": "somebody lies in it or is on the way to it: take another one",
@@ -1009,9 +1012,10 @@ def _beds(session: Any, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not ask or not saved:
         return hits
     ranks, here = saved.get("faction_ranks") or {}, session.cur.get("cell_id")
+    hers = housing.active_beds(session) if any(map(_is_bed, hits)) else ()
     marked = [
-        {**hit, "sleep": BED_RIGHTS["taken" if _taken(session, hit["ref"]) else ask(
-            hit["ref"], hit.get("cell") or here, ranks)]}
+        {**hit, "sleep": BED_RIGHTS["taken" if _taken(session, hit["ref"]) else "hers" if (
+            hit["ref"] in hers) else ask(hit["ref"], hit.get("cell") or here, ranks)]}
         if hit.get("ref") and _is_bed(hit) else hit for hit in hits]
     return sorted(marked, key=lambda hit: hit.get("sleep") in (BED_RIGHTS["other"], BED_RIGHTS["taken"]))
 

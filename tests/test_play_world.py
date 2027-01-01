@@ -484,6 +484,14 @@ def test_a_house_goes_by_both_its_names_once_a_quest_can_rename_it(tmp_path):
         assert atlas.place("00000003") == "Old Hall - Mine" and atlas.place("00000001") == "Market"
         for query in ("My City House", "Wooden Door to My City House", "Shack for Sale"):
             assert "00000015" in [hit.get("ref") for hit in atlas.search(query, "00000001", [0, 0, 0])], query
+    mine = set()
+    atlas.hers = mine.__contains__
+    assert atlas.place("00000002") == "My City House (Shack for Sale until it is yours)"
+    assert atlas.place("00000003") == "Old Hall"  # nor is that one hers yet
+    mine |= {"00000002", "00000003"}
+    assert atlas.place("00000002") == "My City House" and atlas.place("00000003") == "Old Hall - Mine"
+    door = atlas.search("My City House", "00000001", [0, 0, 0])[0]
+    assert (door["name"], door["destination_name"]) == ("Wooden Door to My City House", "My City House")
 
 
 def test_owned_books_stay_in_distance_order_and_keep_ownership_information(tmp_path):

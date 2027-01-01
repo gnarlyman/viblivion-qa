@@ -41,6 +41,7 @@ from vibqa.play import (
     gather,
     guides,
     heels,
+    housing,
     hurting,
     lava,
     leveling,
@@ -130,6 +131,8 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
     """The model has decided. Keep where it wants to be. Returns what to do now."""
     state = onward_state(session)
     state.plan, state.told = None, {}
+    if action["type"] in ("travel", "survey") and action.get("query"):  # "home" is no name to arrive at
+        action = {**action, "query": housing.meant(session, action["query"])}
     to: dict[str, Any] = {}
     door, beyond, following, then, whom = None, False, "walk", None, None
     foot = {k: True for k in v3.WALKS if action.get(k)}
