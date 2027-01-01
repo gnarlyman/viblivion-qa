@@ -513,7 +513,7 @@
 
 ---
 
-## Open AI Play Issues (367)
+## Open AI Play Issues (368)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1376,6 +1376,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1130](issues/AI-1130/README.md)** | AI play | IN SOAK (#433, seen in the game lab, unverified live) | Things under a cage (Varla Stones, the helm of Vahtacen): "wrong floor", and nobody presses the block | #433 |
 | **[AI-1131](issues/AI-1131/README.md)** | AI play | **OPEN** | In a fight: one small heal after the other, a blow taken for each, with the enemy nearly dead (Daedroth, Veyrala 051) | - |
 | **[AI-1132](issues/AI-1132/README.md)** | AI play | **OPEN** | Back and forth through the same door while the planner thinks; plans search places that do not have the plant (Elara, Nirnroot) | - |
+| **[AI-1133](issues/AI-1133/README.md)** | AI play | **OPEN** | Who dies of one hit with a quest's weapon is refused as too strong, and no bow can be shot (Phillida, Rose of Sithis) | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
