@@ -451,3 +451,17 @@ def test_plugin_form_resolution_packed_shield_and_watch_scene():
     evil_ans = quest_guide.told(vile, "open", 45, align=alignment.parse("chaotic_evil"))["walkthrough_entry"]
     assert evil_ans["recommended_branch"] == "take"
     assert any("[fits Chaotic Evil]" in row for row in evil_ans["now"])
+
+
+@pytest.mark.parametrize("done, now, gone", [
+    ({50}, "things in there", "Return to Ranarr-Jo"),
+    ({50, 70}, "Done: the notebook. Still to do: Upset", "Return"),
+    ({50, 60}, "Done: the house is upset. Still to do: Get the notebook", "Upset"),
+    ({50, 60, 70, 80}, "Return to Ranarr-Jo", "Upset")])
+def test_the_notebook_alone_is_not_enough_for_ranarr_jo(monkeypatch, done, now, gone):
+    """Urzara brought it to him three times, and the guide sent them back: he wants the house upset too."""
+    entry = entry_of("Everything In Its Place")
+    monkeypatch.setattr(quest_guide.quest_log, "progress_now", lambda s: {
+        int(entry["form"], 16): (frozenset(done), {})})
+    text = quest_guide.brief(session(entry, max(done)))[entry["title"]]
+    assert now in text and gone not in text

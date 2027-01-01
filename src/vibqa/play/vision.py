@@ -273,6 +273,8 @@ def _lay_way(session: Any, obs: dict[str, Any], hit: dict[str, Any], *, remember
             home = not world.behind_gate(P.fmt_id(cell)) or any(
                 world.leads_home(rec) for rec in [world._by_ref.get(P.parse_hex_id(hit.get("ref")))] if rec)
             hit["no_way"] = NO_WAY_BACK if home else NO_WAY
+        elif gate := ask.locked_out(session, obs, cell, at or None):
+            hit["shut_off"] = levers.shut_by(session, gate)
         return
     for old in ("getting_there", "door_chain", "_by_doors"):
         hit.pop(old, None)
@@ -1296,7 +1298,7 @@ def laid_out(session: Any, hits: list[dict[str, Any]], path_query: bool = False)
         elif local and (high := skills.no_walk(session, obs, leg.get("ref"), leg.get("pos"))):
             row.update(can_approach=False, no_way=high["hint"])
         if row["can_approach"] and (gate := levers.barred(session, point[:3])):
-            row.update(can_approach=False, shut_off=f"by the {gate.name}, and no switch for it is known")
+            row.update(can_approach=False, shut_off=levers.shut_by(session, gate))
         elif seal := told.on_the_way(session, hit):
             row.update(can_approach=False, shut_off=seal)
         elif row["can_approach"] and lava.sunk(session, obs, point):
@@ -1622,7 +1624,7 @@ def stand_in(session: Any, obs: dict[str, Any], ref: str | None) -> str | None:
 def approach(session: Any, hit: dict[str, Any], *, escape: bool = False) -> dict[str, Any]:
     """Only the first leg is actionable. Load doors require a separate activate turn."""
     if not hit["can_approach"]:
-        why = levers.locked_in(session)
+        why = f"The way is shut off {shut}." if (shut := hit.get("shut_off")) else levers.locked_in(session)
         return {"outcome": "no_route", "frames": 0, "steps": 0, **({"hint": why} if why else {})}
     leg = hit.get("getting_there") or hit
     ref = leg.get("ref")

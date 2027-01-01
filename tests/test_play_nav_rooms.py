@@ -196,13 +196,70 @@ def test_the_door_is_worth_another_look_later(monkeypatch):
     hours = [10.0]
     monkeypatch.setattr(loot, "_hours", lambda session: hours[0])
     hall = _at_door("Needs a key", monkeypatch)
+    hall.world._owners = {"00000001": [5, 0]}
     hours[0] += levers.AGAIN + 0.1
     assert levers.doors_off(hall) == set()
     levers.no_passage(hall, "000000A1")  # still locked: she waits twice as long
     hours[0] += levers.AGAIN + 0.1
     assert levers.doors_off(hall) == {"000000A1"}
-    monkeypatch.setattr(levers, "_quests", lambda session: -1)  # its quest has moved on
+    hall.levers = hall.levers._replace(opened_by={"000000A1": ("The Shrine",)})
+    monkeypatch.setattr(levers, "_quests", lambda session, only=(): -1)  # its quest has moved on
     assert levers.doors_off(hall) == set()
+
+
+@pytest.mark.parametrize("by, other, own, later", [
+    (None, True, True, True), (("The Shrine",), True, False, True), ((), False, False, False)])
+def test_a_locked_door_stays_shut_until_something_can_have_opened_it(monkeypatch, by, other, own, later):
+    """Elara went into the Howling Halls five times for what lies behind a door that one quest opens: each
+    line of any quest in the journal made them forget the lock. `other`: whether it still counts as locked
+    when another quest moves on, `own`: when this one does, `later`: after a week."""
+    from vibqa.play import loot, quest_log
+
+    hours, journal = [10.0], {"The Shrine": "a", "Another": "a"}
+    monkeypatch.setattr(loot, "_hours", lambda session: hours[0])
+    monkeypatch.setattr(quest_log, "current", lambda session: dict(journal))
+    hall = _at_door("Needs a key", monkeypatch)
+    hall.levers = hall.levers._replace(opened_by={} if by is None else {"000000A1": by})
+    hall.world._owners = {}
+    levers.no_passage(hall, "000000A1")
+    levers._known(hall)["000000A1"]["quests"] = levers._quests(hall, by or ())
+    assert levers.shut_passage(hall, "000000A1")
+    journal["Another"] = "b"
+    assert levers.shut_passage(hall, "000000A1") is other
+    journal.update({"Another": "a", "The Shrine": "b"})
+    assert levers.shut_passage(hall, "000000A1") is own
+    journal["The Shrine"] = "a"
+    hours[0] += 200.0
+    assert levers.shut_passage(hall, "000000A1") is later
+    hall.world._owners = {"00000001": [5, 0]}  # somebody lives there, and may have unlocked it
+    assert not levers.shut_passage(hall, "000000A1")
+
+
+@pytest.mark.parametrize("by, words", [
+    ({}, "you have nothing that opens it"), ({"00000F0D": ("Symbols of Office",)}, "only the quest Symbols")])
+def test_what_lies_behind_a_locked_door_says_so_from_outside(monkeypatch, by, words):
+    from vibqa.play import quest_log, vision
+
+    monkeypatch.setattr(quest_log, "current", lambda session: {})
+    monkeypatch.setattr(levers, "_unlocks", lambda *_: False)
+    _, nav, world, known = _cave()
+    world.atlas.walk_on(nav)
+    hall = _Hall(x=0.0)
+    hall.nav, hall.world, hall.levers = nav, world, known._replace(opened_by=by)
+    hall.cur.update(cell_id="00000003", pos=[0.0, 0.0, 0.0])
+
+    def found():
+        hit = {"type": "MISC", "cell": "00000001", "pos": [392.0, 8.0, 0.0]}
+        vision._lay_way(hall, hall.cur, hit, remember=False)
+        return hit
+
+    assert found()["getting_there"] and "shut_off" not in found()
+    hall._stash["gates"] = {"00000F0D": {
+        "open": False, "at": 5.0, "quests": levers._quests(hall), "lock": "needs a key", "cell": 1,
+        "pos": [492.0, 8.0, 0.0], "name": "Metal Door"}}
+    hit = found()
+    assert "getting_there" not in hit and words in hit["shut_off"]
+    assert "the locked Metal Door in Caverns" in hit["shut_off"] and nav.told == {"00000F0D": False}
 
 
 def test_a_door_that_opened_is_a_way_again(monkeypatch):
