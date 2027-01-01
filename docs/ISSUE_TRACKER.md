@@ -1383,7 +1383,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1137](issues/AI-1137/README.md)** | AI play / trade & quest_things | OPEN (triaged from raw_incident #431; non-engine) | Upgrade counter quests (Battlehorn Castle): missing 9th receipt hidden from planner, false engine_bug filed | batch1_knight_210 · raw_incident #431 |
 | **[AI-1138](issues/AI-1138/README.md)** | AI play | PARTLY FIXED, IN SOAK (#439, recorded visits only, unverified live) | Test of Perception: the guard against the deadly pit ran Veyra off the other side of the walkway; a walled-up door is taken for the way out | #439 |
 | **[AI-1139](issues/AI-1139/README.md)** | AI play | **OPEN** | No way to get arrested when a quest needs her in jail (Two Sides of the Coin) | - |
-| **[AI-1140](issues/AI-1140/README.md)** | AI play | **OPEN** | buy gives up on a ware at the edge of the page (two furnishings in Novaroma) | - |
+| **[AI-1140](issues/AI-1140/README.md)** | AI play | IN SOAK (#443, unverified live) | buy gives up on a ware at the edge of the page (two furnishings in Novaroma) | #443 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
