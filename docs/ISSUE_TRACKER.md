@@ -1391,7 +1391,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1145](issues/AI-1145/README.md)** | AI play | **OPEN** | Blow after blow while staggered with the back to a wall | - |
 | **[AI-1146](issues/AI-1146/README.md)** | AI play | IN SOAK (#448, unverified live) | Things that somebody takes for an open quest were sold | PR #448 |
 | **[AI-1147](issues/AI-1147/README.md)** | AI play | IN SOAK (#449, unverified live) | A locked door was forgotten with every line in the journal | #449 |
-| **[AI-1148](issues/AI-1148/README.md)** | AI play | **OPEN** | The guide sent Urzara back to Ranarr-Jo with only half the work done | - |
+| **[AI-1148](issues/AI-1148/README.md)** | AI play | IN SOAK (#449, unverified live) | The guide sent Urzara back to Ranarr-Jo with only half the work done | #449 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
