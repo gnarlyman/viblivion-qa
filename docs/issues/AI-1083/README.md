@@ -147,3 +147,16 @@ From `duel_trace.jsonl`. Low = Veyrala 040–072, Brienne 030–053, Mograsha 02
 Four undead (Wraith, Faded Wraith, Skeleton Hero, Skeleton Champion) at 187 of 319 health and 6 magicka. The plan's `heal` ended `unsafe` after 18 s, and the next step ran past all four. In the last fight (47 s) 311 damage was dealt and 334 taken; six healing potions were drunk. Magicka rose from 5 to 85 and no healing spell was begun: `others_clear` forbids it while a second enemy is in reach. The heal costs 20, so four casts stayed unused at death. The forecast at the end was -710.
 
 Open: whether a weak heal is worth a blow when death is sure otherwise, and whether one should turn and fight the lone pursuer (the Faded Wraith was 1,800 units ahead of the others for 50 s) instead of running back through all four.
+
+## 2027-01-01: what bad flights have in common (634 flights, 140 sessions)
+
+| how the flight ended | flights | bad within six decisions |
+| --- | --- | --- |
+| rid of them | 264 | 2 |
+| the enemy kept up all the way | 143 | 18 |
+| danger, no reason given (struck while running) | 60 | 10 |
+| through a door, one came after her | 54 | 1 |
+| no way off | 17 | 4 |
+| stuck at a door | 7 | 3 |
+
+Flights from an enemy that keeps up are the largest group of the bad ones, many after 100 to 180 steps of running. Question for the owner of the flight rule: after how many steps without gaining ground is turning round the better choice?
