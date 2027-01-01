@@ -112,6 +112,26 @@ def way(session: Any, obs: dict[str, Any], cell: int, at: Any) -> Way | NoWay | 
     return plan.plan((here, obs["pos"]), (cell, at))
 
 
+def locked_out(session: Any, obs: dict[str, Any], cell: int, at: Any) -> Any:
+    """The first door she knows to be locked on a way that would be there without such doors."""
+    told = getattr(getattr(session, "nav", None), "told", None) or {}
+    shut = {ref: gate for ref, gate in levers.locked_doors(session).items() if told.get(ref) is False}
+    if not shut:
+        return None
+    kept = dict(told)
+    for ref in shut:
+        del told[ref]
+    try:
+        found = session.world.atlas.plan((_cell(obs), obs["pos"]), (cell, at))
+    finally:
+        told.clear()
+        told.update(kept)
+    if not isinstance(found, Way):
+        return None
+    rooms = [_cell(obs), *(session.world._by_ref[rec.link].cell for rec, _ in found.steps if rec.link)]
+    return next((gate for room in rooms for gate in shut.values() if gate.cell == room), None)
+
+
 def apart(session: Any, obs: dict[str, Any]) -> bool:
     """Whether she is where only doors may join two places: under a roof, or in a plane of Oblivion."""
     cell = _cell(obs)

@@ -185,7 +185,7 @@ def test_a_gate_walked_through_from_end_to_end_is_open(frames, known):
 
 def _locked_hall(monkeypatch, *others, picks=67, skill=30, key=None):
     hall, grid = _hall(*others)
-    monkeypatch.setattr(levers, "_quests", lambda s: 1)
+    monkeypatch.setattr(levers, "_quests", lambda s, only=(): 1)
     monkeypatch.setattr(locks, "picks_carried", lambda s: picks)
     monkeypatch.setattr(locks, "security", lambda s: skill)
     monkeypatch.setattr(skills, "lock_key", lambda s, obs, ref: key)

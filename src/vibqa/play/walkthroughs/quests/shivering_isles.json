@@ -1527,14 +1527,28 @@
   },
   {
    "at": [
-    45,
-    50
+    45
    ],
-   "do": "Upset Cindanwe's house and take the notebook."
+   "do": "Hear what Ranarr-Jo asks for."
   },
   {
    "at": [
-    60,
+    50,
+    60
+   ],
+   "do": "Upset Cindanwe's house: move or pick up 16 of the things in there. Ranarr-Jo will not talk before that.",
+   "any_order": "the house is upset"
+  },
+  {
+   "at": [
+    50,
+    70
+   ],
+   "do": "Get the notebook that Cindanwe carries.",
+   "any_order": "the notebook"
+  },
+  {
+   "at": [
     80
    ],
    "do": "Return to Ranarr-Jo."

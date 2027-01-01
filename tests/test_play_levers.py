@@ -753,6 +753,29 @@ def test_the_save_says_whether_somebody_opened_it(saved, stands):
     assert levers.is_open(hall, wall) is stands
 
 
+def test_which_quests_open_a_door_is_read_from_the_scripts(tmp_path):
+    def quest(ref, name, script):
+        return _rec(b"QUST", ref, _sub(b"FULL", name) + _sub(b"SCTX", script))
+
+    def door(ref, name, base=0x30):
+        return _placed(ref, base, (0.0, 0.0, 0.0), extra=_sub(b"EDID", name))
+
+    path = tmp_path / "Oblivion.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"SCPT", _rec(b"SCPT", 0x10, _sub(b"SCTX", b"begin onLoad\n unlock\nend")),
+                 _rec(b"SCPT", 0x11, _sub(b"SCTX", b"RentDoor.Unlock")))
+        + _group(0, b"DOOR", _rec(b"DOOR", 0x30, b""),
+                 _rec(b"DOOR", 0x31, _sub(b"SCRI", struct.pack("<I", 0x10))))
+        + _group(0, b"QUST", quest(0x40, b"Symbols of Office\0", b"FrontDoor.unlock\n; Cellar.unlock"),
+                 quest(0x41, b"\0", b"Nameless . unlock"))
+        + _group(0, b"CELL", _cell(1, "Halls", door(0xF01, b"FrontDoor\0"), door(0xF02, b"RentDoor\0"),
+                                   door(0xF03, b"Nameless\0"), door(0xF04, b"Cellar\0"),
+                                   door(0xF05, b"ByItself\0", base=0x31))))
+    assert levers.load(path, []).opened_by == {
+        "00000F01": ("Symbols of Office",), "00000F02": (), "00000F03": (), "00000F05": ()}
+
+
 # --- Walls that open only from behind (AI-656) ---
 
 WALL_SCRIPT = """scn ARSecretWall01SCRIPT

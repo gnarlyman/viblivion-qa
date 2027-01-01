@@ -152,6 +152,8 @@ class Levers(NamedTuple):
     # Of a gate that is only made to move: what does so, whose variable tells (see nav/moved.py).
     told_by: dict[int, int] = {}  # noqa: RUF012
     cages: dict[int, tuple[Gate, ...]] = {}  # noqa: RUF012 - over things, by place. They bar no way
+    # Of a thing that some script opens: the quests that do so, by title. None named: it may be any time.
+    opened_by: dict[str, tuple[str, ...]] = {}  # noqa: RUF012
 
 
 def load(master: Path, plugins: Iterable[str | Path] | None = None) -> Levers:
@@ -540,10 +542,12 @@ def _block(script: str, name: str) -> str:
     return found.group(1) if found else ""
 
 
-_FORMS = {b"SCPT", b"ACTI", b"STAT", b"QUST", b"DIAL", b"INFO"}  # read first, whichever file has them
+# Read first, whichever file has them.
+_FORMS = {b"SCPT", b"ACTI", b"DOOR", b"STAT", b"QUST", b"DIAL", b"INFO"}
 _PLACES = {b"CELL", b"WRLD", b"PGRD"}
 _ITEMS = {b"ALCH", b"AMMO", b"APPA", b"ARMO", b"BOOK", b"CLOT", b"INGR", b"KEYM", b"MISC", b"SGST", b"SLGM",
           b"WEAP"}
+_OPENS = re.compile(r"(?:\b(\w+)\s*\.\s*)?\b(?:unlock|activate|setopenstate|disable)\b")
 _PUT_IN = re.compile(r"\bplayer\s*\.\s*getitemcount\s+(\w+)\s*(?:>\s*0|>=\s*1|==\s*1)\b")
 
 
@@ -569,6 +573,11 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
     leaves: set[int] = set()  # what looks like a door
     worked: set[str] = set()  # activated by name in some script
     items: dict[str, tuple[int, str]] = {}  # by the name that scripts use
+    opens: dict[str, set[int]] = {}  # what scripts open by name, and the quests they belong to. 0: another
+    titles: dict[int, str] = {}  # of the quests
+    by_name: dict[str, int] = {}  # everything placed that has a name
+    doors_with: dict[int, int] = {}  # the kinds of doors that have a script
+    own_way: dict[int, int] = {}  # the doors of such a kind, and that script
 
     goods: dict[int, list[tuple[float, float, float]]] = {}  # where something lies that she can take
 
@@ -587,11 +596,25 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
         for text in (data for name, data in subs if name == b"SCTX"):
             worked.update(re.findall(r"^[^;\n]*?\b(\w+)\s*\.\s*(?:activate|playgroup\s+forward)\b",
                                      E._zstr(text).lower(), re.M))
+            quest = fid if tag == b"QUST" else struct.unpack_from("<I", row[b"QSTI"])[0] if (
+                tag == b"INFO" and len(row.get(b"QSTI", b"")) >= 4) else 0
+            for name in _OPENS.findall(re.sub(r";[^\n]*", "", E._zstr(text)).lower()):
+                opens.setdefault(name, set()).add(quest)
+        if tag == b"QUST":
+            titles[fid] = E._zstr(row.get(b"FULL", b""))
+        elif tag == b"REFR" and b"EDID" in row:
+            by_name[E._zstr(row[b"EDID"]).lower()] = fid
+        if tag == b"REFR" and len(base := row.get(b"NAME", b"")) == 4 and (
+                own := doors_with.get(struct.unpack("<I", base)[0])):
+            own_way[fid] = own
         if tag == b"SCPT":
             scripts[fid] = re.sub(r";[^\n]*", "", E._zstr(row.get(b"SCTX", b""))).lower()
             numbers = [struct.unpack_from("<I", data)[0] for name, data in subs if name == b"SLSD"]
             names = [E._zstr(data).lower() for name, data in subs if name == b"SCVR"]
             variables[fid] = dict(zip(names, numbers, strict=False))
+        elif tag == b"DOOR":
+            if len(row.get(b"SCRI", b"")) == 4:
+                doors_with[fid] = struct.unpack("<I", row[b"SCRI"])[0]
         elif tag == b"ACTI":
             models[fid] = E._zstr(row.get(b"MODL", b"")).casefold()
             full_name = E._zstr(row.get(b"FULL", b""))
@@ -802,13 +825,18 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
         base for base, scr_id in named_actis.items()
         if base not in active_bases and (scr_id == 0 or not _player_activates(scripts.get(scr_id, "")))
     )
+    opened_by = {
+        P.fmt_id(by_name[name]): tuple(sorted(map(titles.get, by))) if all(map(titles.get, by)) else ()
+        for name, by in opens.items() if name in by_name}
+    opened_by |= {P.fmt_id(ref): () for ref, own in own_way.items()
+                  if any(not name for name in _OPENS.findall(scripts.get(own, "")))}
     return Levers({cell: tuple(rows) for cell, rows in cells.items()},
                   {ref: tuple(rows) for ref, rows in works.items()}, drops,
                   lifts_map, walls,
                   {cell: tuple(rows) for cell, rows in open_floors.items()},
                   _smashers(placed, rooms, models, boxes), tuple(requirements), states, poses, inert, told_by,
                   {cell: tuple(gate for gate, _ in over if gate.cell == cell) for cell in {
-                      gate.cell for gate, _ in over}})
+                      gate.cell for gate, _ in over}}, opened_by)
 
 
 # --- What she knows of the gates here ---
@@ -825,8 +853,9 @@ def _note(session: Any, ref: str, is_open: bool) -> None:
     from vibqa.play import loot
 
     now = (getattr(session, "cur", None) or {}).get("world_frame")
-    row = {"open": is_open, "at": loot._hours(session), "frame": now, "quests": _quests(session)}
     before = _known(session).get(ref) or {}
+    by = opened_by(session, ref) or () if "lock" in before or "passage" in before else ()
+    row = {"open": is_open, "at": loot._hours(session), "frame": now, "quests": _quests(session, by)}
     if not is_open and before.get("open") is False and before.get("quests") == row["quests"]:
         row["again"] = min(HOURS, 2 * before.get("again", AGAIN))
     row.update({k: before[k] for k in ("lock", "pos", "cell", "name", "passage", "doors") if k in before})
@@ -923,6 +952,9 @@ def is_open(session: Any, gate: Gate) -> bool | None:
     from vibqa.play import loot
 
     row = _known(session).get(gate.ref)
+    if row is not None and gate.locked and not row["open"]:
+        may = _stale(session, gate.ref) or _unlocks(session, gate.ref, row.get("lock"))
+        return None if may else False
     if row is None or (gone := loot._hours(session) - row["at"]) >= HOURS and not gate.locks:
         return None
     # A gate without a switch, or one that a script works too, is opened by its quest: it may stand open when
@@ -930,8 +962,6 @@ def is_open(session: Any, gate: Gate) -> bool | None:
     # ran in a circle for five minutes before a way out that stood open (AI-584).
     if not row["open"] and (gate.called or not gate.switches) and (
             gone >= row.get("again", AGAIN) or row.get("quests") != _quests(session)):
-        return None
-    if gate.locked and not row["open"] and _unlocks(session, gate.ref, row.get("lock")):
         return None
     return row["open"]
 
@@ -957,6 +987,42 @@ def _unlocks(session: Any, ref: str, level: Any) -> bool:
         return True
     return locks.any_chance(level, skill, picks) if welcome.lets_out(session, ref) else (
         locks.worth_it(level, skill, picks, door=True))
+
+
+def _sides(session: Any, ref: str) -> list[Any]:
+    """Both sides of a door, as the world index has them."""
+    doors = getattr(getattr(session, "world", None), "_by_ref", None) or {}
+    door = doors.get(P.parse_hex_id(ref))
+    return [side for side in (door, doors.get(door.link) if door is not None else None) if side is not None]
+
+
+def opened_by(session: Any, ref: str) -> tuple[str, ...] | None:
+    """The quests whose scripts open this door. Empty: some script does, at a time nobody can tell. None: none
+    does, and only a key, a pick or whoever lives there opens it. So it is with 9 of 10 locked doors."""
+    levers = getattr(session, "levers", None)
+    if not isinstance(levers, Levers):
+        return ()
+    refs = {ref, *(P.fmt_id(side.ref) for side in _sides(session, ref))}
+    found = [levers.opened_by[one] for one in refs if one in levers.opened_by]
+    if not found:
+        return None
+    return tuple(sorted({title for by in found for title in by})) if all(found) else ()
+
+
+def _stale(session: Any, ref: str) -> bool:
+    """Whether a door that she found locked may stand open by now, or be worth another look.
+
+    Every new line in the journal used to be a reason. Elara went into the Howling Halls five times for what
+    lies behind one door, and only "Symbols of Office" opens it."""
+    from vibqa.play import loot
+
+    row, by = _known(session)[ref], opened_by(session, ref)
+    if by is not None and row.get("quests") != _quests(session, by):
+        return True
+    owners = getattr(getattr(session, "world", None), "_owners", None)
+    lived_in = owners is None or ref in owners or any(
+        P.fmt_id(at) in owners for side in _sides(session, ref) for at in (side.ref, side.cell))
+    return (by == () or lived_in) and loot._hours(session) - row["at"] >= row.get("again", AGAIN)
 
 
 def _hers(session: Any, ref: str) -> bool:
@@ -1158,12 +1224,8 @@ def no_passage(session: Any, ref: str) -> None:
 
 def _no_way(session: Any, ref: str) -> bool:
     """Whether to count on that door being locked still. Its quest may open it, or somebody in the house."""
-    from vibqa.play import loot
-
     row = _known(session).get(ref) or {}
-    return "passage" in row and row.get("quests") == _quests(session) and (
-        loot._hours(session) - row["at"] < row.get("again", AGAIN)) and not (
-        _unlocks(session, ref, row["passage"]))
+    return "passage" in row and not _stale(session, ref) and not _unlocks(session, ref, row["passage"])
 
 
 def shut_passage(session: Any, ref: str | None) -> bool:
@@ -1195,17 +1257,33 @@ def _locked(session: Any) -> dict[str, Gate]:
     return gates
 
 
+def locked_doors(session: Any) -> dict[str, Gate]:
+    tell(session)
+    return _locked(session)
+
+
+def shut_by(session: Any, gate: Gate) -> str:
+    """What to say of a thing behind this gate."""
+    if not gate.locked:
+        return f"by the {gate.name}, and no switch for it is known"
+    world, by = getattr(session, "world", None), opened_by(session, gate.ref)
+    place = world.place(P.fmt_id(gate.cell)) if hasattr(world, "place") else None
+    return f"by the locked {gate.name}{f' in {place}' if place else ''}, and " + (
+        f"only the quest {' or '.join(by)} opens it" if by else "you have nothing that opens it")
+
+
 def _bars(session: Any, gate: Gate) -> bool:
     """Whether to count on it being shut."""
     state = is_open(session, gate)
     return state is False or state is None and (gate.marked or gate.hole or gate.hidden)
 
 
-def _quests(session: Any) -> int:
-    """A number for what the journal says now."""
+def _quests(session: Any, only: tuple[str, ...] = ()) -> int:
+    """A number for what the journal says now, of these quests or of all."""
     from vibqa.play import quest_log
 
-    return zlib.crc32(repr(sorted(quest_log.current(session).items())).encode())
+    return zlib.crc32(repr(sorted((title, text) for title, text in quest_log.current(session).items()
+                                  if not only or title in only)).encode())
 
 
 def here(session: Any) -> tuple[Gate, ...]:
