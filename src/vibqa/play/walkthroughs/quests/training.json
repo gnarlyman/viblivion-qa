@@ -4,6 +4,8 @@
   {
    "title": "Acrobatics Training",
    "form": "18BA2B",
+   "begun_by": ["Ganredhel", "Tsrava"],
+   "lost_without": ["Torbern"],
    "start": "With Acrobatics at 70 or more, ask Ganredhel or Tsrava about Training.",
    "steps": [
     {
@@ -34,6 +36,8 @@
   {
    "title": "Alchemy Training",
    "form": "18BA2A",
+   "begun_by": ["Brotch Calus", "Ardaline"],
+   "lost_without": ["Sinderion"],
    "start": "With Alchemy at 70 or more, ask Brotch Calus or Ardaline about Training; they name Sinderion.",
    "steps": [
     {
@@ -78,6 +82,8 @@
   {
    "title": "Alteration Training",
    "form": "18BA2C",
+   "begun_by": ["Abhuki", "Athragar"],
+   "lost_without": ["Tooth-in-the-Sea"],
    "start": "With Alteration at 70 or more, ask Abhuki or Athragar about Training; they name Tooth-in-the-Sea.",
    "steps": [
     {
@@ -117,6 +123,8 @@
   {
    "title": "Armorer Training",
    "form": "18BA2D",
+   "begun_by": ["Rohssan", "Rasheda"],
+   "lost_without": ["Gin-Wulm"],
    "start": "With Armorer at 70 or more, ask Rohssan or Rasheda about Training; they name Gin-Wulm.",
    "steps": [
     {
@@ -159,6 +167,8 @@
   {
    "title": "Athletics Training",
    "form": "18BA2E",
+   "begun_by": ["Honditar", "Hauls-Ropes-Faster"],
+   "lost_without": ["Rusia Bradus"],
    "start": "With Athletics at 70 or more, ask Honditar or Hauls-Ropes-Faster about Training; they name Rusia Bradus.",
    "steps": [
     {
@@ -192,6 +202,8 @@
   {
    "title": "Blade Training",
    "form": "18BA2F",
+   "begun_by": ["Rhano", "Sherina"],
+   "lost_without": ["Alix Lencolia"],
    "start": "With Blade at 70 or more, ask Rhano or Sherina about Training; they name Alix Lencolia.",
    "steps": [
     {
@@ -231,6 +243,8 @@
   {
    "title": "Block Training",
    "form": "18BA30",
+   "begun_by": ["Lum gro-Baroth", "Ambroise Canne"],
+   "lost_without": ["Andragil"],
    "start": "With Block at 70 or more, ask Lum gro-Baroth or Ambroise Canne about Training; they name Andragil.",
    "steps": [
     {
@@ -274,6 +288,8 @@
   {
    "title": "Blunt Training",
    "form": "18BA31",
+   "begun_by": ["Christophe Marane", "Azzan"],
+   "lost_without": ["Irene Metrick"],
    "start": "With Blunt at 70 or more, ask Christophe Marane or Azzan about Training; they name Irene Metrick.",
    "steps": [
     {
@@ -307,6 +323,8 @@
   {
    "title": "Conjuration Training",
    "form": "18BA32",
+   "begun_by": ["Arentus Falvius", "Alberic Litte"],
+   "lost_without": ["Olyn Seran"],
    "start": "With Conjuration at 70 or more, ask Arentus Falvius or Alberic Litte about Training; they name Olyn Seran.",
    "steps": [
     {
@@ -344,6 +362,8 @@
   {
    "title": "Destruction Training",
    "form": "18B197",
+   "begun_by": ["Delphine Jend", "Marc Gulitte"],
+   "lost_without": ["Bralsa Andaren"],
    "start": "With Destruction at 70 or more, ask Delphine Jend or Marc Gulitte about Training. They need disposition 80.",
    "steps": [
     {
@@ -382,6 +402,8 @@
   {
    "title": "Hand to Hand Training",
    "form": "18BA33",
+   "begun_by": ["Davela Hlaren", "Ra'qanar"],
+   "lost_without": ["Helvius Cecia"],
    "start": "With Hand to Hand at 70 or more, ask Davela Hlaren or Ra'qanar about Training; they name Helvius Cecia.",
    "steps": [
     {
@@ -422,6 +444,8 @@
   {
    "title": "Heavy Armor Training",
    "form": "18B2F9",
+   "begun_by": ["Varnado", "Valus Odiil"],
+   "lost_without": ["Pranal"],
    "start": "With Heavy Armor at 70 or more, ask Varnado or Valus Odiil about Training; they name Pranal.",
    "steps": [
     {
@@ -477,6 +501,8 @@
   {
    "title": "Illusion Training",
    "form": "18BA34",
+   "begun_by": ["Carahil", "Kud-Ei"],
+   "lost_without": ["Martina Floria"],
    "start": "With Illusion at 70 or more, ask Carahil or Kud-Ei about Training; they name Martina Floria.",
    "steps": [
     {
@@ -519,6 +545,8 @@
   {
    "title": "Light Armor Training",
    "form": "18BA35",
+   "begun_by": ["Luciana Galena", "Ahdarji"],
+   "lost_without": ["J'bari"],
    "start": "With Light Armor at 70 or more, ask Luciana Galena or Ahdarji about Training; they name J'bari.",
    "steps": [
     {
@@ -560,6 +588,8 @@
   {
    "title": "Marksman Training",
    "form": "3C168",
+   "begun_by": ["Reman Broder", "Pinarus Inventius"],
+   "lost_without": ["Alawen"],
    "start": "With Marksman at 70 or more, ask Reman Broder or Pinarus Inventius about Training; they name Alawen.",
    "steps": [
     {
@@ -594,6 +624,8 @@
   {
    "title": "Mercantile Training",
    "form": "18BA36",
+   "begun_by": ["Seed-Neeus", "Margarte"],
+   "lost_without": ["Palonirya"],
    "start": "With Mercantile at 70 or more, ask Seed-Neeus or Margarte about Training; they name Palonirya.",
    "steps": [
     {
@@ -626,6 +658,8 @@
   {
    "title": "Mysticism Training",
    "form": "18BA37",
+   "begun_by": ["Boderi Farano", "Ita Rienus"],
+   "lost_without": ["Dagail"],
    "start": "With Mysticism at 70 or more, ask Boderi Farano or Ita Rienus about Training; they name Dagail.",
    "steps": [
     {
@@ -658,6 +692,8 @@
   {
    "title": "Restoration Training",
    "form": "18BA38",
+   "begun_by": ["Marz", "Ohtesse"],
+   "lost_without": ["Oleta"],
    "start": "With Restoration at 70 or more, ask Marz (Bravil) or Ohtesse (Cheydinhal) about Training; they name Oleta. Nobody else can. Marz dies when the chapel of Bravil is attacked. Are both gone, this training is lost.",
    "steps": [
     {
@@ -691,6 +727,8 @@
   {
    "title": "Security Training",
    "form": "18BA39",
+   "begun_by": ["Mandil", "Dro'shanji"],
+   "lost_without": ["J'baana"],
    "start": "With Security at 70 or more, ask Mandil or Dro'shanji about Training; they name J'baana.",
    "steps": [
     {
@@ -739,6 +777,8 @@
   {
    "title": "Sneak Training",
    "form": "18BA3A",
+   "begun_by": ["Othrelos", "Mirabelle Monet"],
+   "lost_without": ["Marana Rian"],
    "start": "With Sneak at 70 or more, ask Othrelos or Mirabelle Monet about Training; they name Marana Rian.",
    "steps": [
     {
@@ -780,6 +820,8 @@
   {
    "title": "Speechcraft Training",
    "form": "18BA3B",
+   "begun_by": ["Varon Vamori", "Gruiand Garrana"],
+   "lost_without": ["Tandilwe"],
    "start": "With Speechcraft at 70 or more, ask Varon Vamori or Gruiand Garrana about Training; they name Tandilwe.",
    "steps": [
     {

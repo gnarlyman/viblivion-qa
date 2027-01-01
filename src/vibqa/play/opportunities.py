@@ -738,7 +738,7 @@ def quest_leads(session: Any, *, query: str = "", limit: int | None = None) -> l
         if key in seen_titles or key in active_titles:
             continue
         form = quest_guide.resolve_form(session, entry)
-        if form in closed or form in open_forms:
+        if form in closed or form in open_forms or quest_guide.beyond(session, entry):
             continue
         if alignment.refuses(session, title):
             continue

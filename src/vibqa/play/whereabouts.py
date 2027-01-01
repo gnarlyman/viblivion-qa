@@ -291,6 +291,18 @@ def all_dead(session: Any, name: str) -> bool:
         ref in bodies or ask and (place := ask(ref)) and place.dead for ref in people)
 
 
+def not_in_world(session: Any, name: str) -> bool:
+    """Nobody of this name is to be met: each is dead or switched off. An attack on the chapel of Cheydinhal
+    takes the healer Ohtesse out of the game, alive, and no script ever brings her back."""
+    people = getattr(getattr(session, "world", None), "people_called", lambda _: ())(name)
+    memory = world_memory(session)
+    if not people or not memory.last_save:
+        return False
+    bodies, rise, since = _bodies(session), getattr(session, "revived", None) or (), memory.last_save[1]
+    return not any(P.fmt_id(ref) in rise or ref in memory.met and memory.met[ref][0] > since for ref in people
+                   ) and all(ref in bodies or lost(session, ref) for ref in people)
+
+
 def label(session: Any, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Say how old the news is, and put people outdoors on the ground: the game keeps no height for them
     while they walk far away from her."""

@@ -469,6 +469,17 @@ def not_a_place(session: Any, query: str) -> str | None:
                      "thing or place that is about, by its own name.")
 
 
+def nobody_there(session: Any, query: str) -> str | None:
+    """Veyra went from chapel to chapel for two healers whom the war on the chapels had taken from the game.
+    The search knew and spoke of scenery."""
+    name = query.strip()
+    name = name[7:].strip() if name.casefold().startswith("living ") else name
+    if not whereabouts.not_in_world(session, name):
+        return None
+    return (f"{name} is dead or not in the world, by your last save. Neither searching nor waiting finds "
+            "them. Drop what needs them, unless a quest says how they come.")
+
+
 def is_here(session: Any, query: str) -> str:
     """What to say to a search that shows nothing: Mograsha looked for the plane she stood in."""
     here = session.world.place(session.cur["cell_id"]) or ""

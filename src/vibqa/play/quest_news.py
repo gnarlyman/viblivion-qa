@@ -15,6 +15,7 @@ from vibqa.play import (
     liking,
     poisons,
     prospects,
+    quest_guide,
     quest_log,
     quest_targets,
     quest_things,
@@ -54,7 +55,9 @@ def barred(session: Any, title: str, text: str) -> list[str]:
 def stuck(session: Any, title: str) -> bool:
     """Whether such a foe stands in the way of the quest as it is now, or what it needs is lost."""
     text = quest_log.current(session).get(title) or ""
-    return bool(quest_things.lost(session, title) or barred(session, title, text))
+    return bool(quest_things.lost(session, title) or barred(session, title, text) or any(
+        quest_guide.beyond(session, entry) for entry in quest_guide.entries()
+        if entry["title"].casefold() == title.casefold()))
 
 
 def how(session: Any, title: str, text: str) -> str:

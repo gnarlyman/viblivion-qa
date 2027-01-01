@@ -21,7 +21,7 @@ from itertools import takewhile
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import esm_names, quest_log, quest_targets
+from vibqa.play import esm_names, quest_log, quest_targets, whereabouts
 
 FOLDER = Path(__file__).with_name("walkthroughs") / "quests"
 _LINE_PLUGINS = {"Knights of the Nine": "Knights.esp"}
@@ -187,12 +187,27 @@ def _span(step: dict[str, Any]) -> tuple[int, int]:
     return at[0], at[-1]
 
 
+def beyond(session: Any, entry: dict[str, Any]) -> str:
+    """Why this quest can no longer be done, or "". `lost_without` names who is needed to the end, and
+    `begun_by` those of whom any one can begin it."""
+    need, by = entry.get("lost_without") or (), entry.get("begun_by") or ()
+    if not need and not by or (status := _standing(session, entry)[0]) == "done":
+        return ""
+    gone = [name for name in need if whereabouts.not_in_world(session, name)]
+    if not gone and by and status == "not begun" and all(whereabouts.not_in_world(session, n) for n in by):
+        gone = list(by)
+    return f"Lost: {' and '.join(gone)} {'are' if len(gone) > 1 else 'is'} dead or no longer in the world, " \
+           "and nobody else can do their part. Leave this quest for good." if gone else ""
+
+
 def _as_it_stands(session: Any, entry: dict[str, Any], stage: int | None) -> dict[str, Any]:
     """The entry without the parts that are over, and with those still open as something to do now. A step
     with `any_order` is such a part, over with its last stage. In "Ghosts of Vitharn" three defenders want
     help.
     At stage 130 the guide told batch1_neutral_165 to help the third, who was helped already, and not a word
     about the other two."""
+    if lost := beyond(session, entry):
+        return {**entry, "start": lost, "steps": [], "watch": (), "reward": ""}
     parts = [step for step in entry["steps"] if step.get("any_order")]
     if not parts or stage is None or stage < min(_span(step)[0] for step in parts):
         return entry
