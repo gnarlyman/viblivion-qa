@@ -516,7 +516,7 @@
 
 ---
 
-## Open AI Play Issues (403)
+## Open AI Play Issues (404)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1415,6 +1415,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1166](issues/AI-1166/README.md)** | AI play | IN SOAK (#471, unverified live) | The Arena stays shut at full health once a boost has lifted it | #471 |
 | **[AI-1167](issues/AI-1167/README.md)** | AI play | IN SOAK (#472, unverified live) | Healing on the run is repeated at a loss until death, with potions in the pack | #472 |
 | **[AI-1168](issues/AI-1168/README.md)** | AI play | **OPEN** | A retreat indoors runs into parts of the cave nobody has seen | - |
+| **[AI-1169](issues/AI-1169/README.md)** | AI play | **OPEN** | A walk gives up at followers in the only way, although they give way slowly | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
