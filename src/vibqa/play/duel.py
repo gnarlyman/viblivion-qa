@@ -30,6 +30,7 @@ from vibqa.play import (
     breath,
     companions,
     disarmed,
+    edges,
     immunity,
     kinds,
     lava,
@@ -197,7 +198,6 @@ PUNISH = os.environ.get("VIBQA_DUEL_PUNISH", "power")
 # Power-attack a blocker in its first recoil tick (rh11: a tap there does 3.7, a power attack 15.2).
 BLOCKER_POWER = os.environ.get("VIBQA_DUEL_BLOCKER_POWER", "1") == "1"
 FUNNEL = os.environ.get("VIBQA_DUEL_FUNNEL", "1") == "1"
-LEDGE = os.environ.get("VIBQA_DUEL_LEDGE", "1") == "1"
 LUNGE_GATE = os.environ.get("VIBQA_DUEL_LUNGE_GATE", "1") == "1"
 CLEAR = os.environ.get("VIBQA_DUEL_CLEAR", "0") == "1"  # ab23: gating left the pair 116 vs 51 HP
 FUNNEL_MODE = os.environ.get("VIBQA_DUEL_FUNNEL_MODE", "old")  # old: back + strafe (ab23 best); vec: away
@@ -609,27 +609,13 @@ EYE_HEIGHT = 110.0
 AIM_RISE = {"CREA": 45.0, "NPC_": 90.0}
 
 
-def _over_the_edge(ledges: Any, opp: Any, ppos: list[float]) -> bool:
-    """Whether a step forward leaves the walkway for a foe that is not on it.
-
-    rt_shara_20 healed herself on the way to a Dremora below and walked on during the spell, over the edge and
-    into a hollow by the lava that she never got out of (AI-619)."""
-    down = float(ppos[2]) - float(opp.e["pos"][2])
-    return "forward" in ledges and (down > LEDGE_DZ or (down > -30.0 and opp.d > EDGE_NEAR))
-
-
-EDGE_NEAR = 250.0  # a foe nearer than this, and level with her, stands on something
-
-
 class _Keys:
     """Turn-file lines for keys and buttons held from `start` to `end` (default: the whole tick)."""
 
-    def __init__(self, lines: list[str], tick: int, unsafe: frozenset[str] = frozenset()):
-        self.lines, self.tick, self.unsafe = lines, tick, unsafe
+    def __init__(self, lines: list[str], tick: int):
+        self.lines, self.tick = lines, tick
 
     def __call__(self, key: str, start: int = 0, end: int | None = None) -> None:
-        if key in self.unsafe:
-            return  # a drop that way: no step off the ledge
         dik = P.KEY_DIK[key]
         stop = (end if end is not None else self.tick) - 1
         self.lines.extend([f"{start} key_down 0x{dik:02X}", f"{stop} key_up 0x{dik:02X}"])
@@ -639,84 +625,7 @@ class _Keys:
         self.lines.extend([f"{start} mouse_button {btn} down", f"{stop} mouse_button {btn} up"])
 
 
-LEDGE_PROBE = 120.0  # how far ahead a step is checked for ground at our level
-LEDGE_NEAR = 200.0  # a point this close to a pathgrid node or edge at our level is on the walkway
-LEDGE_DZ = 90.0
-LEDGE_PERCH = os.environ.get("VIBQA_DUEL_LEDGE_PERCH", "1") != "0"
-PERCH_DROP = 150.0  # off the walkway, a mapped floor this far below us within PERCH_REACH: a drop is near
-PERCH_REACH = 400.0
-
-
-def _ground_at(grid: Any, x: float, y: float, z: float) -> bool | None:
-    """Whether the pathgrid has walkable ground near (x, y) at about height z: a node or an edge within
-    120 units. None when no part of the grid is near (unmapped ground: no opinion)."""
-    try:
-        cands = grid.near(x, y, 450.0)
-    except Exception:
-        return None
-    if not cands:
-        return None
-    pts, adj = grid.pts, getattr(grid, "adj", None) or []
-    for d, i in cands:
-        a = pts[i]
-        if d <= LEDGE_NEAR and abs(float(a[2]) - z) < LEDGE_DZ:
-            return True
-        for j in (adj[i] if i < len(adj) else ()):
-            b = pts[j]
-            ax, ay, bx, by = float(a[0]), float(a[1]), float(b[0]), float(b[1])
-            vx, vy = bx - ax, by - ay
-            n2 = vx * vx + vy * vy
-            t = 0.0 if n2 <= 0 else max(0.0, min(1.0, ((x - ax) * vx + (y - ay) * vy) / n2))
-            cx, cy = ax + t * vx, ay + t * vy
-            cz = float(a[2]) + t * (float(b[2]) - float(a[2]))
-            if math.hypot(x - cx, y - cy) <= LEDGE_NEAR and abs(cz - z) < LEDGE_DZ:
-                return True
-    return False
-
-
-def _ledges(grid: Any, ppos: list[float], yaw: float) -> frozenset[str]:
-    """Movement keys that would step off mapped ground at our level (sig_p3 t30: a fight with a Runt
-    ended 485 units below the walkway, and travel never found the way back up). Only on mapped ground:
-    off the grid nothing is known, and nothing is refused."""
-    if grid is None or not hasattr(grid, "near"):
-        return frozenset()
-    x, y, z = float(ppos[0]), float(ppos[1]), float(ppos[2])
-    here = _ground_at(grid, x, y, z)
-    if not here and not (here is False and LEDGE_PERCH):
-        return frozenset()
-    r = math.radians(yaw)
-    hx, hy = math.sin(r), math.cos(r)
-    dirs = {"forward": (hx, hy), "back": (-hx, -hy), "right": (hy, -hx), "left": (-hy, hx)}
-    ground = {
-        key: _ground_at(grid, x + ux * LEDGE_PROBE, y + uy * LEDGE_PROBE, z) for key, (ux, uy) in dirs.items()
-    }
-    if here:
-        return frozenset(key for key, g in ground.items() if g is False)
-    # Off the walkway but beside it (sig_p43 t1207-t1223: dodges had carried us 550 units down a slope
-    # to z 463, mapped ground 120 ahead only; one recovery backstep slid 383 units down). Only a step
-    # toward mapped ground is known to be safe. With none in reach, nothing is known or refused.
-    # Only with a mapped floor well below: an unmapped yard beside a path is no drop. Forward stays with
-    # the chase's own cliff guard.
-    if not any(g is True for g in ground.values()) or not any(
-        z - float(grid.pts[i][2]) >= PERCH_DROP for _, i in grid.near(x, y, PERCH_REACH)
-    ):
-        return frozenset()
-    return frozenset(key for key, g in ground.items() if g is False and key != "forward")
-
-
-# EDGE_GUARD: no back or side step that takes us farther off the mapped path, to more than EDGE_OFF from it,
-# with a mapped floor EDGE_DROP or more below. _ledges allows LEDGE_NEAR (200). AI-363 sig_c80 seq 6959-7118,
-# Reapers Sprawl (33B5E): `recover` backed 110 units away from the Sigil Keeper, from 67 to 97 off the path,
-# onto a slope, with ledges [] throughout; we slid into the shaft and fell from z 1861 to -975, 148 -> 0.
-# Forward is not covered: a blow and a chase need it. Only in EDGE_CELLS: replayed over sig_c58-c82, 88 of the
-# 91 refusals with two foes within 300 were in the Blood Feast, 69 of the 91 left no move at all (c69 seq
-# 8846-52: seven kite steps with both 119-195 away). Each key is judged alone, so a diagonal can be missed or
-# refused wrongly. VIBQA_DUEL_EDGE_GUARD=1 on.
-EDGE_GUARD = os.environ.get("VIBQA_DUEL_EDGE_GUARD") == "1"
-EDGE_OFF = 90.0
-EDGE_STEP = 60.0
-EDGE_DROP = 300.0
-EDGE_CELLS = (0x33B5E,)  # Reapers Sprawl
+LEDGE_DZ = 90.0  # a path about as high as she stands
 
 
 def _off_path(grid: Any, x: float, y: float, z: float) -> float:
@@ -736,26 +645,6 @@ def _off_path(grid: Any, x: float, y: float, z: float) -> float:
             if abs(az + t * (float(b[2]) - az) - z) < LEDGE_DZ:
                 best = min(best, math.hypot(x - ax - t * vx, y - ay - t * vy))
     return best
-
-
-def _edge_keys(grid: Any, ppos: list[float], yaw: float) -> frozenset[str]:
-    """Back and side keys whose step leaves the path above a deep drop (see EDGE_GUARD)."""
-    if grid is None or not hasattr(grid, "near") or len(ppos) < 3:
-        return frozenset()
-    x, y, z = float(ppos[0]), float(ppos[1]), float(ppos[2])
-    here = _off_path(grid, x, y, z)
-    if here == math.inf:
-        return frozenset()  # unmapped at our height: nothing is known, nothing is refused
-    r = math.radians(yaw)
-    hx, hy = math.sin(r), math.cos(r)
-    out = set()
-    for key, (ux, uy) in {"back": (-hx, -hy), "right": (hy, -hx), "left": (-hy, hx)}.items():
-        nx, ny = x + ux * EDGE_STEP, y + uy * EDGE_STEP
-        off = _off_path(grid, nx, ny, z)
-        if off > EDGE_OFF and off > here + 10.0 and any(
-                z - float(grid.pts[i][2]) >= EDGE_DROP for _, i in grid.near(nx, ny, PERCH_REACH)):
-            out.add(key)
-    return frozenset(out)
 
 
 # CORNER (AI-509): a stagger pushes her back about CORNER_BACK, out of the enemy's reach. With something in
@@ -830,71 +719,10 @@ def _way_round(grid: Any, walked: Any, ppos: list[float], foe: list[float], shut
     return best[1] if best else None
 
 
-# SHAFT_GUARD: no move key, forward included, whose step would cross the open center of the upper Blood
-# Feast ring (navguide.crosses_shaft). sig_c67 seq 7991-8021: a power attack and its swing_follow held
-# forward at z 4299 beside the lip; the pathgrid probe saw ground (ledges [] on 2 of 3 ticks), and we fell
-# to z 2463, 123.7 -> 67.2 and later 23.3 HP, with the Sigil key in hand. Only close_in and the chase
-# checked the shaft. VIBQA_DUEL_SHAFT_GUARD=1 on.
-SHAFT_GUARD = os.environ.get("VIBQA_DUEL_SHAFT_GUARD") == "1"
 BLOCKED_FRAMES, BLOCKED_NEAR = 360, 160.0  # six seconds of standing face to face out of sight
 RIGHT_DOWN = 4  # the shield button in `buttons` (SDL's mask), as the shim reports what is down
 DOOR_NEAR = 200.0  # from the middle of the door: near enough to open it
 DOOR_FRAMES = 30  # a shut door between us for this long, and no sight past it: open it (chores.around)
-SHAFT_PROBE = 160.0  # a power attack's lunge plus a tick of running
-
-
-def _shaft_keys(obs: dict[str, Any], ppos: list[float], yaw: float) -> frozenset[str]:
-    """Movement keys whose SHAFT_PROBE step would cross the upper ring's open center (see SHAFT_GUARD)."""
-    from vibqa.play import navguide
-
-    if len(ppos) < 3:
-        return frozenset()
-    x, y, z = float(ppos[0]), float(ppos[1]), float(ppos[2])
-    r = math.radians(yaw)
-    hx, hy = math.sin(r), math.cos(r)
-    dirs = {"forward": (hx, hy), "back": (-hx, -hy), "right": (hy, -hx), "left": (-hy, hx)}
-    return frozenset(
-        key for key, (ux, uy) in dirs.items()
-        if navguide.crosses_shaft(obs, [x, y, z], [x + ux * SHAFT_PROBE, y + uy * SHAFT_PROBE, z]))
-
-
-# RIM_GUARD: on the upper ring's walkway band (cell 1D0C8, z RIM_Z), no move key whose SHAFT_PROBE step
-# would end farther out than RIM_R. The walkway's grid nodes lie at radius 655-778 (navguide.crosses_shaft).
-# AI-363 sig_c70 seq 10030-10368: a power lunge carried us from radius 775 to 884, z 4322 -> 4264, onto the
-# slope toward the outer wall. The duel stayed there (z down to 4227), and after the kill we slid to radius
-# 781, z 4188, wedged: 40 turns, no input moved us. VIBQA_DUEL_RIM_GUARD=1 turns it on.
-RIM_GUARD = os.environ.get("VIBQA_DUEL_RIM_GUARD") == "1"
-RIM_R = 820.0
-RIM_Z = (4150.0, 4400.0)
-# The storey above, sig_c84 log turn 9385: a power attack held forward from radius 671, and we slid off the
-# outside to a bare ledge 300 below. That ring is flat out to radius 840-900 (positions of 22 runs), except
-# over this arc: there it is a narrow bridge, stood on out to 740, and a slope past 760.
-BRIDGE_R = 740.0
-BRIDGE_Z = (5120.0, 5400.0)
-BRIDGE_ARC = (40.0, 110.0)  # degrees from +x
-
-
-def _rim_keys(obs: dict[str, Any], ppos: list[float], yaw: float) -> frozenset[str]:
-    """Movement keys whose step would leave the upper ring's walkway outward (see RIM_GUARD)."""
-    if len(ppos) < 3 or P.parse_hex_id(obs.get("cell_id")) != 0x1D0C8:
-        return frozenset()
-    x, y, z = float(ppos[0]), float(ppos[1]), float(ppos[2])
-    if RIM_Z[0] <= z <= RIM_Z[1]:
-        rim = RIM_R
-    elif BRIDGE_Z[0] <= z <= BRIDGE_Z[1] and BRIDGE_ARC[0] <= math.degrees(math.atan2(y, x)) <= BRIDGE_ARC[1]:
-        rim = BRIDGE_R
-    else:
-        return frozenset()
-    here = math.hypot(x, y)
-    r = math.radians(yaw)
-    hx, hy = math.sin(r), math.cos(r)
-    dirs = {"forward": (hx, hy), "back": (-hx, -hy), "right": (hy, -hx), "left": (-hy, hx)}
-    out = set()
-    for key, (ux, uy) in dirs.items():
-        there = math.hypot(x + ux * SHAFT_PROBE, y + uy * SHAFT_PROBE)
-        if there > rim and there > here:  # outward past the rim; a step back in is always allowed
-            out.add(key)
-    return frozenset(out)
 
 
 def arm_reach(session: Any, obs: dict[str, Any]) -> float:
@@ -2172,7 +2000,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         silenced_ticks += int(silenced)
         yaw = P.yaw_deg_of(obs) or 0.0
         try:
-            grid = skills.nav_for(session, obs) if LEDGE else None
+            grid = skills.nav_for(session, obs)
         except Exception:
             grid = None
         target = _View(e, ppos, yaw, ranged_refs, reach_of(e))
@@ -2572,15 +2400,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         mlines, n = skills._mouse_lines(dx, dy)
         lines += mlines
         tick = max(tick, n)
-        ledges = _ledges(grid, ppos, yaw) if LEDGE else frozenset()
-        # Forward is refused on the way in (below). A blow and a chase step need it, but not over the edge
-        # after a foe that is out of reach or down there.
-        on_way = ((ledges - {"forward"})
-                  | (_shaft_keys(obs, ppos, yaw) if SHAFT_GUARD else frozenset())
-                  | (_rim_keys(obs, ppos, yaw) if RIM_GUARD else frozenset())
-                  | (_edge_keys(grid, ppos, yaw)
-                     if EDGE_GUARD and P.parse_hex_id(obs.get("cell_id")) in EDGE_CELLS else frozenset()))
-        hold = _Keys(lines, tick, on_way | ledges if _over_the_edge(ledges, opp, ppos) else on_way)
+        # A step over an edge is not taken (`edges.mind`). Here it counts for the way to the foe.
+        ledges = edges.shut(session, obs, P.TurnFile(session.seq, tick, False, lines))
+        hold = _Keys(lines, tick)
         # Stay on a caster instead of stepping back (see PRESS): a step back hands it the range it casts from.
         press = PRESS and (opp.reach.casts >= 1 or opp.strat == 4) and opp.d < 600.0
 
@@ -3193,11 +3015,11 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 tick = max(tick, n)
                 hold.tick = tick
                 shield_want = False
-                if abs(wb) < 70.0 and "forward" not in ledges:
+                if abs(wb) < 70.0:
                     keys = ["forward", "run"]
             else:
                 shield_want = True  # near: face it and back away, shield up
-                keys = _keys_toward(wb, ledges)
+                keys = _keys_toward(wb)
             for key in keys:
                 hold(key)
             lure_still = lure_still + tick if keys and moved < 2.0 else 0
@@ -3265,11 +3087,11 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     tick = max(tick, n)
                     hold.tick = tick
                     shield_want = False
-                    if abs(wb) < 70.0 and "forward" not in ledges:
+                    if abs(wb) < 70.0:
                         keys = ["forward", "run"]
                 else:
                     shield_want = True  # near: face it and back away, shield up
-                    keys = _keys_toward(wb, ledges)
+                    keys = _keys_toward(wb)
                 for key in keys:
                     hold(key)
                 if KITE_STUCK:
@@ -3290,7 +3112,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             draw_seen_t = frames
             wb = P.bearing_deg(ppos, yaw, draw_route[0])
             shield_want = True
-            for key in _keys_toward(wb, ledges):
+            for key in _keys_toward(wb):
                 hold(key)
             draw_still = draw_still + tick if moved < 2.0 else 0
             if draw_still > DRAW_STUCK:
@@ -3525,9 +3347,6 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 shield_want = shield_want or bow_flight(views) or (
                     BOW_SHIELD == "draw" and any(v.act == ACT_AIMED and v.los for v in drawing))
             # Walled off (we do not move, or it cannot see us): follow the pathgrid round the obstacle.
-            # A step toward a foe above us climbs to it: the ledge guard is for drops (sig_p25: Scout 3478 on
-            # an off-grid rock 50-100 above us, 51 of 235 advance ticks refused at 200-300 while it shot).
-            uphill = float(opp.e["pos"][2]) - float(ppos[2]) > 30.0 and opp.d < 500.0
             # AI-352 sig_p32/p31: Runt 204D dropped off the tower ramp and the chase followed it 300 down to
             # ground with no way back up; both runs stalled there at full health. We were already off the
             # grid at the ramp's edge, where the ledge guard knows nothing. Never follow a foe down a drop
@@ -3538,7 +3357,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             across = navguide.crosses_shaft(obs, ppos, opp.e["pos"]) or lava.between(
                 session, obs, opp.e["pos"])
             blocked = across or stuck_frames > 20 or opp.los == 0 or (
-                "forward" in ledges and abs(face.b) < 50 and not uphill)
+                "forward" in ledges and abs(face.b) < 50)
             # Stuck short of it too (so28: a Scout on a rock 223 away, lunges into the air while it shot).
             perched = abs(float(opp.e["pos"][2]) - float(ppos[2])) > 60.0 and stuck_frames > 20
             if round_to and (not chase_route or math.dist(round_to[:3], opp.e["pos"][:3]) > MOVED):
@@ -3572,7 +3391,6 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 shield_want = True
             if chase_route:
                 kind = "chase"
-                hold.unsafe = on_way  # the way itself is known
                 wp = chase_route[0]
                 wb = P.bearing_deg(ppos, yaw, wp)
                 lines.clear()
@@ -3583,7 +3401,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 if abs(wb) < 70.0:
                     hold("forward")
                     hold("run")
-            elif abs(face.b) < 50 and ("forward" not in ledges or uphill) and not cliff:
+            elif abs(face.b) < 50 and "forward" not in ledges and not cliff:
                 hold("forward")
                 if not near:
                     hold("run")
@@ -3833,11 +3651,11 @@ def _route_pts(route: Any, ppos: Any) -> list[list[float]]:
     return pts
 
 
-def _keys_toward(wb: float, ledges: Any) -> list[str]:
-    """Move keys toward a point wb degrees off our facing, without turning (a ledge ahead refuses forward)."""
+def _keys_toward(wb: float) -> list[str]:
+    """Move keys toward a point wb degrees off our facing, without turning."""
     fwd, right = math.cos(math.radians(wb)), math.sin(math.radians(wb))
     keys = []
-    if fwd > 0.38 and "forward" not in ledges:
+    if fwd > 0.38:
         keys.append("forward")
     elif fwd < -0.38:
         keys.append("back")

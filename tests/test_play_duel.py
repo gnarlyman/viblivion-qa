@@ -186,47 +186,6 @@ def test_lethal_power_requires_a_confirmed_death(monkeypatch, tmp_path, case):
     assert reach["our_hits"] == ([107] if case in ("kill", "other_kill") else [])
 
 
-class _Walkway:
-    """A pathgrid along +y at z=500 (a narrow Oblivion walkway), with a lower floor off to the east."""
-
-    def __init__(self):
-        self.pts = [[0.0, float(y), 500.0] for y in range(-1200, 1201, 400)]
-        self.pts += [[600.0, float(y), 0.0] for y in range(-1200, 1201, 400)]
-        n = 7
-        self.adj = [[j for j in (i - 1, i + 1) if 0 <= j < n] for i in range(n)]
-        self.adj += [[n + j for j in (i - 1, i + 1) if 0 <= j < n] for i in range(n)]
-
-    def near(self, x, y, radius):
-        out = [(math.hypot(p[0] - x, p[1] - y), i) for i, p in enumerate(self.pts)]
-        return sorted(o for o in out if o[0] <= radius)
-
-
-def test_ledges_refuse_steps_off_a_walkway():
-    grid = _Walkway()
-    # On the walkway, 100 units east of its line, facing north (+y): east is the drop.
-    assert duel._ledges(grid, [100.0, 0.0, 500.0], 0.0) == frozenset({"right"})
-    # Facing east: back takes us toward the line, forward off the edge.
-    assert duel._ledges(grid, [100.0, 0.0, 500.0], 90.0) == frozenset({"forward"})
-    # Down on the lower floor: its own grid at z=0; the walkway above is no ground at this height.
-    assert "left" not in duel._ledges(grid, [600.0, 0.0, 0.0], 0.0)
-
-
-def test_ledges_off_the_walkway_above_a_drop_allow_only_steps_back_to_it():
-    # sig_p43 t1207: dodges left us on an unmapped slope at z 463 beside the walkway, mapped floor 400
-    # below; one recovery backstep slid us 383 units down. Here: 250 east of the walkway, facing north.
-    grid = _Walkway()
-    assert duel._ledges(grid, [250.0, 0.0, 440.0], 0.0) == frozenset({"back", "right"})
-    # Without the floor far below, an unmapped yard beside a path is no drop: no opinion.
-    high = _Walkway()
-    high.pts, high.adj = high.pts[:7], high.adj[:7]
-    assert duel._ledges(high, [250.0, 0.0, 440.0], 0.0) == frozenset()
-
-
-def test_ledges_say_nothing_off_the_grid():
-    assert duel._ledges(_Walkway(), [3000.0, 0.0, 500.0], 0.0) == frozenset()
-    assert duel._ledges(None, [0.0, 0.0, 0.0], 0.0) == frozenset()
-
-
 class _Idx:
     load_doors = {"0001D11A"}
 

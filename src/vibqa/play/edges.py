@@ -65,6 +65,7 @@ OPEN = {"climb", "footing"}  # these know where they go
 WALKS = {"walk", "aside", "carry"}
 BLIND = "unstuck"  # a hop out of a corner
 HOPPED, HOP_STEPS = 130.0, 10  # so high, and she is down again after so many steps
+MOVES = ("forward", "right", "back", "left")
 JUMP, FORWARD = P.KEY_DIK["jump"], P.KEY_DIK["forward"]
 
 
@@ -243,27 +244,22 @@ def _held_for(turn: P.TurnFile, key: int) -> int:
     return at.get("up", turn.frames) - at["down"]
 
 
-def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile, kind: str | None = None) -> P.TurnFile:
-    """The same step without the keys that lead over an edge."""
+def _judge(session: Any, obs: dict[str, Any], yaw: float,
+           walks: bool) -> Callable[[set[int], float], bool] | None:
+    """What tells whether these keys lead over an edge within so many units, for whoever looks that way.
+    None where nobody can tell."""
     from vibqa.play import skills
 
-    down = {int(line.split()[2], 16) for line in turn.lines if " key_down " in line}
-    pressed = down & set(lava.ARROWS)
-    hop = JUMP in down and (kind or "").startswith(BLIND)
-    if (not pressed or kind in OPEN or JUMP in down and not hop or not getattr(session, "new_game", False)
-            or obs.get("mode") != 1 or not obs.get("pos") or not obs.get("cell_id")
-            or (obs.get("body") or {}).get("swimming") == 1 or (floors := _map(session, obs)) is None):
-        return turn
-    if hop:
-        session._blind_hop = session.seq
-    walks = kind in WALKS or hop
+    if (not getattr(session, "new_game", False) or obs.get("mode") != 1 or not obs.get("pos")
+            or not obs.get("cell_id") or (obs.get("body") or {}).get("swimming") == 1
+            or (floors := _map(session, obs)) is None):
+        return None
     feet = HOPPED if session.seq - getattr(session, "_blind_hop", -HOP_STEPS) < HOP_STEPS else FEET
-    most, reach = solid.FALL if walks else LOW, lava.PACE * turn.frames + (0.0 if walks else MARGIN)
-    yaw, grid = lava.facing(obs, turn), skills.nav_for(session, obs)
+    most, grid = solid.FALL if walks else LOW, skills.nav_for(session, obs)
     # Outdoors `lava.mind` has seen to that, by the height of the land
     hot = lava.level(session, obs) if P.is_interior(obs) else None
 
-    def over(keys: set[int], reach: float = reach) -> bool:
+    def over(keys: set[int], reach: float) -> bool:
         if (off := heading(keys)) is None:
             return False
         way = yaw + off
@@ -285,10 +281,34 @@ def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile, kind: str | None =
         return flown is None or own[0][2] - flown[2] > solid.FALL or not _back_up(
             session, floors, flown, obs["pos"])
 
+    return over
+
+
+def shut(session: Any, obs: dict[str, Any], turn: P.TurnFile) -> frozenset[str]:
+    """The ways that lead over an edge in a fight, once she has turned as this step says."""
+    if (over := _judge(session, obs, lava.facing(obs, turn), walks=False)) is None:
+        return frozenset()
+    reach = lava.PACE * turn.frames + MARGIN
+    return frozenset(name for name in MOVES if over({P.KEY_DIK[name]}, reach))
+
+
+def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile, kind: str | None = None) -> P.TurnFile:
+    """The same step without the keys that lead over an edge."""
+    down = {int(line.split()[2], 16) for line in turn.lines if " key_down " in line}
+    pressed = down & set(lava.ARROWS)
+    hop = JUMP in down and (kind or "").startswith(BLIND)
+    if not pressed or kind in OPEN or JUMP in down and not hop:
+        return turn
+    if hop:
+        session._blind_hop = session.seq
+    walks = kind in WALKS or hop
+    if (over := _judge(session, obs, lava.facing(obs, turn), walks)) is None:
+        return turn
     if hop:  # its keys are pressed one after another
         left = {k for k in pressed if not over({k}, lava.PACE * _held_for(turn, k) + MARGIN)}
     else:
-        left = kept(pressed, over)
+        reach = lava.PACE * turn.frames + (0.0 if walks else MARGIN)
+        left = kept(pressed, lambda keys: over(keys, reach))
     if left == pressed:
         return turn
     if FORWARD in pressed - left:

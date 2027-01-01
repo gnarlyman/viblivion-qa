@@ -353,3 +353,26 @@ def test_no_fall_into_lava_is_a_short_one(monkeypatch, top, held):
     s.world.lava = lambda cell: top
     monkeypatch.setattr(edges.lava, "facing", lambda obs, turn: 90.0)
     assert _held(edges.mind(s, s.cur, _press("forward", frames=11), "walk")) == held
+
+
+@pytest.mark.parametrize("east, looks, turn, gone", [
+    (60.0, 90.0, 0, {"forward"}), (60.0, 0.0, 0, {"right"}), (60.0, 270.0, 0, {"back"}),
+    (60.0, 0.0, 90, {"forward"}),  # once she has turned
+    (-20.0, 90.0, 0, set()),  # in the middle
+])
+def test_a_fight_knows_which_ways_lead_over_the_edge(monkeypatch, east, looks, turn, gone):
+    """The duel guessed them from the paths: of 342 real edges it saw 42, and nearly all of its own were level
+    ground (AI-1115)."""
+    s = _session(monkeypatch)
+    s.cur["pos"] = [east, 8.0, 0.0]
+    monkeypatch.setattr(edges.lava, "facing", lambda obs, turned: looks + (turn if turned.lines else 0.0))
+    assert edges.shut(s, s.cur, _press(turn=turn)) == gone
+    for key in ("forward", "right", "back", "left"):  # and the step itself is judged alike
+        held = _held(edges.mind(s, s.cur, _press(key, turn=turn), "duel_chase"))
+        assert held == ({key} - gone), key
+
+
+def test_where_nothing_is_known_no_way_is_shut(monkeypatch):
+    s = _session(monkeypatch)
+    s.cur["body"] = {"swimming": 1}
+    assert edges.shut(s, s.cur, _press()) == frozenset()
