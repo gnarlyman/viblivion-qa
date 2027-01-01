@@ -113,10 +113,11 @@ def said(blows: tuple[str, ...]) -> str:
 # --- What she has for it ---
 
 def _does(session: Any, form: str) -> dict[str, Any] | None:
-    """The one effect of this spell or scroll, if it can strike a thing and nothing beside it."""
+    """The one effect of this spell or scroll, if it can strike a thing and harms nothing beside it."""
     known = getattr(getattr(session, "magic", None), "describe", lambda _: {})(form) or {}
     effects = known.get("effects") or ()
-    if known.get("kind") not in ("spell", "scroll") or len(effects) != 1 or effects[0].get("area"):
+    if known.get("kind") not in ("spell", "scroll") or len(effects) != 1 or (
+            effects[0].get("area") and effects[0].get("hostile") is not False):
         return None
     return {**effects[0], "name": known["name"], "scroll": known["kind"] == "scroll"} if (
         effects[0].get("range") in ("touch", "target")) else None
@@ -131,8 +132,8 @@ def _masters(session: Any, form: str, code: str) -> bool:
     return not least or isinstance(rank, (int, float)) and rank >= least
 
 
-def spell(session: Any, code: str) -> Spell | None:
-    """What she can strike with this effect: a spell of hers before a scroll, and the weakest of them."""
+def spells(session: Any, code: str) -> list[tuple[float, Spell]]:
+    """(strength, what) she can strike with this effect: her own spells before scrolls, the weakest first."""
     book = (getattr(session, "cur", None) or {}).get("possessions") or {}
     found = []
     for row in (*(book.get("spells") or ()), *(book.get("items") or ())):
@@ -141,7 +142,11 @@ def spell(session: Any, code: str) -> Spell | None:
         if does and does.get("code") == code and (does["scroll"] or _masters(session, form, code)):
             found.append((does["scroll"], does.get("magnitude") or 0,
                           Spell(form, does["name"], does["scroll"], does["range"] == "touch")))
-    return min(found, key=lambda row: row[:2])[2] if found else None
+    return [(strength, it) for _, strength, it in sorted(found, key=lambda row: row[:2])]
+
+
+def spell(session: Any, code: str) -> Spell | None:
+    return next((it for _, it in spells(session, code)), None)
 
 
 def lacking(session: Any, blows: tuple[str, ...]) -> tuple[str, ...]:

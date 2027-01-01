@@ -2,7 +2,10 @@
 
 Shara stood at the door to the last of Sancre Tor's cursed Blades, with Security 27 and 88 lockpicks. The lock
 was Hard, the rule asked for Security 50, and she was told to leave. The game opens such a lock at one try in
-25: with 88 picks she gets through almost for sure."""
+25: with 88 picks she gets through almost for sure.
+
+A spell or a scroll that opens locks does it at once, when it is strong enough. Elara stood at a Hard one with
+13 picks and "Open Very Hard Lock" in the pack, and left."""
 
 from __future__ import annotations
 
@@ -15,10 +18,15 @@ from typing import Any, NamedTuple
 from vibqa.play import alignment, leveling, onlookers, skills, welcome
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
+from vibqa.play.nav.memory import door_memory
+from vibqa.play.quests import struck
 from vibqa.play.state.memory import world_memory
 
 PICK = "0000000A"
 TUMBLERS = {"very easy": 1, "easy": 2, "average": 3, "hard": 4, "very hard": 5}
+OPENS = "OPEN"  # the effect of the spells for it
+STRENGTH = (7, 20, 40, 80, 99)  # up to this strength such a spell opens the lock of that number of tumblers
+IN_REACH = 600.0  # of a locked door or chest that she means, if it is not the one under the crosshair
 WORTH = 10.0  # tries on average that the inside of a chest is worth
 LIKELY = 0.5  # the chance to get through with what she carries, below which it is only a waste of picks
 MOST_TRIES = 40  # in one go. The lock is judged anew after each, with the picks and the skill she has then
@@ -53,10 +61,103 @@ def any_chance(level: Any, skill: Any, picks: Any) -> bool:
     return type(picks) is int and picks > 0 and bool(chance(level, skill))
 
 
-def door_worth(session: Any, ref: str | None, level: Any, skill: Any, picks: Any) -> bool:
+def _by_picks(session: Any, ref: str | None, level: Any, skill: Any, picks: Any) -> bool:
     """Whoever is told to leave and locked in has nothing better to spend their picks on."""
     return worth_it(level, skill, picks, door=True) or (
         welcome.lets_out(session, ref) and any_chance(level, skill, picks))
+
+
+def door_worth(session: Any, ref: str | None, level: Any, skill: Any, picks: Any) -> bool:
+    return _by_picks(session, ref, level, skill, picks) or opener(session, level) is not None
+
+
+# --- Spells and scrolls that open locks ---
+
+def _tumblers(strength: float) -> int:
+    """REFR_LOCK::NumericValueToEnum, which the game asks of the spell and of the lock. 6: needs its key."""
+    return 1 + sum(int(strength) > most for most in STRENGTH)
+
+
+def strongest(session: Any) -> int:
+    """The tumblers of the hardest lock that a spell or scroll of hers opens, 0 when she has none."""
+    return max((_tumblers(strength) for strength, _ in struck.spells(session, OPENS)), default=0)
+
+
+def opener(session: Any, level: Any) -> struck.Spell | None:
+    """The spell or scroll that opens a lock of this level: her own first, then the weakest that does."""
+    n = TUMBLERS.get(str(level or "").casefold())
+    return next((it for strength, it in struck.spells(session, OPENS) if _tumblers(strength) >= n), None
+                ) if n else None
+
+
+def called(session: Any, what: str) -> tuple[float, struck.Spell] | None:
+    """(strength, what) of the spell or scroll of this name, if it opens locks."""
+    what = " ".join(what.casefold().split())
+    return next((row for row in struck.spells(session, OPENS) if row[1].name.casefold() == what), None)
+
+
+def _word(obs: dict[str, Any]) -> str | None:
+    """What the game calls the lock at the crosshair."""
+    return next((str(line).strip() for line in obs.get("hud") or ()
+                 if str(line).strip().casefold() in P.LOCK_PROMPTS), None)
+
+
+def _before_her(session: Any) -> tuple[str, str] | None:
+    """(ref, level) of the locked thing at the crosshair, or of the nearest door whose lock she has seen."""
+    from vibqa.play.combat.memory import combat_memory
+
+    obs = session.cur
+    if (word := _word(obs)) and (ref := skills._target_ref(obs)):
+        return ref, word
+    words, shut = door_memory(session).lock_words, combat_memory(session).keyed_doors
+    near = sorted((row["dist"], row["ref"]) for row in P.nearby_raw(obs)
+                  if row["ref"] in words and row["ref"] in shut and row["dist"] <= IN_REACH)
+    return (near[0][1], words[near[0][1]]) if near else None
+
+
+def cast(session: Any, what: str) -> dict[str, Any]:
+    """The `cast` action with the name of such a spell or scroll, at the lock before her."""
+    strength, it = called(session, what)
+    none = {"steps": 0, "frames": 0}
+    if (lock := _before_her(session)) is None:
+        return {**none, "outcome": "nothing_here", "hint": (
+            f"{it.name} opens a lock, and none is before her. Go to the locked door or chest first.")}
+    ref, level = lock
+    if _tumblers(strength) < TUMBLERS.get(level.casefold(), math.inf):
+        other = opener(session, level)
+        return {**none, "outcome": "no_effect", "hint": (
+            f"This lock is called \"{level}\", and {it.name} is too weak for it. " + (
+                f"{other.name} opens it." if other else "Look for its key, or for another way."))}
+    if session.cur.get("crime_warning") and skills._target_ref(session.cur) == ref:
+        if not alignment.may_enter_or_pick(session, ref):
+            return {**none, "outcome": "refused", "hint": (
+                "To open this lock is a crime. Look for its key, or for another way.")}
+        if who := alignment.watcher(session):
+            return {**none, "outcome": "refused", "hint": (
+                f"To open this lock is a crime, and {who} would see it.")}
+    return _open_with(session, ref, it)
+
+
+def _open_with(session: Any, ref: str, it: struck.Spell) -> dict[str, Any]:
+    from vibqa.play import quest_uses
+
+    own = P.fmt_id(P.parse_hex_id((session.cur.get("possessions") or {}).get("selected_spell")))
+    out = {**quest_uses.throw(session, ref, it), "spell": it.name}
+    if out["outcome"] == "cast" and session.cur.get("mode") == 1:
+        if skills._target_ref(session.cur) == ref and _word(session.cur):
+            out.update(outcome="cast_unconfirmed", hint=f"{it.name} was cast, and the lock is still shut.")
+        else:
+            _no_prompt_left(session, ref)
+    more, ran = quest_uses._in_hand_again(session, own if own != it.form else None)
+    return {**out, "steps": out["steps"] + more, "frames": out["frames"] + ran}
+
+
+def _no_prompt_left(session: Any, ref: str) -> None:
+    """It is open. Nothing has to wait for the word of its lock to go."""
+    from vibqa.play.combat.memory import combat_memory
+
+    combat_memory(session).keyed_doors.discard(ref)
+    door_memory(session).lock_words.pop(ref, None)
 
 
 def enough(level: Any, skill: Any) -> int | None:
@@ -92,10 +193,11 @@ def auto(menu: dict[str, Any], option: Any) -> bool:
 
 
 def chosen(menu: dict[str, Any]) -> dict[str, Any] | None:
-    """The option that picks the open lock, when her picks and skill will do for a door."""
+    """The option that opens this lock, when her picks and skill, or a spell of hers, will do for a door."""
     lock = menu.get("lock") or {}
     level, skill, picks = lock.get("difficulty"), lock.get("skill_shown"), lock.get("picks_left")
-    if type(picks) is not int or not worth_it(level, skill, picks, door=True):
+    if not lock.get("opens_with") and (
+            type(picks) is not int or not worth_it(level, skill, picks, door=True)):
         return None
     return next((o for o in menu.get("options") or () if auto(menu, o.get("i"))), None)
 
@@ -253,18 +355,36 @@ def still_shut(session: Any, ref: str | None) -> str | None:
     return text
 
 
+def spell_for(session: Any, menu: dict[str, Any]) -> struck.Spell | None:
+    """What opens the lock of this menu when her picks will not do. A scroll is not spent on a mere chest."""
+    _, door, level, skill, picks = _open_lock(session, menu)
+    it = opener(session, level)
+    return it if it and (door or not it.scroll) and not _do(session, menu) else None
+
+
+def _open_lock(session: Any, menu: dict[str, Any]) -> tuple[str | None, bool, Any, Any, Any]:
+    """(ref, whether it counts as a door, level, skill, picks) of the lock whose menu is open."""
+    from vibqa.play import quest_things
+
+    faced, lock = P.fmt_id(P.parse_hex_id((getattr(session, "_faced", None) or {}).get("ref"))), menu.get(
+        "lock") or {}
+    return (faced, is_door(session) or bool(quest_things.kept_in(session, faced)),
+            lock.get("difficulty"), lock.get("skill_shown"), lock.get("picks_left"))
+
+
+def _do(session: Any, menu: dict[str, Any]) -> bool:
+    """Whether her picks and her skill will do for the lock whose menu is open."""
+    faced, door, level, skill, picks = _open_lock(session, menu)
+    return chance(level, skill) is None or type(picks) is not int or (
+        _by_picks(session, faced, level, skill, picks) if door else worth_it(level, skill, picks, door=False))
+
+
 def refusal(session: Any, menu: dict[str, Any]) -> dict[str, Any] | None:
     """AI-314: at Security 7 DeepSeek sent Auto Attempt at Hard locks five times. Every try broke a pick, none
     opened, and it ran out of them. The level, the skill and the picks are read from the game's menu."""
-    from vibqa.play import quest_things
-
-    faced = P.fmt_id(P.parse_hex_id((getattr(session, "_faced", None) or {}).get("ref")))
-    lock, door = menu.get("lock") or {}, is_door(session) or bool(quest_things.kept_in(session, faced))
-    level, skill, picks = lock.get("difficulty"), lock.get("skill_shown"), lock.get("picks_left")
-    if chance(level, skill) is None or type(picks) is not int or (
-            door_worth(session, faced, level, skill, picks) if door
-            else worth_it(level, skill, picks, door=False)):
+    if _do(session, menu) or spell_for(session, menu):
         return None
+    _, door, level, skill, picks = _open_lock(session, menu)
     return {"outcome": "refused", "steps": 0, "frames": 0, "hint": (
         f"{says(level, skill, picks)}. {'That will hardly do' if door else 'That is not worth it'}. Close "
         "the lock and leave it. Look for its key instead: the owner, or a chest or body nearby, may have "
@@ -277,14 +397,16 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
         return None
     level, skill, picks = target.get("lock_prompt"), security(session), picks_carried(session)
     p, door = chance(level, skill), target["type"] == "DOOR"
+    it = opener(session, level)
+    it = it if it and (door or not it.scroll) else None
     why = ""
     if door and level and target.get("crime_warning"):
         if not (reason := alignment.may_enter_or_pick(session, target.get("ref"))):
             return "To pick this lock is a crime. Look for its key, or for another way."
         if welcome.lets_out(session, target.get("ref")):
             return (f"{reason}. {says(level, skill, picks)}: try with all of them."
-                    if any_chance(level, skill, picks) else None)
-        if (n := enough(level, skill)) and not worth_it(level, skill, picks, door=True):
+                    if any_chance(level, skill, picks) else f"{reason}. {_with(it)}" if it else None)
+        if not it and (n := enough(level, skill)) and not worth_it(level, skill, picks, door=True):
             # Elara was told to travel there and pick it, came back six times, and had too few picks for it.
             return (f"{says(level, skill, picks)}. That is too few to try. Come back with {n} or more, "
                     f"or with its key: {reason}.")
@@ -299,27 +421,52 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
     if p is None or p >= 0.2 and picks > 3:
         return why.strip() or None
     if not worth_it(level, skill, picks, door=door):
+        if it:
+            return f"{why}{says(level, skill, picks)}. That will hardly do. {_with(it)}"
         return f"{says(level, skill, picks)}. Not worth it: find the key, or leave it."
     odds = round(100 * opens(level, skill, picks))
     return (f"{why}{says(level, skill, picks)}, enough for a chance of {odds} in 100. Auto Attempt goes on "
             "until it opens.") if door else None
 
 
+def _with(it: struck.Spell) -> str:
+    return (f"Your {'scroll' if it.scroll else 'spell'} \"{it.name}\" opens it at once: cast with that name "
+            "as item, or Auto Attempt, which then uses it.")
+
+
 def pick(session: Any, option: int, menu_now: Any) -> dict[str, Any]:
-    """Auto Attempt again and again until the lock opens or is no longer worth it, as one decision.
-    `menu_now`: reads the menu that is open."""
+    """Auto Attempt again and again until the lock opens or is no longer worth it, as one decision. Then
+    comes the spell or scroll that opens it, if she has one. `menu_now`: reads the menu that is open."""
     out: dict[str, Any] = {"outcome": "no_change", "steps": 0, "frames": 0}
     had, tries = picks_carried(session), 0
-    while tries < MOST_TRIES:
+    while tries < MOST_TRIES and _do(session, menu_now()):
         click = skills.menu_select(session, option)
         out = {**click, "steps": out["steps"] + click["steps"], "frames": out["frames"] + click["frames"]}
         tries += 1
         menu = menu_now()
-        if click["outcome"] != "clicked" or not auto(menu, option) or refusal(session, menu):
+        if click["outcome"] != "clicked" or not auto(menu, option):
             break
-    still = menu_now().get("kind") == "lockpick"
-    if not still and (at := (session.cur.get("target") or {}).get("ref")):  # no prompt to wait for (AI-873)
-        getattr(session, "keyed_doors", set()).discard(P.fmt_id(P.parse_hex_id(at)))
+    menu = menu_now()
+    still = menu.get("kind") == "lockpick"
+    if still and (it := spell_for(session, menu)):
+        return {**_instead(session, menu, it, out), "tries": tries,
+                "picks_broken": max(0, had - picks_carried(session))}
+    if not still and (at := P.fmt_id(P.parse_hex_id((session.cur.get("target") or {}).get("ref")))):
+        _no_prompt_left(session, at)
     return {**out, "tries": tries, "opened": not still, "picks_broken": max(0, had - picks_carried(session)),
             **({"hint": "It is still shut. Close it and look for the key, or come back later."} if still
                else {})}
+
+
+def _instead(session: Any, menu: dict[str, Any], it: struck.Spell, out: dict[str, Any]) -> dict[str, Any]:
+    """Close the menu of the lock and cast this at it."""
+    ref = _open_lock(session, menu)[0]
+    shut = next((o["i"] for o in menu.get("options") or () if o.get("label") == "Close"), None)
+    click = skills.menu_select(session, shut) if shut is not None and ref else {
+        "outcome": "no_option", "steps": 0, "frames": 0}
+    steps, frames = out["steps"] + click["steps"], out["frames"] + click["frames"]
+    if click["outcome"] != "clicked":
+        return {**click, "steps": steps, "frames": frames, "opened": False}
+    done = _open_with(session, ref, it)
+    return {**done, "steps": steps + done["steps"], "frames": frames + done["frames"],
+            "opened": done["outcome"] == "cast"}

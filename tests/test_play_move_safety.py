@@ -142,3 +142,12 @@ def test_other_movements_keep_single_physical_turn(tmp_path, wet, clean, actor, 
     assert saved == [record]
     assert record["seq"] == 0 and "movement" not in record["result"]
     assert record["result"]["frames_run"] == P.ms_to_frames(ms)
+
+
+def test_what_her_very_first_step_opens_is_what_was_before_her(tmp_path):
+    # Right after a load she used the locked door. It was not known to be one, and its lock "not worth it".
+    door = {"ref": "0x0001D04F", "form_type": 24}
+    session, _ = fake_session(tmp_path, replies=[{"mode": 2, "target": None}])
+    session.cur["target"] = door
+    PlaySession.execute(session, {"type": "activate"}, actor="model", phase="play")
+    assert session._faced == door

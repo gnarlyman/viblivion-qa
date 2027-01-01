@@ -1930,6 +1930,8 @@ class PlaySession:
                 faced = P.fmt_id(P.parse_hex_id((getattr(self, "_faced", None) or {}).get("ref")))
                 if shut := faced and vision.shop_shut(self, faced):
                     visible["menu"]["shop"] = shut
+                if it := locks.spell_for(self, visible["menu"]):
+                    visible["menu"]["lock"]["opens_with"] = it.name
             if (visible.get("menu") or {}).get("kind") == "sleep_wait" and not onward.at_bed(
                     visible["menu"]) and not (P.is_interior(obs) and not loot._indoors_in_town(self)):
                 visible["menu"]["if_it_is_a_shop"] = (
@@ -2832,8 +2834,8 @@ class PlaySession:
             if (after.get("active_quests") is not None
                     or getattr(getattr(self, "quest_updates", None), "quests", None) is not None):
                 self.quest_updates.observe(after)
-            if after.get("mode") == 1:
-                self._faced = after.get("target")
+            if after.get("mode") == 1 or (before or {}).get("mode") == 1:  # her first step can open a menu
+                self._faced = (after if after.get("mode") == 1 else before).get("target")
             navguide.note_trail(self, after)  # AI-352: the way back to the grid for rejoin_path
             disarmed.observe(self, before, after)  # AI-807: her weapon was struck out of her hand
             traps.observe(self, before, after)  # first: what a known trap does is no barrier
