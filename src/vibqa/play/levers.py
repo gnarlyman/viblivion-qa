@@ -783,7 +783,7 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
                     leaf=placed[ref][1], slow=max(
                         (mover.delay_ms for mover in motion.get(ref, {}).values()), default=0),
                     span=_span(files[0].parent, models[placed[ref][0]], *poised[ref])
-                    if ref in marked and ref in poised and placed[ref][0] in models else None)
+                    if points and ref in poised and placed[ref][0] in models else None)
         cells.setdefault(cell, []).append(gate)
         for switch in gate.switches:
             works.setdefault(switch.ref, []).append(gate)
@@ -1703,10 +1703,12 @@ class _Floor:
             if gate.marked:
                 self.of.update(dict.fromkeys(at, gate))
                 self.links.update({i: [(i, j) for j in grid.adj[i]] for i in at})
-                for link in self._past(gate):
-                    self._cut(*link, gate)
             elif len(at) == 2 and at[1] in self.adj[at[0]]:
                 self._cut(*at, gate)
+            else:
+                continue
+            for link in self._past(gate):
+                self._cut(*link, gate)
 
     def _condensation(self, falls: bool = True) -> _Condensation:
         key = bool(falls and self.drops)
@@ -1746,7 +1748,8 @@ class _Floor:
     def _past(self, gate: Gate) -> list[tuple[int, int]]:
         """The links of the path that run through the leaf of this gate beside the points that it closes. The
         gates of the Tournament of Ten Bloods are 1,190 wide and close four points in the middle, so the way
-        led round those, into the bars."""
+        led round those, into the bars. In Fanacas three links meet under a gate that opens from behind. One
+        was closed, and Veyra pressed against the bars on the way to the statue four times (AI-1192)."""
         if not gate.span or gate.hole:
             return []
         a, b = gate.span

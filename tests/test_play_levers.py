@@ -1009,6 +1009,23 @@ def test_no_path_leads_round_the_points_of_a_wide_gate_through_its_bars(wide, he
     assert levers.known_shut(hall, GOAL) is None
 
 
+@pytest.mark.parametrize("span", [((790.0, -100.0, -10.0), (790.0, 100.0, 300.0)), None])
+def test_every_link_that_meets_under_a_gate_is_closed(span):
+    """AI-1192: three links of Fanacas meet under a gate for which the path data names no point."""
+    hall = _Hall()
+    grid = hall.nav.for_cell(1)
+    pts, adj = [*grid.pts, (600.0, 60.0, 0.0)], [list(row) for row in grid.adj]
+    adj[2].append(len(pts) - 1)
+    adj[4].append(len(pts) - 1)
+    adj.append([2, 4])
+    grid = navgrid.NavGrid(pts=pts, adj=adj, z_tol=navgrid.START_Z_TOL)
+    hall.nav = SimpleNamespace(for_cell=lambda cell: grid)
+    gate = _gate()._replace(marked=False, points=(POINTS[3], POINTS[4]), first=True, span=span,
+                            plates=((1400.0, 0.0, 0.0),), zones=(_zone(1400.0),))
+    hall.levers = levers.Levers({1: (gate,)}, {})
+    assert (levers.known_shut(hall, GOAL) is None) == (span is None)
+
+
 def test_a_wall_the_path_data_forgot_and_the_plate_that_opens_it(tmp_path):
     gates = {gate.ref: gate for gate in _ruin(tmp_path / "ruin.esm").cells[1]}
     wall = gates[GATE]
