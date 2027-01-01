@@ -9,7 +9,7 @@ import { ACTIVE_URL, ago, askAgain, characterHtml, chipHtml, compassHtml, count,
 import { clock, liveView, prepareVideo } from "./ai_video.js";
 import { actionCode, actionWords, capital, didWords, noteWords, outcomeWords, placeWords, plain, resultWords, stopWords } from "./ai_words.js";
 
-const DETAIL_MS = 250;
+const DETAIL_MS = 500;
 const TABS_MS = 2000;
 const FINISHED_MS = 10000;
 const MAX_TURNS = 300;
@@ -350,10 +350,18 @@ export async function renderWatch(root, sid) {
     if (page.isConnected && panel==="Incidents") paintPanel();
   }
 
+  let panelInputs;
+  let decisionSpan = sessionStorage.getItem("vibqa.ai.span") || "window_60s";
   function paintPanel() {
     page.classList.toggle("has-panel", !!panel);
     panelEl.hidden = !panel;
-    if (!panel) return;
+    if (!panel) { panelInputs = null; return; }
+    if (panel === "Lifetime") refreshLifetime();
+    if (panel === "Incidents") refreshCrashes();
+    const inputs = [panel, data, previousPage, view.state, view.recording, view.busy, view.saved,
+      ask.open, ask.stopping, lifetime, lifeError, crashData, decisionSpan];
+    if (panelInputs && inputs.every((value, i) => value === panelInputs[i])) return;
+    panelInputs = inputs;
     const heading = panel === "Decisions" ? DECISIONS_TITLE : panel;
     setText(panelEl.querySelector("h2"), heading);
     panelEl.setAttribute("aria-label", heading);
@@ -364,13 +372,11 @@ export async function renderWatch(root, sid) {
       shownLife = undefined;
     }
     if (panel === "Lifetime") {
-      refreshLifetime();
       if (shownLife === lifetime && shownNode === data.character?.node_id && shownError === lifeError) return;
       shownLife = lifetime;
       shownNode = data.character?.node_id;
       shownError = lifeError;
     }
-    if (panel === "Incidents") refreshCrashes();
     let parts = panelParts(panel, data, { previous: previousPage, view, ask, lifetime, lifeError, crashData });
     if (!parts.some(([, html]) => html)) parts = [["nothing", '<p class="aip-note">Nothing to show yet.</p>']];
     const have = new Map([...panelBody.children].map((el) => [el.dataset.part, el]));
@@ -496,7 +502,12 @@ export async function renderWatch(root, sid) {
     full: fullScreen,
     record: () => view.record(),
     close: () => openPanel(panel),
-    span: (el) => { chooseSpan(el.dataset.span); paintPanel(); panelBody.querySelector("[data-span][aria-pressed=true]")?.focus(); },
+    span: (el) => {
+      decisionSpan = el.dataset.span;
+      chooseSpan(decisionSpan);
+      paintPanel();
+      panelBody.querySelector("[data-span][aria-pressed=true]")?.focus();
+    },
     ask: () => { ask.open = true; paintPanel(); panelBody.querySelector("[data-do=keep]")?.focus(); },
     keep: () => { ask.open = false; paintPanel(); panelBody.querySelector("[data-do=ask]")?.focus(); },
     stop: stopRun,
@@ -530,13 +541,28 @@ export async function renderWatch(root, sid) {
     now.querySelector(".aiw-unfold").focus();
   });
   media.addEventListener("dblclick", (event) => { if (!event.target.closest("button")) fullScreen(); });
-  // Starting the video of another session takes a moment: do it when the pointer reaches its tab.
+  // Preparing a stream starts a subprocess. Wait for a deliberate hover.
+  let hoverLink, hoverTimer;
+  function cancelHover() {
+    clearTimeout(hoverTimer);
+    hoverLink = null;
+  }
   root.addEventListener("pointerover", (event) => {
     const link = event.target.closest(".aiw-tabs a, .aiw-switch a");
-    if (link && link.dataset.sid !== sid && link.dataset.ready !== "1") { link.dataset.ready = "1"; prepareVideo(link.dataset.sid); }
+    if (!link || link === hoverLink || link.dataset.sid === sid) return;
+    cancelHover();
+    hoverLink = link;
+    hoverTimer = setTimeout(() => {
+      if (link.isConnected && link === hoverLink) prepareVideo(link.dataset.sid);
+    }, 450);
   });
+  root.addEventListener("pointerout", (event) => {
+    if (hoverLink && !hoverLink.contains(event.relatedTarget)) cancelHover();
+  });
+  root.addEventListener("pointercancel", cancelHover);
   document.addEventListener("fullscreenchange", fullChanged);
   whenGone(root, () => {
+    cancelHover();
     document.removeEventListener("fullscreenchange", fullChanged);
     document.title = "viblivion-qa";
     // Another session keeps the full screen. Any other page leaves it.

@@ -6,6 +6,7 @@
  * watches. Sound is optional and comes as plain samples, scheduled a moment ahead with Web Audio: decoding it
  * inside the <video> element would make the picture wait for it. */
 
+import { recordVideoMetric } from "../perf_telemetry.js";
 import { showToast } from "../api.js";
 import { whenGone } from "./ai_shared.js";
 
@@ -132,6 +133,7 @@ export class LivePlayer {
       if (!mine() || !this.wanted) return;
       // The server restarted, or this viewer fell too far behind. Say so when it does not come back.
       this.failed += 1;
+      recordVideoMetric("reconnect");
       this.onState("connecting", this.failed > 3 ? "The dashboard does not accept the video connection. Still trying." : "");
       this.retry = setTimeout(() => this.connect(), RETRY_MS);
     };
@@ -182,7 +184,11 @@ export class LivePlayer {
     }
     this.measure(new DataView(data).getFloat64(2, true));
     if (document.hidden) return; // only listening; the picture starts afresh when the page is shown
-    if (this.queue.length > 90) { this.socket?.close(); return; } // the tab cannot keep up: start afresh
+    if (this.queue.length > 90) { // the tab cannot keep up: start afresh
+      if (this.socket?.readyState === WebSocket.OPEN) recordVideoMetric("queue_drop");
+      this.socket?.close();
+      return;
+    }
     this.newest = { captured: new DataView(data).getFloat64(2, true) };
     this.queue.push(new Uint8Array(data, 10));
     this.pump();
@@ -247,8 +253,10 @@ export class LivePlayer {
     const { target } = this;
     const behind = end - video.currentTime;
     const jump = performance.now() - this.opened < START_MS ? START_JUMP_S : JUMP_S;
-    if (video.currentTime < start || behind > target + jump) video.currentTime = Math.max(start, end - target + TARGET_S / 2);
-    else video.playbackRate = behind > target + 0.05 ? 1.03 : behind < target - 0.03 ? 0.97 : 1;
+    if (video.currentTime < start || behind > target + jump) {
+      video.currentTime = Math.max(start, end - target + TARGET_S / 2);
+      recordVideoMetric("seek");
+    } else video.playbackRate = behind > target + 0.05 ? 1.03 : behind < target - 0.03 ? 0.97 : 1;
     video.dataset.targetMs = Math.round(target * 1000);
     if (video.paused) video.play().catch(() => {});
     if (!buffer.updating && end - start > 20) buffer.remove(start, end - 8);
@@ -260,12 +268,20 @@ export class LivePlayer {
       video.addEventListener("playing", () => { if (this.wanted) this.onState("live"); }, { once: true });
       return;
     }
+    let sampledAt = -Infinity;
     const seen = (now, frame) => {
       if (this.url !== url) return;
       if (!this.shown) { this.shown = true; this.onState("live"); }
       // The frame shown at media time t was captured when the stream reached its end, one duration later.
       for (const [end, captured] of this.captured) {
-        if (end > frame.mediaTime * 1000 + 1) { video.dataset.latencyMs = Math.round(Date.now() - captured); break; }
+        if (end <= frame.mediaTime * 1000 + 1) continue;
+        const latency = Math.round(Date.now() - captured);
+        video.dataset.latencyMs = latency;
+        if (now - sampledAt >= 500) {
+          sampledAt = now;
+          recordVideoMetric("sample", { latency_ms: latency, target_ms: Math.round(this.target * 1000) });
+        }
+        break;
       }
       video.requestVideoFrameCallback(seen);
     };

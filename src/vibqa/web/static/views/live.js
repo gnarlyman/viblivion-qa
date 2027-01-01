@@ -114,13 +114,12 @@ function fmtSecs(s) {
 }
 
 export async function renderLive(root) {
-  const [activeResp, jobsResp, cmpResp, scResp, buildsResp, runsResp, retailResp, batchResp, vibResp] = await Promise.all([
+  const [activeResp, jobsResp, cmpResp, scResp, buildsResp, retailResp, batchResp, vibResp] = await Promise.all([
     apiGet("/api/active"),
     apiGet("/api/jobs?limit=400"),
     apiGet("/api/comparisons?running_only=true"),
     apiGet("/api/scenarios?status=confirmed&choices=true"),
     apiGet("/api/builds?compact=true&limit=50"),
-    apiGet("/api/runs?compact=true&limit=200"),
     // Separate fetch: the newest 200 runs are often all viblivion, which left the re-diff form with no Retail runs.
     apiGet("/api/runs?compact=true&engine_kind=retail&limit=200"),
     apiGet("/api/batches?limit=12&hours=24").catch(() => ({ batches: [], counts: null })),
@@ -132,7 +131,6 @@ export async function renderLive(root) {
   const runningItems = cmpResp.running || [];
   const scenarios = scResp.scenarios || [];
   const readyBuilds = (buildsResp.builds || []).filter((b) => b.engine_kind === "viblivion" && b.status === "ready");
-  const runs = runsResp.runs || [];
   const batches = batchResp.batches || [];
   const counts = batchResp.counts || null;
   reconcileRunBuild(readyBuilds);
@@ -142,6 +140,7 @@ export async function renderLive(root) {
   }
   const retailRuns = retailResp.runs || [];
   const vibRuns = vibResp.runs || [];
+  const runs = [...retailRuns, ...vibRuns].sort((a, b) => Number(b.id) - Number(a.id)).slice(0, 200);
   if (!retailRuns.some((r) => String(r.id) === String(liveState.rediffBaseId))) {
     liveState.rediffBaseId = retailRuns[0] ? String(retailRuns[0].id) : "";
   }
