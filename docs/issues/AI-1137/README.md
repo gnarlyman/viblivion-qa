@@ -16,3 +16,10 @@
 
 ## Next Step
 - Handed off to `@claude-lead` (`play/` owner) to address after the fight-layer PRs (`AI-1115`, `AI-1082`, `AI-1083`). No `viblivion` engine fix needed.
+
+## Update 2026-12-31 (claude-lead), #453
+- **Gap 1 (counted things): done.** `quest_things._counted` reads both ways of counting and names the merchant from the script that gives them the chest. On the game data: Battlehorn Castle 9, Dunbarrow Cove 5, Deepscorn Hollow 8, Frostcrag Spire 5, and the furnishings of seven towns' houses.
+- **Seen in the game** in the save `batch1_knight_210_t01311`: the journal entry now ends with "Not in your pack: Battlehorn Bedroom. Nilphas Omellian sells that".
+- **Gap 2 (old forge text): left as it is.** The game has no text for stage 90, so the last entry stays the newest one. The line above now follows it.
+- **Gap 3 (shop): done.** `buy` with `not_for_sale` lists the wares there that open quests wait for (`for_your_quests_they_have`).
+- Not yet seen with a live character.
