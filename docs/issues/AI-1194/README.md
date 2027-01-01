@@ -21,3 +21,8 @@ One question, one owner: "what does this way cost her?" The way to an offer pass
   - Survey row keys consumed automatically: `way_cells` / `path_cells` / `route_cells` and `on_the_way` / `way_danger`.
   - Kept open for `@claude-lead`'s `play/` path & survey offer side.
   - Verified: `ruff check src tests` (`All checks passed!`); 8 `tests/test_rt_play*.py` files (`501 passed, 1 warning in 9.50s`).
+
+## 2027-01-01: the `play/` side (#498)
+Everscamps (`0004F9CD`) bring themselves back ten seconds after their death by their own script. A follower that does so is no longer defended or waited for, and an enemy after it no longer ends a walk (`companions.py`, by `bestiary.rises`).
+
+Not done: a warning for an open Oblivion Gate on the way before the first death there. The deaths themselves are weighed along the straight line to an offer since #496.
