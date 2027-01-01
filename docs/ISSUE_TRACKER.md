@@ -513,7 +513,7 @@
 
 ---
 
-## Open AI Play Issues (375)
+## Open AI Play Issues (376)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1384,6 +1384,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1138](issues/AI-1138/README.md)** | AI play | PARTLY FIXED, IN SOAK (#439, recorded visits only, unverified live) | Test of Perception: the guard against the deadly pit ran Veyra off the other side of the walkway; a walled-up door is taken for the way out | #439 |
 | **[AI-1139](issues/AI-1139/README.md)** | AI play | **OPEN** | No way to get arrested when a quest needs her in jail (Two Sides of the Coin) | - |
 | **[AI-1140](issues/AI-1140/README.md)** | AI play | IN SOAK (#443, unverified live) | buy gives up on a ware at the edge of the page (two furnishings in Novaroma) | #443 |
+| **[AI-1141](issues/AI-1141/README.md)** | AI play | **OPEN** | loot never uses a key on a chest (Arnora's chest, key in the pack) | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
