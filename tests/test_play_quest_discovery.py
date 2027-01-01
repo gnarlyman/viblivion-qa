@@ -108,6 +108,17 @@ def test_quest_leads_arcane_university_daedric_db_tg_trainers_houses_and_arena(m
     assert "Fatal without instant healing" not in arena_jobs[0]["risk"]
 
 
+def test_who_owns_a_house_is_not_sent_to_buy_another(monkeypatch):
+    """Mograsha had one, and fought in the Arena for the gold for a second (AI-1228)."""
+    rich = [{"id": "0000000F", "ft": 27, "count": 90000}]
+    s = _base_session(cur={"cell_id": "00000001", "pos": [0.0, 0.0, 0.0], "game_hour": 12.0,
+                           "possessions": {"items_complete": True, "items": rich}})
+    for owned, offered in (([], True), ([{"name": "My Imperial City House", "has_storage": False}], False)):
+        monkeypatch.setattr(opportunities.housing, "status", lambda s, owned=owned: owned)
+        leads = [c for c in opportunities.quest_leads(s) if c["line"] == "Houses"]
+        assert bool(leads) is offered
+
+
 def test_stage_zero_and_startquest_topics_survive_town_topic_filtering(tmp_path: Path):
     def script(text: str) -> bytes:
         return _sub(b"SCTX", text.encode("cp1252"))

@@ -98,6 +98,7 @@ from vibqa.play import (
     hearsay,
     heels,
     hotkeys,
+    housing,
     hurting,
     immunity,
     journal,
@@ -555,6 +556,7 @@ def _catalogs(esm: Path, plugins: list[Path], cache: Path) -> SimpleNamespace:
     data.soul_gems = recharge.load(esm, plugins)
     data.gem_values = recharge.values(esm, plugins)
     data._stash_places = stash.load(esm, plugins)
+    data.housing = housing.load(esm, plugins)
 
     # World uses an anonymous factory for the nested index. Use its picklable equivalent.
     from collections import defaultdict
@@ -2063,6 +2065,7 @@ class PlaySession:
                             setattr(self, name, value)
                     self.world.ranks = lambda: (self.saved_stats or {}).get("faction_ranks") or {}
                     self.world.lost = partial(whereabouts.lost, self)
+                    self.world.hers = partial(housing.owns_cell, self)
                     if risk := falls.apply_retry(self, sessions_root(self.cfg)):
                         self.manifest["prior_fall"] = risk
                     if self.goal.get("self_directed"):

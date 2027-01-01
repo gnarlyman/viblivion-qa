@@ -239,6 +239,7 @@ class World:
     ) -> None:
         self._kept = kept or {}
         self._renamed = renamed or {}  # what a quest calls a cell later on
+        self.hers: Callable[[str], bool] | None = None  # whether a house is hers by now, once she plays
         self.files = ""  # the signature of the game files it was made from
         self._scenery = scenery or {}
         self._owners = owners or {}
@@ -1152,8 +1153,13 @@ class World:
     def _cell_name(self, cell: int) -> str:
         info = self._cells[cell]
         name = info.name or self._worlds.get(info.world or 0, "")
-        if not (later := self._renamed.get(cell)) or name in later:
-            return later or name
+        if not (later := self._renamed.get(cell)):
+            return name
+        # Elara had the key of the shack, read "until it is yours" beside its name, and went to buy it again.
+        if self.hers is not None and self.hers(fmt_id(cell)):
+            return later
+        if name in later:  # both names while the lists are made, for who looks for either
+            return later if self.hers is None else name
         return f"{later} ({name} until it is yours)"
 
     def _name(self, record: _Record) -> str:
@@ -1176,7 +1182,7 @@ class World:
             "static": True,
         }
         if cell.name:
-            hit["cell_name"] = cell.name
+            hit["cell_name"] = self._cell_name(record.cell)
         if record.later:
             hit["there"] = "only once its quest has got that far"
         if cell.world is not None:

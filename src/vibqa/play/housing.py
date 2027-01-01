@@ -47,15 +47,13 @@ _GENERIC_QUERIES = frozenset({
     "house",
     "my place",
     "my shack",
-    "my manor",
-    "my castle",
-    "my spire",
     "my stash",
     "my storage",
     "stash",
     "storage",
 })
 _STASH_QUERIES = frozenset({"my stash", "my storage", "stash", "storage"})
+_KINDS = ("house", "home", "shack", "place")
 
 
 @dataclass(frozen=True)
@@ -819,6 +817,8 @@ def load(master: Path, plugins: E.Plugins = None) -> Catalog:
 
 
 def _session_catalog(session: Any) -> Catalog | None:
+    if (kept := getattr(session, "housing", None)) is not None:
+        return kept  # read before the game runs: it takes five seconds
     cfg = getattr(session, "cfg", None)
     game_dir = getattr(cfg, "game_dir", None) if cfg is not None else None
     if game_dir is None:
@@ -1114,33 +1114,23 @@ def protected_names(session: Any) -> set[str]:
 
 
 def _home_matches(row: Mapping[str, Any], query_norm: str) -> bool:
-    if not query_norm:
-        return False
+    """Only the whole name or "house in <city>". "Bravil" and "Castle Bravil" are never her house there."""
+    if query_norm in _STASH_QUERIES:
+        return bool(row["has_storage"])
     if query_norm in _GENERIC_QUERIES:
         return True
-    name_norm = _norm_words(row["name"])
-    short_name = _norm_words(row["name"].replace(" - My House", ""))
-    city_norm = _norm_words(row["city"])
-    loc_norm = _norm_words(row["location"])
-    id_norm = _norm_words(row["home_id"])
-    aliases = {
-        name_norm,
-        short_name,
-        f"my {city_norm} house",
-        f"{city_norm} house",
-        f"my {city_norm} home",
-        f"{city_norm} home",
-        f"{city_norm} shack",
-        f"{loc_norm} house",
-        f"{loc_norm} shack",
-        id_norm,
-    }
-    if any(query_norm == alias for alias in aliases if alias):
+    name = _norm_words(row["name"])
+    short = name.removesuffix(" my house")
+    city = _norm_words(row["city"])
+    if query_norm in (name, short) or short.startswith(city) and query_norm == city:
         return True
-    if query_norm in (name_norm, short_name) or (len(query_norm) >= 5 and query_norm in name_norm):
-        return True
-    return len(city_norm) >= 4 and city_norm in query_norm and any(
-        w in query_norm for w in ("house", "home", "shack", "manor", "hall", "castle", "spire", "stash")
+    asked = " ".join(w for w in query_norm.removeprefix("my ").split() if w != "the")
+    if query_norm.startswith("my ") and asked in short.split():
+        return True  # "my castle"
+    return any(
+        asked in (f"{place} {kind}", f"{kind} in {place}", f"{kind} at {place}")
+        for place in {city, *map(_norm_words, str(row["location"]).split(",")), _norm_words(row["location"])}
+        for kind in _KINDS
     )
 
 
@@ -1207,6 +1197,16 @@ def named(session: Any, query: str) -> list[str]:
         )
     )
     return [row["cells"][0] for row in matches]
+
+
+def meant(session: Any, query: str) -> str:
+    """The name of her nearest home where the query means it ("my house"), else the query as it is."""
+    asked = str(query or "").strip()
+    way = "path to " if asked.casefold().startswith("path to ") else ""
+    if not (cells := named(session, asked[len(way):])):
+        return query
+    place = getattr(getattr(session, "world", None), "place", None)
+    return f"{way}{name}" if place and (name := place(cells[0])) else query
 
 
 def shop_disambiguation(session: Any, obs: Mapping[str, Any] | None = None) -> str | None:

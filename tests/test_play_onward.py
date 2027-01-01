@@ -1212,6 +1212,22 @@ def test_a_bed_that_does_nothing_is_taken_and_the_next_one_is_tried(monkeypatch)
     assert vision._beds(s, [first])[0]["sleep"] == vision.BED_RIGHTS["member"]
 
 
+def test_home_is_the_house_that_is_hers(monkeypatch):
+    """To its real name she can arrive, and its bed is her own (AI-1228)."""
+    s = player([_bed("Bed", "member")])
+    monkeypatch.setattr(onward.housing, "meant", lambda s, q: "My City House" if q == "home" else q)
+    assert onward.asked(s, {"type": "travel", "query": "home"}, s.cur) == {
+        "type": "survey", "query": "My City House"}
+    assert onward.onward_state(s).plan["to"] == {"query": "My City House"}
+    assert onward.asked(s, {"type": "survey", "query": "bed"}, s.cur)["query"] == "bed"
+    s.saved_stats = {"faction_ranks": {}}
+    s.world = SimpleNamespace(bed_rights=lambda ref, cell, ranks: "other")
+    bed = _bed("Bed", "other")
+    for hers, says in ((set(), "other"), ({bed["ref"]}, "hers")):
+        monkeypatch.setattr(vision.housing, "active_beds", lambda s, hers=hers: hers)
+        assert vision._beds(s, [bed])[0]["sleep"] == vision.BED_RIGHTS[says]
+
+
 def test_with_the_disease_of_vampires_she_drinks_the_cure_before_she_lies_down(monkeypatch):
     """rt_shara_59 slept with it, with three such potions in her pack (AI-743)."""
     monkeypatch.setattr(onward.leveling, "plan", lambda saved: {"state": "waiting"})

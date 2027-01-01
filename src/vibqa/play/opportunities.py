@@ -14,6 +14,7 @@ from vibqa.play import (
     apparel,
     belongings,
     focus_options,
+    housing,
     level_history,
     outings,
     protocol,
@@ -817,6 +818,8 @@ def quest_leads(session: Any, *, query: str = "", limit: int | None = None) -> l
             extra["skill"] = skill_name
             priority = 1
         elif line == "Houses" and _HOUSE_BUY_TITLE.search(title):
+            if housing.status(session):
+                continue  # one house is enough
             price_text = start + " " + " ".join(s.get("do", "") for s in entry.get("steps", ())[:1])
             if m := _GOLD_PRICE.search(price_text):
                 price = int(m.group(1))

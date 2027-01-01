@@ -212,6 +212,17 @@ def test_owns_cell_named_nearest_first_and_beds(monkeypatch):
     assert housing.named(s, "Rosethorn Hall") == ["00027D51"]
     assert housing.named(s, "My Imperial City House") == ["000477C8"]
     assert housing.named(s, "My Bravil House") == []
+    for query, cells in (
+            ("home", ["00027D51", "000477C8"]), ("House in Skingrad", ["00027D51"]),
+            ("my house in the Imperial City", ["000477C8"]), ("Waterfront shack", ["000477C8"]),
+            # A town, its castle and its halls are not her house there.
+            ("Skingrad", []), ("Imperial City", []), ("Castle Skingrad", []),
+            ("Skingrad Mages Guild Hall", []),
+            ("House for Sale", []), ("my castle", []), ("Rosethorn Mead", [])):
+        assert housing.named(s, query) == cells, query
+    s.world.place = {"00027D51": "Rosethorn Hall - My House"}.get
+    assert housing.meant(s, "path to my house") == "path to Rosethorn Hall - My House"
+    assert all(housing.meant(s, name) == name for name in ("Skingrad", "My Bravil House"))
     beds = housing.active_beds(s)
     assert "00032F5F" in beds
     assert "0002B8C1" in beds
