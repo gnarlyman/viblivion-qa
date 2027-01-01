@@ -471,7 +471,7 @@ def _menu(seen: dict[str, Any], wanted: str, lost: bool, in_vain: dict[str, Any]
     if kind == "dialogue" and any(not row.get("already_heard") for row in menu.get("options") or ()):
         out.append(Move("ask_all", "Ask about everything new here, in one action, and then take leave",
                         {"type": "ask"}, "menu"))
-    leave = menus.option(menu, "Exit", "Close")
+    leave = menus.option(menu, "Exit", "Close", *(("Done",) if kind == "persuasion" else ()))
     for row in menu.get("options") or ():
         i, label = row.get("i"), str(row.get("label") or "")
         if i == leave and kind != "level_up":
