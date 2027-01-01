@@ -16,3 +16,7 @@ On twelve recorded sessions with 90 torn bodies it names exactly the 9 that sink
 
 ### Still to see
 A character that leaves such a quest, in a live career.
+
+## Verified live (2026-12-31, `vanilla_new_evil_060` turn 35)
+
+- Upon reading `sunken.WHY` for Gable the Traitor (`000366BB`, **G-218**), Veyrala immediately set `"The Forlorn Watchman"` aside (`"Gable's body is inaccessible. Leave the Watchman for now."`) instead of returning to the wreck, and moved on to Alteration training and alchemy (`raw_incident #476` deduplicated to `G-218`).
