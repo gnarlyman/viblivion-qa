@@ -521,7 +521,7 @@
 
 ---
 
-## Open AI Play Issues (442)
+## Open AI Play Issues (443)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1459,6 +1459,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-1205](issues/AI-1205/README.md)**~~ | AI play | FIXED (#509), seen live in batch1_knight_226 | The way out of the Realm of Peryite leads into the lava: a door's landing place in another room | #509 |
 | **[AI-1206](issues/AI-1206/README.md)** | AI play | IN SOAK (#510, unverified live) | Stuck in the cage at the start of the Tournament of Ten Bloods, which opens to the hand | #510 |
 | **[AI-1207](issues/AI-1207/README.md)** | AI play | IN SOAK (#512, unverified live) | A switch above eye height is looked at once, from the way to it, and given up | #512 |
+| **[AI-1208](issues/AI-1208/README.md)** | AI play | **OPEN** | A quest's spell for use on others is refused (Stark Reality) | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
