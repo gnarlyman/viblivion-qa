@@ -3176,3 +3176,209 @@ def test_plan_state_lineage_cutover_restores_rested_quests_at_save_cut(flying, t
     restored = commitment.serialize_rested_quests(s)
     assert list(restored) == [q1.casefold()]
     assert restored[q1.casefold()]["kind"] == "disposition"
+
+
+def _write_ai1182_state(tmp_path, *, node_id, row_t, row):
+    s1_dir = tmp_path / "ai_1" / "situation"
+    s1_dir.mkdir(parents=True, exist_ok=True)
+    with (s1_dir / pilot.STATE).open("w", encoding="utf-8") as fh:
+        fh.write(json.dumps({"t": row_t, **row}) + "\n")
+    _write_node(tmp_path, node_id, "ai_1", row_t + 10, parent="seed:start")
+
+
+def test_ai1182_second_death_leave_note_drops_steps_to_deadly_place_keeps_strategy_and_focus(
+    flying, tmp_path, monkeypatch
+):
+    q = "Unfinished Business"
+    entry = (
+        "Maglir tells me his contract was to find the scholar Brenus Astis' journal "
+        "within Fallen Rock Cave."
+    )
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: {q: entry})
+    row = commitment.build_plan_state_row(
+        strategy="Recover Brenus Astis' Journal from Fallen Rock Cave.",
+        goal="quests",
+        who="Assassin.",
+        steps=[
+            {"action": {"type": "travel", "query": q}, "why": "Route to Fallen Rock Cave.", "state": "open"},
+            {"action": {"type": "loot"}, "why": "Cave containers.", "state": "open"},
+            {
+                "action": {"type": "travel", "query": "Modryn Oreyn"},
+                "why": "Deliver journal.",
+                "needs": "Brenus Astis' Journal",
+                "state": "open",
+            },
+        ],
+        focus_state={"quest": q, "entry": entry},
+        plan_quest=q,
+        plan_turn=1,
+    )
+    _write_ai1182_state(tmp_path, node_id="ai_1_t00020", row_t=10, row=row)
+    s, p = flying(life._Mind())
+    s._stash = {"containers": {}}
+    s.cur["cell_id"] = "00028F90"
+    s.opt.career = {
+        "losses": [
+            {"cell": "0002A576", "place": "Fallen Rock Cave", "foes": {"Wraith": 1}, "reason": "dead"},
+            {"cell": "0002A576", "place": "Fallen Rock Cave", "foes": {"Wraith": 1}, "reason": "dead"},
+        ]
+    }
+    s.dir = tmp_path / "ai_2"
+    s.dir.mkdir()
+    s.opt.from_node = "ai_1_t00020"
+    lost = (
+        "You died: Fallen Rock Cave, with 1 Wraith near you. This is an earlier save. "
+        "That makes 2 times. Leave this place for later: do something else, and come back stronger "
+        "or by another way."
+    )
+    seen = {"place": "West Weald Inn", "lost_before": lost, "nearby": []}
+    p._go_on(seen, 0)
+    assert p.focus is not None and p.focus.quest == q
+    assert p.plan is not None and p.plan.quest == q
+    assert "Leave this place for later" in p.plan.strategy
+    assert p.plan.steps == []
+    why = p._why_plan(seen, 0)
+    assert why is not None
+    assert "she goes on from an earlier save" in why and "Leave this place for later" in why
+    assert not any(m.key == "plan_1" for m in p._moves(seen, lambda a: a))
+
+
+def test_ai1182_second_death_inside_expedition_keeps_expedition_and_drops_open_steps(
+    flying, tmp_path, monkeypatch
+):
+    q = "Darkfathom Hunt"
+    entry = "Clear the cavern."
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: {q: entry})
+    exp = commitment.Expedition(quest=q, entry=entry, kind="dungeon", root_cell="00033C7D")
+    row = commitment.build_plan_state_row(
+        strategy="Press deeper carefully.",
+        goal="quests",
+        who="Scout.",
+        steps=[
+            {"action": {"type": "go_to", "ref": "00033C99"}, "why": "Next chamber.", "state": "open"},
+            {"action": {"type": "loot"}, "why": "Check crates.", "state": "open"},
+        ],
+        focus_state={"quest": q, "entry": entry},
+        expedition=exp,
+        plan_quest=q,
+        plan_turn=4,
+    )
+    _write_ai1182_state(tmp_path, node_id="ai_1_t00020", row_t=10, row=row)
+    s, p = flying(life._Mind())
+    s._stash = {"containers": {}}
+    s.cur["cell_id"] = "00028F90"
+    s.opt.career = {
+        "losses": [
+            {"cell": "00033C7D", "place": "Darkfathom Cave", "foes": {"Clannfear": 2}, "reason": "dead"},
+            {"cell": "00033C7D", "place": "Darkfathom Cave", "foes": {"Clannfear": 1}, "reason": "dead"},
+        ]
+    }
+    s.dir = tmp_path / "ai_2"
+    s.dir.mkdir()
+    s.opt.from_node = "ai_1_t00020"
+    lost = (
+        "You died: Darkfathom Cave, with 1 Clannfear near you. This is an earlier save. "
+        "That makes 2 times. Leave this place for later: do something else, and come back stronger "
+        "or by another way."
+    )
+    p._go_on({"place": "West Weald Inn", "lost_before": lost, "nearby": []}, 0)
+    assert p.expedition is not None and p.expedition.root_cell == "00033C7D"
+    assert p.focus is not None and p.focus.quest == q
+    assert p.plan is not None and "Leave this place for later" in p.plan.strategy
+    assert p.plan.steps == []
+
+
+def test_ai1182_first_death_or_harmless_prefix_or_unrelated_save_keeps_safe_steps(
+    flying, tmp_path, monkeypatch
+):
+    q = "Unfinished Business"
+    entry = "Find Brenus Astis' journal within Fallen Rock Cave."
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: {q: entry, "Weynon Priory": "Listen."})
+    cave_losses = [
+        {"cell": "0002A576", "place": "Fallen Rock Cave", "foes": {"Wraith": 1}, "reason": "dead"},
+        {"cell": "0002A576", "place": "Fallen Rock Cave", "foes": {"Wraith": 1}, "reason": "dead"},
+    ]
+    leave_note = (
+        "You died: Fallen Rock Cave, with 1 Wraith near you. This is an earlier save. "
+        "That makes 2 times. Leave this place for later: do something else, and come back stronger "
+        "or by another way."
+    )
+
+    # A: First death -> keep all steps open.
+    dir_a = tmp_path / "case_a"
+    row_a = commitment.build_plan_state_row(
+        strategy="Recover Brenus Astis' Journal from Fallen Rock Cave.",
+        goal="quests",
+        who="Assassin.",
+        steps=[
+            {"action": {"type": "travel", "query": q}, "why": "Route to Fallen Rock Cave.", "state": "open"},
+            {"action": {"type": "loot"}, "why": "Cave containers.", "state": "open"},
+            {"action": {"type": "travel", "query": "Modryn Oreyn"}, "why": "Deliver.", "state": "open"},
+        ],
+        focus_state={"quest": q, "entry": entry},
+        plan_quest=q,
+    )
+    _write_ai1182_state(dir_a, node_id="ai_1_t00020", row_t=10, row=row_a)
+    sa, pa = flying(life._Mind())
+    sa._stash = {"containers": {}}
+    sa.opt.career = {"losses": cave_losses[:1]}
+    sa.dir = dir_a / "ai_2"
+    sa.dir.mkdir()
+    sa.opt.from_node = "ai_1_t00020"
+    pa._go_on(
+        {
+            "place": "West Weald Inn",
+            "lost_before": (
+                "You died: Fallen Rock Cave. This is an earlier save. "
+                "Do it differently this time, or do something else first and come back."
+            ),
+        },
+        0,
+    )
+    assert pa.plan is not None and len(pa.plan.steps) == 3
+
+    # B: Second death with harmless local prefix -> keep prefix, drop trip and trailing steps.
+    dir_b = tmp_path / "case_b"
+    row_b = commitment.build_plan_state_row(
+        strategy="Recover Brenus Astis' Journal from Fallen Rock Cave.",
+        goal="quests",
+        who="Assassin.",
+        steps=[
+            {"action": {"type": "repair"}, "why": "Mend gear at the inn.", "state": "open"},
+            {"action": {"type": "travel", "query": q}, "why": "Route to Fallen Rock Cave.", "state": "open"},
+            {"action": {"type": "loot"}, "why": "Cave containers.", "state": "open"},
+        ],
+        focus_state={"quest": q, "entry": entry},
+        plan_quest=q,
+    )
+    _write_ai1182_state(dir_b, node_id="ai_1_t00020", row_t=10, row=row_b)
+    sb, pb = flying(life._Mind())
+    sb._stash = {"containers": {}}
+    sb.cur["cell_id"] = "00028F90"
+    sb.opt.career = {"losses": cave_losses}
+    sb.dir = dir_b / "ai_2"
+    sb.dir.mkdir()
+    sb.opt.from_node = "ai_1_t00020"
+    pb._go_on({"place": "West Weald Inn", "lost_before": leave_note}, 0)
+    assert pb.plan is not None and [st.action for st in pb.plan.steps] == [{"type": "repair"}]
+
+    # C: Second death in Fallen Rock Cave, rolled back to unrelated save -> keep safe step.
+    dir_c = tmp_path / "case_c"
+    row_c = commitment.build_plan_state_row(
+        strategy="Stand still and listen to Martin's speech.",
+        goal="none",
+        who="Warrior.",
+        steps=[{"action": {"type": "listen"}, "why": "Martin is speaking.", "state": "open"}],
+        focus_state={"quest": "Weynon Priory", "entry": "Listen."},
+        plan_quest="Weynon Priory",
+    )
+    _write_ai1182_state(dir_c, node_id="ai_1_t00020", row_t=10, row=row_c)
+    sc, pc = flying(life._Mind())
+    sc._stash = {"containers": {}}
+    sc.cur["cell_id"] = "00024B24"
+    sc.opt.career = {"losses": cave_losses}
+    sc.dir = dir_c / "ai_2"
+    sc.dir.mkdir()
+    sc.opt.from_node = "ai_1_t00020"
+    pc._go_on({"place": "Cloud Ruler Temple", "lost_before": leave_note}, 0)
+    assert pc.plan is not None and [st.action for st in pc.plan.steps] == [{"type": "listen"}]

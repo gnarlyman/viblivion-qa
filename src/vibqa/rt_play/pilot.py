@@ -191,6 +191,8 @@ FAR_OFF = 4000.0  # outdoors: no longer there
 SMITH_ONLY = "only a smith can mend what is worn down, for gold: go to one"
 FOR_A_LEVEL = re.compile(rf"\blevel|\b(?:{'|'.join(leveling.VALUE)})\b", re.IGNORECASE)
 OUTSIDE = re.compile(r"\b(?:outside|exterior|in front of)\b", re.IGNORECASE)
+_LEAVE_PLACE = re.compile(r"\bleave\s+this\s+place\b", re.IGNORECASE)
+_LOST_WHERE = re.compile(r"\bYou (?:died(?: here)?|got stuck):\s*([^.,]+)", re.IGNORECASE)
 LAST_STEP = "the last steps are under way: plan only what comes after them"
 NOT_FIT = "the decision model says the plan no longer fits"
 NO_MOVE = "no move at hand stood out"
@@ -1225,6 +1227,128 @@ class RtPilot(SituationController):
             self._kept = row
             self._log(STATE, {"t": self.session.turn_index, **row})
 
+    def _steps_away_from_loss(
+        self,
+        steps: list[Step],
+        *,
+        lost: str,
+        seen: dict[str, Any],
+        old_strategy: str,
+        plan_quest: str | None,
+        restored_focus: focus.Focus | None,
+        restored_exp: commitment.Expedition | None,
+        journal_now: Mapping[str, str],
+    ) -> list[Step]:
+        """Drop open steps leading back to the place `lost` says to leave for later (AI-1182)."""
+        if not steps or not _LEAVE_PLACE.search(lost):
+            return steps
+        s = self.session
+        last_loss = next((r for r in reversed(commitment.career_losses(s)) if not r.get("alive")), None)
+        dead_cell = commitment.norm_cell(last_loss.get("cell")) if last_loss else ""
+        dead_place = str(last_loss.get("place") or "").strip() if last_loss else ""
+        if not dead_place and (m := _LOST_WHERE.search(lost)):
+            dead_place = m.group(1).strip()
+
+        def _norm(text: Any) -> str:
+            return " ".join(str(text or "").casefold().split())
+
+        generic = {"", "the wilds", "cyrodiil wilderness", "cyrodiil", "tamriel"}
+        p_norm = _norm(dead_place)
+        place_names = [
+            x
+            for x in dict.fromkeys((p_norm, p_norm.split(",", 1)[0].strip()))
+            if x not in generic and len(x) >= 3
+        ]
+
+        def names_dead_place(text: Any) -> bool:
+            hay = _norm(text)
+            return bool(hay and any(name in hay for name in place_names))
+
+        world = getattr(s, "world", None)
+        dead_spaces = world.site(dead_cell) if dead_cell and hasattr(world, "site") else frozenset()
+
+        def in_dead_site(cid: Any) -> bool:
+            nc = commitment.norm_cell(cid)
+            if not (dead_cell and nc):
+                return False
+            if nc == dead_cell:
+                return True
+            if dead_spaces and hasattr(world, "space_of") and world.space_of(nc) in dead_spaces:
+                return True
+            return bool(hasattr(world, "same_space") and world.same_space(dead_cell, nc))
+
+        here_cell = commitment.norm_cell(s.cur.get("cell_id"))
+        in_here = in_dead_site(here_cell) or names_dead_place(seen.get("place"))
+        exp_there = restored_exp is not None and (
+            in_dead_site(restored_exp.root_cell)
+            or any(in_dead_site(c) for c in restored_exp.region_cells)
+            or names_dead_place(restored_exp.entry)
+        )
+        if in_here or exp_there:
+            return []
+
+        def quest_goes_there(title: str | None) -> bool:
+            if not title:
+                return False
+            q_key = next((k for k in journal_now if k.casefold() == title.casefold()), None)
+            if names_dead_place(journal_now.get(q_key or title, "")):
+                return True
+            if (
+                restored_focus
+                and restored_focus.quest.casefold() == title.casefold()
+                and names_dead_place(restored_focus.entry)
+            ):
+                return True
+            target_q = q_key or title
+            for mod in (quest_spots, quest_things, quest_uses, hearsay):
+                try:
+                    rows = mod.rows(s, target_q) or ()
+                except Exception:
+                    rows = ()
+                for r in rows:
+                    if isinstance(r, Mapping) and (
+                        in_dead_site(r.get("cell"))
+                        or names_dead_place(r.get("where"))
+                        or names_dead_place(r.get("place"))
+                        or names_dead_place(r.get("name"))
+                    ):
+                        return True
+            return False
+
+        unknown_place = not place_names and not dead_cell
+        plan_goes_there = (
+            unknown_place
+            or names_dead_place(old_strategy)
+            or (restored_focus is not None and names_dead_place(restored_focus.entry))
+            or quest_goes_there(plan_quest)
+        )
+        nearby_by_ref = {
+            commitment.norm_cell(r.get("ref")): r
+            for r in (seen.get("nearby") or ())
+            if isinstance(r, Mapping) and r.get("ref")
+        }
+        moves_toward = GOES | {"go_to", "activate", "rejoin_path"}
+        for idx, st in enumerate(steps):
+            kind = st.action["type"]
+            q = str(st.action.get("query") or "").strip()
+            near = nearby_by_ref.get(commitment.norm_cell(st.action.get("ref"))) or {}
+            if (
+                names_dead_place(q)
+                or names_dead_place(st.why)
+                or (
+                    near
+                    and (
+                        names_dead_place(near.get("leads_to"))
+                        or names_dead_place(near.get("name"))
+                        or in_dead_site(near.get("dest_cell"))
+                    )
+                )
+                or (kind in GOES and q and quest_goes_there(q))
+                or (plan_goes_there and kind in moves_toward)
+            ):
+                return steps[:idx]
+        return steps
+
     def _go_on(self, seen: dict[str, Any], turn: int) -> None:
         """Take up the commitment and plan that stood when this save was made, honoring node lineage."""
         s, self._began = self.session, True
@@ -1262,6 +1386,7 @@ class RtPilot(SituationController):
         old = read_plan({**snap, "steps": open_steps})
         if not old or not old[0].steps or old[0].steps[0].action["type"] == "attack":
             return  # whom she fought then may not be there, or was too much for her
+        old_strategy = old[0].strategy
         self.plan = old[0]
         saved_quest = str(
             snap.get("plan_quest") or (restored_focus.quest if restored_focus else "")
@@ -1270,10 +1395,26 @@ class RtPilot(SituationController):
             focus.serves({"quest": saved_quest, "strategy": self.plan.strategy}, journal_now)
             or (saved_quest or None)
         )
+        before_n = len(self.plan.steps)
+        self.plan.steps = self._steps_away_from_loss(
+            self.plan.steps,
+            lost=lost,
+            seen=seen,
+            old_strategy=old_strategy,
+            plan_quest=self.plan.quest,
+            restored_focus=self.focus,
+            restored_exp=self.expedition,
+            journal_now=journal_now,
+        )
+        dropped = len(self.plan.steps) < before_n
         self.plan.strategy = " ".join(f"{lost} {self.plan.strategy}".split())
         self.plan.journal, self.plan.turn, self._wish = self._journal(), turn - FRESH, (
             f"she goes on from an earlier save. {lost}".strip())
-        self.since_plan.append("she is back at an earlier save, with the plan of then")
+        self.since_plan.append(
+            "she is back at an earlier save; dropped old steps leading to that place"
+            if dropped
+            else "she is back at an earlier save, with the plan of then"
+        )
 
     def consult(self, seen: dict[str, Any], turn: int, note: str, *, nearby_refs: set[str] | None = None,
                 n_markers: int | None = None, n_options: int | None = None) -> tuple[dict, dict]:
@@ -3367,7 +3508,7 @@ class RtPilot(SituationController):
         if self._wish and self._wish.startswith(focus.STAY):
             return self._wish
         if not plan.open:
-            return "every step is done or failed"
+            return self._wish or "every step is done or failed"
         if self._wish and (
             turn - plan.turn >= AFRESH
             or self._wish in (OFFER, LAST_STEP)
