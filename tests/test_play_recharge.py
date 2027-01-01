@@ -224,6 +224,34 @@ def test_azuras_star_counts_by_what_the_save_says_and_stays(monkeypatch):
     assert run.fill(now) == "done" and s.saved_charge == {DAGGER: 1600.0} and s.saved_souls == {}
 
 
+@pytest.mark.parametrize("spent", [True, False])
+def test_a_save_read_while_the_menu_is_open_may_no_longer_name_the_gem(monkeypatch, spent):
+    """It ended vanilla_new_knight_056 with KeyError: '00000192'. And a gem that is merely no longer named has
+    not been used."""
+    caught = "00000192"
+    s = _her(0.0, gems=(caught,))
+    s.name_of = lambda ref, base: {**NAMES, caught: "Black Soul Gem"}.get(base)
+    s.saved_souls = {caught: 1600}
+    now, run = recharge.need(s), recharge._Work(s)
+    monkeypatch.setattr(run, "gem", lambda name: True)
+    monkeypatch.setattr(run, "scroll_to", lambda kind, name: {"i": 1})
+    monkeypatch.setattr(run, "row", lambda *_: None)
+    monkeypatch.setattr(run, "wait_for", lambda kind: kind)
+    monkeypatch.setattr(run, "step", lambda *_: None)
+    monkeypatch.setattr(recharge.sigil.loot, "_menu", lambda session: {"kind": recharge.KIND})
+
+    def pick(i):
+        s.saved_souls = {}
+        if spent:
+            items = s.cur["possessions"]["items"]
+            s.cur["possessions"]["items"] = [x for x in items if int(x["id"], 16) != int(caught, 16)]
+        return "clicked"
+
+    monkeypatch.setattr(run, "pick", pick)
+    assert run.fill(now) == ("done" if spent else "nothing_used")
+    assert s.saved_charge == ({DAGGER: 1600.0} if spent else {DAGGER: 0.0})
+
+
 def test_the_souls_she_caught_herself_are_read_from_the_save(monkeypatch):
     rows = [(0x193, 1, [[(0x2F, 5)]]), (0x15B8E, 2, [[(0x2F, 3)]]), (0x23D69, 1, []),
             (0x10, 1, [[(0x2F, 0)]])]

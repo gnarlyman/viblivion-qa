@@ -1347,6 +1347,9 @@ def laid_out(session: Any, hits: list[dict[str, Any]], path_query: bool = False)
             row.update(can_approach=False, no_way=high["hint"])
         if row["can_approach"] and (gate := levers.barred(session, point[:3])):
             row.update(can_approach=False, shut_off=levers.shut_by(session, gate))
+            levers.lies_behind(session, gate, hit.get("ref"))
+        elif seal := levers.lost(session, hit.get("ref")):
+            row.update(can_approach=False, shut_off=seal)
         elif seal := told.on_the_way(session, hit):
             row.update(can_approach=False, shut_off=seal)
         elif row["can_approach"] and lava.sunk(session, obs, point):

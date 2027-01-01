@@ -391,16 +391,17 @@ def tend(session: Any) -> dict[str, Any] | None:
 class _Work(sigil._Work):
     """Through the pack to a gem, and from its menu to the weapon."""
 
-    def gems(self) -> dict[str, int]:
-        known = _gems(self.s)
-        return {f: i.get("count") or 0 for f, i in sigil._carried(self.s) if f in known}
+    def gems(self, souls: dict[str, int]) -> dict[str, int]:
+        return {f: i.get("count") or 0 for f, i in sigil._carried(self.s) if f in souls}
 
     def fill(self, now: Need) -> str:
         """One soul into this weapon: "done", or where it failed."""
         self.opened = next((name for name in now.gems if self.gem(name)), None)
         if self.opened is None:
             return "gem_not_opened"
-        row, had = self.scroll_to(KIND, now.name), self.gems()
+        # What is known of the gems can change while the menu is open: a save read then no longer names one.
+        souls = _gems(self.s)
+        row, had = self.scroll_to(KIND, now.name), self.gems(souls)
         if row is None:
             if (out := self.row(KIND, "Exit", "Cancel")) is not None:
                 self.pick(out["i"])
@@ -408,12 +409,12 @@ class _Work(sigil._Work):
         if self.pick(row["i"]) != "clicked":
             return "not_chosen"
         for _ in range(sigil.loot.OPEN_WAITS):
-            used = next((f for f, n in had.items() if self.gems().get(f, 0) < n), None)
+            used = next((f for f, n in had.items() if self.gems(souls).get(f, 0) < n), None)
             if used is None and self.opened == self.s.name_of(None, STAR) and (  # the star stays in the pack
                     sigil.loot._menu(self.s).get("kind") != KIND):
                 used = STAR
             if used:
-                _filled(self.s, now, _gems(self.s)[used])
+                _filled(self.s, now, souls[used])
                 if getattr(self.s, "saved_souls", None):
                     self.s.saved_souls.pop(used, None)  # the next save tells of a second one
                 if (out := self.row(KIND, "Exit", "Cancel")) is not None:  # there is more to recharge
