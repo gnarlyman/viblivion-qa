@@ -226,6 +226,23 @@ def test_an_entry_of_an_earlier_stage_can_be_the_last_word(seen, entries, now):
     assert updates.entry(MAIN, master, saved) == now
 
 
+@pytest.mark.parametrize("seen, entries, branches, now", [
+    ([(21, 43), (21, 23, 43)], ((43, 2), (21, 0)), True, "Skingrad will help."),
+    ([(21, 23, 43)], ((23, 1), (43, 2), (21, 0)), True, "Skingrad will help."),  # the same out of a save
+    ([(21, 23), (21, 23, 43)], ((23, 1), (21, 0)), True, "Ask Bravil."),
+    ([(21, 23, 43)], ((23, 1), (43, 2), (21, 0)), False, "Ask Bravil."),
+])
+def test_where_the_order_is_hers_the_newest_entry_counts(seen, entries, branches, now):
+    """Mograsha had the word of Skingrad, and read on that the Count of Bravil was still to be asked."""
+    texts = (21, "Anvil will help."), (23, "Skingrad will help."), (43, "Ask Bravil.")
+    updates = log.Updates(QuestIndex({"0000002A": QuestRecord("0000002A", "MQ12", "Allies for Bruma", tuple(
+        QuestStage(stage, (text,), False) for stage, text in texts))}))
+    for done in seen:
+        updates.observe(dict(active_quests=[quest(MAIN, max(done), *done)]))
+    saved = log.SavedJournal(tuple((MAIN, *entry) for entry in entries), MAIN)
+    assert updates.entry(MAIN, {MAIN: log.Quest("Allies for Bruma", texts, branches=branches)}, saved) == now
+
+
 def test_the_journal_is_read_once_until_something_moves(monkeypatch):
     """Every lever and every door asks for it: that took a tenth of the time between two decisions."""
     stages = QuestStage(30, ("Go in.",), False), QuestStage(40, (TROLLS,), False)
