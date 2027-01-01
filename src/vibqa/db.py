@@ -9,7 +9,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -228,13 +228,49 @@ CREATE INDEX IF NOT EXISTS idx_summary_time ON comparison_summaries(updated_at);
 """
 
 
+_EVENT_KEEP = 4_000
+_OLD_EVENTS = f"""
+    SELECT id FROM events
+    WHERE id <= (SELECT id FROM events ORDER BY id DESC LIMIT 1 OFFSET {_EVENT_KEEP})
+    ORDER BY id LIMIT
+"""
+SCHEMA_SQL += f"""
+CREATE TRIGGER IF NOT EXISTS events_roll AFTER INSERT ON events BEGIN
+    DELETE FROM events WHERE id IN ({_OLD_EVENTS} 4);
+END;
+"""
+
+
+def drain_event_log(path: Path, delete_sql: str, batch: int, stop: threading.Event) -> None:
+    """Catch up once after upgrading. Never wait on or monopolize the writer lock."""
+    with closing(sqlite3.connect(path, timeout=0, isolation_level=None)) as conn:
+        conn.execute("PRAGMA busy_timeout=0")
+        while not stop.is_set():
+            try:
+                if conn.execute(delete_sql, (batch,)).rowcount < batch:
+                    break
+            except sqlite3.OperationalError as exc:
+                if exc.sqlite_errorcode & 0xFF != sqlite3.SQLITE_BUSY:
+                    raise
+            stop.wait(0.05)
+        try:
+            if conn.execute("PRAGMA auto_vacuum").fetchone()[0] == 2:
+                conn.execute("PRAGMA incremental_vacuum(128)").fetchall()
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode & 0xFF != sqlite3.SQLITE_BUSY:
+                raise
+
+
 def utc_now() -> str:
     """Return an ISO-8601 UTC timestamp."""
     return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
-def _configure_conn(conn: sqlite3.Connection) -> sqlite3.Connection:
+def _configure_conn(conn: sqlite3.Connection, *, initializing: bool = False) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
+    # Enabling WAL itself allocates the first page of a fresh database.
+    if initializing and conn.execute("PRAGMA page_count").fetchone()[0] == 0:
+        conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.execute("PRAGMA busy_timeout=30000")
@@ -257,16 +293,17 @@ class Database:
         )
 
     @contextmanager
-    def connect(self) -> Iterator[sqlite3.Connection]:
+    def connect(self, *, initializing: bool = False) -> Iterator[sqlite3.Connection]:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = _configure_conn(sqlite3.connect(self.db_path, timeout=30.0, isolation_level=None))
+        conn = sqlite3.connect(self.db_path, timeout=30.0, isolation_level=None)
         try:
+            _configure_conn(conn, initializing=initializing)
             yield conn
         finally:
             conn.close()
 
     def init_schema(self) -> None:
-        with self.connect() as conn:
+        with self.connect(initializing=True) as conn:
             conn.executescript(SCHEMA_SQL)
             self._ensure_run_owner_columns(conn)
 
@@ -288,6 +325,9 @@ class Database:
                 if "duplicate column" not in str(exc).lower():  # another process added it first
                     raise
         self._run_owner_cols_ok = True
+
+    def drain_old_events(self, stop: threading.Event) -> None:
+        drain_event_log(self.db_path, f"DELETE FROM events WHERE id IN ({_OLD_EVENTS} ?)", 64, stop)
 
     def emit_event(self, topic: str, payload: dict[str, Any]) -> int:
         now = utc_now()

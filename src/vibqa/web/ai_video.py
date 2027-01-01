@@ -16,6 +16,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
@@ -288,13 +289,27 @@ async def _commands(socket_: WebSocket, writer: asyncio.StreamWriter) -> None:
 
 
 async def _relay(reader: asyncio.StreamReader, socket_: WebSocket) -> None:
+    metrics = getattr(socket_.app.state, "webui_metrics", None)
+    if metrics:
+        metrics.viewer(1)
+    failed = False
     try:
         while True:
             size, kind = _HEAD.unpack(await reader.readexactly(_HEAD.size))
             data = await reader.readexactly(size)
+            started = time.perf_counter()
             if kind == ord("J"):
                 await socket_.send_text(data.decode())
             else:
                 await socket_.send_bytes(bytes((kind,)) + data)
-    except (asyncio.IncompleteReadError, OSError, RuntimeError, WebSocketDisconnect):
+            if metrics:
+                metrics.sent(kind, (time.perf_counter() - started) * 1000)
+    except WebSocketDisconnect:
         pass
+    except asyncio.IncompleteReadError as exc:
+        failed = bool(exc.partial)
+    except (OSError, RuntimeError, UnicodeError):
+        failed = True
+    finally:
+        if metrics:
+            metrics.viewer(-1, error=failed)

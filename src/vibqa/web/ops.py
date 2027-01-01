@@ -131,14 +131,26 @@ def register_ops_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
         return preview_document(cfg, store, body)
 
     @app.get("/api/ops/chat/{lead_id}")
-    def api_ops_chat_history(lead_id: str, limit: int = Query(default=80, ge=1, le=300)) -> dict[str, Any]:
+    def api_ops_chat_history(
+        lead_id: str, limit: int = Query(default=80, ge=1, le=300), compact: bool = Query(default=False)
+    ) -> dict[str, Any]:
         lead = store.get_chat_lead(lead_id)
         if lead is None:
             raise HTTPException(status_code=404, detail=f"Unknown lead: {lead_id}")
-        return {
-            "lead": lead,
-            "messages": store.list_chat_messages(lead_id, limit=limit),
-        }
+        messages = store.list_chat_messages(lead_id, limit=limit)
+        if compact:
+            for msg in messages:
+                thoughts = msg.get("thoughts") or ""
+                if msg["status"] != "streaming" and len(thoughts) > 1600:
+                    msg.update(thoughts_len=len(thoughts), thoughts_truncated=True, thoughts=thoughts[:1600])
+        return {"lead": lead, "messages": messages}
+
+    @app.get("/api/ops/chat/{lead_id}/messages/{message_id}")
+    def api_ops_chat_message(lead_id: str, message_id: int) -> dict[str, Any]:
+        msg = store.get_chat_message(lead_id, message_id)
+        if msg is None:
+            raise HTTPException(status_code=404, detail="Message not found")
+        return {"message": msg}
 
     @app.post("/api/ops/chat/{lead_id}/send")
     def api_ops_chat_send(lead_id: str, body: ChatSendBody) -> dict[str, Any]:
