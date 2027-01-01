@@ -4,13 +4,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import loot, passage, skills, vision, zones
+from vibqa.play import levers, loot, passage, skills, vision, zones
 from vibqa.play import protocol as P
 from vibqa.play.nav import NoWay, near
 from vibqa.play.nav.memory import door_memory
 from vibqa.play.state.memory import world_memory
 
-EXIT, GATE = "000000A1", "000000B2"
+EXIT, GATE, CAGE = "000000A1", "000000B2", "0009AE2C"
 
 
 class Hall:
@@ -400,6 +400,21 @@ def test_a_shut_door_under_the_crosshair_is_opened_before_she_walks_into_it():
     assert walk.in_front(s.cur, [0, 150, 0]) and not walk.in_front(s.cur, [0, -300, 0])
     assert walk.attempt(s.cur, [0, 150, 0], 3) is not None and s.inputs.count("open_gate") == 1
     assert not walk.in_front(s.cur, [0, 150, 0])  # once
+
+
+def test_a_cage_that_opens_to_the_hand_is_used_once_by_who_is_stuck_at_it():
+    # batch1_good_221 and 222 pushed at the cage they arrive in, and used it in neither session
+    s = Hall()
+    s.cur.update(pos=[0, -40, 0], target=dict(ref=CAGE, form_type=21))
+    s.levers = levers.Levers({}, {}, by_hand=frozenset({CAGE}))
+    walk = skills._GateWalk(s, EXIT)
+    assert walk.attempt(s.cur, [0, 150, 0], 3) is None  # she walks still
+    assert walk.attempt(s.cur, [0, 150, 0], 4, blocked=True) is not None
+    s.cur.update(target=dict(ref=CAGE, form_type=21))
+    assert walk.attempt(s.cur, [0, 150, 0], 5, blocked=True) is None  # used again it would shut
+    assert s.inputs.count("open_gate") == 1 and walk.events[-1]["outcome"] == "opened"
+    s.levers = levers.Levers({}, {})
+    assert skills._GateWalk(s, EXIT).attempt(s.cur, [0, 150, 0], 3, blocked=True) is None
 
 
 def test_she_watches_the_door_open_instead_of_standing_there_blind(monkeypatch):

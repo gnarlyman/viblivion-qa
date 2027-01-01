@@ -1703,3 +1703,13 @@ endif
 end"""
     assert levers._state(script) == ("open", 1)
     assert levers._state(script.replace("if open == 0\ndisable", "if busy == 0\ndisable")) is None
+
+
+@pytest.mark.parametrize(("ask", "opens"), [
+    ("isactionref player == 1 && opened == 0", True),
+    ("isactionref player == 1 && getstagedone daboethia 30 == 1", False),  # only once the quest is so far
+    ("isactionref player == 1 && player.getitemcount key == 1", False),
+    ("isactionref player == 0 && opened == 0", False)])
+def test_what_opens_to_the_hand_asks_for_nothing_first(ask, opens):
+    script = f"begin onactivate\nif busy == 0\nif {ask}\nplaygroup forward 0\nendif\nendif\nend"
+    assert levers._opens_to_hand(script) is opens
