@@ -1428,7 +1428,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1177](issues/AI-1177/README.md)** | AI play | IN SOAK (#482, unverified live) | A trip that is to end outside a building goes in | #481 · #482 |
 | **[AI-1178](issues/AI-1178/README.md)** | AI play | IN SOAK (#483, unverified live) | Quests that point only at a named chest, shrine or door never name it | #483 |
 | **[AI-1179](issues/AI-1179/README.md)** | AI play | **OPEN** | A person's weekday hours are told as 'on some days' | - |
-| **[AI-1180](issues/AI-1180/README.md)** | AI play | IN SOAK (#485, unverified live) | The Arena's exit passes for locked after the match is won | #485 |
+| **[AI-1180](issues/AI-1180/README.md)** | AI play | IN SOAK (#485 seen live: the exit opened; #486 unverified live) | The Arena's exit passes for locked after the match is won | #485 · #486 |
 | ~~**[AI-1181](issues/AI-1181/README.md)**~~ | AI play | NON-ISSUE (duplicate of AI-1180) | The Arena's exit passes for locked after the match is won | - |
 | **[AI-1182](issues/AI-1182/README.md)** | AI play | **OPEN** | After repeated deaths the old plan leads back to the same place before the new plan is there | - |
 
