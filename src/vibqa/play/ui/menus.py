@@ -118,7 +118,10 @@ def rows(run: Any, kind: str, wanted: str | set[str] | Test, *, tab: str = "") -
             return []
         found = [o for o in menu.get("options") or ()
                  if not o.get("_scroll_only") and test(str(o.get("label")))]
-        if found and (whole or len(found) >= sum(test(name) for _, name in menu.get("_rows") or ())):
+        # A row half hidden at the edge is not in view yet: a click there only scrolls
+        ready = found and not any(o.get("_clipped") or o.get("_scroll_px") for o in found)
+        copies = sum(test(name) for _, name in menu.get("_rows") or ())
+        if found and (whole or ready and len(found) >= copies):
             return found
         there = run.bring_up(test)
         if there == "shown":
