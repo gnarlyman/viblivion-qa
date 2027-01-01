@@ -262,6 +262,43 @@ def test_what_lies_behind_a_locked_door_says_so_from_outside(monkeypatch, by, wo
     assert "the locked Metal Door in Caverns" in hit["shut_off"] and nav.told == {"00000F0D": False}
 
 
+def test_the_lock_on_the_short_way_is_named_with_its_key(monkeypatch):
+    """Elara was led out of Vilverin Wendesel and up through the whole ruin, twice. The key to the locked gate
+    on the short way lay in a chest near by."""
+    from vibqa.play import locks, quest_log, vision
+    from vibqa.play.nav import ask
+
+    monkeypatch.setattr(quest_log, "current", lambda session: {})
+    monkeypatch.setattr(levers, "_unlocks", lambda *_: False)
+    _, nav, world, known = _cave()
+    world.atlas.walk_on(nav)
+    hall = _Hall(x=0.0)
+    hall.nav, hall.world, hall.levers = nav, world, known
+    hall.cur.update(cell_id="00000003", pos=[0.0, 0.0, 0.0])
+    hall.names_index = SimpleNamespace(names={}, lock_keys={"00000F0D": "000000C1"})
+    hall.name_of = lambda ref, base: "Chamber Key"
+    monkeypatch.setattr(locks, "lying", lambda session, key: [
+        {"ref": "000000C2", "take": "Chamber Key", "from": "Ayleid Chest", "cell": "00000001",
+         "pos": [0, 0, 0]}])
+    spot = 1, [392.0, 8.0, 0.0]
+    way = ask.way(hall, hall.cur, *spot)
+    hall._stash["gates"] = {"00000F0D": {
+        "open": False, "at": 5.0, "quests": levers._quests(hall), "lock": "needs a key", "cell": 1,
+        "pos": [492.0, 8.0, 0.0], "name": "Metal Door", "doors": [f"{way.steps[0][0].ref:08X}"]}}
+    hit = {"type": "MISC", "cell": "00000001", "pos": spot[1]}
+    vision._lay_way(hall, hall.cur, hit, remember=False)
+    assert hit["shut_off"].startswith(
+        "by the locked Metal Door in Caverns, and you have nothing that opens it. Its key is Chamber Key. "
+        "One lies in the Ayleid Chest 000000C2 in ")
+    assert ask.locked_out(hall, hall.cur, *spot, way) is None  # the way there goes through no more doors
+    longer = way._replace(steps=way.steps * 3)
+    assert ask.locked_out(hall, hall.cur, *spot, longer).ref == "00000F0D"
+    monkeypatch.setattr(ask, "way", lambda *_: longer)
+    hit = {"type": "MISC", "cell": "00000001", "pos": spot[1]}
+    vision._lay_way(hall, hall.cur, hit, remember=False)
+    assert "Its key is Chamber Key" in hit["nearer_way"] and hit["doors"] == 3
+
+
 def test_a_door_that_opened_is_a_way_again(monkeypatch):
     hall = _at_door("Needs a key", monkeypatch)
     levers.unlocked(hall, "000000A1")

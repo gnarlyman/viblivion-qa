@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from vibqa.play import alignment, leveling, onlookers, skills
+from vibqa.play import alignment, contents, leveling, onlookers, skills
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play.nav.memory import door_memory
@@ -238,21 +238,34 @@ class Lying(NamedTuple):
     ref: str
     cell: int
     pos: tuple[float, float, float]
+    box: str = ""  # the name of the chest that it lies in, and `ref` is the chest
 
 
 def load(master: Path, plugins: E.Plugins = None) -> dict[str, tuple[Lying, ...]]:
-    """The keys that lie about somewhere, by the key. What a quest switches on is not counted."""
+    """The keys that lie somewhere, loose or in a chest, by the key. What a quest switches on is not counted.
+    """
     return _load(*E.active(master, plugins))
 
 
 @lru_cache(maxsize=2)
-def _load(paths: E.Files, _: str) -> dict[str, tuple[Lying, ...]]:
+def _load(paths: E.Files, state: str) -> dict[str, tuple[Lying, ...]]:
+    loose, boxes = set(), {}
+    for kind, form, data in E.records(paths, {b"KEYM", b"CONT"}):
+        if kind == b"KEYM":
+            loose.add(form)
+        else:
+            boxes[form] = E._zstr(dict(E._subrecords(data)).get(b"FULL", b"")) or "chest"
+    keys = {P.fmt_id(key) for key in loose}
+    inside = {form: held for form, items in contents._load(paths, state).items()
+              if (box := P.parse_hex_id(form)) in boxes and 0 < len(held := items & keys) <= RING and box}
     out: dict[str, tuple[Lying, ...]] = {}
-    for key, ref, cell, record in E.standing(paths, {form for _, form, _ in E.records(paths, {b"KEYM"})}):
+    for base, ref, cell, record in E.standing(paths, loose | {P.parse_hex_id(form) for form in inside}):
         row = dict(E._subrecords(record))
         if b"XESP" not in row and len(row.get(b"DATA", b"")) >= 12:
-            here = Lying(P.fmt_id(ref), cell or 0, struct.unpack_from("<3f", row[b"DATA"]))
-            out[P.fmt_id(key)] = (*out.get(P.fmt_id(key), ()), here)
+            at = struct.unpack_from("<3f", row[b"DATA"])
+            here = Lying(P.fmt_id(ref), cell or 0, at, boxes.get(base, ""))
+            for key in sorted(inside.get(P.fmt_id(base), ()) or (P.fmt_id(base),)):
+                out[key] = (*out.get(key, ()), here)
     return out
 
 
@@ -263,9 +276,11 @@ def lying(session: Any, key: str) -> list[dict[str, Any]]:
         return []
     ranks = (getattr(session, "saved_stats", None) or {}).get("faction_ranks") or {}
     name, here = session.name_of(None, key), P.fmt_id(P.parse_hex_id(obs["cell_id"]))
-    free = [("KEYM", name, k.ref, k.cell, k.pos) for k in known
+    free = [("CONT" if k.box else "KEYM", k.box or name, k.ref, k.cell, k.pos) for k in known
             if session.world.owner_match(k.ref, P.fmt_id(k.cell), ranks) is not False]
-    return [{**row, "take": name} for row in session.world.spots(free, obs["cell_id"], obs["pos"])
+    boxes = {k.ref: {"from": k.box} for k in known if k.box}
+    return [{**row, "take": name, **boxes.get(row["ref"], {})}
+            for row in session.world.spots(free, obs["cell_id"], obs["pos"])
             if row.get("can_approach") or row.get("getting_there") or row.get("cell") == here]
 
 
@@ -290,7 +305,8 @@ def whereabouts(session: Any, obs: dict[str, Any], key: str) -> str | None:
             return f"{name} had it and lies dead near here: loot {P.fmt_id(P.parse_hex_id(e.get('ref')))}."
     if around := lying(session, key):
         where = session.world.location_label(around[0]["cell"], around[0]["pos"])
-        return f"One lies in {where}: travel with query \"{around[0]['take']}\" goes there and takes it."
+        box = f"the {around[0]['from']} {around[0]['ref']} in " if around[0].get("from") else ""
+        return f"One lies in {box}{where}: travel with query \"{around[0]['take']}\" goes there and takes it."
     names = sorted({name for name in known.values() if name})
     return f"By the game data {' or '.join(names)} has it." if 0 < len(names) <= 2 else None
 

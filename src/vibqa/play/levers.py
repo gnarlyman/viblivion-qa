@@ -1291,8 +1291,13 @@ def shut_by(session: Any, gate: Gate) -> str:
             "no switch for it is known")
     world, by = getattr(session, "world", None), opened_by(session, gate.ref)
     place = world.place(P.fmt_id(gate.cell)) if hasattr(world, "place") else None
+    from vibqa.play import locks, skills
+
+    key = None if by else skills.lock_hint(session, session.cur, gate.ref)
+    where = locks.whereabouts(session, session.cur, key["id"]) if key else None
     return f"by the locked {gate.name}{f' in {place}' if place else ''}, and " + (
-        f"only the quest {' or '.join(by)} opens it" if by else "you have nothing that opens it")
+        f"only the quest {' or '.join(by)} opens it" if by else "you have nothing that opens it") + (
+        f". Its key is {key['name']}. {where}".removesuffix(".") if where else "")
 
 
 def _bars(session: Any, gate: Gate) -> bool:
@@ -2401,10 +2406,20 @@ def doors_off(session: Any) -> set[str]:
     """The doors of this place behind such a gate. The way to the second nexus of Xedilian began with a pad
     behind a gate that only the end of the quest opens. rt_life_01 went back to it twelve times (AI-573).
     And every door that opens only with a thing she does not have (AI-697), or that she found locked."""
+    return _behind(session) | _shut_themselves(session)
+
+
+def _shut_themselves(session: Any) -> set[str]:
     from vibqa.play import told as wants
 
-    return _behind(session) | wants.shut_doors(session) | {
-        ref for ref in _known(session) if shut_passage(session, ref)}
+    return wants.shut_doors(session) | {ref for ref in _known(session) if shut_passage(session, ref)}
+
+
+def only_behind(session: Any, gates: Iterable[str]) -> set[str]:
+    """The doors that nothing but these gates shut off."""
+    known = _known(session)
+    behind = {door for ref in gates for door in known.get(ref, {}).get("doors") or ()}
+    return behind - _shut_themselves(session)
 
 
 def locked_in(session: Any) -> str | None:

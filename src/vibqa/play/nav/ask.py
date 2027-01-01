@@ -112,24 +112,38 @@ def way(session: Any, obs: dict[str, Any], cell: int, at: Any) -> Way | NoWay | 
     return plan.plan((here, obs["pos"]), (cell, at))
 
 
-def locked_out(session: Any, obs: dict[str, Any], cell: int, at: Any) -> Any:
-    """The first door she knows to be locked on a way that would be there without such doors."""
+def locked_out(session: Any, obs: dict[str, Any], cell: int, at: Any, round_it: Way | None = None) -> Any:
+    """The first door she knows to be locked on a way that would be there without such doors, or that would
+    lead through fewer doors than the way `round_it`. Elara was led out of Vilverin Wendesel and up through
+    the whole ruin, and nobody spoke of the locked gate on the short way or of its key in a chest near by."""
     told = getattr(getattr(session, "nav", None), "told", None) or {}
     shut = {ref: gate for ref, gate in levers.locked_doors(session).items() if told.get(ref) is False}
     if not shut:
         return None
     kept = dict(told)
-    for ref in shut:
-        del told[ref]
-    try:
-        found = session.world.atlas.plan((_cell(obs), obs["pos"]), (cell, at))
-    finally:
-        told.clear()
-        told.update(kept)
-    if not isinstance(found, Way):
+
+    def without(refs: Any) -> Any:
+        plan = session.world.atlas
+        behind = frozenset(map(parse_hex_id, levers.only_behind(session, refs)))
+        can = plan.can._replace(shut=plan.can.shut - behind)
+        for ref in refs:
+            told.pop(ref, None)
+        try:
+            return plan.plan((_cell(obs), obs["pos"]), (cell, at), can)
+        finally:
+            told.clear()
+            told.update(kept)
+
+    def helps(found: Any) -> bool:
+        return isinstance(found, Way) and (round_it is None or len(found.steps) < len(round_it.steps))
+
+    if not helps(found := without(shut)):
         return None
     rooms = [_cell(obs), *(session.world._by_ref[rec.link].cell for rec, _ in found.steps if rec.link)]
-    return next((gate for room in rooms for gate in shut.values() if gate.cell == room), None)
+    near = [gate for room in rooms for gate in shut.values() if gate.cell == room]
+    # Another locked door in one of these rooms need not be on the way.
+    return next((gate for gate in near if len(near) > 1 and not helps(without(shut.keys() - {gate.ref}))),
+                near[0] if near else None)
 
 
 def apart(session: Any, obs: dict[str, Any]) -> bool:
