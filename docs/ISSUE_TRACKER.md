@@ -513,7 +513,7 @@
 
 ---
 
-## Open AI Play Issues (379)
+## Open AI Play Issues (380)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1388,6 +1388,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1142](issues/AI-1142/README.md)** | AI play | IN SOAK (#445, seen in a game lab, unverified live) | With the Skeleton Key, Auto Attempt gives up after one try | #445 |
 | **[AI-1143](issues/AI-1143/README.md)** | AI play | IN SOAK (#447, seen in a game lab, unverified live) | Spike pits under a cover that sinks count as firm floor | PR #447 |
 | **[AI-1144](issues/AI-1144/README.md)** | AI play | IN SOAK (#447, unverified live) | A heal cast at full health is reported as not confirmed | PR #447 |
+| **[AI-1145](issues/AI-1145/README.md)** | AI play | **OPEN** | Blow after blow while staggered with the back to a wall | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
