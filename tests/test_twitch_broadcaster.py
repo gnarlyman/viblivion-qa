@@ -641,7 +641,10 @@ def test_cli_output_file_and_twitch_stop_shutdown(tmp_path: Path) -> None:
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
-    time.sleep(1.2)
+    deadline = time.monotonic() + 20.0
+    while not out_file.exists() and proc.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    time.sleep(1.5)  # of recording: on a busy machine the start alone took most of a fixed wait
     sentinel = twitch.stop_sentinel_path(tmp_path)
     sentinel.parent.mkdir(parents=True, exist_ok=True)
     sentinel.write_text("stop\n", encoding="utf-8")
