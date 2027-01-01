@@ -518,7 +518,7 @@
 
 ---
 
-## Open AI Play Issues (418)
+## Open AI Play Issues (419)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1432,6 +1432,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-1181](issues/AI-1181/README.md)**~~ | AI play | NON-ISSUE (duplicate of AI-1180) | The Arena's exit passes for locked after the match is won | - |
 | **[AI-1182](issues/AI-1182/README.md)** | AI play | IN SOAK (#487, unverified live) | After repeated deaths the old plan leads back to the same place before the new plan is there | #487 |
 | **[AI-1183](issues/AI-1183/README.md)** | AI play | **OPEN** | Fanacas: a flickering can-reach flag ends walks, and she waits and heals below falling blades | - |
+| **[AI-1184](issues/AI-1184/README.md)** | AI play | **OPEN** | A thing counts as out of reach after failed walks from another floor, although she stands before it | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
