@@ -1455,7 +1455,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1203](issues/AI-1203/README.md)** | AI play | IN SOAK (#507, unverified live) | Led to and fro inside a gas cloud until the session is given up | #507 |
 | **[AI-1204](issues/AI-1204/README.md)** | AI play | IN SOAK (#507, #508, unverified live) | Flooded corridor without path points: no way in or out, and ranged spells cast under water | #507 · #508 |
 | ~~**[AI-1205](issues/AI-1205/README.md)**~~ | AI play | FIXED (#509), seen live in batch1_knight_226 | The way out of the Realm of Peryite leads into the lava: a door's landing place in another room | #509 |
-| **[AI-1206](issues/AI-1206/README.md)** | AI play | **OPEN** | Stuck in the cage at the start of the Tournament of Ten Bloods, which opens to the hand | - |
+| **[AI-1206](issues/AI-1206/README.md)** | AI play | IN SOAK (#510, unverified live) | Stuck in the cage at the start of the Tournament of Ten Bloods, which opens to the hand | #510 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
