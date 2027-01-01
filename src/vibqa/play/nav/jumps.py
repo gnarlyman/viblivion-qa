@@ -25,7 +25,7 @@ import numpy as np
 from vibqa.play import crossings, esm_names, floorroute, levers, solid
 from vibqa.play.nav import pathside, rooms
 
-VERSION = 2
+VERSION = 3
 WORKERS = 8
 
 

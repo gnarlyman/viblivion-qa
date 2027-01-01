@@ -1,9 +1,11 @@
 """AI-382: which lever opens the gate across the way, and enemies who have not noticed the player."""
 
+import math
 import struct
 from collections import Counter
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 from test_play_world import _cell, _group, _placed, _rec, _sub
 
@@ -13,6 +15,7 @@ from vibqa.play import (
     levers,
     navgrid,
     navguide,
+    nif,
     plates,
     quest_log,
     skills,
@@ -984,6 +987,103 @@ def test_one_stands_on_the_floor_before_a_gate_that_is_placed_far_below_it():
     assert levers.before(hall, GATE) == list(POINTS[4])
     hall.levers = levers.Levers({1: (gate._replace(leaf=(810.0, 0.0, 0.0)),)}, {})
     assert levers.before(hall, GATE) is None is levers.before(hall, "00000A01")
+
+
+def test_a_walk_to_a_gate_far_below_the_floor_ends_on_the_spot_that_opens_it(monkeypatch):
+    """Urzara heard six times that the gate to the last fight lies in the lava for good."""
+    hall = _Hall()
+    gate = _gate()._replace(first=True, plates=((400.0, 0.0, 181.0),), zones=(_zone(400.0),),
+                            leaf=(810.0, 0.0, -478.0))
+    hall.levers = levers.Levers({1: (gate,)}, {})
+    hall.cur["nearby"] = [{"ref": f"0x{GATE}", "type": "ACTI", "pos": list(gate.leaf)}]
+    went = []
+
+    def walk(session, at, within=None, **_):
+        went.append(list(at))
+        session.cur = {**session.cur, "pos": list(at)}
+        return {"outcome": "arrived", "steps": 3, "frames": 30}
+
+    monkeypatch.setattr(skills, "travel", walk)
+    monkeypatch.setattr(skills, "_travel", walk)
+    monkeypatch.setattr(skills.lava, "sunk", lambda *_: True)
+    out = skills.go_to(hall, GATE)
+    assert went[0] == [400.0, 0.0, 0.0] and out["outcome"] == "arrived" and "stands open" in out["hint"]
+    assert levers.is_open(hall, gate)
+    assert skills.go_to(hall, "00000A01")["outcome"] == "out_of_reach"  # a body that fell in
+
+
+def test_who_stands_in_an_open_gateway_still_learns_of_the_next_gate():
+    """Every point near Urzara was one of the gate that had just opened, 1,190 wide. The walk from there went
+    round the whole ring and up to bars that open only from behind."""
+    hall = _Hall()
+    wide = levers.Gate("00000E00", "War Gate", 1, tuple(POINTS[:3]), ())
+    shut = _gate(FAR)
+    hall.levers = levers.Levers({1: (wide, shut)}, {FAR.ref: (shut,)})
+    assert levers.known_shut(hall, GOAL) is None  # nobody knows on which side of it she is
+    levers._opened(hall, wide)
+    levers._opened(hall, shut, False)
+    assert levers.known_shut(hall, GOAL) is shut is levers.barred(hall, GOAL) is levers.across(hall, GOAL)
+    hall.cur["pos"] = list(GOAL)
+    assert levers.across(hall, list(POINTS[0])) is shut  # and who goes there
+
+
+def test_a_gate_that_did_not_move_for_her_is_not_called_open():
+    """The last War Gate opens only when the last fighter is dead. Urzara stood on its spot, it counted as
+    open, and then she ran into the bars."""
+    hall = _Hall()
+    gate = _gate()._replace(first=True, plates=((400.0, 0.0, 0.0),), leaf=(800.0, 0.0, 0.0))
+    hall.levers = levers.Levers({1: (gate,)}, {}, swings={0xF00: (800.0, 0.0, 500.0)})
+    row = {"ref": f"0x{GATE}", "ft": 18, "pos": list(gate.leaf), "mid": [800.0, 0.0, 500.0]}
+    hall.cur.update(nearby=[row], pos=[400.0, 0.0, 0.0])
+    out = levers.pull(hall, gate)
+    assert out["outcome"] == levers.SHUT and "did not move" in out["hint"] and not levers.is_open(hall, gate)
+    row["mid"] = [980.0, 0.0, 560.0]  # it swings up
+    assert levers.pull(hall, gate)["outcome"] == levers.OVER and levers.is_open(hall, gate)
+    row["mid"] = [800.0, 0.0, 501.0]
+    levers.observe_live(hall, hall.cur)
+    assert levers.is_open(hall, gate) is False
+
+
+def test_the_leaf_of_a_gate_turns_with_it(monkeypatch):
+    """The leaves of all gates that stand at an angle were mirrored. The bars that Urzara ran into were taken
+    to be on the other side of her."""
+    mesh = SimpleNamespace(corners=np.array([[-600.0, -200.0, 0.0], [600.0, -20.0, 900.0]]))
+    monkeypatch.setattr(nif, "of", lambda *_, **__: mesh)
+    a, b = levers._span(None, "", (1000.0, 0.0, 0.0, 0.0, 0.0, math.radians(30.0)), 1.0)
+    # clockwise: what is to the east goes south, and what is to the south goes west
+    assert a == pytest.approx((1000.0 - 519.6 - 55.0, 300.0 - 95.3, 0.0), abs=0.1)
+    assert b == pytest.approx((1000.0 + 519.6 - 55.0, -300.0 - 95.3, 900.0), abs=0.1)
+
+
+def _ring(monkeypatch, is_open):
+    """A ring of eight points 1,000 across, and a wide gate between the first and the last."""
+    pts = [(1000 * math.sin(a), 1000 * math.cos(a), 0.0) for a in map(math.radians, range(20, 360, 40))]
+    n = len(pts)
+    grid = navgrid.NavGrid(pts=pts, adj=[[(i - 1) % n, (i + 1) % n] for i in range(n)])
+    gate = levers.Gate(GATE, "War Gate", 1, (), (), leaf=(0.0, 1000.0, 0.0), first=True,
+                       span=((0.0, 500.0, -50.0), (0.0, 1500.0, 900.0)))
+    hall = _Hall()
+    hall.world = SimpleNamespace(worldspace=lambda cell: "00000077", _by_ref={})
+    hall.levers = levers.Levers({}, {}, walls=(gate,))
+    hall.cur.update(cflags=0, pos=[150.0, 980.0, 0.0])
+    monkeypatch.setattr(levers, "here", lambda session: (gate,))
+    monkeypatch.setattr(levers, "_in_the_open", lambda *_: (gate,))
+    monkeypatch.setattr(skills, "nav_for", lambda *_: grid)
+    levers._opened(hall, gate, is_open)
+    return hall, grid
+
+
+def test_a_shut_gate_is_gone_round_however_long_that_is(monkeypatch):
+    """Urzara ran into the bars between her and the last fighter for five minutes. The open way round the
+    ring was 200 times as long as the one through them."""
+    foe = [-150.0, 980.0, 0.0]
+    hall, grid = _ring(monkeypatch, False)
+    gate, points = levers.way_round(hall, foe)
+    assert gate.ref == GATE and points[0][0] > 0 > points[-1][0] and len(points) == 9
+    assert near.path(hall, grid, hall.cur, foe) == near.Near(points, frozenset((GATE,)))
+    assert levers.way_round(hall, [900.0, 300.0, 0.0]) is None  # on her side of it
+    hall, grid = _ring(monkeypatch, True)
+    assert levers.way_round(hall, foe) is None
 
 
 @pytest.mark.parametrize("wide, height, way", [

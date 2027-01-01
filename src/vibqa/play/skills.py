@@ -1474,6 +1474,8 @@ def _before(session: Any, ref: str | None, pos: list[float] | None) -> list[floa
 def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = False,
           escape_from: set[str] | None = None) -> dict[str, Any]:
     """Walk to `ref` until it is the activate target; at a friendly person, put the weapon away (AI-348)."""
+    if not following and (spot := levers.before(session, ref)):
+        return levers.come(session, ref, travel(session, spot, escape_from=escape_from, within=levers.UPON))
     if not following and lava.sunk(session, session.cur, (_find(session.cur, ref) or {}).get("pos")):
         return {"outcome": "out_of_reach", "steps": 0, "frames": 0, "hint": lava.SUNK_HINT}
     if not following and sunken.gone(session, ref):

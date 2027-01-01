@@ -376,3 +376,28 @@ def test_where_nothing_is_known_no_way_is_shut(monkeypatch):
     s = _session(monkeypatch)
     s.cur["body"] = {"swimming": 1}
     assert edges.shut(s, s.cur, _press()) == frozenset()
+
+
+def test_who_pressed_to_most_sides_for_a_minute_and_stays_on_the_spot_is_wedged():
+    """Brienne was pushed into a pocket of rubble and pressed every key there for eight minutes. Of 17 others
+    who had not moved for a while 12 got away by themselves, the last one after 43 seconds (AI-1185)."""
+    keys = [("0x11",), ("0x11", "0x20"), ("0x20",), ("0x1F", "0x20"), ("0x1F",)]
+
+    def steps(held, n, ways, pos=(0.0, 0.0, 0.0), **more):
+        for i in range(n):
+            held._press({
+                "turn": 100 + i, "before": {"yaw": 0.0},
+                "compiled": "turn 1\nframes 60\ncarry " + " ".join(keys[i % ways]),
+                "after": {"pos": list(pos), "cell_id": "0x1", "mode": 1, "frames_run": 60, **more}},
+                "0x1", list(pos))
+
+    k = strand.Stranded()
+    steps(k, 62, 4)
+    assert not k.lost  # a wall before her is none
+    k = strand.Stranded()
+    steps(k, 50, 5)
+    assert not k.lost
+    steps(k, 12, 5)
+    assert k.lost and k.told() == {"since": 100, "walks": 0, "wedged": True}
+    steps(k, 1, 5, pos=(40.0, 0.0, 0.0))
+    assert not k.lost and k.told() is None
