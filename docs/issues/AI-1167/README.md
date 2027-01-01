@@ -10,3 +10,5 @@
 **Fix:** no second try after one that lost health; not offered at all when an emergency potion is due; the nearest enemy is the one to back away from and the one named; the potion option uses `heal` and says what it does.
 
 **Note:** the next try (048) went straight to the temple and got Martin inside without losing health.
+
+**2027-01-01, #472 merged.** `situation_v1/options.py`: healing on the run is not offered right after a try that cost more health than it gave, nor when nearly dead with a potion at hand (the potion option then drinks at once); it names the nearest enemy. Not yet seen in a live career.
