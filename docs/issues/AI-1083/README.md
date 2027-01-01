@@ -94,3 +94,9 @@ With an enemy within 500 units, 168 sessions: `retreat` (410) lost 3.5 health a 
 #444: new `play/getaway.py`: through a door that they reach first, else a run along the paths. In the game lab, from the save of Veyrala's ogre: 84 to 1,834 units. Brienne in the Serpent's Trail: through the door in 52 frames, then 386 to 1,650 units.
 
 **Open:** when to break off a fight at all, stamina and power blows; the price of the offer `retreat_from_hostile` in `situation_v1/options.py` is still a guess.
+
+## `rt_play` companion to #444 (2026-12-31, PR #446, `210fdcf4`)
+
+- `src/vibqa/rt_play/moves.py`: updated `leave_*` label to `"Get away from {called}: out by a door or a run along the paths"`; added `retreat_pointless(seen)` and filtered pointless non-plan `retreat` moves (`leave_*` and `retreat_from_hostile`) after `blocked`, `"kept up with you"`, or `retreat_failing` **before** `_no_lost_cause()` so `attack` stays available when no escape exists. Door crossings with `followed_by` stay eligible.
+- `src/vibqa/rt_play/pilot.py`: forwarded `retreat` hints (`escaped`, `danger`, `blocked`) into `since_plan`, persisted `_no_getaway` across intervening actions (e.g. `heal`) in the same cell while those foes remain alive, and cleared it on `escaped`, foe death, cell change, or `invalidate_planning`.
+- Verified: 361 targeted tests, ruff clean, replay-gate 32/32 + 4/4, `_CHECKED_BY` overlap 0, full 8-shard suite (8,784 passed, 6 skipped, 0 failed across 373 files), and 67 passed on `main` (`210fdcf4`).
