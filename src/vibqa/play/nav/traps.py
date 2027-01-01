@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.play import esm_names as E
-from vibqa.play import hazards, levers, swings, turning, zones
+from vibqa.play import hazards, levers, smashers, swings, turning, zones
 from vibqa.play import protocol as P
 from vibqa.play.nav import walks
 
@@ -188,6 +188,8 @@ def paying(session: Any, left: float | None = None, goal: Any = None) -> bool:
     way out."""
     if not within(session):
         return False
+    if smashers.on(session):  # one ride is the whole price of a plate: it is paid, and back is as far as on
+        return True
     memory, pos = _memory(session), session.cur["pos"]
     area = dict(_around(session, session.cur)).get(memory.struck)
     if area is None or goal is None:
