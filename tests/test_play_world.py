@@ -1099,6 +1099,19 @@ def test_the_signs_on_the_roads_do_not_hide_the_city() -> None:
     assert atlas.search("Shrine of Sanguine", "1", [0, 0, 0]) and not world.is_road_sign("Shrine of Sanguine")
 
 
+def test_the_town_itself_comes_before_what_only_has_its_name_in_it() -> None:
+    # batch1_knight_215 asked for "Bravil", was led to a door on the bed of the bay, and drowned.
+    cells = {1: world._Cell("Bay", 0x3C, (0, 0)), 2: world._Cell("Bravil", 0x400, (0, 0)),
+             3: world._Cell("Bravil Wizard's Grotto", None, None), 4: world._Cell("Silverhome", None, None)}
+    rows = [(10, 1, "Trap Door", 100, 11), (11, 3, "Ladder", 0, 10), (20, 1, "Gate Door", 9000, 21),
+            (21, 2, "Gate Door", 0, 20), (30, 4, "Door", 0, 31), (31, 2, "Door", 50, 30)]
+    atlas = world.World(cells, {}, [world._Record(ref, cell, "DOOR", name, (x, 0, 0), link, None)
+                                    for ref, cell, name, x, link in rows])
+    names = [hit["name"] for hit in atlas.search("Bravil", "1", [0, 0, 0])]
+    assert names[:2] == ["Gate Door to Bravil", "Trap Door to Bravil Wizard's Grotto"]
+    assert atlas.search("Bravil", "4", [0, 0, 0])[0]["ref"] == "0000001E"  # out of the house she is in
+
+
 def test_type_search_keeps_source_priority_and_distance_name_ref_ties() -> None:
     atlas = world.World(
         {

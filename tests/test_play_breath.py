@@ -194,6 +194,22 @@ def test_with_no_time_to_spare_nothing_is_tried_on_the_way_up(monkeypatch):
     assert breath.ends(s, s.cur, left=5000.0) and not s.log
 
 
+@pytest.mark.parametrize(("z", "works", "used"), [(-3030.0, True, 1), (-3030.0, False, breath.CASTS), (
+    -1500.0, True, 0)])
+def test_too_deep_for_her_air_the_spell_is_the_way_up(monkeypatch, z, works, used):
+    """batch1_knight_215, seq 23735: 23 seconds of air at the door of the Bravil Wizard's Grotto."""
+    s = _on_the_bed(monkeypatch, 23.0, z=z, spells=["00000002"], works=works)
+    s.cur["hp"] = 465.0
+    monkeypatch.setattr(breath, "fetch", lambda session: s.log.append("fetch") or works)
+    for _ in range(5):
+        assert breath.helped(s, s.cur) is (works and used > 0)
+        if works and used:
+            s.cur["possessions"]["effects"] = [WORKING]
+            assert not breath.helped(s, s.cur)
+            break
+    assert s.log == ["fetch"] * used
+
+
 def test_a_spell_that_the_game_refuses_is_not_tried_again(monkeypatch):
     s = _diver(monkeypatch, spells=["00000002"], works=False)
     s.cur["hud"] = ["Your Skill level is too low"]
