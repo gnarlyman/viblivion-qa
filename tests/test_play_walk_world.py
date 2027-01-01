@@ -387,6 +387,28 @@ def test_somebody_in_the_way_does_not_bar_a_link():
     assert not grid.risk
 
 
+@pytest.mark.parametrize("gives, ends", [(0.3, "arrived"), (0.0, "stuck")])
+def test_somebody_in_the_only_way_is_pushed_along_if_they_give_way(gives, ends):
+    """Four Everscamps stood in a passage of Leafrot Hollow (vanilla_new_evil_068). Each step against them
+    brought three units, and ten walks in a row ended as stuck."""
+    world = World(walls=[((-30, -60), (-30, 900)), ((30, -60), (30, 900))],
+                  refs=[_row("000000F1", (0, 200), 35, dead=0, hostile=0), _row(CHEST, (0, 900))],
+                  grid=network(_line((0, 0), (0, 900), 6)))
+    who, out_of_it = world.refs[0], at(0, 420)[1]
+
+    def body(w):
+        """Nobody gets through them, and they go along as she pushes, until the passage is wide enough."""
+        gap = who["pos"][1] - w.pos[1]
+        if who["pos"][1] < out_of_it and abs(gap) < 56:
+            who["pos"][1] += gives
+            w.pos[1] = who["pos"][1] - 56
+
+    world.each = body
+    out = skills.go_to(world, CHEST)
+    assert out["outcome"] == ends, out
+    assert ends == "arrived" or out["steps"] < 90 and "Someone stands in the way" in out["hint"]
+
+
 def test_somebody_on_this_side_of_a_gate_is_not_behind_it():
     # onward_try_035 stood 75 units from Baurus at a gate in the sewers. The gate was under the crosshair, and
     # the walk to him ended as "locked_door".
