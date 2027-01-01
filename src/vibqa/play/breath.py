@@ -244,6 +244,21 @@ def fetch(session: Any) -> bool:
     return _working(session.cur)
 
 
+def helped(session: Any, obs: dict[str, Any]) -> bool:
+    """The air and her health do not last up to the surface: what lets her breathe is the only way there.
+    Whether it works now. batch1_knight_215 knew Buoyancy, had its full magicka, and swam up for 31 seconds
+    from 3,000 below with 23 seconds of air. It drowned 220 units under the surface."""
+    if not held(obs) or not getattr(session, "new_game", False):
+        return False
+    up, air, tries = _rise(session, obs), obs["body"]["breath"], combat_memory(session).air_tries
+    if up == math.inf or up <= air + (obs.get("hp") or 0.0) / LOSS or tries.get("vain", 0) >= CASTS:
+        return False
+    if fetch(session):
+        return True
+    tries["vain"] = tries.get("vain", 0) + 1
+    return False
+
+
 def ends(session: Any, obs: dict[str, Any], share: float | None = None, *, left: float | None = None) -> bool:
     """Whether a walk has to end because less than `share` percent of her air is left, or under the open sky
     just enough to get up. `left`: how far she still has to go.
@@ -262,6 +277,8 @@ def ends(session: Any, obs: dict[str, Any], share: float | None = None, *, left:
     up = _rise(session, obs) if P.is_interior(obs) is False else math.inf
     spare = math.inf if up == math.inf else air - up - SPARE
     there = left is not None and left / PACE + SPARE <= air
+    if not there and helped(session, obs):
+        return False
     early = ATTEMPT < spare <= 2 * ATTEMPT and not there
     if early and getattr(session, "new_game", False) and fetch(session):
         return False

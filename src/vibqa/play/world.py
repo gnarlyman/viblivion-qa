@@ -1534,7 +1534,13 @@ class World:
         # and rooms of her home, all nearer than her guild. It led to her locked bedroom in 12 decisions.
         first = {r.ref for r in matches if r.kind == "NPC_" and _words(r.name) == term}
         if not groups and not first:
-            first = {r.ref for r in matches if r.ref in quests}
+            # "Bravil" is the town. The nearest thing with that name in it was the Bravil Wizard's Grotto, on
+            # the bed of the bay, and batch1_knight_215 drowned there. The doors of houses in a town lead to
+            # it as well, but only for who is inside.
+            first = {r.ref for r in matches if r.ref in quests} or {
+                r.ref for r in matches if r.kind == "DOOR" and r.link is not None and not r.leads
+                and (self._cells[r.cell].world is not None or self._place(r) == origin)
+                and (to := self._by_ref.get(r.link)) and _words(self._cell_name(to.cell)) == term}
             if near and (town := self._town_at(near)):
                 around = [r for r in matches if r.pos and self._cells[r.cell].world == _OPEN_WORLDSPACE]
                 if around:

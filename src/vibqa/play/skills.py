@@ -3086,6 +3086,8 @@ def surface(session: Any) -> dict[str, Any]:
                 frames += int(obs.get("frames_run", 0))
             clear = obs.get("mode") == 1 and _body(obs).get("underwater") == 0 and not _submerged(obs)
             return {"outcome": "surfaced" if clear else "interrupted", "steps": steps, "frames": frames}
+        if steps and breath.helped(session, obs):  # the spell may end on the way
+            obs = session.cur
         height = (obs.get("pos") or [0, 0, math.inf])[2]
         held = 0 if not steps or height > top + RISE else held + 1
         top = max(top, height)
