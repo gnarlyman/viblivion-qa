@@ -67,6 +67,19 @@ def test_who_fights_would_stay_behind_at_a_door_and_the_others_come_along():
     assert companions.view(s, s.cur) is None
 
 
+def test_who_stands_up_again_by_itself_needs_no_defence(monkeypatch):
+    """Four Everscamps followed Veyrala, every enemy went for them, and each time her walk ended (AI-1194)."""
+    monkeypatch.setattr(companions.bestiary, "kind", lambda base: SimpleNamespace(
+        rises=base == "0x000280C9", person=False))
+    s = _session()
+    obs = _see(s, _obs(100, hp=12.0))
+    assert companions.heed(s, obs) is None and not companions.fighting(s, obs)
+    assert reach.away(obs, "0002813E") == reach.OTHER and not care.friend_needs_her(s)
+    assert companions.late(SimpleNamespace(cur={**obs, "nearby": []}, _combat_memory=None)) == []
+    seen = companions.view(s, obs)
+    assert seen["note"] == companions.COMES and seen["who"][0]["rises"] == companions.RISES
+
+
 def test_a_summoned_creature_an_enemy_or_a_body_is_no_companion():
     for her in ({"ref": "0xFF0012AB"}, {"hostile": 1}, {"dead": 1}):
         s = _session()

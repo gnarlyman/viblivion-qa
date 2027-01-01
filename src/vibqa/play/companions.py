@@ -18,8 +18,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from vibqa.play import bestiary, welcome
 from vibqa.play import protocol as P
-from vibqa.play import welcome
 from vibqa.play.combat.memory import combat_memory
 
 ATTACKED = "companion_attacked"
@@ -37,6 +37,7 @@ FALLS = 0.25  # share of its health below which the foe may be dead before the b
 STAYS = ("In a fight they do not come along. If you go on or take a door now, they stay behind and can die. "
          "Attack what attacks them.")
 COMES = "They follow you, also through doors."
+RISES = "Killed, it stands up again by itself within seconds. You need not defend it, nor stay for it."
 GOES_WITH = "You go with them. Attack what attacks them: their death can end the quest, or the game."
 
 
@@ -65,7 +66,7 @@ def _her_lead(session: Any) -> int | None:
 
 
 def observe(session: Any, obs: dict[str, Any]) -> set[int]:
-    """Who goes with her now, or she with them. Called on every game step."""
+    """Whom she has to defend now: who goes with her, or she with them. Called on every game step."""
     registry = combat_memory(session).companions
     known = registry.known
     now, here = obs.get("world_frame"), set()
@@ -87,7 +88,11 @@ def observe(session: Any, obs: dict[str, Any]) -> set[int]:
                                    and 0 <= now - known[ref] <= KEPT):
             known.pop(ref)
         if ref in known:
-            here.add(ref)
+            kind = bestiary.kind(row.get("base"))
+            if kind.rises and not kind.person:  # Eldamil does so once, for a quest, and is mortal after that
+                registry.rise.add(ref)
+            else:
+                here.add(ref)
     welcome.observe(session, obs)
     _notice_turned(session, obs, here)
     return here
@@ -176,8 +181,9 @@ def late(session: Any) -> list[int]:
     """Those who went with her a moment ago and are not here yet."""
     obs = session.cur
     now, here = obs.get("world_frame"), {_ref(r) for r in people(obs)}
-    return [ref for ref, seen in combat_memory(session).companions.known.items()
-            if ref not in here and ref != _her_lead(session)
+    registry = combat_memory(session).companions
+    return [ref for ref, seen in registry.known.items()
+            if ref not in here and ref not in registry.rise and ref != _her_lead(session)
             and isinstance(now, int) and isinstance(seen, int) and 0 <= now - seen <= LAG]
 
 
@@ -195,10 +201,18 @@ def wait_for(session: Any, step: Any) -> bool:
     return waited
 
 
+def _to_defend(session: Any) -> set[int]:
+    """Those who go with her and can be lost. An Everscamp that is killed stands up again after ten seconds.
+    Every enemy goes for the four of them, and for that Veyrala broke off one walk after the other, then set
+    out for a plant 72,000 units away and died on the road (AI-1194)."""
+    registry = combat_memory(session).companions
+    return registry.known.keys() - registry.rise
+
+
 def attackers(session: Any, obs: dict[str, Any]) -> dict[int, list[str]]:
-    """For each one who goes with her, those that are after them. The game need not call them her enemies yet:
+    """For each one of hers to defend, those that are after them. The game need not call them her enemies yet:
     two of the four behind Dar-Ma were not."""
-    with_her = combat_memory(session).companions.known
+    with_her = _to_defend(session)
     out: dict[int, list[str]] = {}
     for row in people(obs) if with_her else ():
         whom = P.parse_hex_id(row.get("after"))
@@ -221,7 +235,7 @@ def fighting(session: Any, obs: dict[str, Any]) -> bool:
     """Whether somebody would stay behind if she took a door now. Not the one she goes with: they were never
     to come along, and the way on may be that door, as before Bruma."""
     lead = _her_lead(session)
-    with_her = {ref for ref in combat_memory(session).companions.known if ref != lead}
+    with_her = _to_defend(session) - {lead}
     return bool(with_her) and (not with_her.isdisjoint(attackers(session, obs)) or any(
         _ref(row) in with_her and "after" in row and not row.get("dead") for row in people(obs)))
 
@@ -270,8 +284,8 @@ def view(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
     rows = [r for r in people(obs) if _ref(r) in with_her and not r.get("dead")] if with_her else []
     if not rows:
         return None
-    foes = attackers(session, obs)
-    return {"who": [{**_brief(session, obs, r), **({"attacked_by": foes[_ref(r)]} if _ref(r) in foes else {})}
-                    for r in rows],
+    foes, rise = attackers(session, obs), combat_memory(session).companions.rise
+    return {"who": [{**_brief(session, obs, r), **({"attacked_by": foes[_ref(r)]} if _ref(r) in foes else {}),
+                     **({"rises": RISES} if _ref(r) in rise else {})} for r in rows],
             "note": STAYS if fighting(session, obs) else GOES_WITH if all(
                 _ref(r) == _her_lead(session) for r in rows) else COMES}

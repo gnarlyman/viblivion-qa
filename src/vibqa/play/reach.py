@@ -303,6 +303,7 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
                if a.get("ft") in (35, 36) and not a.get("dead") and a.get("hostile") == 0
                and not a.get("hostile_game")}
     with_her = companions.observe(session, obs)
+    friends -= combat_memory(session).companions.rise
     for actor in obs.get("nearby") or ():
         ref = P.fmt_id(P.parse_hex_id(actor.get("ref")))
         # The shim tells `los` of whoever runs a combat package, and `act` (from the same shim) of everyone.

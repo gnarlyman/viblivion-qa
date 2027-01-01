@@ -177,6 +177,19 @@ def test_who_opens_a_door_against_the_law(monkeypatch, key, quest, side, opens):
     assert moves._lock({"target": {**target, "lock_note": note}}) == ""
 
 
+@pytest.mark.parametrize("key, side, opens", [
+    ("lawful_good", "good", True), ("neutral_evil", "good", True), ("lawful_good", "thieves", False),
+    ("lawful_evil", "good", True)])
+def test_a_door_that_the_quest_itself_points_at_may_be_opened(monkeypatch, key, side, opens):
+    """Urzara stood before a cage of ogres whom Malacath wants set free, a quest for the good, and was told
+    that to pick the lock is a crime. Nothing of the quest lies in another room behind it (AI-1197)."""
+    s = _street(monkeypatch, key, side=side)
+    s.quest_aims = {1: ((int(DOOR, 16), (("==", 10),)), (0xD01, (("==", 20),)))}
+    assert bool(alignment.may_enter_or_pick(s, DOOR)) is opens
+    later = alignment.may_enter_or_pick(s, "00000D01")  # the quest is not there yet
+    assert later is None or alignment.of(s).for_gain
+
+
 @pytest.mark.parametrize("stage, opens", [(10, True), (90, False)])
 def test_a_thing_asked_for_later_is_no_other_way_in(monkeypatch, stage, opens):
     """batch1_knight_193, lawful good with 57 lockpicks, stalled at the house of Agarmir: his quest asks for a
