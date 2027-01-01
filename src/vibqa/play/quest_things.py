@@ -301,7 +301,7 @@ def index(master: Path, plugins: Iterable[str | Path] | None = None,
 
 @lru_cache(maxsize=2)
 def _index(files: tuple[Path, ...], signature: str, cache_dir: Path | None) -> QuestData:
-    path = cache_dir / f"quest_data_{signature}_v6.json" if cache_dir else None
+    path = cache_dir / f"quest_data_{signature}_v7.json" if cache_dir else None
     if path and path.is_file():
         try:
             return _restore(json.loads(path.read_text(encoding="utf-8")))

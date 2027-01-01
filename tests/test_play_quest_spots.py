@@ -185,14 +185,14 @@ def test_a_zone_that_a_quest_points_at_is_a_spot_to_stand_in(tmp_path):
     assert bare.pos[2] == 76.0  # no path tells how high the floor is
 
 
-def _marks(path, *asks, name=b""):
+def _marks(path, *asks, name=b"", kind=b"STAT"):
     """"Ulterior Motives": the quest points at a mark on the ground, and only at one stage."""
     aim, mark = struct.pack("<II", 0x3567E, 0), 0x34
     conditions = [_sub(b"CTDA", struct.pack("<B3xfIII", 0, n, quest_spots.GET_STAGE, 0x3564F, 0))
                   for n in asks]
     path.write_bytes(
         _rec(b"TES4", 0)
-        + _group(b"STAT", 0, _rec(b"STAT", mark, _sub(b"EDID", b"XMarkerHeading\0"), *(
+        + _group(kind, 0, _rec(kind, mark, _sub(b"EDID", b"XMarkerHeading\0"), *(
             [_sub(b"FULL", name + b"\0")] if name else [])))
         + _group(b"QUST", 0, _rec(b"QUST", 0x3564F, _sub(b"EDID", b"MG09Motives\0"),
                                   _sub(b"FULL", b"Ulterior Motives\0"), _sub(b"QSTA", aim), *conditions))
@@ -217,6 +217,21 @@ def test_a_place_without_a_name_that_a_quest_points_at_is_found_by_its_title(tmp
     s.cur["pos"] = list(AT)
     assert quest_spots.told(s, s.cur) is None and quest_spots.aiming(s)  # it stays: she comes back at 2 AM
     assert not quest_spots.aiming(_session(20, spots=spots))
+
+
+def test_a_chest_or_door_that_only_the_quest_marks_is_named(tmp_path):
+    """The journal speaks of "an old sack" under the Great Oak, and nothing else said which one (AI-1178)."""
+    sack, = quest_spots.load(_marks(tmp_path / "a.esm", 30.0, name=b"Old Sack", kind=b"CONT"))[0x3564F]
+    assert (sack.ref, sack.pos, sack.named) == ("0003567E", AT, "Old Sack")
+    assert not quest_spots.load(_marks(tmp_path / "b.esm", name=b"Old Sack", kind=b"CONT")).get(0x3564F)
+    s = _session(30, spots=(sack,))
+    assert not quest_spots.aiming(s)  # no spot to stand on: people and places come first
+    hit, = vision.survey(s, "Legacy Lost")
+    assert (hit["name"], hit["ref"], hit["examine"]) == ("Old Sack", "0003567E", "Old Sack")
+    assert quest_spots.mark(s, "Legacy Lost") == (
+        'It points at this now: Old Sack (Near Weatherleah). travel with query "Legacy Lost" goes there.')
+    later = _session(40, spots=(sack,))
+    assert not vision.survey(later, "Legacy Lost") and quest_spots.mark(later, "Legacy Lost") is None
 
 
 def test_a_spot_that_the_map_still_points_at_is_found_again():
