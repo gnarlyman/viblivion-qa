@@ -86,3 +86,11 @@ Two questions for the fight layer plan:
 - **`batch1_good_208`**, Moss Rock Cavern, against a Skeleton Champion and a Wraith: the same kind of retreat, and the Champion followed out of the cave to Roxey Inn.
 
 So two things belong to this row: when to leave (early, or not at all), and the price shown for a retreat from somebody who keeps up with the character.
+
+## 2026-12-31: what `retreat` did, and the getaway (#444)
+
+With an enemy within 500 units, 168 sessions: `retreat` (410) lost 3.5 health a second and was rid of them in 5 %. `evade` 2.4 and 9 %. `travel` past enemies 0 and 46 %. A door 98 %. Of 720 retreats none that began beyond 200 units gained distance. Brienne (047, turn 238) and Veyrala (055, 056) died in such retreats against the ogres of Pale Pass.
+
+#444: new `play/getaway.py`: through a door that they reach first, else a run along the paths. In the game lab, from the save of Veyrala's ogre: 84 to 1,834 units. Brienne in the Serpent's Trail: through the door in 52 frames, then 386 to 1,650 units.
+
+**Open:** when to break off a fight at all, stamina and power blows; the price of the offer `retreat_from_hostile` in `situation_v1/options.py` is still a guess.
