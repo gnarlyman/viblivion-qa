@@ -1871,7 +1871,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 out["leader_moved"] = round(_dist_xy(initial["pos"], ent["pos"]))
         out.update(extra)
         if outcome == "locked_door":
-            out.setdefault("hint", LOCKED_ROUTE_HINT)
+            out.setdefault("hint", locked_route(session, out.get("blocked_by")))
         return out
 
 
@@ -1919,11 +1919,11 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 ):
                     remember_gate(session, obs)
                     if (lock_key(session, obs, block) or {}).get("carried"):
-                        return done("locked_door", blocked_by=block, hint=LOCKED_ROUTE_HINT)
+                        return done("locked_door", blocked_by=block)
                     goal = door_anchor or approach or goal_entry["pos"]
                     alt = near.path(session, grid, obs, goal, w.avoid, shut_gates(session))
                     if not alt or not alt.round:
-                        return done("locked_door", blocked_by=block, hint=LOCKED_ROUTE_HINT)
+                        return done("locked_door", blocked_by=block)
                     w.round.add(block)
                     w.locks[block] = list(obs["pos"])
                     trip.another_way(session)
@@ -2291,6 +2291,15 @@ LOCKED_ROUTE_HINT = (
     "In a ruin or a cave, go to that door and activate it: lockpicks open most locks if you carry enough. "
     "Or pick another destination."
 )
+
+
+def locked_route(session: Any, ref: str | None) -> str:
+    """What a walk says that a locked door ended: its key and where that lies, if the game's data tells."""
+    from vibqa.play import locks
+
+    return locks.bars_the_way(session, ref) or LOCKED_ROUTE_HINT
+
+
 FELL_HINT = (
     "You walked off a drop and fell (AI-287). This way goes over a cliff and the next drop may kill "
     "you. Travel now plans around this drop in this area; if the same target still leads here, survey "
@@ -2952,7 +2961,7 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
         if outcome == "stuck" and (alert := _too_heavy(obs)):
             outcome, extra = "over_encumbered", {"hint": alert}
         if outcome == "locked_door":
-            extra.setdefault("hint", LOCKED_ROUTE_HINT)
+            extra.setdefault("hint", locked_route(session, extra.get("blocked_by")))
         if outcome == "timeout" and valid and w.long and w.replans == 1 and w.points:
             extra["route_progress"] = dict(start=w.long, remaining=route_length(p, w.points, goal))
         return {
