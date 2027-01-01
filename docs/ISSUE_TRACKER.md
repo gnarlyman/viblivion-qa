@@ -512,7 +512,7 @@
 | **[H-531](issues/H-531/README.md)** | AI Play & WebUI Performance | FIXED (PRs #390, #391, #392, #393; live on :8770 & handed over) | rt-play stop-and-go walk stalls & zero-overhead WebUI decision stats | PR #390, PR #391, PR #392, PR #393 · PR #397 |
 | **[H-532](issues/H-532/README.md)** | AI play careers | FIXED (#410; hand-over on a newer build not yet seen live) | A newer certified build made a career end its healthy game and start one on an older build (411 to 408) | #410 |
 | **[H-533](issues/H-533/README.md)** | Harness | FIXED (#422), seen live: 93 bundles became 8 | Every code change leaves a 200 MB catalog bundle behind | #422 |
-| ~~**[H-534](issues/H-534/README.md)**~~ | Career supervisor | FIXED in ops file (2026-01-01): build_id 415, on_game_stop_build_id 417; verify at the next session change of batch1_good and vanilla_new_evil | Supervisors older than #328 ignore defer_while_game_running and end a parked game at the next session change | - |
+| ~~**[H-534](issues/H-534/README.md)**~~ | Career supervisor | FIXED in ops file (2027-01-01): build_id 415, on_game_stop_build_id 417; verified live at the session changes of batch1_good and vanilla_new_evil | Supervisors older than #328 ignore defer_while_game_running and end a parked game at the next session change | - |
 
 ---
 

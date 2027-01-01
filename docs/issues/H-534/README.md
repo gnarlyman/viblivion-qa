@@ -16,3 +16,5 @@
 (Checked against `career.py` at the main commit of each start time.)
 
 **Way out without touching a game:** keep `build_id: 415` with `on_game_stop_build_id: 417` while games on 415 run. Old supervisors then name 415, and `cli.resolve_on_stop_career_build_id` already moves the session to 417 when no game is parked.
+
+**2027-01-01, checked live:** at the session changes of `batch1_good` (process 1748) and `vanilla_new_evil` (process 21200) the running game was kept on build 415. The workaround holds.
