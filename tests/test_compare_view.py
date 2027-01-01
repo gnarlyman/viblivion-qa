@@ -31,8 +31,10 @@ def test_compare_follows_new_results_for_the_selected_scenario() -> None:
         page.set_default_timeout(4000)
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
-        page.route("**/views/compare.js", lambda r: r.fulfill(path=static / "views" / "compare.js"))
-        page.route("**/api.js", lambda r: r.fulfill(path=static / "api.js"))
+        page.route(
+            "http://qa/**/*.js",
+            lambda r: r.fulfill(path=static / urlsplit(r.request.url).path.lstrip("/")),
+        )
         page.route("**/api/runs?*", lambda r: r.fulfill(json={"runs": []}))
         page.route("**/api/builds?*", lambda r: r.fulfill(json={"builds": []}))
         page.route(
