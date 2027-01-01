@@ -17,6 +17,8 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Awaitable
+from concurrent.futures import Future
 from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
@@ -36,6 +38,8 @@ from vibqa.web.folder_check import folder_call
 
 _HEAD = struct.Struct("<IB")
 _START_TIMEOUT_S = 15.0
+_START_BACKOFF_S = 2.5
+_RELAY_TIMEOUT_S = 15.0
 _OLD_SHIM = "This run started before live video was available. New runs have it."
 
 
@@ -56,21 +60,74 @@ class RecordSwitch(BaseModel):
 class Streamers:
     def __init__(self, root: Path) -> None:
         self.root = root
-        self.locks: dict[str, threading.Lock] = {}
         self.guard = threading.Lock()
+        self.inflight: dict[tuple[str, int | None], Future[dict]] = {}
+        self.failures: dict[tuple[str, int | None], tuple[float, HTTPException]] = {}
 
-    def ensure(self, sid: str, status: dict) -> dict:
-        """The session's streamer, started if needed. Blocks for a moment: call it from a worker thread."""
+    def _begin(self, sid: str, status: dict) -> tuple[dict | None, Future[dict] | None, bool]:
+        pid = status.get("game_pid")
+        key = (sid, pid)
         with self.guard:
-            lock = self.locks.setdefault(sid, threading.Lock())
-        with lock:
             entry = live_state.streamer(self.root, sid)
-            if entry and entry.get("game_pid") == status.get("game_pid"):
-                return entry
-            pid = status.get("game_pid")
+            if entry and entry.get("game_pid") == pid:
+                self.failures.pop(key, None)
+                return entry, None, False
+            if fail := self.failures.get(key):
+                until, exc = fail
+                if time.monotonic() < until:
+                    raise exc
+                self.failures.pop(key, None)
+            if fut := self.inflight.get(key):
+                return None, fut, False
+            fut = Future()
+            self.inflight[key] = fut
+            return None, fut, True
+
+    def _run_ensure(self, sid: str, status: dict, fut: Future[dict]) -> None:
+        pid = status.get("game_pid")
+        key = (sid, pid)
+        try:
             if not frames.available(pid):
                 raise HTTPException(409, _OLD_SHIM if store.owner_alive(status) else "This run has ended.")
-            return self._start(sid, pid)
+            entry = self._start(sid, pid)
+        except BaseException as exc:
+            with self.guard:
+                if isinstance(exc, HTTPException) and exc.status_code == 503:
+                    self.failures[key] = (time.monotonic() + _START_BACKOFF_S, exc)
+                self.inflight.pop(key, None)
+            fut.set_exception(exc)
+        else:
+            with self.guard:
+                self.failures.pop(key, None)
+                self.inflight.pop(key, None)
+            fut.set_result(entry)
+
+    def ensure(self, sid: str, status: dict) -> dict:
+        """The session's streamer, started once per (sid, pid) across concurrent callers."""
+        entry, fut, owner = self._begin(sid, status)
+        if entry is not None:
+            return entry
+        assert fut is not None
+        if owner:
+            self._run_ensure(sid, status, fut)
+        return fut.result()
+
+    def ensure_async(self, sid: str, status: dict) -> Awaitable[dict]:
+        """Share one startup future without parking multiple AnyIO worker threads."""
+        entry, fut, owner = self._begin(sid, status)
+        if entry is not None:
+            ready: asyncio.Future[dict] = asyncio.get_running_loop().create_future()
+            ready.set_result(entry)
+            return ready
+        assert fut is not None
+        if owner:
+            threading.Thread(
+                target=self._run_ensure,
+                args=(sid, status, fut),
+                name=f"video-start-{sid}",
+                daemon=True,
+            ).start()
+        return asyncio.wrap_future(fut)
 
     def _start(self, sid: str, pid: int) -> dict:
         folder = self.root / "live_video"
@@ -256,7 +313,7 @@ def register_video_routes(app: FastAPI, artifacts_root: Path) -> None:
         writer = None
         try:
             status = await run_in_threadpool(session, sid)
-            entry = await run_in_threadpool(streamers.ensure, sid, status)
+            entry = await streamers.ensure_async(sid, status)
             reader, writer = await asyncio.open_connection("127.0.0.1", entry["port"], limit=1 << 21)
             writer.write(json.dumps({"token": entry["token"], "op": "watch"}).encode() + b"\n")
             gone = asyncio.ensure_future(_commands(socket_, writer))
@@ -295,8 +352,9 @@ async def _relay(reader: asyncio.StreamReader, socket_: WebSocket) -> None:
     failed = False
     try:
         while True:
-            size, kind = _HEAD.unpack(await reader.readexactly(_HEAD.size))
-            data = await reader.readexactly(size)
+            head = await asyncio.wait_for(reader.readexactly(_HEAD.size), _RELAY_TIMEOUT_S)
+            size, kind = _HEAD.unpack(head)
+            data = await asyncio.wait_for(reader.readexactly(size), _RELAY_TIMEOUT_S)
             started = time.perf_counter()
             if kind == ord("J"):
                 await socket_.send_text(data.decode())
@@ -308,7 +366,7 @@ async def _relay(reader: asyncio.StreamReader, socket_: WebSocket) -> None:
         pass
     except asyncio.IncompleteReadError as exc:
         failed = bool(exc.partial)
-    except (OSError, RuntimeError, UnicodeError):
+    except (OSError, RuntimeError, TimeoutError, UnicodeError):
         failed = True
     finally:
         if metrics:

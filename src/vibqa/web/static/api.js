@@ -769,20 +769,41 @@ export function replaceHashQuiet(tab, paramsObj = null) {
 export function startSse(onEvent, onStatus) {
   let es = null;
   let retryMs = 1000;
+  let retryTimer = 0;
+  let hiddenTimer = 0;
+  let lastEventId = null;
   let closed = false;
 
+  const closeStream = () => {
+    clearTimeout(retryTimer);
+    retryTimer = 0;
+    if (es) {
+      es.close();
+      es = null;
+    }
+  };
+
   const connect = () => {
-    if (closed) return;
-    es = new EventSource("/api/events");
-    es.onopen = () => {
+    if (closed || es) return;
+    const url =
+      lastEventId !== null && lastEventId !== ""
+        ? `/api/events?since_id=${encodeURIComponent(lastEventId)}`
+        : "/api/events";
+    const stream = new EventSource(url);
+    es = stream;
+    stream.onopen = () => {
+      if (es !== stream) return;
       retryMs = 1000;
       onStatus("live", "Live");
     };
-    es.onerror = () => {
+    stream.onerror = () => {
+      if (es !== stream) return;
       onStatus("offline", "Reconnecting");
-      es.close();
-      setTimeout(connect, retryMs);
-      retryMs = Math.min(15000, retryMs * 1.8);
+      closeStream();
+      if (!closed && !document.hidden) {
+        retryTimer = setTimeout(connect, retryMs);
+        retryMs = Math.min(15000, retryMs * 1.8);
+      }
     };
     for (const topic of [
       "ready",
@@ -802,9 +823,16 @@ export function startSse(onEvent, onStatus) {
       "ops_chat_delta",
       "ops_lead_updated",
     ]) {
-      es.addEventListener(topic, (ev) => {
+      stream.addEventListener(topic, (ev) => {
+        if (ev.lastEventId) lastEventId = ev.lastEventId;
         try {
-          onEvent(topic, JSON.parse(ev.data));
+          const parsed = JSON.parse(ev.data);
+          if (topic === "ready" && parsed?.last_id !== undefined && parsed?.last_id !== null) {
+            if (lastEventId === null) lastEventId = parsed.last_id;
+          } else if (parsed?.id !== undefined && parsed?.id !== null && parsed?.id !== "") {
+            lastEventId = parsed.id;
+          }
+          onEvent(topic, parsed);
         } catch {
           onEvent(topic, {});
         }
@@ -812,10 +840,30 @@ export function startSse(onEvent, onStatus) {
     }
   };
 
+  const onVisibility = () => {
+    if (closed) return;
+    clearTimeout(hiddenTimer);
+    hiddenTimer = 0;
+    if (document.hidden) {
+      hiddenTimer = setTimeout(() => {
+        if (document.hidden && !closed) {
+          closeStream();
+          onStatus("offline", "Paused");
+        }
+      }, 20000);
+    } else if (!es) {
+      retryMs = 1000;
+      connect();
+    }
+  };
+
+  document.addEventListener("visibilitychange", onVisibility);
   connect();
   return () => {
     closed = true;
-    if (es) es.close();
+    clearTimeout(hiddenTimer);
+    document.removeEventListener("visibilitychange", onVisibility);
+    closeStream();
   };
 }
 

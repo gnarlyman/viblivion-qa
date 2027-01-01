@@ -221,7 +221,13 @@ def test_video_player_records_stalls_and_limits_samples(page):
         };
         const {LivePlayer} = await import('/static/views/ai_video.js');
         let show;
-        const video = {currentTime:0, dataset:{}, requestVideoFrameCallback(fn) { show = fn; }};
+        const video = {
+            currentTime:0,
+            dataset:{},
+            addEventListener() {},
+            removeEventListener() {},
+            requestVideoFrameCallback(fn) { show = fn; },
+        };
         const player = new LivePlayer(video, 'test', {onState() {}});
         player.wanted = true;
         player.connect();

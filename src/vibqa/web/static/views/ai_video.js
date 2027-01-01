@@ -17,6 +17,7 @@ const JUMP_S = 0.25; // this much further behind: jump, once, rather than run vi
 const START_JUMP_S = 0.06; // and in the first moments, when a jump goes unnoticed
 const START_MS = 2000;
 const RETRY_MS = 1000;
+const STALL_MS = 4500;
 const SOUND_RATE = 48000;
 const LEAD_S = 0.05; // how far ahead sound is scheduled, at least
 const SOUND_KEY = "vibqa.video.sound";
@@ -65,6 +66,10 @@ export class LivePlayer {
     this.captured = new Map(); // media time -> capture time, for the latency readout
     video.muted = true;
     video.disableRemotePlayback = true;
+    this.onMediaError = () => {
+      if (this.wanted && this.socket) this.socket.close();
+    };
+    video.addEventListener("error", this.onMediaError);
     this.onVisibility = () => {
       if (!this.wanted) return;
       if (!document.hidden) this.connect();
@@ -110,7 +115,20 @@ export class LivePlayer {
 
   destroy() {
     this.stop();
+    this.video.removeEventListener("error", this.onMediaError);
     document.removeEventListener("visibilitychange", this.onVisibility);
+  }
+
+  armStall() {
+    clearTimeout(this.stallTimer);
+    if (!this.wanted || !this.socket || document.hidden) return;
+    this.stallTimer = setTimeout(() => {
+      if (this.wanted && this.socket && !document.hidden) {
+        recordVideoMetric("reconnect");
+        this.onState("connecting", "Video stalled. Reconnecting.");
+        this.socket.close();
+      }
+    }, STALL_MS);
   }
 
   connect() {
@@ -121,16 +139,17 @@ export class LivePlayer {
     this.socket = socket;
     const mine = () => this.socket === socket;
     socket.onopen = () => {
-      this.failed = 0;
       if (mine() && this.sound) socket.send('{"sound": true}');
     };
     socket.onmessage = ({ data }) => {
       if (!mine()) return;
+      if (this.mime) this.armStall();
       if (typeof data === "string") this.control(JSON.parse(data));
       else this.media(data);
     };
     socket.onclose = () => {
       if (!mine() || !this.wanted) return;
+      clearTimeout(this.stallTimer);
       // The server restarted, or this viewer fell too far behind. Say so when it does not come back.
       this.failed += 1;
       recordVideoMetric("reconnect");
@@ -141,10 +160,12 @@ export class LivePlayer {
 
   disconnect() {
     clearTimeout(this.retry);
+    clearTimeout(this.stallTimer);
     const socket = this.socket;
     this.socket = null;
     socket?.close();
     this.buffer = null;
+    this.mime = null;
     this.queue = [];
     this.soonest = Infinity;
     this.late = this.wait = 0;
@@ -157,7 +178,9 @@ export class LivePlayer {
     if (message.type === "recording") return this.onRecording(message.recording);
     if (message.type === "game") return this.onGame(message);
     if (message.type === "init") {
+      this.failed = 0;
       this.mime = `video/mp4; codecs="${message.codec}"`;
+      this.armStall();
       this.onInit(message);
       return;
     }
@@ -265,13 +288,22 @@ export class LivePlayer {
   watchFrames() {
     const { video, url } = { video: this.video, url: this.url };
     if (!video.requestVideoFrameCallback) {
-      video.addEventListener("playing", () => { if (this.wanted) this.onState("live"); }, { once: true });
+      video.addEventListener("playing", () => {
+        if (this.wanted) {
+          this.failed = 0;
+          this.onState("live");
+        }
+      }, { once: true });
       return;
     }
     let sampledAt = -Infinity;
     const seen = (now, frame) => {
       if (this.url !== url) return;
-      if (!this.shown) { this.shown = true; this.onState("live"); }
+      if (!this.shown) {
+        this.shown = true;
+        this.failed = 0;
+        this.onState("live");
+      }
       // The frame shown at media time t was captured when the stream reached its end, one duration later.
       for (const [end, captured] of this.captured) {
         if (end <= frame.mediaTime * 1000 + 1) continue;

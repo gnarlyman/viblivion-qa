@@ -50,6 +50,7 @@ class WebUiMetrics:
             self._requests = deque(maxlen=_CAPS["requests"])
             self._counts = {"total": 0, "304": 0, "2xx": 0, "errors": 0, "bytes_sent": 0}
             self._routes: dict[str, deque[float]] = {}
+            self._route_totals: dict[str, dict[str, int]] = {}
             self._slow = deque(maxlen=_CAPS["slow_requests"])
             self._lag = deque(maxlen=_CAPS["event_loop"])
             self._stalls = 0
@@ -68,7 +69,12 @@ class WebUiMetrics:
                     route = "other"
                 if route not in self._routes:
                     self._routes[route] = deque(maxlen=_CAPS["per_route"])
+                    self._route_totals[route] = {"count": 0, "304": 0, "bytes_sent": 0}
             self._routes[route].append(dur_ms)
+            totals = self._route_totals[route]
+            totals["count"] += 1
+            totals["304"] += int(status == 304)
+            totals["bytes_sent"] += size
             self._requests.append(dur_ms)
             self._counts["total"] += 1
             self._counts["304"] += status == 304
@@ -107,7 +113,10 @@ class WebUiMetrics:
                 "uptime_s": round(time.monotonic() - self._started, 2),
                 "event_loop": {**_summary(self._lag), "stalls_50ms": self._stalls},
                 "requests": {**self._counts, **_summary(self._requests)},
-                "routes": {key: _summary(samples) for key, samples in self._routes.items()},
+                "routes": {
+                    key: {**_summary(samples), **self._route_totals[key]}
+                    for key, samples in self._routes.items()
+                },
                 "slow_requests": list(self._slow),
                 "video_relay": {**self._video, "active_viewers": self._viewers},
                 "storage": storage or {},
