@@ -1340,6 +1340,10 @@ class World:
             reachable_only=True,
         )
 
+    def plants_of(self, refs: Iterable[int]) -> frozenset[int]:
+        """Those of these references that are plants."""
+        return frozenset(ref for ref in refs if (r := self._placed.get(ref)) and r.kind == "FLOR")
+
     def plant_grounds(
         self, wanted: dict[str, str], cell_id: str, position: list[float], limit: int = 3,
         max_dist: float = 60 * _CELL_SIZE, kinds: int = 2, skip: Sequence[Sequence[float]] = (),
