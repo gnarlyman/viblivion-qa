@@ -141,3 +141,9 @@ From `duel_trace.jsonl`. Low = Veyrala 040–072, Brienne 030–053, Mograsha 02
 - **So no other choice of blows clearly wins these fights.** What separates the two groups is strength. This speaks for the other half of this issue: which fight to take, in what state, and when to leave it. It is no proof: the moves were not chosen at random.
 
 **Veyrala, `vanilla_new_evil_072`, died 12:54 UTC** against Havilstein Hoar-Blood (Dark Brotherhood contract). 246 health against his 242, and a companion, who was killed. One heavy potion drunk, magicka 7 after three heals. From 144 to 0 in 3.4 s: eight hits of 18.5, each from a swing of its own, 0.3–1.0 s apart. Such quick chains are usual for armed people (median of 156 enemies 0.8 s, shortest 0.2–0.3 s), so this is not a sign of a game fault. She went into an even fight at ten in the evening, awake enemy, without the sneak attack or poison an assassin has.
+
+## Case: Veyrala 080, Fallen Rock Cave (2027-01-01, t333-348)
+
+Four undead (Wraith, Faded Wraith, Skeleton Hero, Skeleton Champion) at 187 of 319 health and 6 magicka. The plan's `heal` ended `unsafe` after 18 s, and the next step ran past all four. In the last fight (47 s) 311 damage was dealt and 334 taken; six healing potions were drunk. Magicka rose from 5 to 85 and no healing spell was begun: `others_clear` forbids it while a second enemy is in reach. The heal costs 20, so four casts stayed unused at death. The forecast at the end was -710.
+
+Open: whether a weak heal is worth a blow when death is sure otherwise, and whether one should turn and fight the lone pursuer (the Faded Wraith was 1,800 units ahead of the others for 50 s) instead of running back through all four.
