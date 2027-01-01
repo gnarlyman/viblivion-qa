@@ -20,3 +20,9 @@
 
 **`rt_play/moves.py` follow-up (`PR #430`, `efc17129`):**
 - Added `_lock_wait_until` parsing `wait_hour with until <H>` from `target.lock_note` and dropped the unconditional `wait_until_9` move whenever `lock_note` gives no wait hour (covered by `test_ai1127_locked_door_wait_move_parses_lock_note_and_drops_when_absent`).
+
+**2027-01-01: the note of #429 never appeared live. Cause: a mistake in #429 itself.** `vision.who_is_in` looked for `via_ref`, which only the printed survey row has. The search itself keeps the door in `getting_there.ref`. The test used the printed form, so it passed. Checked in 15 recent sessions with locked doors: no note at all.
+
+Seen in `batch1_good_212` (stalled) and `batch1_good_213` (incident #505): Elara waited for the trainer Rusia Bradus at 10, 13, 18, 8, 12 and 15 o'clock. Rusia is out from 16 to 18 only.
+
+Fix: compares `getting_there.ref`. On the real game data the door now says "They keep to that place until 16:00 or so ... use wait_hour with until 16".
