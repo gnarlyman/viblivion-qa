@@ -36,3 +36,11 @@ The engine's area effect (`MagicCaster::FindExplosionLOS`) reaches only those wh
 
 - Not seen in a career yet. The planner (`rt_play`) is not told about `ref`; the refusal and the quest's hint say it.
 - Hermaeus Mora's quest: whom to trap is for the character to say, and its alignment.
+
+## `rt_play` Companion Update (`gnarlyman/viblivion-qa#514`)
+
+- Merged [gnarlyman/viblivion-qa#514](https://github.com/gnarlyman/viblivion-qa/pull/514) (`518e0157`):
+  - `src/vibqa/rt_play/minds.py`: Documented optional `cast {"item", "ref"}` in `PLANNER`, advised `strategy` to choose going to jail rather than paying the fine when casting a quest spell triggers an immediate guard arrest, and added `(("item", "ref"), ("cast",))` to `SHAPES` for strict-schema planners (`closed_plan()` / `CodexCliDriver`).
+  - `src/vibqa/rt_play/pilot.py`: Forwarded `result["hint"]` in `_hear` for any non-`"cast"` outcome, and stopped treating `cast` outcome `"gone"` as a transient `INTERRUPTED` `step.cut` in `_judge` so the planner wakes immediately with the hint in `since_plan`.
+  - `tests/test_rt_play_commitment.py`: Added `test_ai1208_cast_optional_ref_schema_planner_guidance_and_gone_hint`.
+- Verified: `pytest -q tests/test_rt_play*.py` (`504 passed, 1 warning in 8.77s`), `ruff check src/vibqa/rt_play tests/test_rt_play_commitment.py` (`All checks passed!`).
