@@ -42,6 +42,7 @@ from typing import Any
 from vibqa.play import (
     afoot,
     alignment,
+    archery,
     belongings,
     breath,
     care,
@@ -2047,6 +2048,45 @@ class RtPilot(SituationController):
         return next(((who, title) for who, title in quest_targets.done_with(self.session, name or "")
                      if why & set(re.findall(r"[^\W_]{5,}", title.casefold()))), None)
 
+    def _handled_by_fated_attack(self, x: Step, what: str) -> str | None:
+        if self.plan is None or x not in self.plan.open:
+            return None
+        after = self.plan.open[self.plan.open.index(x) + 1:]
+        if not any(y.action.get("type") == "attack" for y in after):
+            return None
+        want = belongings._name_words(what)
+        if not want:
+            return None
+        s = self.session
+        fates = getattr(getattr(s, "quest_uses", None), "fates", None) or {}
+        if not isinstance(fates, Mapping) or not fates:
+            return None
+        open_forms = {form for form, *_ in quest_spots.open_stages(s)}
+        active = [
+            f
+            for f in fates.values()
+            if getattr(f, "quest", None) in open_forms and archery._holds(s, getattr(f, "form", ""))
+        ]
+        if not active:
+            return None
+        if any(want <= belongings._name_words(str(getattr(f, "name", ""))) for f in active):
+            return "attack equips it for the shot or blow by itself"
+        if any(getattr(f, "arrow", False) for f in active):
+            gear = getattr(s, "apparel", None)
+            weapons = getattr(gear, "weapons", None)
+            if isinstance(weapons, Mapping):
+                for row in (s.cur.get("possessions") or {}).get("items") or ():
+                    if not isinstance(row, Mapping) or (row.get("count") or 0) <= 0:
+                        continue
+                    bow = weapons.get(str(row.get("id")))
+                    if (
+                        bow is not None
+                        and getattr(bow, "skill", None) == "Marksman"
+                        and want <= belongings._name_words(str(getattr(bow, "name", "")))
+                    ):
+                        return "attack equips the bow and arrow for the shot by itself"
+        return None
+
     def _in_vain(self, x: Step, seen: dict[str, Any]) -> str | None:
         """Why this step would come to nothing now."""
         kind = x.action["type"]
@@ -2089,11 +2129,13 @@ class RtPilot(SituationController):
         if kind == "cast" and not quest_uses.castable(self.session, str(x.action.get("item") or "")):
             return (
                 "no open quest gave her a spell of that name to cast, "
-                "she knows no self-spell of that name, "
+                "she knows no self-spell or power of that name, "
                 "and she carries no scroll of that name for herself"
             )
         if kind == "wear":
             what = str(x.action.get("item") or "")
+            if by_attack := self._handled_by_fated_attack(x, what):
+                return by_attack
             if not (got := shed.to_wear(self.session, what)):
                 return f"she carries nothing to wear that is called {what}"
             if got[1]:
@@ -2303,8 +2345,18 @@ class RtPilot(SituationController):
             self._ends.append(receipt)
             if last.get("action") == "loot" and not result.get("took") and (why := result.get("hint")):
                 self._words = str(why)[:SAID]
-            if last.get("action") == "attack" and result.get("outcome") in ("other_killed", "no_hit") and (
-                    why := result.get("hint")):
+            if (
+                last.get("action") == "attack"
+                and result.get("outcome")
+                in ("other_killed", "no_hit", "refused", "no_shot", "not_put_on", "hit", "missed")
+                and (why := result.get("hint"))
+            ):
+                self._words = str(why)[:SAID]
+            if (
+                last.get("action") == "cast"
+                and result.get("outcome") in ("recharging", "no_confirmed_spell", "refused")
+                and (why := result.get("hint"))
+            ):
                 self._words = str(why)[:SAID]
             if last.get("action") == "go_to" and (why := result.get("height")):
                 self._words = str(why)[:SAID]
