@@ -26,3 +26,7 @@ Once she is through, Martin is no longer fought over.
 The game stands still between decisions. After a notice that ends the quest the plan is for, or begins another, waiting for the new plan costs no game time. A decision on the old plan can cost the game.
 
 Owner: `rt_play/pilot.py`.
+
+### Third loss: `vanilla_new_knight_041` t16–19, and the exact spot
+
+`pilot._news_to_come` was made for this gate (AI-892), but where it is used it only removes rows that begin with `FLIGHTS`. Fights stay, and so does `survey_road_escape`. In 041 she ran for the city gate of Bruma and Martin died. Waiting for the running planner job costs no game time.
