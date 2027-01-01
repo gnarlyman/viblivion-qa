@@ -514,6 +514,36 @@ def test_a_chest_that_only_says_something_is_shut_and_no_lockpick_changes_that(m
     assert loot.loot(s, "000000D1")["took"] == {"Gold": 1} and locks.still_shut(s, "000000D1") is None
 
 
+@pytest.mark.parametrize("news, took, presses", [(1, {"Gold": 1}, 2), (9, {}, 2)])
+def test_a_body_that_only_tells_its_news_at_first_is_opened_again(monkeypatch, news, took, presses):
+    s, _ = _world(monkeypatch, {"000000D1": [GOLD]})
+    menu_of, step, pick, state = v3.menu_of, s.step, skills.menu_select, {"presses": 0, "told": False}
+
+    def opening(turn, kind):
+        out = step(turn, kind)
+        if kind == "loot_open":
+            state["presses"] += 1
+            if state["presses"] <= news:
+                state["told"] = True
+                s.cur.update(mode=2, top_menu=1001)
+        return out
+
+    def click(session, i):
+        if not state["told"]:
+            return pick(session, i)
+        state["told"] = False
+        s.cur.update(mode=1, top_menu=0)
+        return {"outcome": "clicked", "steps": 1, "frames": 4}
+
+    s.step = opening
+    monkeypatch.setattr(skills, "menu_select", click)
+    monkeypatch.setattr(v3, "menu_of", lambda obs, **kw: {
+        "kind": "message", "text": ["I have found Zahrasha."], "options": [{"i": 0, "label": "OK"}],
+    } if state["told"] else menu_of(obs, **kw))
+    out = loot.loot(s, "000000D1")
+    assert out["took"] == took and state["presses"] == presses and s.cur["mode"] == 1
+
+
 def test_the_key_that_met_the_wall_above_the_lid_is_pressed_again(monkeypatch):
     """vanilla_new_evil_026 slid on for five units before the chest of Teekeeus. The crosshair was on the
     room behind it, nothing opened, and the search for the book was given up."""
