@@ -390,13 +390,16 @@ def day_of(session: Any, name: str) -> dict[str, Any] | None:
     until = _leaves(here, [p for p in places if not p["conditional"]], clock)
     if until is None:
         until = _leaves(here, places, clock)
-    if until is None:
-        return {"where": where,
-                "hint": "They are there at all hours, so waiting does not bring them out. Find a key, "
-                        "another way in, or somebody who lets you in."}
-    return {"where": where,
-            "hint": f"They keep to that place until {until}:00 or so. Do something else until then, or use "
-                    f"wait_hour with until {until}, and look for them again."}
+    hint = ("They are there at all hours, so waiting does not bring them out. Find a key, another way in, "
+            "or somebody who lets you in.") if until is None else (
+        f"They keep to that place until {until}:00 or so. Do something else until then, or use wait_hour "
+        f"with until {until}, and look for them again.")
+    if open_ := seen.get("doors_unlocked"):
+        begins = min((int(span[:2]) for span in open_), key=lambda h: (h - clock) % 24 or 24)
+        entry = (f"By the game data they leave their door unlocked {' and '.join(open_)}: use wait_hour with "
+                 f"until {begins}, and go in then.")
+        hint = entry if until is None else f"{entry} {hint}"
+    return {"where": where, "hint": hint}
 
 
 def _leaves(here: dict[str, Any], places: Sequence[dict[str, Any]], clock: float) -> int | None:

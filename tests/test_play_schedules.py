@@ -180,8 +180,51 @@ def test_a_schedule_in_another_town_says_travel_instead_of_wait():
     assert "elsewhere" not in near and "if_not_seen_now" in near
 
 
-def _p(start, hours, sells=False, *, day=-1, certain=True, locks=None):
-    return world._Plan(day, start, hours, certain, sells, sells if locks is None else locks)
+def test_a_shepherd_is_out_by_day_and_locks_his_house_for_it(tmp_path):
+    """AI-1191: "They are there at all hours", and Mograsha came at eight, nine, noon and five. The pasture is
+    open land, which has no name, so those hours were left out."""
+    def plan(ref, flags, kind, location, start, hours):
+        return _rec(b"PACK", ref, _sub(b"PKDT", struct.pack("<II", flags, 6))
+                    + _sub(b"PLDT", struct.pack("<iIi", kind, location, 100))
+                    + _sub(b"PSDT", struct.pack("<bbBbi", -1, -1, 0, start, hours)))
+
+    path = tmp_path / "Farm.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"NPC_", _rec(b"NPC_", 51, _full("Thorley Aethelred")
+                 + b"".join(_sub(b"PKID", struct.pack("<I", v)) for v in range(101, 106))))
+        + _group(0, b"PACK", plan(101, 0x100, 0, 61, 18, 3), plan(102, 0x8, 0, 60, 9, 9),
+                 plan(103, 0x100, 0, 61, 6, 3), plan(104, 0x20, 3, 0, 0, 6), plan(105, 0x300, 0, 61, -1, 0))
+        + _group(0, b"CELL", _cell(30, "Shardrock Interior", _placed(88, 51, (1, 2, 3), kind=b"ACHR"),
+                                   _placed(61, 15, (10, 20, 0))))
+        + _group(0, b"WRLD", _rec(b"WRLD", 0x3C, b""), _group(1, 0x3C, _cell(
+            32, "", _placed(60, 15, (900, 800, 5)),
+            _placed(62, 0x10, (500, 300, 8), extra=_sub(b"XMRK", b"") + _full("Shardrock")), grid=(0, 0)))))
+    for _ in range(2):  # first build, then the cache
+        atlas = world.load(path, tmp_path)
+        s = SimpleNamespace(world=atlas, cur={"game_hour": 9.0})
+        day = vision.day_of(s, "Thorley Aethelred")
+        assert "09:00-18:00 outdoors: Near Shardrock" in day["where"]
+        assert "unlocked 06:00-09:00 and 18:00-00:00" in day["hint"] and "until 18, and go in" in day["hint"]
+        assert "at all hours" not in day["hint"]
+        assert [(cell, tuple(pos)) for cell, pos in atlas.routine(88, 12.0, {})][0] == (32, (900, 800, 5))
+        s.cur["game_hour"] = 3.0
+        assert "until 6, and go in" in vision.day_of(s, "Thorley Aethelred")["hint"]
+
+
+def _p(start, hours, sells=False, *, day=-1, certain=True, locks=None, begins=None):
+    return world._Plan(day, start, hours, certain, sells, begins, (sells if locks is None else locks) or None)
+
+
+@pytest.mark.parametrize("plans, hours", [
+    ([_p(8, 12), _p(20, 12)], []),  # who never locks anything
+    ([_p(0, 6, begins=True), _p(6, 18, begins=False)], [(6, 18)]),
+    ([_p(0, 6, begins=True), _p(6, 18)], []),  # locked, and nothing in the day ever unlocks it
+    ([_p(8, 12, begins=False, locks=True), _p(20, 12)], [(8, 12)]),  # a shop, locked up when it closes
+    ([_p(0, 6, begins=True, certain=False), _p(0, 24, begins=False)], []),  # only if a quest says so
+])
+def test_the_hours_in_which_somebody_leaves_their_doors_unlocked(plans, hours):
+    assert world._unlocked_hours(plans) == hours
 
 
 @pytest.mark.parametrize("plans, hours", [

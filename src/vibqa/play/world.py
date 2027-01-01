@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from vibqa.play.nav.outside import Island
     from vibqa.play.nav.plan import Atlas, Reach
 
-_VERSION = 49
+_VERSION = 50
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -234,6 +234,7 @@ class World:
         schedules: dict[str, list] | None = None,
         scenery: dict[str, str] | None = None,
         kept: dict[str, tuple[str, list[tuple[int, int, bool]]]] | None = None,
+        unlocked: dict[str, list[list[int]]] | None = None,
         renamed: dict[int, str] | None = None,
     ) -> None:
         self._kept = kept or {}
@@ -242,6 +243,7 @@ class World:
         self._scenery = scenery or {}
         self._owners = owners or {}
         self._schedules = schedules or {}
+        self._unlocked = unlocked or {}  # person -> the hours in which they leave their doors unlocked
         self._people: dict[str, list[_Record]] = defaultdict(list)
         self._absent: dict[str, list[_Record]] = defaultdict(list)  # until a quest brings them on
         self.providers = providers or {}
@@ -595,6 +597,11 @@ class World:
             return False
         other = self._by_ref.get(door.link) if door.link is not None else None
         return bool(door.leads) if other is None else self.behind_gate(fmt_id(other.cell))
+
+    def cell_at(self, cell: int, pos: Sequence[float]) -> int | None:
+        """The cell of this place. Of people outdoors a save names only the land."""
+        return cell if cell not in self._worlds else self._grid_cell(
+            cell, tuple(math.floor(axis / _CELL_SIZE) for axis in pos[:2]))
 
     def same_space(self, cell_id: str, other: str) -> bool:
         """Whether both cells share a continuous coordinate space in the index."""
@@ -972,19 +979,20 @@ class World:
         return "Cyrodiil wilderness"
 
     def routine(self, ref: int, hour: float | None, stages: dict[int, int]) -> list[tuple[int, Point]]:
-        """The rooms this person keeps to at this hour, each with a door of it. First those that nothing else
-        must be true for."""
+        """The places this person keeps to at this hour: a room with a door of it, or a spot in the open.
+        First those that nothing else must be true for."""
         if type(hour) not in (int, float) or not 0 <= hour < 24:
             return []
         rooms = {}
-        for start, duration, cell, _, conditions in sorted(
+        for start, duration, cell, _, conditions, *spot in sorted(
                 self._schedules.get(fmt_id(ref), ()), key=lambda row: bool(row[3])):
             if (hour - start) % 24 < duration and not any(
                     type(stage := stages.get(form)) is int and not _matches(stage, op, limit)
                     for form, op, limit in conditions):
-                door = next((r for r in self._by_type["DOOR"].get(cell, ()) if r.pos), None)
-                if door:
-                    rooms.setdefault(cell, door.pos)
+                at = spot[0] if spot else next(
+                    (r.pos for r in self._by_type["DOOR"].get(cell, ()) if r.pos), None)
+                if at:
+                    rooms.setdefault(cell, tuple(at))
         return list(rooms.items())
 
     def schedule(
@@ -1005,8 +1013,15 @@ class World:
         options = []
         starts: list[tuple[bool, bool, int]] = []
         known_hour = type(hour) in (int, float) and 0 <= hour < 24
-        for start, duration, cell, conditional, conditions in self._schedules.get(fmt_id(person.ref), []):
-            if cell not in self._cells or not (place := self._cell_name(cell)):
+        for start, duration, cell, conditional, conditions, *spot in self._schedules.get(
+                fmt_id(person.ref), ()):
+            if cell not in self._cells:
+                continue
+            # The open land has no name. Left out, a shepherd "is at home at all hours" (AI-1191).
+            place = self._cell_name(cell)
+            if not place and spot and (label := self.location_label(fmt_id(cell), spot[0])):
+                place = f"outdoors: {label}"
+            if not place:
                 continue
             if any(
                 type(stage := (stages or {}).get(form)) is int and not _matches(stage, op, limit)
@@ -1042,6 +1057,8 @@ class World:
             "source": "Daily schedules only. Conditions, travel and other plans may override them. "
                       "Check the journal and survey for a live sighting.",
         }
+        if open_ := self._unlocked.get(fmt_id(person.ref)):
+            out["doors_unlocked"] = [f"{s:02d}:00-{(s + hours) % 24:02d}:00" for s, hours in open_]
         if known_hour:
             out["game_time"] = f"{int(hour):02d}:{int(hour % 1 * 60):02d}"
             later = sorted(
@@ -1714,9 +1731,7 @@ class World:
                     seen[record.ref] = {"at_save": fmt_id(record.ref), "dead": True}
                 out.append(record._replace(kind="NPC_") if record.kind == _ABSENT else record)
                 continue
-            cell = now.cell
-            if cell in self._worlds:
-                cell = self._grid_cell(cell, tuple(math.floor(axis / _CELL_SIZE) for axis in now.pos[:2]))
+            cell = self.cell_at(now.cell, now.pos)
             if cell in self._cells:
                 seen[record.ref] = {"at_save": fmt_id(record.ref), **({"dead": True} if now.dead else {}),
                                     **({"left_by": now.door} if now.door else {}),
@@ -1947,7 +1962,8 @@ class _Plan(NamedTuple):
     hours: int
     certain: bool
     sells: bool
-    locks: bool  # the shop, when it ends
+    begins: bool | None  # by locking the doors of that place (True) or by unlocking them
+    ends: bool | None
 
     def covers(self, day: int, hour: int) -> bool:
         ago = (hour - self.start) % 24 if self.start >= 0 else 0
@@ -1959,13 +1975,19 @@ _DAYS = {7: (1, 2, 3, 4, 5), 8: (0, 6), 9: (1, 3, 5), 10: (2, 4)}  # 0 is Sundas
 
 
 def _plan(subs: dict[bytes, bytes]) -> _Plan | None:
-    """Two flags of PKDT: "offers services" (Actor::OffersServicesPackage) and "lock doors at end"."""
+    """Flags of PKDT: "offers services" (Actor::OffersServicesPackage), and the doors to lock or to unlock at
+    its start, at its end and on arrival."""
     data, schedule = subs.get(b"PKDT", b""), subs.get(b"PSDT", b"")
     if not data or len(schedule) != 8:
         return None
     month, day, date, start, hours = struct.unpack("<bbBbi", schedule)
     certain = (month, date) == (-1, 0) and b"CTDA" not in subs and b"CTDT" not in subs
-    return _Plan(day, start, hours, certain, bool(data[0] & 1), bool(data[0] & 0x10))
+    flags = int.from_bytes(data[:2], "little")
+
+    def doors(lock: int, unlock: int) -> bool | None:
+        return True if flags & lock else False if flags & unlock else None
+
+    return _Plan(day, start, hours, certain, bool(flags & 1), doors(0x28, 0x140), doors(0x10, 0x80))
 
 
 def _selling_hours(plans: list[_Plan]) -> list[tuple[int, int]]:
@@ -1983,11 +2005,32 @@ def _selling_hours(plans: list[_Plan]) -> list[tuple[int, int]]:
                 return plan.sells
         return False
 
-    open_ = [any(may(day, hour) for day in range(7)) for hour in range(24)]
-    if all(open_):
+    return _spans([any(may(day, hour) for day in range(7)) for hour in range(24)])
+
+
+def _spans(hours: list[bool]) -> list[tuple[int, int]]:
+    """(start, length) of each run of such hours of the day."""
+    if all(hours):
         return [(0, 24)]
-    starts = [h for h in range(24) if open_[h] and not open_[h - 1]]
-    return [(h, next(n for n in range(1, 25) if not open_[(h + n) % 24])) for h in starts]
+    starts = [h for h in range(24) if hours[h] and not hours[h - 1]]
+    return [(h, next(n for n in range(1, 25) if not hours[(h + n) % 24])) for h in starts]
+
+
+def _unlocked_hours(plans: list[_Plan]) -> list[tuple[int, int]]:
+    """When somebody leaves their doors unlocked, if they lock them at all. In 420 sessions 1,467 of 1,731
+    doors seen in such hours were open. Thorley locks his farmhouse for the night and for his hours with the
+    sheep. Mograsha stood there at eight, nine, noon and five, and not in the evening (AI-1191)."""
+    def followed(hour: int) -> _Plan | None:
+        return next((p for p in plans if p.certain and p.day == -1 and p.covers(0, hour)), None)
+
+    locked, shut, before = {}, None, None
+    for hour in [*range(24)] * 2:  # the second day begins as the first has ended
+        now = followed(hour)
+        if now is not before:
+            turns = (now.begins if now else None, before.ends if before else None, shut)
+            shut = next((turn for turn in turns if turn is not None), None)
+        before, locked[hour] = now, shut
+    return _spans([not locked[h] for h in range(24)]) if any(locked.values()) else []
 
 
 def _matches(stage: int, op: int, n: int) -> bool:
@@ -2256,7 +2299,7 @@ def _index(
         approach = other.teleport if other and other.link == ref else None
         if kind_name == "NPC_" and placed.base in services:
             day = [plans[pid] for pid in routines.get(placed.base, ()) if pid in plans]
-            hours, shuts = _selling_hours(day), any(plan.sells and plan.locks for plan in day)
+            hours, shuts = _selling_hours(day), any(plan.sells and plan.ends for plan in day)
             providers[fmt_id(ref)] = {**services[placed.base],
                                       **({"hours" if shuts else "maybe_hours": hours} if hours else {})}
         if kind_name == "BOOK" and (base := fmt_id(placed.base)) in skills.books and ref not in later:
@@ -2282,6 +2325,7 @@ def _index(
              **plates.catalog(placements, parents, scripted, scripts),
              **pits.catalog(placements, boxed, scripted, scripts)}
     schedules: dict[str, list] = defaultdict(list)
+    unlocked: dict[str, list[tuple[int, int]]] = {}
     for record in records:
         if record.kind != "NPC_":
             continue
@@ -2293,7 +2337,13 @@ def _index(
             # references use the grid at their coordinates, not their parent group.
             dest = location_cells.get(location) if kind == 0 else location if kind == 1 else record.cell
             if dest in cells:
-                schedules[fmt_id(record.ref)].append((start, duration, dest, conditional, conditions))
+                spot = placements[location].pos if kind == 0 else record.pos if kind == 3 else None
+                schedules[fmt_id(record.ref)].append((
+                    start, duration, dest, conditional, conditions,
+                    *([spot] if spot and cells[dest].world is not None else ())))
+        day = [plans[pid] for pid in routines.get(placements[record.ref].base, ()) if pid in plans]
+        if hours := _unlocked_hours(day):
+            unlocked[fmt_id(record.ref)] = hours
     # Keep hundreds of thousands of scenery pieces out of global name searches
     # and expand only the cells the driver actually asks about.
     packed = {key: json.dumps(group, separators=(",", ":")) for key, group in scenery.items()}
@@ -2307,7 +2357,7 @@ def _index(
                 held[goods[thing]] += count
         for name, count in held.items():
             kept.setdefault(_words(name), (name, []))[1].append((record.ref, count, base in refilled))
-    return cells, worlds, records, risks, providers, books, owners, schedules, packed, kept
+    return cells, worlds, records, risks, providers, books, owners, schedules, packed, kept, unlocked
 
 
 _RENAMES = re.compile(r'setcellfullname[\s,]+"?(\w+)"?[\s,]+"([^"]+)"', re.IGNORECASE)

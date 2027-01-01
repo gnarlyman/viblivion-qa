@@ -246,11 +246,15 @@ def missed(session: Any, hits: list[dict[str, Any]]) -> bool:
     return new
 
 
-def _searched(session: Any, place: Place, spots: tuple) -> bool:
+def _about(session: Any, place: Place, cell: int, pos: Any) -> bool:
+    """Whether this is the same room, or in the open within sight of it."""
     world = session.world
-    return any(world.same_space(P.fmt_id(place.cell), P.fmt_id(cell)) and (
+    return world.same_space(P.fmt_id(world.cell_at(place.cell, place.pos) or 0), P.fmt_id(cell)) and (
         not world.worldspace(P.fmt_id(cell)) or math.dist(place.pos[:2], pos[:2]) <= _IN_SIGHT)
-        for cell, pos in spots)
+
+
+def _searched(session: Any, place: Place, spots: tuple) -> bool:
+    return any(_about(session, place, *spot) for spot in spots)
 
 
 def _elsewhere(session: Any, ref: int, spots: tuple) -> Place | None:
@@ -274,7 +278,7 @@ def _by_now(session: Any, ref: int, place: Place, ago: float) -> Place | None:
     if day is None or ago < _HOUR or not isinstance(hour, (int, float)):
         return None
     then, now = (day(ref, at % 24, stages(session)) for at in (hour - ago, hour))
-    if not then or not now or place.cell != then[0][0] or now[0][0] == place.cell:
+    if not then or not now or not _about(session, place, *then[0]) or _about(session, place, *now[0]):
         return None
     return Place(*now[0], 0, False, news="where they spend this hour of the day")
 
