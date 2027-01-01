@@ -30,6 +30,7 @@ class WorldMemory:
     paced: tuple[int, Point] | None = None
     steps_up: dict[tuple[int, ...], int] = field(default_factory=dict)
     climbs: list[tuple[Cell, Point]] = field(default_factory=list)
+    stuck_outdoors: dict[str, list[int | None]] = field(default_factory=dict)  # where the walks to it ended
     strides: deque[float] = field(default_factory=lambda: deque(maxlen=STRIDES))
     strode: tuple[int | None, Point | None, Cell] | None = None
     leapt: int | None = None

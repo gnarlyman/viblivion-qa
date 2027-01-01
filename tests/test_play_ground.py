@@ -185,6 +185,21 @@ def test_to_a_door_in_a_lake_she_goes_by_the_shore_and_not_off_the_bridge_over_i
     assert any(p[2] > 0 and abs(p[2] - land.height(G.WORLD, *p[:2])) < 10 for p in walk)  # from the shore
 
 
+@pytest.mark.parametrize("floor", [True, False])
+def test_from_paving_above_the_land_she_leaves_by_the_paths(monkeypatch, floor):
+    """The paving before Castle Anvil lies 39 above the land, and the land knew no way that begins there."""
+    land = _land(lambda x, y: _cliff(x, y) + 200.0)
+    session, obs = _session(land)
+    obs["pos"] = [1500.0, 1000.0, 1239.0]
+    monkeypatch.setattr(near.footing, "floors", lambda session, obs, p: [1239.0] if floor else [])
+    path = [[1500.0, 1000.0, 1239.0], [1500.0, 1300.0, 1200.0]]
+    points = near.path(session, navgrid.NavGrid(path, [[1], [0]]), obs, [3500.0, 1000.0, 200.0]).points
+    assert max(p[1] for p in points) > 4000  # by the ramp
+    assert not floor or points[:2] == path
+    near_by = [1500.0, 1400.0, 1200.0]  # the land lies open before her: straight there
+    assert near._over_land(session, navgrid.NavGrid(path, [[1], [0]]), obs, [], near_by, [])[0] == []
+
+
 def test_where_she_got_stuck_on_the_way_to_the_shore_no_second_walk_leads():
     session, obs = _session(_land(_lake))
     obs["pos"] = [5000.0, 3500.0, 1600.0]

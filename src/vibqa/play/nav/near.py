@@ -184,7 +184,8 @@ def _over_land(session: Any, grid: Any, obs: dict[str, Any], way: list[list[floa
     if goal[2] < ground.AFLOAT and (land.height(space, *goal[:2]) or 0.0) < ground.DEEP and not dry:
         goal = [*goal[:2], ground.AFLOAT]  # one swims there, and dives. The land's way ends on the water
     points = [list(pos[:3]), *way, goal]
-    if _high(land, space, points[-2]) and (down := _from_below(session, grid, obs, space, goal, avoid, dry)):
+    if (_high(land, space, points[-2]) or _on_a_ledge(session, obs, space, points[-2], goal, dry)) and (
+            down := _from_below(session, grid, obs, space, goal, avoid, dry)):
         return down, True
     legs = [(points[0], points[1])] if len(points) == 2 else [points[:2], points[-2:]]
     rows, sure = [], True
@@ -215,6 +216,15 @@ def _high(land: ground.Ground, space: int, p: Sequence[float]) -> bool:
     """Whether a step off the path is a fall there: on a bridge or a wall."""
     under = land.height(space, *p[:2])
     return under is not None and p[2] - max(under, ground.AFLOAT) > BLIND_DROP_MAX
+
+
+def _on_a_ledge(session: Any, obs: dict[str, Any], space: int, p: Sequence[float], goal: list[float],
+                dry: bool) -> bool:
+    """Whether the land's way cannot begin there, and the straight one leads nowhere. The paving before Castle
+    Anvil lies 39 above the land. Veyrala walked from it at the wall of the castle, six times."""
+    land = session.ground
+    return not _on_land(session, obs, p, land.height(space, *p[:2])) and not land.clear(
+        space, list(p), goal, dry)
 
 
 def _from_below(session: Any, grid: Any, obs: dict[str, Any], space: int, goal: list[float],

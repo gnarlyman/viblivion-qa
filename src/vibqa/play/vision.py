@@ -244,9 +244,10 @@ def went_in(session: Any, before: dict[str, Any], after: dict[str, Any]) -> None
 
 
 def no_go(session: Any, obs: dict[str, Any]) -> set[str]:
-    """Doors to leave out of a way: a crime to open, or two walks to them have failed."""
+    """Doors to leave out of a way: a crime to open, or two walks to them from around here have failed."""
     failed = getattr(session, "stuck_targets", None) or {}
-    return {*access_warnings(session, obs), *(ref for ref, times in failed.items() if times >= 2),
+    return {*access_warnings(session, obs),
+            *(ref for ref in failed if skills.failed_from_here(session, obs, ref) >= 2),
             *levers.doors_off(session), *ask.gave_out(session)}
 
 
