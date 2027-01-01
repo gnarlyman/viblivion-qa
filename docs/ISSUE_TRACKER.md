@@ -516,7 +516,7 @@
 
 ---
 
-## Open AI Play Issues (401)
+## Open AI Play Issues (402)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1413,6 +1413,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1164](issues/AI-1164/README.md)** | AI play | IN SOAK (#469, unverified live) | Drowned at full health: no spell when the air could not last to the surface, and "Bravil" led to a grotto on the sea bed | #469 |
 | **[AI-1165](issues/AI-1165/README.md)** | AI play | IN SOAK (#470, unverified live) | Picked plants are offered again: to and fro between two empty Nirnroot spots | #470 |
 | **[AI-1166](issues/AI-1166/README.md)** | AI play | IN SOAK (#471, unverified live) | The Arena stays shut at full health once a boost has lifted it | #471 |
+| **[AI-1167](issues/AI-1167/README.md)** | AI play | **OPEN** | Healing on the run is repeated at a loss until death, with potions in the pack | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
