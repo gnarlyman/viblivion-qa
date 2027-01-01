@@ -234,8 +234,10 @@ class World:
         schedules: dict[str, list] | None = None,
         scenery: dict[str, str] | None = None,
         kept: dict[str, tuple[str, list[tuple[int, int, bool]]]] | None = None,
+        renamed: dict[int, str] | None = None,
     ) -> None:
         self._kept = kept or {}
+        self._renamed = renamed or {}  # what a quest calls a cell later on
         self.files = ""  # the signature of the game files it was made from
         self._scenery = scenery or {}
         self._owners = owners or {}
@@ -1132,7 +1134,10 @@ class World:
 
     def _cell_name(self, cell: int) -> str:
         info = self._cells[cell]
-        return info.name or self._worlds.get(info.world or 0, "")
+        name = info.name or self._worlds.get(info.world or 0, "")
+        if not (later := self._renamed.get(cell)) or name in later:
+            return later or name
+        return f"{later} ({name} until it is yours)"
 
     def _name(self, record: _Record) -> str:
         if record.leads:
@@ -2288,19 +2293,33 @@ def _index(
     return cells, worlds, records, risks, providers, books, owners, schedules, packed, kept
 
 
+_RENAMES = re.compile(r'setcellfullname[\s,]+"?(\w+)"?[\s,]+"([^"]+)"', re.IGNORECASE)
+
+
+def _new_names(paths: E.Files) -> dict[int, str]:
+    """Cell -> what a quest calls it from some stage on. Every house that is for sale gets a new name when it
+    is bought. Elara looked 60 decisions for "My Imperial City House": the data knows a "Shack for Sale"."""
+    names = {cell.casefold(): name for _, _, quest in E.records(paths, {b"QUST"})
+             for tag, text in E._subrecords(quest) if tag == b"SCTX"
+             for cell, name in _RENAMES.findall(E._zstr(text))}
+    return {ref: name for _, _, ref, land, _, read in (E.placed(paths, {b"CELL"}) if names else ())
+            if land is None and (name := names.get(
+                E._zstr(dict(E._subrecords(read())).get(b"EDID", b"")).casefold()))}
+
+
 def load(esm_path: Path, cache_dir: Path, plugins: Iterable[str | Path] | None = None) -> World:
     """Load or build the versioned placement index for the active load order."""
     paths = E.load_order(Path(esm_path).resolve(), plugins)
     files = E.signature(paths)
     cache = Path(cache_dir) / f"esm_world_{files}_v{_VERSION}.json.gz"
-    world = None
+    world, renamed = None, _new_names(paths)
     if cache.is_file():
         try:
             with gzip.open(cache, "rt", encoding="utf-8") as stream:
                 cells, worlds, records, *rest = json.load(stream)
             world = World({int(ref): _Cell(*row) for ref, row in cells.items()},
                           {int(ref): name for ref, name in worlds.items()},
-                          [_Record(*row) for row in records], *rest)
+                          [_Record(*row) for row in records], *rest, renamed=renamed)
         except (ValueError, TypeError, KeyError, AttributeError, OSError, EOFError, zlib.error):
             pass  # Regenerate an unreadable cache from the master file.
     if world is None:
@@ -2319,6 +2338,6 @@ def load(esm_path: Path, cache_dir: Path, plugins: Iterable[str | Path] | None =
                     raise  # Windows may hold an existing cache open in another reader.
         finally:
             tmp.unlink(missing_ok=True)
-        world = World(*data)
+        world = World(*data, renamed=renamed)
     world.files = files
     return world

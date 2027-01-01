@@ -1341,6 +1341,14 @@ def given_up(session: Any, ref: str, kind: str | None, pos: list[float] | None) 
     return (len(here) if mover else n) - sum(1 for p in here if len(p) > 3 and p[3] in past)
 
 
+def reached(session: Any, ref: str) -> None:
+    """She got there, so the walks that failed before prove nothing any more. Elara had just traded with
+    Sergius Verus, and was told that he could not be reached."""
+    for kept in (getattr(session, "stuck_targets", None), getattr(session, "stuck_where", None)):
+        if isinstance(kept, dict):
+            kept.pop(ref, None)
+
+
 def _lets_by(session: Any, door: str, pos: list[float] | None) -> bool:
     """Whether a door that ended a walk no longer bars the way to `pos`."""
     if gate_seen(session, door) == "open":
@@ -1710,6 +1718,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             out["hint"] = "Someone stands in the way. Give them a moment: wait 3000 ms, then try again."
         elif outcome == "stuck" and lava.stopped(session):
             out["hint"] = lava.AHEAD
+        if outcome == "arrived":
+            reached(session, ref)
         failed = not who and (outcome in ("stuck", "arrived_no_target", "locked_door", "gate_refused") or (
             outcome == "wrong_floor" and not w.indoors and "door_chain" not in extra))
         if outcome == "locked_door" and getattr(session, "new_game", False):
@@ -2588,8 +2598,7 @@ def place_changed(session: Any, obs: dict[str, Any], within: float = math.inf) -
     stuck = getattr(session, "stuck_targets", None)
     here = {r["ref"] for r in P.nearby_raw(obs) if r["dist"] <= within} if isinstance(stuck, dict) else ()
     for ref in [r for r in stuck if r in here] if here else ():
-        del stuck[ref]
-        (getattr(session, "stuck_where", None) or {}).pop(ref, None)
+        reached(session, ref)
 
 
 def locked_target(obs: dict[str, Any]) -> str | None:

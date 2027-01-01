@@ -848,6 +848,8 @@ _NEAR = re.compile(
 def _rephrased(query: str) -> list[str]:
     """Plainer wordings of a search that found nothing, the closest first."""
     out, term = [], query.strip()
+    if behind := re.search(r"\bdoors? to\s+(.+)", term, re.IGNORECASE):  # wooden or not, by what it leads to
+        out.append(behind[1])
     article = r"^(?:the|main|great|nearest|nearby|near|lone|weak|hidden|unvisited|unexplored)\s+"
     for pattern in (r"^path to\s+", article, article, r"\s+(?:and|or|&)\s+.*$",
                     # "Painting in Castle Chorrol West Tower", "doors deeper into Telepe"
