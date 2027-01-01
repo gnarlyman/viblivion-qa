@@ -1783,26 +1783,38 @@ class RtPilot(SituationController):
         if callable(hold := getattr(s, "stand_still", None)):
             hold(paused=True)
         until = time.monotonic() + budget
-        while time.monotonic() < until:
-            self._poll_planner()
-            if self._pending_reply is not None or job.done.is_set():
-                break
-            wait_s = min(0.05, max(0.0, until - time.monotonic()))
-            if wait_s <= 0:
-                break
-            if job.done.wait(wait_s):
-                self._poll_planner()
-                break
-            s._honour_control()
-            s._check_wall()
-            if hasattr(s, "_check_shim_end"):
-                s._check_shim_end()
-        self._poll_planner()
-        if self._pending_reply is None and not (not isinstance(job, PlanJob) and job.done.is_set()):
-            return False
         before = self.plan
-        self._take_plan(turn, seen)
-        if self.plan is before and self._plan_failed:
+        self._advance_planner()
+        while time.monotonic() < until:
+            if self.planning is None and self._wish == MOVED_ON and not self._plan_failed:
+                self._plan_after = 0.0
+                self._wake_planner(seen, turn)
+            job = self.planning
+            if job is None:
+                break
+            while time.monotonic() < until:
+                self._poll_planner()
+                if self._pending_reply is not None or job.done.is_set():
+                    break
+                wait_s = min(0.05, max(0.0, until - time.monotonic()))
+                if wait_s <= 0:
+                    break
+                if job.done.wait(wait_s):
+                    self._poll_planner()
+                    break
+                s._honour_control()
+                s._check_wall()
+                if hasattr(s, "_check_shim_end"):
+                    s._check_shim_end()
+            self._poll_planner()
+            if self._pending_reply is None and not (not isinstance(job, PlanJob) and job.done.is_set()):
+                return False
+            self._take_plan(turn, seen)
+            if self._plan_failed:
+                return False
+            if self.plan is not before or (self.planning is None and self._wish != MOVED_ON):
+                break
+        if self.plan is before:
             return False
         self._sync_expedition(seen, turn)
         self._retire_obsolete_steps()
@@ -1814,7 +1826,7 @@ class RtPilot(SituationController):
         }
         if not seen.get("menu"):
             self._settle(seen, allowed)
-        return self.plan is not before
+        return True
 
     def _way_back(self, off: Container[str]) -> M.Move | None:
         """The run to the door she came in by. The list of what is near ends with the twelfth thing, so in a
@@ -2614,8 +2626,7 @@ class RtPilot(SituationController):
         obs = self.session.cur
         stages = sorted((str(q.get("id")), q.get("stage"), q.get("completed"))
                         for q in obs.get("active_quests") or ())
-        stage = obs.get("active_quest"), obs.get("active_quest_stage"), stages, self._journal()
-        return hashlib.sha256(json.dumps(stage, default=str).encode()).hexdigest()[:16]
+        return hashlib.sha256(json.dumps((stages, self._journal()), default=str).encode()).hexdigest()[:16]
 
     def _move_key(self, move: M.Move, seen: dict, stage: str) -> tuple[str, str, str]:
         action = move.action
