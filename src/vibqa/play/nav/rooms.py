@@ -127,6 +127,17 @@ def ways(still: Callable[..., solid.Surfaces], bare: solid.Surfaces, pts: list[P
     return out
 
 
+def leads(placed: Any, cell: int, row: Row) -> bool:
+    """Whether one gets along this way there, as far as it depends on what never moves."""
+    spots = np.array([row[0], *(p for p, _ in row[3]), row[1]])
+    low, high = spots.min(0).tolist(), spots.max(0).tolist()
+    x, y = (low[0] + high[0]) / 2, (low[1] + high[1]) / 2
+    reach = max(high[0] - low[0], high[1] - low[1]) / 2 + MARGIN
+    faces = solid.around(placed, None, cell, x, y, reach, low[2] - ROOM, high[2] + ROOM)
+    ground = solid.Surfaces(faces, x, y, reach)
+    return bool(ground.ways(row[0], [row[1]], MOST, solid.FALL))
+
+
 def joins(ground: solid.Surfaces, pts: list[Point], part: list[int], nodes: dict[int, list[int]]
           ) -> list[Row]:
     """Between pieces of the paths that lie on one floor: the path data only left out a few steps."""

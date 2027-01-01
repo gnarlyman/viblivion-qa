@@ -86,7 +86,7 @@ class _Placement(NamedTuple):
     link: int | None
 
 
-_CROSSED, _BEFORE = 500.0, 250.0  # units from a door: too far to use it, and near enough
+_BEFORE = 250.0  # units from a door: near enough to use it
 _AT_DRAWN = 400.0  # units: she stands so near to a door she goes through or comes out of
 _SPARE = 6  # more results are measured than asked for: the straight line may have misled
 _IN_THE_AIR, _UNDER_IT = 500.0, 800.0  # units above the land and the paths, and units round about
@@ -636,7 +636,7 @@ class World:
         Not at nine doors in four places: there two of them have each other's spot (AI-672)."""
         linked = [r for r in self._by_ref.values() if r.approach and r.pos]
         for r in linked:
-            if math.dist(r.approach[:2], r.pos[:2]) > _CROSSED:
+            if math.dist(r.approach[:2], r.pos[:2]) > E.CROSSED:
                 near = [o.approach for o in linked if o.cell == r.cell and o is not r and math.dist(
                     o.approach[:2], r.pos[:2]) <= _BEFORE]
                 self._by_ref[r.ref] = r._replace(

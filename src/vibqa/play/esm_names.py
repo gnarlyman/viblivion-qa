@@ -65,6 +65,7 @@ NAMED_TYPES = {
 # quest up. The real door is inside the castle (AI-433). The game has 28 of them.
 PRISON_MARKER = 4
 NEEDS_KEY = 100  # a lock of this level opens with its key only
+CROSSED = 500.0  # units: where one is set down so far from a door is not the spot before it
 
 
 def lock_state(subs: dict[bytes, bytes]) -> tuple[str, bytes]:

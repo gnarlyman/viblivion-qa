@@ -152,3 +152,14 @@ def test_a_door_round_a_bend_is_come_at_from_straight_before_it(facing):
     s.names_index.door_approach = {ref: [*at(100, -274), *([math.radians(-45)] if facing else [])]}
     result = skills.go_to(s, ref)
     assert result["outcome"] == "arrived" and (result["unstuck"] == 0) is facing, result
+
+
+@pytest.mark.parametrize(("down", "told"), [((2036.7, 1785.9, 7207.7, 0.1), None),
+                                            ((67400.0, 68100.0, 1060.0, 0.5), [67400.0, 68100.0, 1060.0])])
+def test_a_landing_far_from_its_door_is_not_in_front_of_it(down, told):
+    # The portal out of the Realm of Peryite: its partner sets one down by the numbers of some room, 93,000
+    # away. batch1_knight_224 swam out into the lava towards it, over and over.
+    door = SimpleNamespace(pos=(67326.7, 67976.7, 1062.8), stand=None)
+    session = SimpleNamespace(names_index=SimpleNamespace(door_approach={"000E7A92": list(down)}),
+                              world=SimpleNamespace(_by_ref={0xE7A92: door}))
+    assert skills.door_approach(session, "000E7A92") == told

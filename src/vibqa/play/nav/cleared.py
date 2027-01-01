@@ -6,7 +6,9 @@ open. The stairs lay open before Brienne, and every walk to the door at their fo
 the other end of the ruin.
 
 A save marks each such thing. So the map leaves out what the last one has as switched off, and a place with a
-door that no path leads to has its floors looked at again without those things.
+door that no path leads to has its floors looked at again without those things. Did one of them lie on the way
+there, then the script that took it off has opened the rest of it too: the stairs themselves are a part of the
+pillar that moves, and the map has them shut.
 """
 
 from __future__ import annotations
@@ -88,6 +90,7 @@ def lay(session: Any, cell: int) -> None:
     room = rooms.lay_out(known.now, cell, [tuple(p) for p in grid.pts], floorroute._whole(grid), fronts)
     if room is None or not room.ways:
         return
-    session.levers = rooms.add(session.nav, session.levers, {cell: room})
+    found = [[*row[:4], row[4] and rooms.leads(known.whole, cell, row)] for row in room.ways]
+    session.levers = rooms.add(session.nav, session.levers, {cell: room._replace(ways=found)})
     if atlas := getattr(session.world, "atlas", None):
         atlas.walk_on(session.nav, atlas.tables)
