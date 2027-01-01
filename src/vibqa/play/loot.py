@@ -1312,7 +1312,10 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
                 why = "not picked up"
                 if session.cur.get("mode") == 2:
                     run.close()  # something else opened in its place
-        elif not run.open(row["ref"], risky):
+        elif not (run.open(row["ref"], risky) or row["type"] in ("NPC_", "CREA") and not run.locked
+                  and run.notices[heard:] and run.open(row["ref"], risky)):
+            # The body of Zahrasha tells its news first, and shows its list only the next time. Veyrala never
+            # found the key it carries, and tried the cliff by that door for a quarter of an hour.
             why, run.locked = "locked" if run.locked else "did not open", False
         if row["type"] not in ("NPC_", "CREA"):
             owned = owned + 1 if why == "owned" else 0
