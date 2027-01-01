@@ -11,3 +11,7 @@
 **Wanted:** one owner for the question "can this foe follow me there?", read from the game data; `retreat` uses it (nearest ground that she can climb and stand on), and a fight with such a foe is begun near the shore.
 
 **How often:** 886 career sessions, 165 attacks on slaughterfish, 74 of them with a recorded exchange. All but one were fought swimming. 13 kills cost 22 health each; 39 ended `stuck` and 10 `unreachable`; the 11 that ran long (`hp_low`, `timeout`, `low_breath`) cost about 220 health each for about 115 of the fish's.
+
+## Safety half: #527 (2027-01-01)
+`retreat` from enemies that only swim now goes to the nearest dry ground out of their reach (`play/shallows.py`). Lab `lab_fish5`: ashore in 17 steps, 332 to 303 health, healed to full there.
+Still open: the fight itself. The fish does not come to the standing place.
