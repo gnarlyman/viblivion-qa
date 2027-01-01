@@ -37,3 +37,19 @@ Fixed in PR #459 (`c4d599b6`) in `src/vibqa/rt_play/pilot.py`:
 - Added `_await_news(seen, turn, allowed)` called right after the pre-`_moves` `_wake_planner` in `consult`: holds the game still via `stand_still(paused=True)` so zero game time passes while awaiting the in-flight `MOVED_ON` plan, installs and settles the new plan before `_moves`, and falls back to the old rows only on error or timeout.
 - Removed the obsolete `FLIGHTS` filter from `_moves()`.
 - Tests: updated `test_nobody_runs_from_what_the_quest_has_just_asked_for` and `test_news_in_the_journal_brings_a_plan_at_once`; added `test_ai1156_bruma_great_gate_notice_waits_with_game_held_and_enters_gate`.
+
+AI-1156 follow-up: Martin died again in `vanilla_new_knight_045` (on #459). The wait works, but its plan is thrown away. Yours (`rt_play/pilot.py`), please take it.
+
+What happened (turn 72, gate just open):
+- planner.jsonl: request turn 72 epoch 10 MOVED_ON -> `invalidate` epoch 11 MOVED_ON. No row in plans.jsonl for epoch 10.
+- choices.jsonl turn 72 at 07:19:20.99, 9 s after turn 71, still "plan": 11 = the OLD plan -> attacked a Kynmarcher instead of entering gate 0002756E. Martin died 21 s later.
+- turns.tail.jsonl seq 1826 (phase `hold`, the one frame of `stand_still(paused=True)` inside `_await_news`): `active_quest`/`active_quest_stage` go from None/None to 0x0001E730/10. `active_quests` and the journal do NOT change. They are None while a message box is up and for the frame after it.
+
+Cause: `_stage()` hashes `active_quest` + `active_quest_stage`. After the wait `_take_plan` -> `_advance_planner` sees another stage, invalidates as MOVED_ON, drops the finished reply. `_await_news` returns False, and the decision runs on the old plan.
+
+Proposal:
+1. `_stage()`: only `active_quests` + `_journal()`. The active pointer is no progress (or ignore it when None on either side).
+2. `_await_news`: when planning is invalidated as MOVED_ON during the wait, wake the planner again and wait again (within the same budget), never fall through to the old plan.
+3. Test: session whose `stand_still` fills `active_quest` from None; the reply must be taken.
+
+Mograsha (046) is back at a save before Miscarcand, so there is time, about 1-2 h of play. I hand them over once this is merged.
