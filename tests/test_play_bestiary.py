@@ -33,6 +33,12 @@ def test_who_summons_what_and_for_how_long():
     assert bestiary.lasts(CLANNFEAR) == 45.0 and bestiary.lasts(CAITIFF) is None
 
 
+@pytest.mark.parametrize("flags,fish", [(0x10, True), (0x1A, True), (0x50, False), (0x30, False)])
+def test_a_fish_swims_and_neither_walks_nor_flies(flags, fish):
+    assert bestiary.only_swims(bytes([flags, 0, 0, 0])) is fish
+    assert not bestiary.only_swims(None)
+
+
 def test_what_it_tells():
     ghost, troll, caitiff = (bestiary.tells(b, 13) for b in (GHOST, TROLL, CAITIFF))
     assert "strike, do not block" in ghost and "Feels no" in ghost and "frost" in ghost
