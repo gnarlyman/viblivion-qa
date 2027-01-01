@@ -1233,6 +1233,14 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         return {"outcome": "already_searched", "steps": 0, "frames": 0, "took": {}, "searched": [],
                 "hint": "You searched this one and took what was useful. It refills after three days. Go "
                         "through a door you have not used yet, or leave for another place."}
+    if lid := quest_things.lid(session, ref) if ref else None:
+        out = skills.open_door(session, lid)
+        run.steps, run.frames = out.get("steps", 0), out.get("frames", 0)
+        if out["outcome"] != "opened":
+            return {"outcome": out["outcome"], "steps": run.steps, "frames": run.frames, "took": {},
+                    "searched": [], "blocked_by": lid, "hint": (
+                        f"It lies under the shut lid {lid}. Open that first: go_to it. What is said of its "
+                        "lock holds.")}
     room = _indoors_in_town(session) if not ref else None
     if not ref and finished(session):
         return {"outcome": "already_searched", "steps": 0, "frames": 0, "took": {}, "searched": [],

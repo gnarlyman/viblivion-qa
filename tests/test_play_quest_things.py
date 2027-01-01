@@ -3,6 +3,7 @@
 import struct
 from types import SimpleNamespace
 
+import pytest
 from test_play_quest_spots import _group, _rec, _sub
 
 from vibqa.play import alignment, locks, quest_log, quest_things, tracker, vision
@@ -637,3 +638,38 @@ def test_what_a_quest_only_counts_is_known_by_name_and_by_who_sells_it(tmp_path)
     said = quest_things.how(s, "The Hall")
     assert "Hall Cellar" in said and "Hall Candles (2)" in said and "Nilphas sells" in said
     assert "Bedroom" not in said
+
+
+LID, CHEESE = 0x500, 0x501
+IN_POT = """Begin OnActivate
+if isActionRef player == 1 && GetStage MG02 >= 80 && player.getitemcount BlackSoulGem == 1
+    setstage MG02 85
+endif
+End"""
+
+
+def test_what_is_to_be_used_somewhere_is_looked_for_first(tmp_path):
+    """batch1_neutral_223 was never told that the way on is the cheese, as only the pot's script names it."""
+    needs = quest_things.load(_master(tmp_path / "a.esm", script=IN_POT))
+    thing = next(t for t in needs[QUEST].things if t.used)
+    assert (thing.name, thing.stage, thing.asks) == ("Black Soul Gem", 85, ((">=", 80),))
+    good = _serving("good", needs)
+    assert quest_things.rows(good, TITLE)[0]["take"] == "Black Soul Gem"
+    # The use of it is that same way, and no other: so the lawful may take it as well.
+    assert [(w.asks, w.form) for w in needs[QUEST].ways if w.stage == 85] == [(((">=", 80),), f"{GEM:08X}")]
+
+
+@pytest.mark.parametrize("change, serves, lifts", [
+    ({}, "good", True), ({}, "evil", False),  # she steals for no such quest
+    ({"link": "0x0000FFFF"}, "good", False),  # a door to another place
+    ({"mid": [300.0, 0.0, 0.0]}, "good", False),  # a lid of something else
+])
+def test_the_lid_over_what_a_quest_waits_for_may_be_opened(change, serves, lifts):
+    lid = {"ref": f"0x{LID:08X}", "base": "0x1", "ft": 24, "pos": [0.0, 0.0, 0.0], "mid": [0.0, 0.0, 10.0],
+           "rad": 60.0, "open_state": 3, "locked": 1, "lock_level": 90, **change}
+    lying = {"ref": f"0x{CHEESE:08X}", "base": "0x2", "ft": 27, "pos": [5.0, 0.0, 20.0]}
+    place = quest_things.Place(f"{CHEESE:08X}", "", (5.0, 0.0, 20.0), HALL)
+    thing = quest_things.Thing("00000002", "Olroy Cheese", 1, 85, ((">=", 80),), (place,), used=True)
+    session = _serving(serves, {QUEST: quest_things.Needs((thing,), ())}, nearby=[lid, lying])
+    assert quest_things.under(session, f"{LID:08X}") == (TITLE if lifts else None)
+    assert bool(alignment.may_enter_or_pick(session, f"{LID:08X}")) is lifts

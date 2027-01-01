@@ -467,11 +467,30 @@ Begin gameMode
     EndIf
 End"""
 DOLL = ("00012D0C", 1, "Desideratus' Doll")
+POT = """scn DASheogorathPotScript
+Begin OnActivate
+    if isActionRef player == 1
+     if ( GetStage DASheogorath >= 40 ) && ( GetStage DASheogorath <= 45 ) && ( Player.GetItemCount Gouda==1 )
+            MessageBox "Place the Olroy Cheese in the cooking pot?" "Yes" "No"
+            set messageOn to 1
+        endif
+    endif
+End
+Begin GameMode
+if ( MessageOn == 1 )
+    set button to GetButtonPressed
+    if ( button == 0 )
+        SetStage DASheogorath 47
+    endif
+endif
+End"""  # the pot of Border Watch keeps in a variable of its own that it has asked
 NOT_YET = (("not done", 50), ("not done", 55))
 
 
 @pytest.mark.parametrize("script, found", [
     (FIRE, [("se32", 50, NOT_YET, (("se32doll", 1),), "yes")]),
+    (POT, [("dasheogorath", 47, ((">=", 40), ("<=", 45)), (("gouda", 1),), "yes")]),
+    (POT.replace("set messageOn to 1", ""), []),  # then something else has to happen first
     (_use("isactionref player == 1 && ( player.getitemcount Crystal > 0 ) && ( activated == 0 )"),
      [("mq", 20, (), (("crystal", 1),), "")]),
     (_use("getstage mq >= 10 && player.getitemcount Crystal >= 3"),

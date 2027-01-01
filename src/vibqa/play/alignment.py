@@ -285,6 +285,8 @@ def _behind(session: Any, door: str) -> str | None:
     title = quest_spots.aimed_at(session).get(P.parse_hex_id(door))
     if title and of(session).may_steal_for(quest_side(session, title), other_way=False):
         return title
+    if title := quest_things.under(session, door):
+        return title
     world = getattr(session, "world", None)
     if not hasattr(world, "leads_into"):
         return None

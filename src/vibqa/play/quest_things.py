@@ -9,11 +9,15 @@ Some things are asked for only in a conversation: Garrus wants the Suspicious Le
 line, and no script has a word about it (AI-823).
 
 And some are only marked. "Recover the Totem Head from the goblins in Timberscar Cave": the thing is called
-Goblin Totem Staff. batch1_neutral_217 went in twice, looked for a Totem Head and left (AI-1176)."""
+Goblin Totem Staff. batch1_neutral_217 went in twice, looked for a Totem Head and left (AI-1176).
+
+And some are to be used somewhere. The cooking pot in Border Watch asks whoever carries the Olroy Cheese
+whether to put it in, and until then nobody hears of it."""
 
 from __future__ import annotations
 
 import json
+import math
 import re
 import struct
 from collections.abc import Iterable
@@ -97,6 +101,7 @@ class Thing(NamedTuple):
     collection: bool = False  # each part is required, even after another has been found
     carriers: tuple[str, ...] = ()  # kinds of people and creatures that have it on them
     seller: str = ""  # the merchant whose chest it is in
+    used: bool = False  # on something whose script says from which stage on
 
     def waits(self, stage: int | None) -> bool:
         return quest_spots.holds(self.asks, self.stage, stage)
@@ -301,7 +306,7 @@ def index(master: Path, plugins: Iterable[str | Path] | None = None,
 
 @lru_cache(maxsize=2)
 def _index(files: tuple[Path, ...], signature: str, cache_dir: Path | None) -> QuestData:
-    path = cache_dir / f"quest_data_{signature}_v7.json" if cache_dir else None
+    path = cache_dir / f"quest_data_{signature}_v8.json" if cache_dir else None
     if path and path.is_file():
         try:
             return _restore(json.loads(path.read_text(encoding="utf-8")))
@@ -329,6 +334,8 @@ def load(master: Path, plugins: Iterable[str | Path] | None = None,
 
 
 def _load(source: quest_spots.Records) -> QuestData:
+    from vibqa.play import quest_uses
+
     # Loot sees only a label. Include a name only if every form sharing it is a quest pickup.
     labels: dict[int, tuple[str, int]] = {}
     kept: set[int] = set()
@@ -396,6 +403,17 @@ def _load(source: quest_spots.Records) -> QuestData:
         for quest, _, count, stage, asks in read(scripts.get(script, "")) if script else ():
             if quest in quests:
                 wanted.setdefault(quests[quest][0], []).append((form, name, count, stage, asks))
+    spent: dict[int, list[tuple[str, int, tuple[tuple[str, int], ...], str]]] = {}
+    for ident, script in scripts.items():
+        for quest, stage, asks, carried, _ in quest_uses.offers(script):
+            asks = quest_uses.stages(asks)
+            if quest in quests and any(op in quest_uses.BEGUN for op, _ in asks) and all(
+                    thing in goods for thing, _ in carried):
+                spent.setdefault(ident, []).append((quest, stage, asks, carried[0][0]))
+                wanted.setdefault(quests[quest][0], []).extend(
+                    (*goods[thing][:2], count, stage, asks) for thing, count in carried)
+    used = {(quests[quest][0], goods[thing][0], stage) for rows in spent.values()
+            for quest, stage, _, thing in rows}
     said = _said(source)
     named = {form: name for form, name, _ in goods.values()}
     for line in sorted(said):
@@ -425,7 +443,8 @@ def _load(source: quest_spots.Records) -> QuestData:
     own = {script: P.fmt_id(form) for form, _, script in goods.values() if script}
     for ident, script in scripts.items():
         deadly = ways(_deaths(script)) if ident in calm else ()
-        for way in ways(script):
+        uses = spent.get(ident, [])
+        for way in {way for way in ways(script) if way[:2] not in {row[:2] for row in uses}} | set(uses):
             quest, stage, asks, thing = way
             if quest in quests:
                 form = P.fmt_id(goods[thing][0]) if thing in goods else own.get(ident, "")
@@ -452,7 +471,7 @@ def _load(source: quest_spots.Records) -> QuestData:
                                  if place.ref == only.get((quest, form), place.ref)),
                              (quest, form, stage) in collections,
                              tuple(sorted(P.fmt_id(base) for base, items in carry.items() if form in items)),
-                             sellers.get(form, ""))
+                             sellers.get(form, ""), (quest, form, stage) in used)
                        for form, name, count, stage, asks in dict.fromkeys(rows) if name)
         needs[quest] = Needs(things, tuple(sorted(open_ways.get(quest, ()))))
 
@@ -641,8 +660,9 @@ def _sooner(stands: tuple[Needs, int], thing: Thing) -> bool:
     "Blood of the Divines", behind a barrier that falls at 56, when the last of four cursed Blades is dead.
     shara_after_064 was sent to the armor with three of them dead, and walked out of Sancre Tor."""
     needs, stage = stands
-    return any(way.stage < thing.stage and way.form != thing.form and way.asks and way.waits(stage)
-               for way in needs.ways)
+    return not thing.used and any(
+        way.stage < thing.stage and way.form != thing.form and way.asks and way.waits(stage)
+        for way in needs.ways)
 
 
 def _hers(session: Any, place: Place) -> bool:
@@ -734,6 +754,31 @@ def before_her(session: Any, ref: str) -> bool:
                                                           or steals(session, title))
                for _, title, _ in quest_spots.open_stages(session)
                for thing in waiting(session, title) for place in _places_now(session, thing))
+
+
+def _lids(session: Any) -> Iterable[tuple[str, str, str]]:
+    """(lid, thing under it, its quest) for what open quests wait for near her. The lid of a display case is a
+    door of its own, and the thing lies within its bounds: batch1_neutral_223 had the Skeleton Key and stood
+    before the cheese in vain, as no quest pointed at the lid."""
+    near = {P.fmt_id(P.parse_hex_id(row.get("ref"))): row for row in session.cur.get("nearby") or ()}
+    lids = [(ref, row) for ref, row in near.items() if row.get("ft") == 24 and row.get("open_state") == 3
+            and not row.get("link") and row.get("mid") and row.get("rad")]
+    for _, title, _ in quest_spots.open_stages(session) if lids and _ready(session) else ():
+        for thing in waiting(session, title):
+            for place in _places_now(session, thing):
+                if place.ref in near and not place.holder and not place.person:
+                    yield from ((ref, place.ref, title) for ref, row in lids
+                                if math.dist(near[place.ref]["pos"], row["mid"]) < row["rad"])
+
+
+def under(session: Any, lid: str) -> str | None:
+    """The quest that waits for what lies under this lid and is worth the theft."""
+    return next((title for ref, _, title in _lids(session) if ref == lid and steals(session, title)), None)
+
+
+def lid(session: Any, thing: str | None) -> str | None:
+    """The shut lid over this thing of a quest."""
+    return next((ref for ref, lies, _ in _lids(session) if lies == thing), None)
 
 
 def _on_the_dead(session: Any) -> list[tuple[str, str, dict[str, Any]]]:
