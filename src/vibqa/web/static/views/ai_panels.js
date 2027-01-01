@@ -80,6 +80,29 @@ function goalsPanel(d) {
 }
 
 // ---- Character ----
+function homesSection(places) {
+  if (!places?.length) return "";
+  const homes = places.filter(p => p.state);
+  const ready = homes.filter(p => p.storage).length;
+  const source = homes.some(p => p.estimated) ? "Homes estimated from the last save." : "At the last save.";
+  const summary = homes.length
+    ? `${homes.length} home${homes.length === 1 ? "" : "s"} · ${ready} with storage`
+    : "Stored items";
+  const rows = places.map(p => {
+    const status = p.state === "haunted_until_cleared" ? toned("Haunted", "warn")
+      : p.state === "visit_first" ? "Visit first" : p.storage ? toned("Storage ready", "ok")
+      : p.storage === null ? "Unverified" : p.state ? "No storage yet" : "Other storage";
+    const items = (p.items || []).map(i => `${esc(i.name)} × ${count(i.count)}`);
+    if (p.kinds > items.length) items.push(`+${count(p.kinds - items.length)} more types`);
+    const total = p.count ? `${count(p.count)} item${p.count === 1 ? "" : "s"} stored` : "";
+    const sub = [p.bed && "Bed", total].filter(Boolean).join(" · ");
+    return row(p.name, status, { sub: [sub, items.join(", ")].filter(Boolean).join("<br>") });
+  });
+  return `<h3>Homes &amp; Storage</h3><details data-key="homes"><summary>${summary}</summary>
+    <p class="aip-note">${source} Counts include recorded deposits only.</p>
+    <ul class="aip-rows">${rows.join("")}</ul></details>`;
+}
+
 function characterPanel(d) {
   const c = d.character, s = d.session;
   if (!c) return [["none", `<p class="aip-note">Nothing is known before the first save of this session.${Number.isFinite(s.level) ? ` Level ${esc(s.level)}.` : ""}</p>`]];
@@ -94,6 +117,7 @@ function characterPanel(d) {
       progress != null ? row(c.ready_to_level_up ? "Ready to level up" : "Major skill increases", `${esc(progress)} / 10`, { share: progress / 10 }) : "",
       c.gold != null ? row("Gold at the last save", `<span class="tone-text-gold">${esc(number(c.gold))}</span>`) : "",
     ], { note: c.specialization ? `${esc(c.specialization)} specialization` : "" })],
+    ["homes", homesSection(c.homes)],
     ["attributes", section("Attributes", Object.entries(c.attributes || {}).map(([name, value]) =>
       row(name, `${esc(number(value))}${Number.isFinite(bonuses[name]) ? ` <span class="tone-text-ok">+${esc(bonuses[name])}</span>` : ""}`)),
       { columns: true, note: Object.keys(bonuses).length ? "The + is the estimated gain if chosen at the next level." : "" })],

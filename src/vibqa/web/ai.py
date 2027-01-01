@@ -523,6 +523,87 @@ def checkpoint_metadata(root: Path, nid: str | None) -> dict:
     return node
 
 
+def _storage_rows(homes: list[dict], ledger: dict) -> list[dict]:
+    """Summarize verified deposits by home, preserving form identity across rooms and containers."""
+    rows = {
+        home["name"]: {"name": home["name"], "state": home["stage_state"],
+                       "storage": home["has_storage"], "bed": home["has_bed"]}
+        for home in homes
+    }
+    owners = {cell: h["name"] for h in homes for cell in h["cells"]}
+    totals: dict[str, Counter] = {}
+    names = {}
+    containers = ledger.get("containers")
+    for chest in containers.values() if isinstance(containers, dict) else ():
+        if not isinstance(chest, dict) or chest.get("state") != "trusted":
+            continue
+        cell = chest.get("cell")
+        if not isinstance(cell, str) or not isinstance(chest.get("items"), dict):
+            continue
+        home = owners.get(cell.removeprefix("0x").upper())
+        if home and rows[home]["storage"] is False:
+            continue  # Old receipts do not prove a haunted or disabled chest is still accessible.
+        key = home or f"other-{cell}"
+        for form, item in chest["items"].items():
+            if not isinstance(item, dict) or type(item.get("count")) is not int or item["count"] <= 0:
+                continue
+            if not isinstance(item.get("name"), str) or not item["name"].strip():
+                continue
+            if key not in rows:
+                place = chest.get("place")
+                rows[key] = {"name": place[:96] if isinstance(place, str) and place else "Other storage"}
+            if key not in totals:
+                totals[key] = Counter()
+            totals[key][form] += item["count"]
+            names[key, form] = item["name"][:80]
+    for key, counts in totals.items():
+        rows[key].update(count=counts.total(), kinds=len(counts), items=[
+            {"name": names[key, form], "count": n} for form, n in counts.most_common(3)
+        ])
+    return list(rows.values())
+
+
+def _saved_homes(info, counts: dict, ledger: dict) -> list[dict]:
+    """Use the same quest and receipt rules as the planner on this checkpoint's branch only."""
+    from types import SimpleNamespace
+
+    if not info.parse_complete:
+        return []
+    recorded = ledger.get("homes")
+    if isinstance(recorded, list):
+        homes = [h for h in recorded if isinstance(h, dict) and isinstance(h.get("name"), str)
+                 and isinstance(h.get("cells"), list) and all(isinstance(c, str) for c in h["cells"])
+                 and isinstance(h.get("stage_state"), str) and isinstance(h.get("has_storage"), bool)
+                 and isinstance(h.get("has_bed"), bool)]
+        return _storage_rows(homes, ledger)
+
+    # Older saves have no catalog snapshot. A missing receipt cannot rule out built-in storage.
+    plugins = getattr(info, "plugins", None)
+    if not plugins or plugins[0].casefold() != "oblivion.esm":
+        return _storage_rows([], ledger)
+    from vibqa.play import quest_log
+    from vibqa.rt_play import housing_cues
+
+    progress = quest_log._progress(info)
+    entries = tuple((fid, max(done), 0) for fid, (done, _) in progress.items() if done)
+    receipts = ledger.get("housing_receipts")
+    session = SimpleNamespace(
+        saved_journal=quest_log.SavedJournal(entries, 0, progress=progress),
+        plugins=plugins,
+        cur={"possessions": {"items": [{"id": k, "count": n} for k, n in counts.items()]}},
+        _stash={"housing_receipts": receipts if isinstance(receipts, list) else []},
+    )
+    homes = housing_cues.evaluate(session)
+    for home in homes:
+        if not home["has_storage"] and home["stage_state"] == "unfurnished":
+            home["has_storage"] = None
+    rows = _storage_rows(homes, ledger)
+    for row in rows:
+        if "state" in row:
+            row["estimated"] = True
+    return rows
+
+
 def _read_character(root: Path, save: Path) -> dict:
     from vibqa.compare.ess_diff import parse_ess
     from vibqa.play import affiliations, made_gear, records
@@ -549,12 +630,16 @@ def _read_character(root: Path, save: Path) -> dict:
                 {fid: item.gear for fid, item in made.items() if item.kind != "WEAP"},
                 {fid: item.gear for fid, item in made.items() if item.kind == "WEAP"},
             )
+    counts = {}
     try:
         counts, body["_wear"] = inventory_and_wear(save)
         body["gold"] = counts.get("0000000F", 0)
     except (OSError, ValueError, IndexError, struct.error):
         pass
+    # Checkpoint metadata and the ESS parse are already cached. Never scan another session's stash.
+    ledger = checkpoint_metadata(root, save.parent.name).get("stash")
     for read in (
+        lambda: {"homes": _saved_homes(info, counts, ledger if isinstance(ledger, dict) else {})},
         lambda: affiliations.profile(root, save, stats), lambda: {"records": records.snapshot(save)},
     ):
         try:
