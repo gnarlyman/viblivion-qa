@@ -34,3 +34,8 @@ Third death of this kind in two sessions. At full health against one faster enem
 ### Follow-up (`vanilla_new_evil_061` t49)
 Fixed in PR #459 (`c4d599b6`) in `src/vibqa/rt_play/moves.py`: added `_unhurt_open_duel(cards, flees, seen)` in `_one_leave` (passed `seen` from `_world`) to avoid injecting unpriced `leave_*` when `cards` already prices an `attack` on the sole unflagged hostile in an open field at full health with no door nearby and no `retreat` card.
 - Test: `test_ai1155_full_health_open_field_1v1_does_not_inject_unpriced_leave`.
+
+**2027-01-01, `vanilla_new_evil_065` t13-19 (on #459), died.** One Clannfear (180 health) against 289 health. The one before it was killed in the same place (margin +115).
+- t13 `evade` 289 -> 228, t14 `retreat` at 228 (79 %) -> 95: a run of 5,000 units with the Clannfear striking from behind ("It kept up with you"), t15 `go_to` door -> 35, t17 `evade`, t19 `go_to` door, dead. Not one blow struck.
+- #459 drops `leave_*` only when an `attack` card is priced. Here `evade` and `retreat` were chosen.
+Rule: from a single enemy that is as fast, running costs more than fighting; above about half health `evade`/`retreat`/door runs should not be offered (or be priced with its speed).
