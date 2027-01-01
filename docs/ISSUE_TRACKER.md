@@ -513,7 +513,7 @@
 
 ---
 
-## Open AI Play Issues (372)
+## Open AI Play Issues (373)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1381,6 +1381,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1135](issues/AI-1135/README.md)** | AI play | IN SOAK (#438, seen in two game labs, unverified live) | A lock cannot be opened with a scroll or spell: the plan's step is dropped without a word | #438 |
 | **[AI-1136](issues/AI-1136/README.md)** | AI play | **OPEN** | A plan's step still runs after what it was for has come about (trial of breath) | - |
 | **[AI-1137](issues/AI-1137/README.md)** | AI play / trade & quest_things | OPEN (triaged from raw_incident #431; non-engine) | Upgrade counter quests (Battlehorn Castle): missing 9th receipt hidden from planner, false engine_bug filed | batch1_knight_210 · raw_incident #431 |
+| **[AI-1138](issues/AI-1138/README.md)** | AI play | **OPEN** | Test of Perception: the guard against the deadly pit ran Veyra off the other side of the walkway; a walled-up door is taken for the way out | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
