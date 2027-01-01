@@ -813,6 +813,20 @@ def test_surface_heal_only_taps_a_verified_selected_spell(monkeypatch, case):
         assert set(s.log) == ({"surface"} if case == "no_air" else set()) and not result["uses"]
 
 
+@pytest.mark.parametrize("hp, foe, casts", [(10, 50, 1), (24, 50, 0), (24, 300, 1), (56, 300, 0)])
+def test_nearly_dead_in_the_water_one_heal_is_tried_beside_a_foe(monkeypatch, hp, foe, casts):
+    """The shares are those on land. The fish that killed Veyrala was 217 units below her, and the next bite
+    five seconds off (AI-1198)."""
+    s = _session(monkeypatch, hp=hp, gain=8)
+    _learned_heal(s)
+    s.cur["body"] = dict(swimming=1, underwater=0, breath=20.2, breath_max=20.2)
+    s.cur["possessions"]["selected_spell"], s.selected, s.new_game, s.turns = "00000136", True, True, []
+    s.cur["nearby"] = [{"ref": "10", "ft": 36, "dead": 0, "hostile": 1, "pos": [foe, 0, 0]}]
+    result = care.heal(s)
+    assert s.log.count("heal_cast") == len(result["uses"]) == casts
+    assert s.cur["hp"] == hp + 8 * casts and (result["outcome"] == "unsafe") is not bool(casts)
+
+
 def test_a_cast_that_was_lost_in_the_water_is_made_again(monkeypatch):
     """lab_ai859_old: the first key did nothing, no magicka went, and that was the whole step."""
     s = _session(monkeypatch, hp=72, gain=8)

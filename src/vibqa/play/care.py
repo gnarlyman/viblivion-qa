@@ -1080,6 +1080,13 @@ class _Recovery(menus.Clicks):
         return "partial" if reason in ("unsafe", "no_gain") and self.s.cur.get("mode") == 1 and (
             self.helped() and self.s.cur["hp"] > first) else reason
 
+    def at_last(self, obs: dict[str, Any]) -> bool:
+        """Whether a cast beside a foe is better than none, by the shares that count on land. Veyrala had
+        46 of 319 health in the lake, then 8, and five seconds between two bites. All five heals were refused
+        (AI-1198)."""
+        return self.hp <= self.goal * LAST_STAND_HP_FRAC or self.hp <= self.goal * EMERGENCY_HP_FRAC and (
+            not skills._hostiles(obs, EMERGENCY_RADIUS))
+
     def surface_cast(self) -> str:
         """One confirmed self spell at full breath. Never browse, spend a potion or wait for MP."""
         if not self.arm_free(afloat=True):
@@ -1096,7 +1103,7 @@ class _Recovery(menus.Clicks):
                 and isinstance(obs.get("nearby"), list) and obs.get("cell_id") == before.get("cell_id")
                 and body.get("underwater") == 0 and _number(air) and _number(full) and full > 0
                 and air >= full - 0.05 and _number(obs.get("hp")) and obs["hp"] >= self.hp
-                and not danger.assess(obs, getattr(self.s, "turns", []))["in_danger"]
+                and (not danger.assess(obs, getattr(self.s, "turns", []))["in_danger"] or self.at_last(obs))
             )
 
         if not clear(before):
