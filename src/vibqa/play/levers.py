@@ -126,11 +126,12 @@ class Lift(NamedTuple):
 
 
 class Smasher(NamedTuple):
-    """A plate that carries whoever steps on it into the spikes above (see smashers.py)."""
+    """A plate that carries whoever steps on it into the spikes above, or below (see smashers.py)."""
 
     ref: str
     pos: tuple[float, float, float]
     zone: Z.Zone  # where it feels somebody
+    sinks: bool = False
 
 
 class Levers(NamedTuple):
@@ -442,8 +443,9 @@ def _smashers(placed: dict[int, Any], rooms: dict[int, int], models: dict[int, s
     zones = {parent: boxes[ref] for ref, (_, _, parent) in placed.items() if ref in boxes}
     out: dict[int, list[Smasher]] = {}
     for ref, (base, pos, _) in sorted(placed.items()):
-        if "arfloorsmasher" in models.get(base, "") and rooms[ref] and ref in zones:  # else nothing works it
-            out.setdefault(rooms[ref], []).append(Smasher(P.fmt_id(ref), pos, zones[ref]))
+        sinks = Z.lid(model := models.get(base, ""))
+        if (sinks or "arfloorsmasher" in model) and rooms[ref] and ref in zones:  # else nothing works it
+            out.setdefault(rooms[ref], []).append(Smasher(P.fmt_id(ref), pos, zones[ref], sinks))
     return {cell: tuple(rows) for cell, rows in out.items()}
 
 

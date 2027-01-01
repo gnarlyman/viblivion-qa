@@ -739,7 +739,7 @@ def _join_gaps(grid: NavGrid) -> NavGrid:
 
 
 LIFT_XY, LIFT_DZ, LIFT_PRICE = 520.0, 60.0, 1000.0  # from its middle to the path round it
-SMASHED = 400.0  # for each link over a plate that goes up into the spikes: a ride costs 65 health
+SMASHED = 400.0  # for each link over a plate that goes up or down into spikes: a ride costs 65 health
 
 
 def _add_drops(grid: NavGrid) -> NavGrid:
