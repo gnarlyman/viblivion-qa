@@ -203,6 +203,10 @@ quest has to wait for an hour of the day, use `wait_hour`.
 outside the site). Pass `{"reason": "journal" | "needs_thing" | "needs_hour" | "too_strong" |
 "no_way_left" | "compass", "about": "<item, ref, hour, or fact>"}`; the harness verifies it against game
 data and refuses unverified departures.
+`quests_on_hold`, where present, lists quests or leads she already put aside because something is
+missing; plans for them are refused until `wait_until` changes. While open quests wait in
+`quests_on_hold`, take `fresh_leads_first` (or `ask` unasked people for work) first instead of cycling
+back to held quests.
 
 Actions for `steps`:
 - `travel {"query"}` goes to a person, a thing, a building or a place by its name, through doors and over

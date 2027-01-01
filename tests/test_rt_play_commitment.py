@@ -2770,3 +2770,409 @@ def test_ai1156_await_news_rewakes_within_budget_when_real_stage_moves_on_hold(f
     assert p.planner.epoch == 2  # invalidated before stand_still and again on real stage change during hold
     assert planner.asked.count(pilot.MOVED_ON) == 2
     assert reply["action"] == {"type": "travel", "query": "0002756E", "past_enemies": True}
+
+
+# --- Basis-gated quest resting, stale focus clearing, and fresh-leads-first steering (AI-1163) ---
+
+
+def test_quest_rest_disposition_stays_held_across_24h_and_high_gold_until_speech_or_charm_changes(
+    flying, monkeypatch
+):
+    info_q = "Information Gathering"
+    other_q = "Independent Thievery"
+    log = {
+        info_q: "I must find out who leads the Blackwood Company.",
+        other_q: "Sell 50 gold worth of stolen goods to Ongar.",
+    }
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    monkeypatch.setattr(pilot.quest_spots, "silent", lambda _s, _q: None)
+    monkeypatch.setattr(pilot.quest_news, "stuck", lambda _s, _q: False)
+    monkeypatch.setattr(pilot.revisits, "holds_back", lambda _s, _q: False)
+    refused = {"on": True}
+    from vibqa.play import liking, talk
+
+    monkeypatch.setattr(
+        liking,
+        "refused",
+        lambda _s, q: "Ajum-Kajin tells of 'Blackwood' only from disposition 90." if (
+            q == info_q and refused["on"]
+        ) else "",
+    )
+    monkeypatch.setattr(
+        talk,
+        "leads",
+        lambda _s: [
+            {"title": "Canvas the Castle", "area": "Chorrol", "line": "Side",
+             "start": "Ask Countess Valga about the painting."}
+        ],
+    )
+    planner = life._Planner(
+        _plan_reply(info_q, {"type": "ask", "query": "Ajum-Kajin"}),
+        _plan_reply(
+            other_q,
+            {"type": "travel", "query": "Ongar"},
+            leaves={"reason": "compass", "about": "Ajum-Kajin wants disposition 90"},
+        ),
+        _plan_reply(info_q, {"type": "travel", "query": "Ajum-Kajin"}),
+        _plan_reply(info_q, {"type": "travel", "query": "Ajum-Kajin"}),
+        _plan_reply(info_q, {"type": "travel", "query": "Ajum-Kajin"}),
+        _plan_reply(info_q, {"type": "travel", "query": "Ajum-Kajin"}),
+    )
+    s, p = flying(life._Mind("plan_1"), planner)
+    s._stash = {"containers": {}, "hours": 10.0}
+    s.saved_stats = {
+        "level": 18,
+        "skills": {"Speechcraft": 30, "Illusion": 20, "Security": 20, "Alteration": 20},
+        "attributes": {"Personality": 40},
+    }
+    s.cur = {
+        **s.cur,
+        "game_hour": 14.0,
+        "possessions": {
+            "items_complete": True,
+            "items": [{"id": "0x0000000F", "count": 11880, "ft": 35, "name": "Gold"}],
+        },
+    }
+    _run_planner_cycle(p, 0)
+    assert p.focus is not None and p.focus.quest == info_q
+
+    # Switch away after disposition refusal -> Information Gathering enters quests_on_hold.
+    p.lately.append(("ask Ajum-Kajin", ActionResult.from_legacy("ask", {"outcome": "refused"})))
+    _run_planner_cycle(p, 10, wish=pilot.LAST_STEP)
+    rested = commitment.active_rested_quests(s, s.cur, journal=log)
+    assert info_q.casefold() in rested
+    assert rested[info_q.casefold()].kind == "disposition"
+
+    # +48 game hours and +1,689 gold above bribe ceiling must NOT wake it.
+    s._stash["hours"] = 58.0
+    s.cur = {
+        **s.cur,
+        "game_hour": 14.0,
+        "possessions": {
+            "items_complete": True,
+            "items": [{"id": "0x0000000F", "count": 13569, "ft": 35, "name": "Gold"}],
+        },
+    }
+    _run_planner_cycle(p, 20, wish=pilot.LAST_STEP)
+    assert p.plan.quest == other_q
+    assert "quests_on_hold" in planner.told[-1]
+    assert info_q in planner.told[-1]["quests_on_hold"]
+    assert planner.told[-1]["fresh_leads_first"][0]["title"] == "Canvas the Castle"
+    assert "rested_quest_refused" in [
+        json.loads(line).get("event")
+        for line in (s.dir / "situation" / "plans.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+
+    # Raising Speechcraft immediately wakes Information Gathering and accepts the plan.
+    s.saved_stats["skills"]["Speechcraft"] = 31
+    log[other_q] = "Sold 50 gold of stolen goods to Ongar."
+    _run_planner_cycle(p, 30, wish=pilot.MOVED_ON)
+    assert info_q.casefold() not in commitment.active_rested_quests(s, s.cur, journal=log)
+    assert p.plan.quest == info_q
+
+    # Re-rest via Personality / Charm check as well.
+    commitment.rest_quest(
+        s, info_q, entry=log[info_q],
+        leaves_spec={"reason": "compass", "about": "wants 90"}, turn=35, obs=s.cur
+    )
+    s.saved_stats["attributes"]["Personality"] = 45
+    assert info_q.casefold() not in commitment.active_rested_quests(s, s.cur, journal=log)
+
+    commitment.rest_quest(
+        s, info_q, entry=log[info_q],
+        leaves_spec={"reason": "compass", "about": "wants 90"}, turn=36, obs=s.cur
+    )
+    from vibqa.play import care
+
+    monkeypatch.setattr(care, "_known_charm", lambda *a, **k: {"name": "Beguile", "magnitude": 40})
+    assert info_q.casefold() not in commitment.active_rested_quests(s, s.cur, journal=log)
+
+
+def test_leaving_shop_for_dungeon_on_same_quest_with_needs_thing_does_not_rest_active_quest(
+    flying, monkeypatch
+):
+    hammer = "The Antipodean Hammer"
+    other = "Independent Thievery"
+    log = {
+        hammer: "Bring Cutter Madness Ore and a Matrix.",
+        other: "Sell stolen goods to Ongar.",
+    }
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    monkeypatch.setattr(pilot.quest_spots, "silent", lambda _s, _q: None)
+    monkeypatch.setattr(pilot.quest_news, "stuck", lambda _s, _q: False)
+    monkeypatch.setattr(pilot.revisits, "holds_back", lambda _s, _q: False)
+    from vibqa.play import belongings
+
+    carried = {"ore": 0}
+    monkeypatch.setattr(
+        belongings,
+        "lacks",
+        lambda _s, item: item.casefold() == "madness ore" and carried["ore"] == 0,
+    )
+    planner = life._Planner(
+        _plan_reply(
+            hammer,
+            {"type": "travel", "query": "Xirethard, Subterrane"},
+            leaves={"reason": "needs_thing", "about": "Madness Ore"},
+        ),
+        _plan_reply(
+            other,
+            {"type": "travel", "query": "Ongar"},
+            leaves={"reason": "needs_thing", "about": "Madness Ore"},
+        ),
+        _plan_reply(hammer, {"type": "ask", "query": "Cutter"}),
+        _plan_reply(hammer, {"type": "ask", "query": "Cutter"}),
+    )
+    s, p = flying(life._Mind("plan_1"), planner)
+    s._stash = {"containers": {}, "hours": 5.0}
+    s.cur = {**s.cur, "cell_id": "0x0001231F", "possessions": {"items_complete": True, "items": []}}
+    p.focus = focus.Focus(hammer, log[hammer])
+    p.expedition = commitment.Expedition(
+        quest=hammer, entry=log[hammer], kind="dungeon", root_cell="0001231F"
+    )
+
+    # Leaving Cutter's Weapons for Xirethard on the SAME quest must NOT rest The Antipodean Hammer.
+    _run_planner_cycle(p, 5)
+    assert p.plan.quest == hammer
+    assert hammer.casefold() not in commitment.active_rested_quests(s, s.cur, journal=log)
+
+    # Switching away to another quest while still lacking Madness Ore rests it across +48h.
+    p.focus = focus.Focus(hammer, log[hammer])
+    p.expedition = commitment.Expedition(
+        quest=hammer, entry=log[hammer], kind="dungeon", root_cell="00010369"
+    )
+    _run_planner_cycle(p, 15, wish=pilot.LAST_STEP)
+    assert p.plan.quest == other
+    assert hammer.casefold() in commitment.active_rested_quests(s, s.cur, journal=log)
+
+    s._stash["hours"] = 53.0
+    _run_planner_cycle(p, 25, wish=pilot.LAST_STEP)
+    assert p.plan.quest == other  # refused while still lacking Madness Ore
+
+    # Obtaining Madness Ore wakes The Antipodean Hammer immediately.
+    carried["ore"] = 1
+    s.cur = {
+        **s.cur,
+        "possessions": {
+            "items_complete": True,
+            "items": [{"id": "0x00016B6D", "count": 1, "ft": 35, "name": "Madness Ore"}],
+        },
+    }
+    log[other] = "Sold stolen goods to Ongar."
+    _run_planner_cycle(p, 35, wish=pilot.MOVED_ON)
+    assert hammer.casefold() not in commitment.active_rested_quests(s, s.cur, journal=log)
+    assert p.plan.quest == hammer
+
+
+def test_standstill_rest_ignores_arrows_and_potions_but_wakes_on_quest_item_level_or_completed_quest(
+    flying, monkeypatch
+):
+    tax = "Taxonomy of Obsession"
+    other = "Independent Thievery"
+    log = {
+        tax: "Bring Mirili specimens.",
+        other: "Sell stolen goods to Ongar.",
+    }
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    monkeypatch.setattr(pilot.quest_spots, "silent", lambda _s, q: "210 decisions" if q == tax else None)
+    monkeypatch.setattr(pilot.quest_news, "stuck", lambda _s, _q: False)
+    s, p = flying(life._Mind("plan_1"), life._Planner())
+    s._stash = {"containers": {}, "hours": 1.0}
+    s.saved_stats = {"level": 18, "skills": {}, "attributes": {}}
+    s.quest_items = {"00055555"}
+    s.completed_quests = []
+    s.cur = {
+        **s.cur,
+        "possessions": {
+            "items_complete": True,
+            "items": [{"id": "0x0000000F", "count": 1000, "ft": 35, "name": "Gold"}],
+        },
+    }
+    commitment.rest_quest(s, tax, entry=log[tax], silent_reason="210 decisions", turn=10, obs=s.cur)
+
+    # Routine loot (arrows, healing potions, lockpicks, hammers) + 48h must NOT wake standstill.
+    s._stash["hours"] = 49.0
+    s.cur = {
+        **s.cur,
+        "possessions": {
+            "items_complete": True,
+            "items": [
+                {"id": "0x0000000F", "count": 1000, "ft": 35, "name": "Gold"},
+                {"id": "0x0008E33C", "count": 8, "ft": 34, "name": "Grummite Arrow"},
+                {"id": "0x00009311", "count": 2, "ft": 40, "name": "Strong Potion of Healing"},
+                {"id": "0x0000000A", "count": 5, "ft": 35, "name": "Lockpick"},
+                {"id": "0x0000000C", "count": 3, "ft": 35, "name": "Repair Hammer"},
+            ],
+        },
+    }
+    assert tax.casefold() in commitment.active_rested_quests(s, s.cur, journal=log)
+
+    # New quest/key item wakes it.
+    s.cur = {
+        **s.cur,
+        "possessions": {
+            "items_complete": True,
+            "items": [
+                *s.cur["possessions"]["items"],
+                {"id": "0x00055555", "count": 1, "ft": 35, "name": "Specimen Jar"},
+            ],
+        },
+    }
+    assert tax.casefold() not in commitment.active_rested_quests(s, s.cur, journal=log)
+
+    # Level up wakes it.
+    s.cur = {**s.cur, "possessions": {"items_complete": True, "items": []}}
+    commitment.rest_quest(s, tax, entry=log[tax], silent_reason="210 decisions", turn=20, obs=s.cur)
+    s.saved_stats["level"] = 19
+    assert tax.casefold() not in commitment.active_rested_quests(s, s.cur, journal=log)
+
+    # Completing another quest wakes it.
+    commitment.rest_quest(s, tax, entry=log[tax], silent_reason="210 decisions", turn=30, obs=s.cur)
+    s.completed_quests = ["Canvas the Castle"]
+    assert tax.casefold() not in commitment.active_rested_quests(s, s.cur, journal=log)
+
+
+def test_switching_to_unstarted_lead_clears_stale_focus_and_rests_failed_lead_on_switch(
+    flying, monkeypatch
+):
+    museum = "The Museum of Oddities"
+    other = "Independent Thievery"
+    log = {
+        museum: "Bring oddities to Una Armina.",
+        other: "Sell stolen goods to Ongar.",
+    }
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    monkeypatch.setattr(pilot.quest_spots, "silent", lambda _s, _q: None)
+    monkeypatch.setattr(pilot.quest_news, "stuck", lambda _s, _q: False)
+    monkeypatch.setattr(pilot.revisits, "holds_back", lambda _s, _q: False)
+    from vibqa.play import talk
+
+    monkeypatch.setattr(
+        talk,
+        "leads",
+        lambda _s: [
+            {"title": "Canvas the Castle", "area": "Chorrol", "line": "Side",
+             "start": "Ask Countess Valga about the painting."},
+            {"title": "Infiltration", "area": "Leyawiin", "line": "Fighters Guild",
+             "start": "After Information Gathering, ask Modryn Oreyn about Infiltrate."},
+        ],
+    )
+    log["Information Gathering"] = "Question Ajum-Kajin."
+    planner = life._Planner(
+        _plan_reply("Canvas the Castle", {"type": "ask", "query": "Countess Valga"}),
+        _plan_reply(other, {"type": "travel", "query": "Ongar"}),
+    )
+    s, p = flying(life._Mind("plan_1"), planner)
+    s._stash = {"containers": {}}
+    s.quest_catalog = {
+        1: SimpleNamespace(title="Information Gathering"),
+        2: SimpleNamespace(title="Light the Dragonfires"),
+    }
+    p.focus = focus.Focus(museum, log[museum])
+    p.plan = pilot.Plan(
+        "Museum plan.",
+        [pilot.Step({"type": "ask", "query": "Una"}, "ask")],
+        quest=museum,
+        turn=1,
+        journal=p._journal(),
+    )
+    p.plan.steps[0].state = "failed"
+
+    # Switching to unstarted lead Canvas the Castle clears stale focus (no Museum hijack!).
+    _run_planner_cycle(p, 10, wish=f"{pilot.FAILED}ask Una (searched)")
+    assert p.focus is None
+    assert p.plan.quest == "Canvas the Castle"
+
+    # Simulate running the lead step without the quest entering the journal.
+    step = p.plan.open[0]
+    p._doing, p._ends = ("ask Countess Valga", "ask", step), ["done"]
+    p._judge(11)
+    assert step.state == "done"
+
+    # Switching away rests Canvas the Castle as unstarted_lead.
+    _run_planner_cycle(p, 20)
+    rested = commitment.active_rested_quests(s, s.cur, journal=log)
+    assert "canvas the castle" in rested
+    assert rested["canvas the castle"].kind == "unstarted_lead"
+
+    # fresh_lead_cards excludes both rested leads AND prereq-gated Infiltration.
+    cards = commitment.fresh_lead_cards(s, rested=rested, journal=log, limit=6)
+    assert cards == []
+
+
+def test_deadlock_free_fallback_releases_oldest_rested_quest_when_no_other_quest_or_lead_exists(
+    flying, monkeypatch
+):
+    q1, q2 = "Taxonomy of Obsession", "The Museum of Oddities"
+    log = {q1: "Bring Mirili specimens.", q2: "Bring Una oddities."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    monkeypatch.setattr(pilot.quest_spots, "silent", lambda _s, _q: None)
+    monkeypatch.setattr(pilot.quest_news, "stuck", lambda _s, _q: False)
+    from vibqa.play import alignment, quest_things, talk
+
+    monkeypatch.setattr(alignment, "refuses", lambda _s, _q: None)
+    monkeypatch.setattr(quest_things, "theft", lambda _s, _q: None)
+    monkeypatch.setattr(talk, "leads", lambda _s: [])
+    s, _ = flying(life._Mind("plan_1"), life._Planner())
+    s._stash = {"containers": {}}
+    commitment.rest_quest(s, q1, entry=log[q1], silent_reason="stalled", turn=10, obs=s.cur)
+    commitment.rest_quest(s, q2, entry=log[q2], silent_reason="stalled", turn=25, obs=s.cur)
+
+    active = commitment.active_rested_quests(s, s.cur, journal=log)
+    assert q1.casefold() not in active
+    assert q2.casefold() in active
+
+
+def test_plan_state_lineage_cutover_restores_rested_quests_at_save_cut(flying, tmp_path, monkeypatch):
+    q1 = "Information Gathering"
+    log = {q1: "Find out who leads the Blackwood Company."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    s1_dir = tmp_path / "ai_1" / "situation"
+    s1_dir.mkdir(parents=True)
+    rq = commitment.RestedQuest(
+        quest=q1,
+        kind="disposition",
+        reason="wants disposition 90",
+        entry=log[q1],
+        basis={"speechcraft": 30, "gold": 1000},
+        rested_turn=15,
+    )
+    row_at_cut = {
+        "t": 20,
+        **commitment.build_plan_state_row(
+            strategy="Switch to fresh work.",
+            goal="quests",
+            who="Neutral.",
+            steps=[],
+            rested_quests={q1.casefold(): rq.to_dict()},
+        ),
+    }
+    row_after_cut = {
+        "t": 80,
+        **commitment.build_plan_state_row(
+            strategy="Later branch.",
+            goal="quests",
+            who="Neutral.",
+            steps=[],
+            rested_quests={
+                "other quest": commitment.RestedQuest(
+                    quest="Other Quest", kind="standstill", reason="later", rested_turn=75
+                ).to_dict()
+            },
+        ),
+    }
+    with (s1_dir / pilot.STATE).open("w", encoding="utf-8") as fh:
+        fh.write(json.dumps(row_at_cut) + "\n")
+        fh.write(json.dumps(row_after_cut) + "\n")
+    _write_node(tmp_path, "ai_1_t00050", "ai_1", 50, parent="seed:start")
+
+    s, p = flying(life._Mind())
+    s._stash = {"containers": {}, "rested_quests": {"stale": {"quest": "Stale", "kind": "standstill"}}}
+    s.dir = tmp_path / "ai_2"
+    s.dir.mkdir()
+    s.opt.from_node = "ai_1_t00050"
+    p._go_on({}, 0)
+
+    restored = commitment.serialize_rested_quests(s)
+    assert list(restored) == [q1.casefold()]
+    assert restored[q1.casefold()]["kind"] == "disposition"
