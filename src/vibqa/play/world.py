@@ -1699,6 +1699,9 @@ class World:
                 continue
             if now.gone:
                 continue
+            if not now.cell:  # the save says that they are there, and not that they have moved
+                out.append(record._replace(kind="NPC_") if record.kind == _ABSENT else record)
+                continue
             cell = now.cell
             if cell in self._worlds:
                 cell = self._grid_cell(cell, tuple(math.floor(axis / _CELL_SIZE) for axis in now.pos[:2]))

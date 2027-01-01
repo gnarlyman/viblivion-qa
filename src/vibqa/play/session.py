@@ -153,6 +153,7 @@ from vibqa.play import (
     store,
     strand,
     supply_lists,
+    switches,
     talk,
     told,
     tracker,
@@ -519,6 +520,7 @@ def _catalogs(esm: Path, plugins: list[Path], cache: Path) -> SimpleNamespace:
     data.books = books.load(esm, plugins)
     data.outlaws = keeper.outlaws(esm, plugins)
     data.homes = welcome.load(esm, plugins)
+    data.switches = switches.load(esm, plugins)
     data.ground = ground.load(esm, cache, plugins)
     # Cache static height tests. Bind the live footing callback after deserialization.
     data.world.hanging(data.nav, data.ground, None)

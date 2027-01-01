@@ -29,13 +29,15 @@ from typing import Any, NamedTuple
 
 from vibqa.compare import ess_diff
 from vibqa.play import protocol as P
+from vibqa.play import switches
 from vibqa.play.state.memory import world_memory
 
 _ACTORS = (50, 51)  # people and creatures in a save
-_CREATED, _MOVED, _OTHER_CELL = 0x2, 0xC, 0x80000000
+_OWN_FLAGS, _CREATED, _MOVED, _OTHER_CELL = 0x1, 0x2, 0xC, 0x80000000
 _OFF = 0x820  # switched off or deleted
 _HOME_WORLD = 0x11  # ExtraPersistentCell
 _DEAD = (1, 2)
+_NOWHERE = (0.0, 0.0, 0.0)
 _GROUND = 2000.0  # to the nearest point of the path grid
 _AT_DOOR = 300.0  # units from a door at which one who vanishes has gone through it
 _IN_SIGHT = 3000.0  # outdoors people farther off than this may only have left the loaded area
@@ -69,7 +71,12 @@ def _people(path: str, size: int, mtime_ns: int) -> tuple[Any, dict[int, Any]]:
 
 def _place(save: Any, rec: Any) -> Place | None:
     at = 16 if rec.flags & _OTHER_CELL else 0
-    if rec.flags & _CREATED or not rec.flags & _MOVED or len(rec.data) < at + 16:
+    if rec.flags & _CREATED:
+        return None
+    if not rec.flags & _MOVED:  # where they stood from the start, if the game has not switched them off or on
+        known = rec.flags & _OWN_FLAGS and len(rec.data) >= 4
+        return Place(0, _NOWHERE, int.from_bytes(rec.data[:4], "little"), False) if known else None
+    if len(rec.data) < at + 16:
         return None
     raw, *pos = struct.unpack_from("<I3f", rec.data, at)
     cell = ess_diff.resolve_iref(raw, save.form_ids) if raw else 0
@@ -79,6 +86,20 @@ def _place(save: Any, rec: Any) -> Place | None:
         cell = next((row[1] for row in more.get("extras") or () if row[0] == _HOME_WORLD), 0)
     return Place(cell, tuple(pos), more.get("form_flags"),
                  isinstance(tail, dict) and tail.get("life_state") in _DEAD)
+
+
+def _news(session: Any) -> Callable[[int], Place | None]:
+    """Asks the last save about one reference, and where that is silent, the switch that they hang on."""
+    last = world_memory(session).last_save
+    ask = read(last[0]) if last else None
+
+    def tell(ref: int) -> Place | None:
+        place = ask(ref) if ask else None
+        if (place is None or place.flags is None) and switches.keeps_out(session, ref):
+            return Place(0, _NOWHERE, _OFF, False)
+        return place
+
+    return tell
 
 
 def read(path: Path | None) -> Callable[[int], Place | None] | None:
@@ -232,10 +253,10 @@ def _hours(session: Any) -> float:
 def of(session: Any) -> Callable[[int], Place | None] | None:
     memory = world_memory(session)
     last, seen, met, book = memory.last_save, memory.left, memory.met, memory.missed
-    ask, bodies = read(last[0]) if last else None, _bodies(session)
+    ask, bodies = _news(session), _bodies(session)
 
     def tell(ref: int) -> Place | None:
-        place = seen.get(P.fmt_id(ref)) or (ask(ref) if ask else None)
+        place = seen.get(P.fmt_id(ref)) or ask(ref)
         if place and ref in bodies:
             return place._replace(dead=True)
         if place and (place.dead or place.gone):
@@ -256,8 +277,7 @@ def of(session: Any) -> Callable[[int], Place | None] | None:
 
 def lost(session: Any, ref: int) -> bool:
     """Dead or taken out of the world by the last save. Whoever it says nothing of is as the game began."""
-    last = world_memory(session).last_save
-    place = ask(ref) if last and (ask := read(last[0])) else None
+    place = _news(session)(ref)
     return bool(place and (place.dead or place.gone))
 
 

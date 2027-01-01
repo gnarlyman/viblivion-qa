@@ -21,7 +21,7 @@ from typing import Any, NamedTuple
 
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
-from vibqa.play import quest_spots, welcome
+from vibqa.play import quest_guide, quest_spots, welcome
 
 LAWS, MORALS = ("lawful", "neutral", "chaotic"), ("good", "neutral", "evil")
 KEYS = tuple("true_neutral" if law == moral else f"{law}_{moral}" for moral in MORALS for law in LAWS)
@@ -248,13 +248,20 @@ def watcher(session: Any, but: str | None = None) -> str | None:
     return (session.name_of(seen["ref"], seen["base"]) or "somebody") if seen else None
 
 
+def in_sight(session: Any, door: str | None) -> str | None:
+    """Why she may open this door against the law even while somebody looks on, or None."""
+    if welcome.lets_out(session, door):
+        return welcome.WHY
+    return "your quest wants you caught at it" if quest_guide.to_be_caught(session, door) else None
+
+
 def may_enter_or_pick(session: Any, door: str | None) -> str | None:
     """Why she may open this door against the law, or None. For gain, or for a quest that is worth a theft to
     her and goes on behind it. Whether somebody looks on is another question: see `watcher`."""
     if door is None:
         return None
-    if welcome.lets_out(session, door):
-        return welcome.WHY
+    if why := in_sight(session, door):
+        return why
     if of(session).for_gain:
         return "you take what is of use to you"
     return f'"{title}" goes on behind it' if (title := _behind(session, door)) else None

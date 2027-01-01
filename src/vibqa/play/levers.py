@@ -971,7 +971,7 @@ def is_open(session: Any, gate: Gate) -> bool | None:
 def _unlocks(session: Any, ref: str, level: Any) -> bool:
     """Whether she has the key to this door, enough lockpicks and skill to try it or a spell that opens it, or
     it is her guild's."""
-    from vibqa.play import locks, skills, welcome
+    from vibqa.play import alignment, locks, skills
 
     if _hers(session, ref):
         return True
@@ -985,7 +985,7 @@ def _unlocks(session: Any, ref: str, level: Any) -> bool:
     _, picks, skill, strongest = kept
     if strongest >= locks.TUMBLERS.get(str(level or "").casefold(), math.inf):
         return True
-    return locks.any_chance(level, skill, picks) if welcome.lets_out(session, ref) else (
+    return locks.any_chance(level, skill, picks) if alignment.in_sight(session, ref) else (
         locks.worth_it(level, skill, picks, door=True))
 
 

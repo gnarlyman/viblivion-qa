@@ -7,6 +7,7 @@ name of a person, place or thing in it, and says nothing about a quest it does n
 An entry: title, form, start, steps of {"at": [first, last] journal stage, "do", "branch"?, "spot"?}, watch
 (text, or {"at", "do"} to drop it after those stages), reward?, people, places, things. A spot is where to
 stand for it, when nothing in the game marks it: {"ref": something close by, "cell", "pos"} (`quest_spots`).
+"caught": the references of the doors at whose lock a step wants her seen.
 `python -m vibqa.play.quest_guide` lists the quests that have none.
 """
 
@@ -273,6 +274,17 @@ def wants_unseen(session: Any) -> bool:
                 for step in _as_it_stands(session, entry, stage)["steps"]):
             return True
     return False
+
+
+def to_be_caught(session: Any, door: str | None) -> bool:
+    """Whether a step that is open now wants her seen at the lock of this door. Jorundr of Bruma speaks only
+    to a fellow prisoner. Urzara went to the locked gate of the dungeon three times and was never offered the
+    lock, because to pick it is a crime."""
+    return door is not None and any(
+        door in step["caught"] and _span(step)[0] <= stage <= _span(step)[1]
+        for entry in entries() if any("caught" in step for step in entry["steps"])
+        for status, stage in (_standing(session, entry),) if status == "open" and stage is not None
+        for step in _as_it_stands(session, entry, stage)["steps"] if "caught" in step)
 
 
 def to_bear(session: Any, name: str | None) -> bool:
