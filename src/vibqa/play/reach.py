@@ -83,6 +83,7 @@ CLOSE = 300.0  # units in 3D: this near it matters whatever its path test says
 STAND_OFF = 480 if os.environ.get("VIBQA_STAND_OFF", "1") != "0" else math.inf
 NEARER = 40.0  # units nearer than ever before: the two are getting together, or it breaks new ground
 DETOUR = 2.0  # times the straight distance: a longer way on our map is no way for a fight
+ABOUT = 1500.0  # units: whoever is this near is there still when she comes back in a moment
 MOVED = 150.0  # while neither has gone farther than this, the floor is not looked at again
 IN_THE_DOOR = 120.0  # units from the way: a shut door this near stands in it
 STOREY = 250.0  # units up or down between us and an enemy that seldom comes (see `apart`)
@@ -401,6 +402,24 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
         since.pop(ref)
     for ref in [r for r in paths if r not in seen]:
         paths.pop(ref)
+    _who_stays(session, obs)
+
+
+def _who_stays(session: Any, obs: dict[str, Any]) -> None:
+    """She went through a door, however she came to it: the enemies that were about her are left behind it."""
+    from vibqa.play import duel
+
+    now, pos, memory = obs.get("world_frame"), obs.get("pos"), combat_memory(session)
+    if not isinstance(now, int) or not pos or obs.get("mode", 1) != 1:
+        return
+    here, was = duel.space(obs), memory.about_her
+    if was and was[0] != here and was[2] and 0 <= now - was[1] <= KEPT:
+        duel.leave_behind(session, was[2], was[0])
+        memory.left_when[was[0]] = now
+    memory.about_her = here, now, [
+        P.fmt_id(P.parse_hex_id(a.get("ref"))) for a in obs.get("nearby") or ()
+        if a.get("hostile") == 1 and not a.get("dead") and a.get("pos")
+        and math.dist(pos[:3], a["pos"][:3]) <= ABOUT]
 
 
 def _flickers(session: Any, obs: dict[str, Any], row: dict[str, Any] | None, spot: Any) -> bool:

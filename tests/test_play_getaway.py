@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import duel, getaway, skills
+from vibqa.play import duel, getaway, reach, skills
 from vibqa.play.combat.memory import combat_memory
 
 FOE, OTHER, DOOR = "000000A1", "000000A2", "000000D1"
@@ -150,6 +150,45 @@ def test_whoever_was_behind_the_door_before_did_not_follow(monkeypatch, stage):
     out = getaway.away(s, FOE)
     assert out["outcome"] == "danger" and "followed_by" not in out and "on this side" in out["hint"]
     assert not combat_memory(s).door_followers
+
+
+def test_the_note_counts_the_others_on_this_side(monkeypatch, stage):
+    s = stage(_scene([(FOE, (300, 0, 0))]), door=(-800, 0, 0))
+
+    def through(session, by, *, ref, chased):
+        session.cur = _scene([(FOE, (200, 0, 0)), (OTHER, (400, 0, 0)), ("A3", (9000, 0, 0))], cell="0x2")
+        return {"outcome": "pulled", "first": FOE, "steps": 5, "frames": 200}
+
+    monkeypatch.setattr(duel, "escape", through)
+    assert "1 more are on this side" in getaway.away(s, FOE)["hint"]
+
+
+def _behind(monkeypatch, *, follows, later=0, waits=True):
+    """She has walked out of room 1 with enemies about, and stands in room 2 beside the door back."""
+    s = SimpleNamespace(names_index=SimpleNamespace(load_doors={DOOR}), world=SimpleNamespace(
+        door_destination=lambda ref: "00000001", space_of=lambda cell: (0, int(cell, 16))))
+    monkeypatch.setattr(skills, "refuge", lambda *_: True)
+    monkeypatch.setattr(skills, "shut_to_her", lambda *_: False)
+    monkeypatch.setattr(duel, "_same_floor", lambda *_, **__: True)
+    s.cur = {**_scene([(FOE, (300, 0, 0)), *([(OTHER, (600, 0, 0))] if waits else [])]), "world_frame": 1000}
+    reach.observe(s, s.cur)
+    s.cur = {**_scene([(FOE, (200, 0, 0))] if follows else [], cell="0x2"), "world_frame": 1100}
+    reach.observe(s, s.cur)
+    s.cur = {**s.cur, "world_frame": 1100 + later}
+    s.cur["nearby"].append({"ref": f"0x{DOOR}", "base": "0x1", "ft": 24, "pos": [-100.0, 0.0, 0.0]})
+    return s
+
+
+@pytest.mark.parametrize(("how", "door"), [
+    ({"follows": True}, None), ({"follows": False}, None),
+    ({"follows": True, "waits": False}, DOOR),  # nobody is left behind it
+    ({"follows": False, "later": duel.LEFT_THERE}, DOOR)])
+def test_she_does_not_flee_back_to_those_she_has_just_left(monkeypatch, how, door):
+    """vanilla_new_good_056 fled from one of the dead straight back to five of them (AI-1202)."""
+    s = _behind(monkeypatch, **how)
+    assert duel.escape_door(s, s.cur) == door
+    if how["follows"]:
+        assert duel._followed(s, s.cur, FOE)  # no door shakes it off, whichever way she came through
 
 
 def test_without_known_paths_she_backs_off_as_before(monkeypatch, stage):

@@ -41,6 +41,8 @@ class CombatMemory:
     door_hold: Observation | None = None
     left_at: dict[str, str] = field(default_factory=dict)
     door_followers: set[str] = field(default_factory=set)
+    left_when: dict[str, int] = field(default_factory=dict)  # by place: when she last left enemies there
+    about_her: tuple[str, int, list[str]] | None = None  # the place, the frame and the enemies near her
     escapes: dict[str, int] = field(default_factory=dict)
     keyed_doors: set[str] = field(default_factory=set)
     trail: list[tuple[str, Point]] = field(default_factory=list)

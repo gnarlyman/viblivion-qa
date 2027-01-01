@@ -32,6 +32,8 @@ ALONE = ("You are through the door, and {who} alone came after you. Fight it her
          "not with it.")
 THERE = ("You are through the door and rid of those behind you, but {who} is on this side. Deal with it "
          "here, or get away from it as well.")
+NOT_ALONE = ("You are through the door. {who} came after you, and {n} more are on this side. Fight where "
+             "only one can reach you, or get away from them all.")
 RID = "Nobody is upon you now. Heal before you go on, and do not go back to them as you are."
 
 
@@ -110,7 +112,10 @@ def _through(session: Any, door: str, ref: str, foes: list[dict[str, Any]]) -> d
         if all(foe["ref"] != first for foe in foes):
             return {**out, "outcome": "danger", "hint": THERE.format(who=name)}
         combat_memory(session).door_followers.add(first)
-        return {**out, "outcome": "danger", "followed_by": first, "hint": ALONE.format(who=name)}
+        more = sum(r["ref"] != first and r["hostile"] == 1 and r["dist"] <= CLEAR
+                   for r in _after_her(session.cur, first))
+        return {**out, "outcome": "danger", "followed_by": first,
+                "hint": NOT_ALONE.format(who=name, n=more) if more else ALONE.format(who=name)}
     return {**out, "hint": RID} if out["outcome"] == "escaped" else out
 
 
