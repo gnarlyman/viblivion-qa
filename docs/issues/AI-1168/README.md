@@ -22,3 +22,5 @@ The sample is small.
 
 ## Fix
 Among the points that are clear of all known enemies, those on ground already walked come first.
+
+**2027-01-01, #473 merged.** `getaway._spot`: points clear of all known enemies and within 300 units of ground already walked come first. Replay of the recorded retreat with the real cave paths: before, deep into the cave; now, back to the entrance. Not yet seen in a live career.
