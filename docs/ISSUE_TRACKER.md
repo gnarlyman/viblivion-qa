@@ -525,7 +525,7 @@
 
 ---
 
-## Open AI Play Issues (469)
+## Open AI Play Issues (470)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1490,6 +1490,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1232](issues/AI-1232/README.md)** | AI play | IN SOAK (#546, unverified live) | KeyError in recharge ends a session when a save read meanwhile no longer names the soul gem | #546 |
 | **[AI-1233](issues/AI-1233/README.md)** | AI play | **OPEN** | Stash carries a quest item home although a chest in the same room waits for it | - |
 | **[AI-1234](issues/AI-1234/README.md)** | AI play | **OPEN** | A quest thing that somebody has picked up is looked for where it lay | - |
+| **[AI-1235](issues/AI-1235/README.md)** | AI play | **OPEN** | A chase in a fight runs off a slope into a cleft nobody gets out of | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
