@@ -53,6 +53,8 @@ RUN_UPS: tuple[tuple[tuple[int, str | None], ...], ...] = (
 FARTHER, HEALTHY = 590.0, 100.0
 UNDER, SPACE = 250.0, 40.0  # so far ahead a swimmer looks for the opening, and keeps so far from its edges
 KIND = "footing"
+_ROUND = (0, 0), (1, 0), (0, 1), (-1, 0), (0, -1), (.7, .7), (.7, -.7), (-.7, .7), (-.7, -.7)
+WIDTH = 40.0  # from the middle of somebody to the spots round them that are avoided: two bodies need 56 units
 
 
 def _dives(session: Any, obs: dict[str, Any]) -> bool:
@@ -459,15 +461,17 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
     if not obs.get("pos") or not obs.get("cell_id") or _over(session, obs, obs):
         return None
     first = at = [float(v) for v in obs["pos"][:3]]
-    tried = world_memory(session).footings
-    if sum(cell == obs["cell_id"] and math.dist(p, at) < SAME for cell, p in tried) >= SERIES:
+    tried, who = world_memory(session).footings, _crowd(obs, at, ref)
+    if sum(row[0] == obs["cell_id"] and math.dist(row[1], at) < SAME and row[2] == who for row in tried
+           ) >= SERIES:
         return None
     out: dict[str, Any] = {"outcome": "no_way", "steps": 0, "frames": 0}
     kept = world_memory(session).held_up  # what held her up a while ago still does
     kept[:] = [row for row in kept if session.seq - row[0] <= WITHIN]
     held = [spot for _, cell, spot in kept if cell == obs["cell_id"]]
     for look in range(LOOKS):
-        if out.get("missed") and (round_it := _on_foot(session, obs, at, goal, held, look)):
+        shut = [*held, *standing(obs, ref)]
+        if out.get("missed") and (round_it := _on_foot(session, obs, at, goal, shut, look)):
             return {**out, "outcome": "past", "points": round_it}
         clock, found = time.perf_counter(), None
         for reach in REACH:
@@ -489,18 +493,18 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
                         grid is not None and hasattr(grid, "near") and _on_path(grid, at)
                         or ground.clear(at, wps[0])):
                     return {**out, "outcome": "landed", "over": True}  # on her path after all
-            if found := ground.way(at, _ends(grid, at, wps, goal, reach), avoid=held):
+            if found := ground.way(at, _ends(grid, at, wps, goal, reach), avoid=shut):
                 break
         if not found and (obs.get("hp") or 0) >= HEALTHY:
-            found = ground.way(at, _ends(grid, at, wps, goal, reach), fall=FARTHER, avoid=held)
+            found = ground.way(at, _ends(grid, at, wps, goal, reach), fall=FARTHER, avoid=shut)
         if not found and _in_water(session, obs, at) and (
                 ground := _surfaces(session, obs, ASHORE, keep=False) or ground):
             # Between a hull and the quay of Anvil every path was up on the docks, and the shore half a
             # harbour away. batch1_knight_202 jumped at the quay wall until the session was given up.
-            found = ground.way(at, _ends(grid, at, wps, goal, ASHORE), avoid=held)
+            found = ground.way(at, _ends(grid, at, wps, goal, ASHORE), avoid=shut)
         if not look:
-            tried.append((begin["cell_id"], first))
-        if not found and (round_it := _on_foot(session, obs, at, goal, held, look)):
+            tried.append((begin["cell_id"], first, who))
+        if not found and (round_it := _on_foot(session, obs, at, goal, shut, look)):
             return {**out, "outcome": "past", "points": round_it}
         took = round(time.perf_counter() - clock, 2)
         stood = [round(float(h)) for h in ground.heights(at[0], at[1])]
@@ -531,7 +535,8 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
         if _over_it(session, ground, stop, look, out, begin):
             trip.because(session, "jumped over something that lies in the way", ref)
         held += [stop, *off]
-        kept += [(session.seq, begin["cell_id"], spot) for spot in (stop, *off)]
+        kept += [(session.seq, begin["cell_id"], spot) for spot in (stop, *off)
+                 if all(math.dist(spot[:2], p[:2]) > WIDTH for p in standing(session.cur, ref))]
         if out.get("over") or not session.cur.get("pos"):
             break
         obs = session.cur
@@ -542,6 +547,21 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
             session.cur["pos"][:3], first) > 2 * SAME:
         out["outcome"] = "past"  # not all the way, but well away from where she was held
     return out
+
+
+def standing(obs: dict[str, Any], ref: str | None = None) -> list[list[float]]:
+    """The room that the living people and creatures near her take up, as spots to go round, but not that of
+    `ref`, to whom she walks. Nobody gives way to somebody who already leans on them. Four Everscamps stood
+    in the wide room of an inn, and every way over the floor led straight through two of them (AI-1219)."""
+    who = [r["pos"] for r in P.nearby_raw(obs)
+           if r["type"] in ("NPC_", "CREA") and not r["dead"] and r["ref"] != ref]
+    return [[x + WIDTH * a, y + WIDTH * b, z] for x, y, z in who for a, b in _ROUND]
+
+
+def _crowd(obs: dict[str, Any], at: list[float], ref: str | None) -> tuple[tuple[int, int], ...]:
+    """Who stands round her and where: once they have moved, a way that was shut may be open."""
+    return tuple(sorted((round(x / WIDTH), round(y / WIDTH)) for x, y, _ in standing(obs, ref)[::len(_ROUND)]
+                        if math.dist((x, y), at[:2]) < 2 * SAME))
 
 
 def _on_foot(session: Any, obs: dict[str, Any], at: list[float], goal: list[float],

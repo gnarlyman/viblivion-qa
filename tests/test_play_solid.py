@@ -13,6 +13,7 @@ import pytest
 
 from tests.walk_world import Rocks, network
 from vibqa.play import footing, lava, nif, skills, solid, zones
+from vibqa.play import protocol as P
 from vibqa.play.state.memory import world_memory
 
 CHEST = "00000001"
@@ -364,6 +365,39 @@ def test_what_held_her_up_a_while_ago_still_does(known):
     assert avoided and all(spots == [[8, 90, 0]] for spots in avoided)
 
 
+class Crowd(Rocks):
+    """With people who do not budge when she leans on them."""
+
+    people: tuple[str, ...] = ()
+
+    def move(self, dx, dy):
+        x, y, z = self.pos
+        super().move(dx, dy)
+        if any(r["ref"] in self.people and math.dist(self.pos[:2], r["pos"][:2]) < 56 for r in self.refs):
+            self.pos[:] = [x, y, z]
+
+
+@pytest.mark.parametrize("dead, held_up", [(0, False), (1, True)])
+def test_she_goes_round_the_people_who_stand_there(known, dead, held_up):
+    """Four Everscamps stood in the wide room of an inn. Every way over the floor led straight through two of
+    them, 80 units apart, and the walk to the door was given up (vanilla_new_evil_108, AI-1219)."""
+    row = next(n for n, t in P.FORM_TYPES.items() if t == "CREA")
+    pair = [{"ref": ref, "base": "00000001", "ft": row, "pos": [x, 250.0, 0.0], "dead": dead, "hostile": 0}
+            for ref, x in (("000000F1", -32.0), ("000000F2", 48.0))]
+    world = Crowd(known(_ground()), (8, 190, 0), refs=pair, interior=False)
+    world.people, seen = tuple(r["ref"] for r in pair), []
+    world._append = lambda name, row: seen.append(row)
+    out = footing.past(world, None, [THERE], THERE)
+    assert out["outcome"] == "past" and world.pos[1] > 600, (out, world.pos)
+    assert any("held" in row for row in seen) is held_up
+
+
+def test_whom_she_walks_to_is_not_gone_round():
+    npc = next(n for n, t in P.FORM_TYPES.items() if t == "NPC_")
+    obs = {"pos": [0, 0, 0], "nearby": [{"ref": "0x000000F1", "ft": npc, "pos": [0, 90, 0]}]}
+    assert len(footing.standing(obs)) == 9 and footing.standing(obs, "000000F1") == []
+
+
 def test_a_way_round_a_spot_is_not_cut_short_over_it():
     ground = _ground()
     by = ground.way(HERE, [(THERE, 0.0)], avoid=[[8, 300, 0]])[1]
@@ -425,8 +459,11 @@ def test_off_the_edge_she_looks_for_the_path_that_is_down_there(known):
 
 def test_a_place_is_not_tried_for_ever(known):
     world = _walk(known(_block(88.0)), _path((8, 8, 0), (8, 700, 0)), THERE)
-    world._footings = [(world.cur["cell_id"], HERE)] * footing.SERIES
+    world._footings = [(world.cur["cell_id"], HERE, ())] * footing.SERIES
     assert footing.past(world, world.nav, [THERE], THERE) is None
+    # Except that somebody stood there then who has gone on since.
+    world._footings[:] = [(world.cur["cell_id"], HERE, ((0, 3),))] * footing.SERIES
+    assert footing.past(world, world.nav, [THERE], THERE)["outcome"] == "past"
 
 
 def test_the_path_is_joined_where_she_can_walk_to_it(known, monkeypatch):

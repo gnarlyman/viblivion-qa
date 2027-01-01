@@ -25,7 +25,7 @@ class WorldMemory:
     looks: dict[tuple, tuple[int, int]] = field(default_factory=dict)
     round: tuple[Cell, set[tuple[float, ...]]] | None = None
     strayed: list[tuple[Cell, Point]] = field(default_factory=list)
-    footings: list[tuple[Cell, Point]] = field(default_factory=list)
+    footings: list[tuple[Cell, Point, tuple]] = field(default_factory=list)  # and who stood there
     held_up: list[tuple[int, Cell, Point]] = field(default_factory=list)
     paced: tuple[int, Point] | None = None
     steps_up: dict[tuple[int, ...], int] = field(default_factory=dict)
