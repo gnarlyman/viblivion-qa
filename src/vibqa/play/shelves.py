@@ -295,9 +295,26 @@ def _had(session: Any, query: str) -> str | None:
             "unless you left it there, you have given it away or sold it. Do not go and look for it again.")
 
 
+def left_behind(session: Any, query: str) -> str | None:
+    """What she put down herself and never took up again. vanilla_new_evil_063 dropped the orders that
+    its quest waits for in a street, could not pick them up, and rode off to another town."""
+    index, want = getattr(session, "world", None), " ".join(query.casefold().split())
+    if not want or not hasattr(index, "place"):
+        return None
+    held = errands._held(session)
+    for form, cell in loot.laid_down(session).items():
+        name = session.name_of(None, form) or ""
+        if name.casefold() == want and name not in held and (where := index.place(cell)):
+            return (f"You put it down yourself in {where} and have not taken it up again. If a quest still "
+                    "needs it, go back there, survey its name and take it with loot.")
+    return None
+
+
 def note(session: Any, query: str) -> str | None:
-    """What the rows cannot say: that nobody sells it, from when on they do, in how many places it lies in a
-    container, and who carries it."""
+    """What the rows cannot say: where she left it, that nobody sells it, from when on they do, in how many
+    places it lies in a container, and who carries it."""
+    if left := left_behind(session, query):
+        return left
     if places := list(dict.fromkeys(row.get("cell_name") or row.get("region") or "outdoors"
                                     for row in _holding(session, query, PLACES))):
         kept = f"Surely in a container, the nearest first: {', '.join(places)}."

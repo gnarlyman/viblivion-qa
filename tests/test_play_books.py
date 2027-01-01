@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import belongings, books, leveling, loot, onward, protocol, shed, skills, v3
+from vibqa.play import belongings, books, leveling, loot, onward, protocol, shed, shelves, skills, v3
 
 ARMORER, HERETICS, XARXES, PLAIN = "000243D9", "00026B1D", "00005599", "00000777"
 SHELF = {
@@ -101,6 +101,19 @@ def test_a_letter_that_works_only_from_the_pack_is_not_read_on_the_ground(monkey
     s._stash.clear(), books.world_memory(s).books_from_pack.clear()
     assert [r["base"] for r in loot.places(s)] == [orders]
     assert loot._only_look(s, {"ref": "000000A1", "base": orders, "type": "BOOK"}, s.cur, False) is None
+
+
+def test_what_she_put_down_herself_is_told_when_she_looks_for_it(monkeypatch):
+    """vanilla_new_evil_063 left those orders in a street of Cheydinhal and rode to Bravil."""
+    s = _session(monkeypatch)
+    s.world = SimpleNamespace(place=lambda cell: {"00005E12": "Cheydinhal"}.get(cell, ""))
+    assert shelves.note(s, "modern heretics") is None
+    loot.laid_down(s)[HERETICS] = "00005E12"
+    assert "in Cheydinhal" in shelves.note(s, "modern heretics")
+    assert "in Cheydinhal" in shed.put_on(s, "Modern Heretics")["hint"]
+    assert shelves.note(s, "heretics") is None  # another thing may have that word
+    s.cur["possessions"]["items"].append(dict(id=HERETICS, ft=21, count=1))
+    assert shelves.note(s, "modern heretics") is None  # she has it again
 
 
 def test_nobody_opens_a_book_with_an_enemy_near(monkeypatch):
