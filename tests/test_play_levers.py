@@ -10,7 +10,7 @@ from test_play_world import _cell, _group, _placed, _rec, _sub
 from vibqa.play import floorroute, foes, levers, navgrid, navguide, plates, quest_log, skills, tracker, trip
 from vibqa.play import protocol as P
 from vibqa.play import world as W
-from vibqa.play.nav import ask, near, pathside
+from vibqa.play.nav import ask, moved, near, pathside
 
 # A hall of nine points along x, 200 apart. The gate closes the fifth.
 POINTS = [(200.0 * i, 0.0, 0.0) for i in range(9)]
@@ -1082,6 +1082,86 @@ def test_scripted_plates_require_a_complete_counter_chain_in_the_same_cell():
     assert not find({5}, cells, called, scripts.get)
     scripts[4] = plate("set lever to door\nlever.activate self 1")
     assert find({5}, cells, called, scripts.get) == {5: levers._Trigger((4,), 32)}
+
+
+def _moves(script):
+    return moved.movers(*(list(levers._guarded(levers._block(script.lower(), event))) for event in (
+        "onactivate", "gamemode", "ontrigger player")))
+
+
+PLATE_NOW_AND_LATER = """begin gameMode
+if activated == 0
+    if getDistance player < 64
+        set timeStamp to getCurrentTime
+        SideWall.playgroup forward 1
+        set activated to 1
+    endif
+endif
+if ( activated == 1 && timeStamp > 0 )
+    if ( getCurrentTime - timeStamp > 0.05 )
+        PathWall.playgroup forward 1
+        set timeStamp to 0
+    endif
+endif
+end"""
+
+
+@pytest.mark.parametrize("script, found", [
+    # The plate of Vahtacen Lorsel. Brienne stood on it and looked for a switch for the wall behind it.
+    (PLATE_NOW_AND_LATER, {"sidewall": moved.Mover(moved.TROD, 64.0, 0, "activated"),
+                           "pathwall": moved.Mover(moved.TROD, 64.0, 6000, "activated")}),
+    ("begin onActivate\nif open == 0\nplaygroup forward 1\nWall.playgroup forward 0\nset open to 1\n"
+     "endif\nend",
+     {"wall": moved.Mover(moved.USED, told_by="open")}),
+    ("begin onActivate\nif opened == 0\nset opened to 1\nendif\nend\nbegin gameMode\nif opened == 1\n"
+     "Steps.playgroup forward 1\nendif\nend", {"steps": moved.Mover(moved.USED, told_by="opened")}),
+    ("begin onTrigger player\nif triggered == 0\nset triggered to 1\nWall.playgroup forward 1\nendif\nend",
+     {"wall": moved.Mover(moved.ENTERED, told_by="triggered")}),
+    ("begin onActivate\nWall.playgroup forward 1\nend", {"wall": moved.Mover(moved.USED)}),
+    ("begin gameMode\nif getStage Quest == 20\nWall.playgroup forward 1\nendif\nend", {}),
+    ("begin onActivate\nWall.playgroup backward 1\nend", {}),
+])
+def test_what_moves_a_wall_by_its_name(script, found):
+    assert _moves(script) == found
+
+
+def test_a_wall_that_others_move_back_as_well_is_left_alone():
+    """The four levers of Nornal work its gates in turns."""
+    forth, both = ("begin onactivate\nwall.playgroup forward 0\nend",
+                   "begin onactivate\nif up == 0\nwall.playgroup forward 0\nelse\nwall.playgroup backward 0\n"
+                   "endif\nend")
+    placed, called = dict.fromkeys((10, 11, 12)), {"wall": 10}
+
+    def by(rooms, **scripts):
+        texts = {10: "", 11: scripts["a"], 12: scripts["b"]}
+        return set(levers._by_motion({10}, placed, rooms, called, texts.get).get(10, ()))
+
+    here = dict.fromkeys(placed, 1)
+    assert by(here, a=forth, b="") == by(here, a=both, b="") == {11}
+    assert by(here, a=both, b=both) == {11, 12}  # two levers that do the same
+    assert not by(here, a=forth, b=both) and not by({**here, 11: 2}, a=forth, b="")
+
+
+def test_the_save_asks_the_plate_whether_its_wall_has_moved():
+    hall = _Hall(NEAR)
+    wall, plate = P.parse_hex_id(GATE), 0xF77
+    hall.levers = hall.levers._replace(told_by={wall: plate})
+    gate = hall.levers.cells[1][0]
+    for stands, now in (({plate: True}, True), ({plate: False}, False), ({plate: True}, True), ({}, False)):
+        hall.saved_journal = SimpleNamespace(gates=stands)
+        levers.learn(hall)
+        assert levers.is_open(hall, gate) is now
+
+
+def test_a_slow_wall_is_waited_for():
+    hall = _Hall(NEAR)
+    gate = hall.levers.cells[1][0]._replace(slow=6000)
+    hall.cur["world_frame"] = 1000
+    levers._opened(hall, gate)
+    whole = (6000 + levers.SWING) * P.SHIM_FPS // 1000
+    assert levers.coming_down(hall, gate) == whole
+    hall.cur["world_frame"] += whole - 5
+    assert levers.coming_down(hall, gate) == 5 and not levers.coming_down(hall, gate._replace(slow=0))
 
 
 @pytest.mark.parametrize("script, room, works", [
