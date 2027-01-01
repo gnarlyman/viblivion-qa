@@ -577,21 +577,29 @@ def _read_out(session: Any, form: str, name: str, *, scroll: bool = True) -> dic
         for e in (session.cur.get("possessions") or {}).get("effects") or () if isinstance(e, dict))
     if spent and kind == "power":
         powers.used(session, form)
-    before = (session.magic.describe(own) or {}).get("name") if own and own != form else None
-    if before and session.cur.get("mode") == 1:
-        _, more, ran = combat_magic.select(session, before)
-        steps, frames = steps + more, frames + ran
+    more, ran = _in_hand_again(session, own if own != form else None)
+    steps, frames = steps + more, frames + ran
     return {"outcome": "cast" if spent or session.cur.get("mode") != 1 else "cast_unconfirmed",
             "steps": steps, "frames": frames, "spell": name}
 
 
+def _in_hand_again(session: Any, own: str | None) -> tuple[int, int]:
+    """Take the spell that she had in hand before. Healing and fighting count on it. (steps, frames)"""
+    from vibqa.play import combat_magic
+
+    before = (session.magic.describe(own) or {}).get("name") if own else None
+    return combat_magic.select(session, before)[1:] if before and session.cur.get("mode") == 1 else (0, 0)
+
+
 def cast(session: Any, what: str) -> dict[str, Any]:
-    """The `cast` action: she casts the spell that a quest gave her for that, or one of her own or a scroll on
-    herself."""
-    from vibqa.play import combat_magic, skills
+    """The `cast` action: she casts the spell that a quest gave her for that, one that opens the lock before
+    her, or one of her own or a scroll on herself."""
+    from vibqa.play import combat_magic, locks, skills
 
     if use := _at_thing(session, what):
         return _strike(session, use)
+    if locks.called(session, what):
+        return locks.cast(session, what)
     if (gift := to_cast(session, what)) is None:
         if spell := to_herself(session, what):
             return _read_out(session, *spell, scroll=False)
@@ -626,15 +634,50 @@ def _at_thing(session: Any, what: str) -> Use | None:
 
 
 def castable(session: Any, what: str) -> bool:
+    from vibqa.play import locks
+
     return any(find(session, what) is not None for find in (
-        to_cast, _at_thing, to_herself, to_read))
+        to_cast, _at_thing, to_herself, to_read, locks.called))
+
+
+def throw(session: Any, ref: str, with_it: struck.Spell) -> dict[str, Any]:
+    """Take this spell or scroll in hand, go up to that thing, look at it and cast, once."""
+    from vibqa.play import chores, combat_magic, skills
+
+    chosen, steps, frames = combat_magic.select(session, with_it.name, scroll=with_it.scroll)
+
+    def end(outcome: str, **more: Any) -> dict[str, Any]:
+        return {"outcome": outcome, "steps": steps, "frames": frames, **more}
+
+    def left() -> float:
+        return _count(session, with_it.form) if with_it.scroll else session.cur.get("mp") or 0.0
+
+    if not chosen or session.cur.get("mode") != 1:
+        return end("unconfirmed_spell")
+    if skills._target_ref(session.cur) != ref:
+        walk = skills.go_to(session, ref)
+        steps, frames = steps + int(walk.get("steps") or 0), frames + int(walk.get("frames") or 0)
+        if walk["outcome"] not in ("arrived", "at_door"):
+            return end(walk["outcome"], **{k: walk[k] for k in ("hint",) if k in walk})
+    if (it := skills._find(session.cur, ref)) is None:
+        return end("gone")
+    had = left()
+    turns = [P.compile_action({"type": "press", "key": "cast"}, session.seq),
+             P.TurnFile(session.seq, SETTLES, False)]
+    if skills._target_ref(session.cur) != ref:
+        _, lines, turning = chores.face(session, session.cur, it)
+        turns.insert(0, P.TurnFile(session.seq, turning + 2, False, lines))
+    for turn in turns:
+        turn.seq = session.seq
+        frames += int(session.step(turn, "quest_cast").get("frames_run") or 0)
+        steps += 1
+    # A page of the journal says what came of it.
+    return end("cast" if session.cur.get("mode") != 1 or left() < had else "cast_unconfirmed")
 
 
 def _strike(session: Any, use: Use) -> dict[str, Any]:
     """Go up to it and cast at it what it waits for, one after the other. A wrong one sets it back, and it
     strikes back at her."""
-    from vibqa.play import chores, combat_magic, skills
-
     steps = frames = 0
     done: list[str] = []
     hp = session.cur.get("hp")
@@ -644,51 +687,26 @@ def _strike(session: Any, use: Use) -> dict[str, Any]:
     def end(outcome: str, **more: Any) -> dict[str, Any]:
         return {"outcome": outcome, "steps": steps, "frames": frames, "spells": done, **more}
 
-    def step(turn: P.TurnFile) -> None:
-        nonlocal steps, frames
-        turn.seq = session.seq
-        frames += int(session.step(turn, "quest_cast").get("frames_run") or 0)
-        steps += 1
-
-    def select(name: str, scroll: bool) -> bool:
-        nonlocal steps, frames
-        chosen, more, ran = combat_magic.select(session, name, scroll=scroll)
-        steps, frames = steps + more, frames + ran
-        return chosen and session.cur.get("mode") == 1
-
     for n, code in enumerate(use.blows, 1):
         if (with_it := struck.spell(session, code)) is None:
             return end("no_confirmed_spell", hint=f"She has nothing left for {struck.EFFECTS[code]}.")
-        if not select(with_it.name, with_it.scroll):
-            return end("unconfirmed_spell")
-        walk = skills.go_to(session, use.ref)
-        steps, frames = steps + int(walk.get("steps") or 0), frames + int(walk.get("frames") or 0)
-        if walk["outcome"] not in ("arrived", "at_door"):
-            return end(walk["outcome"], **{k: walk[k] for k in ("hint",) if k in walk})
-        if (it := skills._find(session.cur, use.ref)) is None:
-            return end("gone")
-        had = _count(session, with_it.form) if with_it.scroll else session.cur.get("mp") or 0.0
-        _, lines, turning = chores.face(session, session.cur, it)
-        step(P.TurnFile(session.seq, turning + 2, False, lines))
-        step(P.compile_action({"type": "press", "key": "cast"}, session.seq))
-        step(P.TurnFile(session.seq, SETTLES, False))
+        out = throw(session, use.ref, with_it)
+        steps, frames = steps + out["steps"], frames + out["frames"]
+        if out["outcome"] != "cast":
+            return end(out["outcome"], **{k: out[k] for k in ("hint",) if k in out})
         if session.cur.get("mode") != 1:
             if n < len(use.blows):
                 return end("menu_opened")
             _been(session)[use.ref] = _mark(use)
             done.append(with_it.name)
             return end("cast")  # the journal says that it is done
-        left = _count(session, with_it.form) if with_it.scroll else session.cur.get("mp") or 0.0
-        if left >= had:
-            return end("cast_unconfirmed")
         done.append(with_it.name)
         if isinstance(hp, (int, float)) and (session.cur.get("hp") or 0) < hp - STRUCK_BACK:
             return end("hp_drop", hint="It struck back: that was the wrong one, or it did not reach it. It "
                                        "waits for the first one again.")
     _been(session)[use.ref] = _mark(use)
-    # Healing and fighting count on her own spell being the one in hand.
-    if before and (name := (session.magic.describe(before) or {}).get("name")):
-        select(name, False)
+    more, ran = _in_hand_again(session, before)
+    steps, frames = steps + more, frames + ran
     return end("cast")
 
 

@@ -44,7 +44,7 @@ class WorldMemory:
     hazards_warned: dict[str | tuple, Point] = field(default_factory=dict)
 
     # Gates, locks and route evidence. Geometry objects belong to higher layers.
-    picks_and_skill: tuple[Row, int, int] | None = None
+    picks_and_skill: tuple[Row, int, int, int] | None = None
     locked_doors: tuple[set[str], dict[str, Any]] | None = None
     key_carriers: tuple[Any, dict[str, list[str]]] | None = None
     land_gates: dict[int, tuple[Any, ...]] = field(default_factory=dict)

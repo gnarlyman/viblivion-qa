@@ -248,3 +248,142 @@ def test_who_carries_a_key_is_looked_up_once():
     assert s.holders.looks == 1
     s.holders = {"B": frozenset({"K"})}
     assert locks.carriers(s, "K") == ["B"]
+
+
+# --- AI-1135: spells and scrolls that open locks ---
+
+HARD, OPEN_IT, WEAK, OWN = "0001D04F", "000CBF7B", "000898F9", "0000AB00"
+
+
+def _opens(*, scrolls=(OPEN_IT, WEAK), spells=(), picks=13, skill=30, level="Hard", faced=DOOR, **extra):
+    """Elara before the basement of Agarmir. The weak scroll opens an Average lock, the other any."""
+    known = {OPEN_IT: ("Open Very Hard Lock", "scroll", 99, "touch"),
+             OWN: ("Open Hard Lock", "spell", 80, "target"),
+             WEAK: ("Open Average Lock", "scroll", 40, "touch")}
+    s = _session({**faced, "ref": HARD}, picks, skill, seq=1, **extra)
+    s.magic = SimpleNamespace(describe=lambda form: {} if form not in known else {
+        "name": known[form][0], "kind": known[form][1], "effects": [
+            {"code": "OPEN", "range": known[form][3], "area": int(form == OPEN_IT), "hostile": False,
+             "magnitude": known[form][2]}]})
+    s.cur["possessions"].update(spells=[{"id": form} for form in spells])
+    s.cur["possessions"]["items"] += [{"id": form, "count": 1} for form in scrolls]
+    s.cur.update(hud=[level], target={"ref": HARD, **faced}, nearby=[], mp=100.0)
+    return s
+
+
+@pytest.mark.parametrize("level,name", [
+    ("Very Easy", "Open Average Lock"), ("Average", "Open Average Lock"), ("Hard", "Open Very Hard Lock"),
+    ("Very Hard", "Open Very Hard Lock"), ("Needs a key", None), (None, None)])
+def test_the_weakest_scroll_that_does_opens_it(level, name):
+    assert getattr(locks.opener(_opens(), level), "name", None) == name
+
+
+def test_an_area_keeps_only_a_harmful_spell_from_being_cast_at_a_thing():
+    from vibqa.play.quests import struck
+
+    effect = {"code": "FIDG", "range": "target", "area": 5, "magnitude": 9}
+    for hostile, does in ((True, False), (None, False), (False, True)):
+        s = SimpleNamespace(magic=SimpleNamespace(describe=lambda form, h=hostile: {
+            "name": "Ball", "kind": "spell", "effects": [{**effect, "hostile": h}]}))
+        assert bool(struck._does(s, OWN)) is does
+
+
+def test_her_own_spell_comes_before_a_scroll():
+    s = _opens(spells=(OWN,))
+    assert locks.opener(s, "Average").name == locks.opener(s, "Hard").name == "Open Hard Lock"
+    assert locks.opener(s, "Very Hard").name == "Open Very Hard Lock" and locks.strongest(s) == 5
+    assert locks.strongest(_opens(scrolls=())) == 0
+
+
+def test_a_lock_that_picks_will_not_do_for_is_worth_it_with_the_scroll():
+    picks = ("Hard", 30, 13)
+    assert locks.door_worth(_opens(), HARD, *picks)
+    assert not locks.door_worth(_opens(scrolls=(WEAK,)), HARD, *picks)
+    door = {"ref": HARD, "type": "DOOR", "lock_prompt": "Hard", "crime_warning": False}
+    said = locks.note(_opens(), door)
+    assert 'hardly do. Your scroll "Open Very Hard Lock" opens it at once' in said
+    assert "Not worth it" in locks.note(_opens(scrolls=(WEAK,)), door)
+    assert "Not worth it" in locks.note(_opens(), {**door, "type": "CONT"})  # no scroll for a mere chest
+    assert "opens it at once" in locks.note(_opens(spells=(OWN,)), {**door, "type": "CONT"})
+
+
+@pytest.fixture
+def throws(monkeypatch):
+    """What was cast at which door. The lock is open then, when the scroll is the strong one."""
+    from vibqa.play import quest_uses
+
+    done = []
+
+    def throw(s, ref, it):
+        done.append((ref, it.name))
+        s.cur["hud"] = [] if it.name != "Open Average Lock" else s.cur["hud"]
+        return {"outcome": "cast", "steps": 3, "frames": 90}
+
+    monkeypatch.setattr(quest_uses, "throw", throw)
+    monkeypatch.setattr(quest_things, "kept_in", lambda s, ref: None)
+    return done
+
+
+def test_it_is_cast_at_the_lock_before_her(throws):
+    from vibqa.play import quest_uses
+
+    s = _opens()
+    assert quest_uses.castable(s, "open very hard lock") and not quest_uses.castable(s, "Open Hard Lock")
+    weak = quest_uses.cast(s, "Open Average Lock")
+    assert weak["outcome"] == "no_effect" and "Open Very Hard Lock opens it" in weak["hint"] and not throws
+    assert quest_uses.cast(s, "Open Very Hard Lock")["outcome"] == "cast"
+    assert throws == [(HARD, "Open Very Hard Lock")]
+    assert quest_uses.cast(s, "Open Very Hard Lock")["outcome"] == "nothing_here"  # no lock is before her now
+
+
+def test_no_scroll_makes_it_lawful(throws, monkeypatch):
+    s = _opens()
+    s.cur["crime_warning"] = True
+    monkeypatch.setattr(alignment, "may_enter_or_pick", lambda s, ref: None)
+    assert locks.cast(s, "Open Very Hard Lock")["outcome"] == "refused"
+    monkeypatch.setattr(alignment, "may_enter_or_pick", lambda s, ref: "a reason")
+    monkeypatch.setattr(alignment, "watcher", lambda s: "Agarmir")
+    assert "Agarmir would see it" in locks.cast(s, "Open Very Hard Lock")["hint"] and not throws
+
+
+def test_a_lock_that_stays_shut_is_said_to(throws):
+    s = _opens(level="Average")
+    assert locks.cast(s, "Open Average Lock")["outcome"] == "cast_unconfirmed"
+
+
+def test_at_the_open_lock_the_scroll_takes_over_when_the_picks_no_longer_do(throws, monkeypatch):
+    s, clicks = _opens(picks=17), []
+    menu = {"now": _menu("Hard", 30, 17)}
+
+    def click(session, option):
+        clicks.append(option)
+        if option:
+            menu["now"] = {}
+        else:
+            s.cur["possessions"]["items"][0]["count"] -= 1
+            menu["now"] = _menu("Hard", 30, locks.picks_carried(s))
+        return {"outcome": "clicked", "steps": 1, "frames": 30}
+
+    monkeypatch.setattr(skills, "menu_select", click)
+    assert locks.refusal(s, menu["now"]) is None
+    out = locks.pick(s, 0, lambda: menu["now"])
+    assert clicks == [0, 0, 1] and throws == [(HARD, "Open Very Hard Lock")]  # fifteen are too few
+    assert (out["outcome"], out["opened"], out["tries"], out["picks_broken"]) == ("cast", True, 2, 2)
+
+
+def test_the_menu_is_gone_on_with_when_a_spell_will_do():
+    menu = _menu("Hard", 30, 13)
+    assert locks.chosen(menu) is None
+    menu["lock"]["opens_with"] = "Open Very Hard Lock"
+    assert locks.chosen(menu)["label"] == "Auto Attempt"
+
+
+def test_a_way_leads_through_a_door_that_a_scroll_opens(monkeypatch):
+    from vibqa.play import levers, welcome
+
+    monkeypatch.setattr(levers, "_hers", lambda s, ref: False)
+    monkeypatch.setattr(skills, "lock_key", lambda s, obs, ref: None)
+    monkeypatch.setattr(welcome, "lets_out", lambda s, ref: False)
+    assert levers._unlocks(_opens(), HARD, "Hard")
+    assert not levers._unlocks(_opens(), HARD, "Needs a key")
+    assert not levers._unlocks(_opens(scrolls=(WEAK,)), HARD, "Hard")
