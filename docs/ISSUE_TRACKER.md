@@ -1441,7 +1441,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1190](issues/AI-1190/README.md)** | AI play | IN SOAK (#492, unverified live) | On arrival by map the harness computes for up to six seconds while enemies strike | #492 |
 | **[AI-1191](issues/AI-1191/README.md)** | AI play | IN SOAK (#493, unverified live) | A person's hours in the open land are left out, and nobody knows when a house is unlocked | #493 |
 | **[AI-1192](issues/AI-1192/README.md)** | AI play | IN SOAK (#494, unverified live) | A gate that opens from behind counts as open beside its middle, and the way over the rail is unknown | #494 |
-| **[AI-1193](issues/AI-1193/README.md)** | AI play | **OPEN** | A shut War Gate on the short way: no way round the ring is known, and leaves of gates at an angle were mirrored | - |
+| **[AI-1193](issues/AI-1193/README.md)** | AI play | IN SOAK (#495, unverified live) | A shut War Gate on the short way: no way round the ring is known, and leaves of gates at an angle were mirrored | #495 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
