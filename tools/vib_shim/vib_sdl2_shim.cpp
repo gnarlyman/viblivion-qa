@@ -6157,13 +6157,48 @@ static void TurnAddPossessions(const TurnSample& t) {
 // is InterfaceManager::sRealCursorPos in screen pixels. The session turns this into menu options.
 enum { kTrVisible = 4001, kTrLocus = 4006, kTrAlpha = 4007, kTrId = 4008, kTrListIndex = 4010, kTrY = 4012,
        kTrX = 4013, kTrTarget = 4041, kTrHeight = 4042, kTrWidth = 4043, kTrString = 4062,
-       kTrUser1 = 4015, kTrUser6 = 4020, kTrUser10 = 4024, kTrFilename = 4070 };
+       kTrUser1 = 4015, kTrUser2 = 4016, kTrUser6 = 4020, kTrUser7 = 4021, kTrUser9 = 4023,
+       kTrUser10 = 4024, kTrRed = 4044, kTrBlue = 4046, kTrFilename = 4070 };
+// DialogMenu::UpdateTopicsList sets user2 to zero and copies the pane's viewed
+// color onto read rows. Stock topic_template has no user2 on fresh rows.
+struct DialogColor {
+    float rgb[3];
+    unsigned mask;
+
+    void set(int channel, float value) {
+        if (IsFiniteFloat(value)) {
+            rgb[channel] = value;
+            mask |= 1u << channel;
+        }
+    }
+};
+struct DialogTraits {
+    DialogColor row, viewed;
+    bool hasUser2;
+    float user2;
+
+    void sample(int trait, float value) {
+        if (trait == kTrUser2) {
+            hasUser2 = true;
+            user2 = value;
+        } else if (trait >= kTrRed && trait <= kTrBlue)
+            row.set(trait - kTrRed, value);
+        else if (trait >= kTrUser7 && trait <= kTrUser9)
+            viewed.set(trait - kTrUser7, value);
+    }
+
+    int topicIsNew(const DialogColor& pane) const {
+        if (hasUser2) return IsFiniteFloat(user2) ? (user2 != 0.0f) : -1;
+        if (row.mask != 7 || pane.mask != 7) return -1;
+        return row.rgb[0] != pane.rgb[0] || row.rgb[1] != pane.rgb[1] || row.rgb[2] != pane.rgb[2];
+    }
+};
 struct MenuTileOut {
     uintptr_t sourceTile;  // Only for cross-checking menu-specific telemetry. Never serialized.
     int parent;
     int id, listIndex;
     float x, y, w, h, alpha;
-    int vis, visTrait, target, hasAlpha, equipped, mapIconRow;
+    int vis, visTrait, target, hasAlpha, equipped, mapIconRow, topicIsNew;
     char name[48];
     char str[320];
 };
@@ -6304,6 +6339,10 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
         }
         if (!IsValidUserPtr(root))
             return false;
+        const bool dialog = *outClass == 1009;
+        int topicPane = -1;
+        DialogColor viewed = {};
+        bool goodbye = false;
         int sp = 0;
         g_menuStack[sp++] = {root, -1, 0.0f, 0.0f, 0, 0};
         while (sp > 0 && *outVisited < kMenuVisits) {
@@ -6313,6 +6352,7 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
             float x = 0, y = 0, w = 0, h = 0, locus = 0, alpha = 1, vis = 0, id = 0, tgt = 0, li = -1;
             int hasAlpha = 0, hasId = 0, hasLi = 0;
             float user6 = 0, user10 = 0;
+            DialogTraits traits = {};
             uintptr_t str = 0, icon = 0;
             uintptr_t it = *(volatile uintptr_t*)(tile + g_pdb.offTileTraits + g_pdb.offListHead);
             for (int guard = 0; IsValidUserPtr(it) && guard < 512; ++guard) {
@@ -6321,6 +6361,7 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
                 if (!IsValidUserPtr(v)) continue;
                 int ti = (int)*(volatile uint16_t*)(v + g_pdb.offTvIndex);
                 float fv = *(volatile float*)(v + g_pdb.offTvValue);
+                if (dialog) traits.sample(ti, fv);
                 if (!IsFiniteFloat(fv)) fv = 0.0f;
                 switch (ti) {
                 case kTrX: x = fv; break;
@@ -6381,6 +6422,18 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
                 o.visTrait = (int)vis;
                 o.target = (tgt == 2.0f) ? 1 : 0;
                 CopyGameStr(*(volatile uintptr_t*)(tile + g_pdb.offTileName), o.name, sizeof(o.name));
+                o.topicIsNew = -1;
+                if (dialog && o.vis) {
+                    if (o.id == 1 && !strcmp(o.name, "dialog_topics_scroll_pane")) {
+                        topicPane = g_menuOutN;
+                        viewed = traits.viewed;
+                    } else if (o.id == 3 && !strcmp(o.name, "dialog_goodbye")) {
+                        goodbye = true;
+                    } else if (topicPane >= 0 && o.parent == topicPane && o.listIndex >= 0 &&
+                               o.id >= 101 && o.id - 101 == o.listIndex) {
+                        o.topicIsNew = traits.topicIsNew(viewed);
+                    }
+                }
                 memcpy(o.str, sbuf, sizeof(o.str));
                 outIdx = g_menuOutN++;
             }
@@ -6407,6 +6460,10 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
         }
         if (sp > 0)
             g_menuCut = true, g_menuRowsAll = false;
+        // Choices reuse the topic template but hide Goodbye, which can follow the list.
+        if (dialog && !goodbye)
+            for (int i = 0; i < g_menuOutN; ++i)
+                g_menuOut[i].topicIsNew = -1;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_menuOutN = 0;
@@ -6702,6 +6759,8 @@ static void TurnAddMenu(const TurnSample& t) {
             TurnObsAdd(",\"equipped\":%s", o.equipped ? "true" : "false");
         if (g_turnVision && menuClass == 1023 && o.id == 43 && o.target && o.mapIconRow)
             TurnObsAdd(",\"map_icon_row\":%d", o.mapIconRow);
+        if (menuClass == 1009 && o.topicIsNew >= 0)
+            TurnObsAdd(",\"topic_is_new\":%s", o.topicIsNew ? "true" : "false");
         if (o.str[0]) {
             TurnObsAdd(",\"s\":");
             TurnAddJsonStr(o.str);
