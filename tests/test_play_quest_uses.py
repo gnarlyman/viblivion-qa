@@ -2,11 +2,13 @@
 
 import math
 import struct
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
 from vibqa.play import onward, quest_log, quest_spots, quest_things, quest_uses
+from vibqa.play import protocol as P
 from vibqa.play import world as W
 from vibqa.play.quest_uses import Gift, Use, Uses
 from vibqa.play.quests import struck
@@ -87,7 +89,8 @@ def test_a_clue_counts_when_the_script_of_the_quest_looks_at_it(tmp_path):
 
 
 def test_a_spell_given_with_the_next_stage_is_there_to_be_cast(tmp_path):
-    assert quest_uses.load(_master(tmp_path / "m.esm")).gifts == {0x3151E: (HASKILL,)}
+    on_others = Gift("00000032", "Unlock", 6, "", 0)
+    assert quest_uses.load(_master(tmp_path / "m.esm")).gifts == {0x3151E: (HASKILL, on_others)}
 
 
 def _gifted(done=(3, 5), spells=("0x00000030",), says="I was given the ability to summon Haskill."):
@@ -261,9 +264,10 @@ LAY_HANDS = Gift("00000030", "Lay Hands", 50, "00000060")
 
 def test_a_spell_for_somebody_else_says_who(tmp_path):
     assert quest_uses.load(_touch(tmp_path / "a.esm")).gifts == {0x50: (LAY_HANDS,)}
-    # one that anybody can be hit with is no way on with a quest
-    assert not quest_uses.load(_touch(tmp_path / "b.esm", LAY_ON.replace("Self == KellenRef", "GetDead == 0"))
-                               ).gifts
+    # with one that anybody can be hit with it is for her to say on whom
+    (anybody,), = quest_uses.load(
+        _touch(tmp_path / "b.esm", LAY_ON.replace("Self == KellenRef", "GetDead == 0"))).gifts.values()
+    assert anybody == LAY_HANDS._replace(to="", area=0)
 
 
 def _blessing(path, script, reach=0):
@@ -762,3 +766,108 @@ def test_at_the_thing_she_casts_and_does_not_only_look(monkeypatch):
     plan = {"next": "walk", "to": {"ref": COLUMN.ref}, "quest": "Canvas the Castle"}
     move = onward._examine(s, s.cur, plan, {"last": {"result": {"outcome": "arrived"}}})
     assert move["action"] == {"type": "cast", "item": struck.NAMELESS} and plan["next"] == "through"
+
+
+STATUE = b"""Begin GameMode
+if ( GetStage DASanguine == 30 )
+SetStage DASanguine 100
+Player.AddItem Rose 1
+elseif ( Speech == 5 )
+SetStage DASanguine 20
+Player.AddSpell Stark
+endif
+End"""
+
+
+@pytest.mark.parametrize("reach, known", [(2, True), (1, True), (0, False)])
+def test_a_statue_gives_a_spell_to_use_on_others(tmp_path, reach, known):
+    """Sanguine, Namira and Hermaeus Mora do so, in the breath that sets the stage."""
+    path = tmp_path / "a.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(b"SCPT", 0, _rec(b"SCPT", 0x10, _sub(b"SCTX", b"Begin ScriptEffectStart\nEnd\0")),
+                 _rec(b"SCPT", 0x11, _sub(b"SCTX", STATUE + b"\0")))
+        + _group(b"QUST", 0, _rec(
+            b"QUST", 0x50, _sub(b"EDID", b"DASanguine\0"), _sub(b"FULL", b"Sanguine\0")))
+        + _group(b"SPEL", 0, _rec(
+            b"SPEL", 0x30, _sub(b"EDID", b"Stark\0"), _sub(b"FULL", b"Stark Reality\0"),
+            *(part for code in (b"SEFF", b"DRHE") for part in (
+                _sub(b"EFID", code), _sub(b"EFIT", struct.pack("<4s5I", code, 0, 300, 120, reach, 0)),
+                *((_sub(b"SCIT", struct.pack("<I", 0x10)),) if code == b"SEFF" else ()))))))
+    gifts = quest_uses.load(path).gifts
+    assert gifts == ({0x50: (Gift("00000030", "Stark Reality", 20, "", 300),)} if known else {})
+
+
+def _with_guests(monkeypatch, area, marker="0x00023500", asked=True, stage=5):
+    """Two guests of Sanguine's dinner and a dead one, and the marker of the quest on the table."""
+    from vibqa.play import combat_magic
+
+    s = _gifted()
+    s.quest_catalog = {0x3151E: quest_log.Quest(
+        "Sanguine", ((3, "An offering."), (5, "I am to cast Stark Reality on her.")))}
+    s.saved_journal = replace(s.saved_journal, entries=((0x3151E, 5, 1), (0x3151E, 3, 0)))
+    gift = Gift("00000030", "Stark Reality", stage, "", area)
+    s.quest_uses = Uses({}, frozenset(), gifts={0x3151E: (gift,)})
+    s.magic = SimpleNamespace(describe=lambda _: {})
+    there = {"0001C16B": [-1751, 540, -317], "0001C170": [-1874, 545, -319], "0001C1DD": [-1780, 628, -317]}
+    s.cur.update(
+        pos=[-1687.0, 364.0, -319.0], rot=[0.0, 0.0], mp=250.0, active_quest_stage=5,
+        active_quest="0x0003151E" if asked else "0x00000001",
+        markers=[{"target": marker, "door": "0x0", "pos": [-1781.0, 628.0, -290.0]}] if marker else [],
+        nearby=[{"ref": f"0x{who}", "base": "0x1", "ft": 35, "pos": pos, "dead": int(who == "0001C1DD")}
+                for who, pos in there.items()])
+    monkeypatch.setattr(combat_magic, "select", lambda *_, **__: (True, 1, 1))
+    return s
+
+
+@pytest.mark.parametrize("ref, marker, asked, at", [
+    (None, "0x0001C170", True, "0001C170"),  # a priest of Namira's quest, whom it points at
+    ("0001C16B", "0x0001C170", True, "0001C16B"), ("0001C170", None, False, "0001C170"),
+    (None, None, True, None), (None, "0x0001C170", False, None), (None, "0x00023500", True, None),
+    ("00000999", "0x0001C170", True, None), ("0001C1DD", "0x0001C170", True, None)])  # a dead one
+def test_a_spell_for_others_is_cast_at_one_of_them(monkeypatch, ref, marker, asked, at):
+    """batch1_neutral_222 sat down to the dinner with the spell of Sanguine, and it was refused four times."""
+    s, struck_at = _with_guests(monkeypatch, 1, marker, asked), []
+    monkeypatch.setattr(quest_uses, "throw", lambda _, who, spell: struck_at.append((who, spell.name)) or {
+        "outcome": "cast", "steps": 2, "frames": 2})
+    assert "the ref of one of them" in quest_uses.how(s, "Sanguine")
+    out = quest_uses.cast(s, "stark reality", ref)
+    assert out["outcome"] == ("cast" if at else "gone")
+    assert struck_at == ([(at, "Stark Reality")] if at else [])
+
+
+@pytest.mark.parametrize("ref, walk, outcome", [
+    (None, "arrived", "cast"), (None, "already_here", "cast"), ("0001C16B", "arrived", "cast"),
+    (None, "stuck", "stuck"), ("00000999", "arrived", "gone")])
+def test_a_wide_spell_is_cast_over_their_heads(monkeypatch, ref, walk, outcome):
+    """lab_stark1 to 4: at one guest it took two of five, for the table was before the others. At the wall
+    behind them it took all, and the quest went on."""
+    from vibqa.play import skills
+
+    s, turns = _with_guests(monkeypatch, 300), []
+    monkeypatch.setattr(skills, "go_to", lambda *_: {"outcome": walk, "steps": 1, "frames": 1})
+    monkeypatch.setattr(skills, "go_to_marker", lambda *_: {"outcome": walk, "steps": 1, "frames": 1})
+    monkeypatch.setattr(quest_uses, "throw", lambda *_: pytest.fail("not at one of them"))
+
+    def step(turn, kind):
+        text = turn.text()
+        if "key_down 0x2E" in text:
+            turns.append(list(s.cur["rot"]))
+            s.cur["mp"] -= 5.0
+        for line in text.splitlines():
+            if "mouse_move" in line:
+                dx, dy = map(int, line.split()[2:4])
+                pitch, yaw = s.cur["rot"]
+                s.cur["rot"] = [pitch + dy / P.COUNTS_PER_RAD, yaw + dx / P.COUNTS_PER_RAD]
+        return s.cur
+
+    s.step = step
+    assert quest_uses.cast(s, "Stark Reality", ref)["outcome"] == outcome
+    for pitch, _ in turns:
+        assert -25 < math.degrees(pitch) < -15
+    assert len(turns) == (outcome == "cast")
+
+
+def test_the_entry_after_the_spell_asks_for_no_other(monkeypatch):
+    """"I have succeeded in casting the Stark Reality spell" stands at the next stage."""
+    assert quest_uses.how(_with_guests(monkeypatch, 300, stage=3), "Sanguine") is None

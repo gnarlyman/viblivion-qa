@@ -354,6 +354,8 @@ def test_wear_is_a_step_for_every_planner():
 
     step = {"action": {"type": "wear", "item": " Dreamworld Amulet "}, "why": "", "note": ""}
     assert v3.validate_reply_v3(step, clean=True)["action"] == {"type": "wear", "item": "Dreamworld Amulet"}
+    on = {"type": "cast", "item": "Stark Reality", "ref": "0001C133"}
+    assert v3.validate_reply_v3({**step, "action": on}, clean=True, nearby_refs={"0001C133"})["action"] == on
     for bad in ({"type": "wear"}, {"type": "wear", "item": ""}, {"type": "wear", "item": 7}):
         with pytest.raises(P.ActionError):
             v3.validate_reply_v3({**step, "action": bad}, clean=True)
