@@ -277,6 +277,20 @@ def test_a_bridge_joins_two_tower_doors_high_above_the_land():
     assert len(grid.pts) == points  # once
 
 
+def test_a_path_that_runs_above_a_bridge_does_not_hide_it():
+    """Before Leyawiin a path leads over the bridges of two towers, 430 higher. Without points on them their
+    doors stood on no floor, and Brienne was told to walk there over the lava."""
+    a, b = (500.0, 100.0, 2500.0), (3000.0, 100.0, 2500.0)
+    nav, world, grid = _plane((ONE, a), (TWO, b))
+    grid.pts += [(500.0 * i, 0.0, 3200.0) for i in range(9)]
+    grid.adj += [[9 + j for j in (i - 1, i + 1) if 0 <= j < 9] for i in range(9)]
+    grid._index()
+    world.atlas.walk_on(nav)
+    here, there, above, below = (world.atlas.place(LAND, p) for p in (
+        a, b, (500.0, 0.0, 3200.0), (500.0, 0.0, 0.0)))
+    assert here == there and len({here, above, below}) == 3 and None not in (*here, *above, *below)
+
+
 def test_an_isle_that_no_path_comes_near_belongs_to_the_nearest_one():
     """From a cave in the lava every place of the plane was "on foot", also what lies behind shut gates."""
     nav, world, grid = _plane((ONE, (4000.0, 9000.0, 0.0)), (TWO, (3000.0, 0.0, 0.0)))

@@ -383,12 +383,17 @@ def bridge(nav: Any, world: Any) -> None:
 
 
 def _spans(grid: Any, world: Any, doors: list[Any]) -> list[tuple[Any, Any]]:
-    """Both ends of each bridge."""
+    """Both ends of each bridge: paths run below them, and none at their height.
+
+    One may run above. In the plane before Leyawiin a path leads over the bridges between the towers. So they
+    got no points, their doors stood on no floor, and the way there was a walk from anywhere. Brienne came to
+    the broken end of another bridge, 3,000 units below."""
     ends = []
     for rec in doors:
         front = _front(rec)
-        below = [grid.pts[i][2] for _, i in grid.near(*front[:2], LAND_XY)] if front and rec.link else ()
-        if below and front[2] - max(below) >= AIR:
+        off = [front[2] - grid.pts[i][2] for _, i in grid.near(*front[:2], LAND_XY)] if (
+            front and rec.link) else ()
+        if off and max(off) >= AIR and min(map(abs, off)) > LAND_DZ:
             ends.append((front, world._by_ref[rec.link].cell))
 
     def partner(end: Any) -> Any:

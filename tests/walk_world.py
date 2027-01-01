@@ -57,6 +57,8 @@ def door(ref, a, b, **more):
 
 
 class World:
+    walks = SPEED  # without the Run key. Whoever needs the true pace sets it
+
     def __init__(self, *, walls=(), doors=(), refs=(), grid=None, interior=True, traps=None):
         self.new_game, self.seq, self.frame, self.hp = True, 0, 1000, 200.0
         self.walls = [(at(*a), at(*b)) for a, b in walls]
@@ -137,7 +139,7 @@ class World:
                         self.use(self.doors[hit[1]])
             on, side = ("forward" in keys) - ("back" in keys), ("right" in keys) - ("left" in keys)
             if on or side:
-                n = math.hypot(on, side) / SPEED
+                n = math.hypot(on, side) / (SPEED if "run" in keys else self.walks)
                 self.move((math.sin(self.yaw) * on + math.cos(self.yaw) * side) / n,
                           (math.cos(self.yaw) * on - math.sin(self.yaw) * side) / n)
             self.frame, ran = self.frame + 1, ran + 1

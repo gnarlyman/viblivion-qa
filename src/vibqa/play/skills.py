@@ -357,6 +357,39 @@ def eye_z(obs: dict[str, Any]) -> float:
     return float(obs["pos"][2]) + float(obs.get("eye") or bodies.CAMERA)
 
 
+HATCH = 60.0  # from the middle of a door in the floor: one was hit from 50, 60, 68, and not from 88, 43, 0
+HATCH_OFF, HATCH_STEPS = 10.0, 4
+
+
+def _hatch(obs: dict[str, Any], ent: dict[str, Any]) -> list[float] | None:
+    """The middle of a door that lies in the floor she stands on. None for any other thing."""
+    mid = drawn_at(ent) if ent["type"] == "DOOR" else None
+    return mid if mid and max(abs(mid[2] - z) for z in (ent["pos"][2], obs["pos"][2])) < LIES else None
+
+
+def _up_to_hatch(session: Any, ent: dict[str, Any], grid: Any) -> tuple[int, int]:
+    """She steps to where a door in the floor shows its near half: the steps and frames it took. None for
+    other doors, or when she is there already.
+
+    The one in the barracks of the Northwest Watch is sunk a little into the stones. From 88 units, and from
+    on top of it, every look ended at the floor, and batch1_good_216 and 217 found no way out. A few degrees
+    decide, so from there her view goes over it in rows (`_comb`)."""
+    steps = frames = 0
+    if not (mid := _hatch(session.cur, ent)):
+        return steps, frames
+    around = [grid.pts[i] for d, i in grid.near(*mid[:2], OTHER_SIDE) if d >= HATCH] if hasattr(
+        grid, "near") else []
+    while steps < HATCH_STEPS and (obs := session.cur).get("mode") == 1:
+        far = _dist_xy(obs["pos"], mid)
+        to = mid if far > HATCH else min(around, key=lambda p: _dist_xy(obs["pos"], p), default=None)
+        if abs(far - HATCH) <= HATCH_OFF or to is None:
+            break
+        after = session.step(close_step(session.seq, P.bearing_deg(
+            obs["pos"], P.yaw_deg_of(obs) or 0.0, list(to)), abs(far - HATCH)), "walk")
+        steps, frames = steps + 1, frames + int(after.get("frames_run") or 0)
+    return steps, frames
+
+
 def drawn_at(ent: dict[str, Any]) -> list[float] | None:
     """The middle of what is drawn for this thing, when it is small enough to aim at (AI-370).
 
@@ -497,7 +530,7 @@ def _comb(session: Any, ref: str, obs: dict[str, Any]) -> tuple[dict[str, Any], 
     it from nearby and never had it under the crosshair (AI-446)."""
     steps = frames = 0
     ent = _find(obs, ref)
-    if ent is None or ent["type"] not in P.ITEM_TYPES or not ent.get("rad"):
+    if ent is None or not ent.get("rad") or ent["type"] not in P.ITEM_TYPES and not _hatch(obs, ent):
         return obs, steps, frames
     spot = drawn_at(ent) or ent["pos"]
     flat = max(1.0, math.dist(obs["pos"][:2], spot[:2]))
@@ -2058,7 +2091,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                     w.spent({"steps": sunk, "frames": spent})
                 if why := interrupted(obs):
                     return done(why)
-            result = _aim(session, ref, obs, w.steps, w.frames, done, hidden=w.looked_round)
+            result = _aim(session, ref, obs, w.steps, w.frames, done, hidden=w.looked_round or w.pushed)
             if (
                 result["outcome"] == "arrived_no_target" and not dived and swims(session.cur)
                 and (points := dive.way(session, session.cur, landing or ent["pos"]))
@@ -2088,6 +2121,14 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                     w.frames, w.steps = result["frames"], result["steps"]
                     w.gains.clear()
                     continue
+                if result["outcome"] == "arrived_no_target" and not w.pushed:
+                    trip.because(session, "not seen from here: if it lies in the floor, steps up to it", ref)
+                    more, spent = _up_to_hatch(session, ent, grid)
+                    if more:
+                        w.pushed, obs = True, session.cur
+                        w.frames, w.steps = result["frames"] + spent, result["steps"] + more
+                        w.gains.clear()
+                        continue
                 return result
             trip.because(session, "could not see it from there: goes round to its other side", ref)
             w.looked_round = w.tried_offset = w.strict = True
