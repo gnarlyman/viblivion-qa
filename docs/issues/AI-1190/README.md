@@ -16,3 +16,7 @@ Repeated in a lab with the same save (`lab_prof1`): 319 to 86 health on arrival.
 (The shares overlap.) Ordinary decisions show the same in small: 0.8 to 1.0 s, 70 to 84 % of it in `quest_spots.rows`.
 
 Over 12 sessions: 1,172 pauses of 1.5 s or more in the live world, 146 of them with an enemy near, 1,075 health lost in those.
+
+## Lab and merge (2027-01-01)
+
+Merged as #492. Same save, same journey, one run each: before, 319 -> 86 health before the first step; after, still 319. Still dear on arrival, no longer paid in health: the search for the nearest plant to brew with (48 %), for a shop with hammers (18 %) and for the doors of levers (7 %). Arrivals through a door are not held.

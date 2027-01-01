@@ -1438,7 +1438,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1187](issues/AI-1187/README.md)** | AI play | IN SOAK (#489, unverified live) | A trap door sunk in the floor does not come under the crosshair from 88 units | PR #489 |
 | **[AI-1188](issues/AI-1188/README.md)** | AI play | IN SOAK (#490, unverified live) | The steps of a walk count as decisions in a circle and end the session on the way out of it | PR #490 |
 | **[AI-1189](issues/AI-1189/README.md)** | AI play | IN SOAK (#491, unverified live) | After a death the old plan runs on until the new one is there, and leads straight back to the killer | #491 |
-| **[AI-1190](issues/AI-1190/README.md)** | AI play | **OPEN** | On arrival by map the harness computes for up to six seconds while enemies strike | - |
+| **[AI-1190](issues/AI-1190/README.md)** | AI play | IN SOAK (#492, unverified live) | On arrival by map the harness computes for up to six seconds while enemies strike | #492 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
