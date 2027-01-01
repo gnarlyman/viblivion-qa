@@ -344,6 +344,25 @@ class _Pack:
             piece.record.weight - old.record.weight <= max(0.0, self.room - SWAP_FREE))
 
 
+def _pack_at_hand(session: Any) -> _Pack:
+    """The same one as long as nothing it is made of is another. To go through 263 stacks takes a third
+    of a second, and it was done at every second step past a barrel: she stopped each time (H-538)."""
+    mem, store = ui_memory(session), _can_hold_store(session)
+    saved = getattr(session, "saved_stats", None) or {}
+    now = (
+        inventory_sig(session), bool(_pays(session)), errands.standing(session),
+        saved.get("level"), dict(saved.get("skills") or {}), dict(saved.get("attributes") or {}),
+        *(dict(getattr(session, kept, None) or {}) for kept in (
+            "saved_wear", "saved_spare", "saved_charge", "saved_souls")),
+        books.read(session) if getattr(session, "books", None) else None,
+        set(getattr(session, "quest_names", None) or ()),
+        set(getattr(session, "broken_items", None) or ()),
+        mem.relics_unfit, set(mem.restricted_gear), set(mem.dull_weapons))
+    if store.get("made_of") != now:
+        store.update(made_of=now, pack=_Pack(session))
+    return store["pack"]
+
+
 # What a thing has to be for in her pack, to be taken along: not to have one more of what she has.
 def _use(piece: Any, pack: _Pack) -> str | None:
     kind = piece.record.kind
@@ -1076,7 +1095,7 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
     ) and allowed(r)]
     if not candidates:
         return []
-    pack = _Pack(session)
+    pack = _pack_at_hand(session)
     found = [r for r in candidates if (
         (r["type"] in ("NPC_", "CREA") and r["dead"] or r["type"] == "CONT") and can_hold(session, r, pack)
         or _loose(session, r, pack))]

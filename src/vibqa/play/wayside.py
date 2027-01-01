@@ -29,7 +29,7 @@ ARM = 100.0  # units: she takes a thing from this far, so nobody has to stand on
 PATH, STEP = 64.0, 40.0  # units beside the path network that count as ground, looked at every so many units
 RISE = 0.35  # up or down for each unit onward: gentle ground, where no network tells
 COUNTRY = 700.0  # units without any network: open country
-SPOT_SKIP_MOVE = 45.0  # units moved within the same cell before re-probing an unchanged empty wayside
+SPOT_SKIP_MOVE = 160.0  # units: two steps at a run, before the same things are looked at again
 
 
 def plants(session: Any, obs: dict[str, Any], *, reach: float = math.inf) -> list[dict[str, Any]]:

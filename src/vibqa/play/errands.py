@@ -188,13 +188,28 @@ def _how_many(before: str) -> int:
     return min(MOST_OF_IT, int(number) or 1 if number.isdecimal() else _COUNTS[number])
 
 
+def _journal(session: Any) -> tuple[Any, ...]:
+    """Another one as soon as an entry of her journal is."""
+    updates = getattr(session, "quest_updates", None)
+    done = len(getattr(session, "completed_quests", None) or ())
+    return (id(getattr(session, "saved_journal", None)), done,
+            dict(getattr(updates, "live", None) or {}), set(getattr(updates, "pending", None) or ()))
+
+
+def standing(session: Any) -> tuple[Any, ...]:
+    """Another one as soon as something else may be asked for: by a quest, the errand or a search."""
+    kept = ledger(session)
+    errand, seek = kept.get("errand") or {}, kept.get("seek") or {}
+    return (_journal(session), getattr(getattr(session, "quest_updates", None), "moves", 0),
+            errand.get("text"), tuple(errand.get("got") or ()), seek.get("name"),
+            tuple(kept.get("quest_got") or ()))
+
+
 def for_quests(session: Any) -> dict[str, int]:
     """Name to how many, for what the open quests ask her to bring, by the journal."""
     from vibqa.play import quest_log
 
-    updates = getattr(session, "quest_updates", None)
-    now = (id(getattr(session, "saved_journal", None)), len(getattr(session, "completed_quests", None) or ()),
-           dict(getattr(updates, "live", None) or {}), set(getattr(updates, "pending", None) or ()))
+    now = _journal(session)
     if (kept := ui_memory(session).quest_things) is None or kept[0] != now:
         out: dict[str, int] = {}
         for text in quest_log.current(session).values():
