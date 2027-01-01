@@ -6,7 +6,10 @@ goes on when she has the black soul gem from one chest of drawers, and that belo
 the crosshair said theft, and she left it alone each time. Nobody told her that this was the one.
 
 Some things are asked for only in a conversation: Garrus wants the Suspicious Letter in the conditions of his
-line, and no script has a word about it (AI-823)."""
+line, and no script has a word about it (AI-823).
+
+And some are only marked. "Recover the Totem Head from the goblins in Timberscar Cave": the thing is called
+Goblin Totem Staff. batch1_neutral_217 went in twice, looked for a Totem Head and left (AI-1176)."""
 
 from __future__ import annotations
 
@@ -298,7 +301,7 @@ def index(master: Path, plugins: Iterable[str | Path] | None = None,
 
 @lru_cache(maxsize=2)
 def _index(files: tuple[Path, ...], signature: str, cache_dir: Path | None) -> QuestData:
-    path = cache_dir / f"quest_data_{signature}_v5.json" if cache_dir else None
+    path = cache_dir / f"quest_data_{signature}_v6.json" if cache_dir else None
     if path and path.is_file():
         try:
             return _restore(json.loads(path.read_text(encoding="utf-8")))
@@ -407,6 +410,16 @@ def _load(source: quest_spots.Records) -> QuestData:
                 goods, kept, scripts, quests)), *_counted(goods, scripts, quests)):
         wanted.setdefault(quest, []).append((fid, label, count, stage, asks))
         collections.add((quest, fid, stage))
+    locations = quest_spots.locations(source)
+    marked = _marked(source, locations.aims, named)
+    for quest, rows in marked.items():
+        known = wanted.get(quest, [])  # what the scripts ask for at that stage says more than a mark
+        rows[:] = [row for row in rows if not any(
+            row[0] == form or quest_spots.holds(asks, stage, row[2] - 1)
+            for form, _, _, stage, asks in known)]
+        wanted.setdefault(quest, []).extend(
+            (form, named[form], 1, stage, asks) for form, _, stage, asks in rows)
+    only = {(quest, form): P.fmt_id(ref) for quest, rows in marked.items() for form, ref, *_ in rows}
     forms = {row[0] for rows in wanted.values() for row in rows}
     open_ways: dict[int, set[Way]] = {}
     own = {script: P.fmt_id(form) for form, _, script in goods.values() if script}
@@ -434,7 +447,9 @@ def _load(source: quest_spots.Records) -> QuestData:
         {base: name for base, (name, _, person) in has.items() if person})
     needs = {}
     for quest, rows in wanted.items():
-        things = tuple(Thing(P.fmt_id(form), name, count, stage, asks, tuple(places.get(form, ())),
+        things = tuple(Thing(P.fmt_id(form), name, count, stage, asks, tuple(
+                                 place for place in places.get(form, ())
+                                 if place.ref == only.get((quest, form), place.ref)),
                              (quest, form, stage) in collections,
                              tuple(sorted(P.fmt_id(base) for base, items in carry.items() if form in items)),
                              sellers.get(form, ""))
@@ -448,8 +463,23 @@ def _load(source: quest_spots.Records) -> QuestData:
     pickups = protected | {fid for fid, (_, script) in labels.items() if script in moving}
     ordinary = {label for fid, (label, _) in labels.items() if fid not in pickups}
     names = {labels[fid][0] for fid in pickups if labels[fid][0]} - ordinary
-    return QuestData(needs, frozenset(map(P.fmt_id, protected)), frozenset(names),
-                     quest_spots.locations(source))
+    return QuestData(needs, frozenset(map(P.fmt_id, protected)), frozenset(names), locations)
+
+
+def _marked(source: quest_spots.Records, aims: quest_spots.Targets, named: dict[int, str]
+            ) -> dict[int, list[tuple[int, int, int, tuple[tuple[str, int], ...]]]]:
+    """Things that the map marks for a quest at one stage: (thing, the one placed, a stage after it, when)."""
+    marks = {ref: (quest, asks) for quest, rows in aims.items() for ref, asks in rows
+             if any(op == "==" for op, _ in asks)}
+    out: dict[int, list[Any]] = {}
+    for tag, _, fid, _, record in source.placed():
+        if tag != b"REFR" or fid not in marks:
+            continue
+        base = dict(E._subrecords(record)).get(b"NAME", b"")
+        if len(base) == 4 and named.get(form := struct.unpack("<I", base)[0]):
+            quest, asks = marks[fid]
+            out.setdefault(quest, []).append((form, fid, next(n for op, n in asks if op == "==") + 1, asks))
+    return out
 
 
 def _said(source: quest_spots.Records) -> set[Line]:
