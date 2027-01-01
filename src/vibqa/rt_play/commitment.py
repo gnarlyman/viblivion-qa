@@ -973,27 +973,87 @@ def way_deaths(
     way_reach: float = _CELL_UNITS,
     losses: Iterable[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Career deaths along the way to a survey offer (using `way_cells` or foot corridor)."""
+    """Career deaths along the way to a survey offer (`way_cells`, destination cell/site, or corridor)."""
+    world = getattr(session, "world", None) if session is not None else None
     raw_way: list[Any] = []
     for key in ("way_cells", "path_cells", "route_cells"):
         val = offer.get(key)
         if isinstance(val, list | tuple | set):
             raw_way.extend(val)
-    bm = offer.get("by_map_from") if isinstance(offer.get("by_map_from"), Mapping) else None
-    start_cell = (bm.get("cell") or offer.get("cell")) if bm and bm.get("pos") is not None else origin_cell
-    start_pos = bm.get("pos") if bm and bm.get("pos") is not None else origin_pos
+    raw_bm = offer.get("by_map_from")
+    bm = raw_bm if isinstance(raw_bm, Mapping) else None
+    start_cell = origin_cell
+    start_pos = origin_pos
+    if bm and bm.get("pos") is not None:
+        start_cell = bm.get("cell") or offer.get("cell")
+        start_pos = bm.get("pos")
+    elif isinstance(raw_bm, str) and raw_bm.strip() and hasattr(world, "_set_down"):
+        landed = world._set_down([raw_bm.strip()])
+        if landed and landed[0][1] is not None:
+            start_pos = landed[0][1]
+            if hasattr(world, "_grid_cell") and (xy := _xy(start_pos)) is not None:
+                gc = world._grid_cell(
+                    0x3C,
+                    (int(math.floor(xy[0] / _CELL_UNITS)), int(math.floor(xy[1] / _CELL_UNITS))),
+                )
+                start_cell = f"{int(gc):08X}" if gc is not None else (offer.get("cell") or origin_cell)
+            else:
+                start_cell = offer.get("cell") or origin_cell
     dest_cell = offer.get("cell")
     dest_pos = offer.get("pos")
+    beyond = (
+        world.door_destination(offer["ref"])
+        if offer.get("type") == "DOOR" and offer.get("ref") and hasattr(world, "door_destination")
+        else None
+    )
+    orig_cid = norm_cell(origin_cell)
+    orig_space = (
+        world.space_of(orig_cid)
+        if orig_cid and hasattr(world, "space_of")
+        else None
+    )
+    dest_cells: list[str] = []
+    for cand in (dest_cell, beyond):
+        nc = norm_cell(cand)
+        if not nc or nc in dest_cells:
+            continue
+        if orig_cid and nc == orig_cid:
+            continue
+        if orig_space is not None and hasattr(world, "site"):
+            site = world.site(nc) or ()
+            if site and orig_space in site:
+                continue
+        dest_cells.append(nc)
+    dest_pts: list[tuple[Any, Sequence[float] | None]] = []
+    if dest_cell and dest_pos is not None:
+        dest_pts.append((dest_cell, dest_pos))
+    via_ref = offer.get("via_ref") or (
+        offer["getting_there"].get("ref")
+        if isinstance(offer.get("getting_there"), Mapping)
+        else None
+    )
+    by_ref = getattr(world, "_by_ref", None)
+    if via_ref and isinstance(by_ref, Mapping):
+        norm_via = norm_cell(via_ref)
+        if len(norm_via) == 8:
+            try:
+                door_rec = by_ref.get(int(norm_via, 16))
+            except ValueError:
+                door_rec = None
+            if door_rec is not None and getattr(door_rec, "cell", None) is not None:
+                door_pt = getattr(door_rec, "approach", None) or getattr(door_rec, "pos", None)
+                if door_pt is not None:
+                    dest_pts.append((f"{int(door_rec.cell):08X}", door_pt))
     return deaths_at(
         session,
-        cells=(dest_cell,) if dest_cell and raw_way else (),
+        cells=dest_cells,
         level=level,
         max_above=max_above,
         losses=losses,
         way_cells=raw_way,
         origin_cell=start_cell,
         origin_pos=start_pos,
-        dest_points=((dest_cell, dest_pos),) if dest_cell and dest_pos is not None else (),
+        dest_points=dest_pts,
         way_reach=way_reach,
     )
 
