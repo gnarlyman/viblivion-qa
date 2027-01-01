@@ -3382,3 +3382,226 @@ def test_ai1182_first_death_or_harmless_prefix_or_unrelated_save_keeps_safe_step
     sc.opt.from_node = "ai_1_t00020"
     pc._go_on({"place": "Cloud Ruler Temple", "lost_before": leave_note}, 0)
     assert pc.plan is not None and [st.action for st in pc.plan.steps] == [{"type": "listen"}]
+
+
+def test_ai1189_after_a_loss_await_news_holds_game_for_first_plan_before_moving(
+    flying, tmp_path, monkeypatch
+):
+    import time
+
+    from vibqa.play.drivers import Decision
+
+    q = "Assassination"
+    entry = "Kill Havilstein Hoar-Blood at Gnoll Mountain."
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: {q: entry})
+    row = commitment.build_plan_state_row(
+        strategy="Assassinate Havilstein.",
+        goal="quests",
+        who="Assassin.",
+        steps=[
+            {"action": {"type": "travel", "query": "Gnoll Mountain"}, "why": "Go there.", "state": "open"},
+        ],
+        focus_state={"quest": q, "entry": entry},
+        plan_quest=q,
+        plan_turn=1,
+    )
+    _write_ai1182_state(tmp_path, node_id="ai_1_t00020", row_t=10, row=row)
+    new_reply = {
+        "strategy": "Postpone the assassination.",
+        "quest": q,
+        "steps": [{"action": {"type": "ask", "ref": "00028F97"}, "why": "Ask at the inn."}],
+    }
+    planner = life._Planner(new_reply)
+
+    def slow_plan(goal, recent, strategy, seen, turn):
+        time.sleep(0.06)
+        planner.asked.append(seen["why_you_are_asked"])
+        return Decision(reply=planner.plans.popleft(), cost_usd=0.01)
+
+    planner.plan = slow_plan
+    s, p = flying(life._Mind("plan_1"), planner)
+    s._stash = {"containers": {}}
+    s.name_of = lambda ref, _base=None: "Else God-Hater"
+    held = []
+    s.stand_still = lambda *, paused=False: held.append(paused)
+    s.dir = tmp_path / "ai_2"
+    s.dir.mkdir()
+    s.opt.from_node = "ai_1_t00020"
+    lost = (
+        "You died: Near Fort Caractacus, with 1 Havilstein Hoar-Blood near you. This is an earlier save. "
+        "Do it differently this time, or do something else first and come back."
+    )
+    nearby = [{"ref": "00028F97", "type": "NPC_", "name": "Else God-Hater", "dist": 120.0}]
+    reply, _ = p.consult(
+        {"place": "West Weald Inn", "lost_before": lost, "nearby": nearby},
+        0,
+        "",
+        nearby_refs={"00028F97"},
+    )
+    assert held == [True]
+    assert reply["action"] == {"type": "ask", "ref": "00028F97"}
+    assert planner.asked and planner.asked[0].startswith(pilot.AFTER_A_LOSS)
+
+
+def test_ai1189_planner_failure_or_timeout_after_loss_falls_back_to_old_plan(
+    flying, tmp_path, monkeypatch
+):
+    from vibqa.play.drivers import Decision
+
+    q = "Assassination"
+    entry = "Kill Havilstein Hoar-Blood at Gnoll Mountain."
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: {q: entry})
+    row = commitment.build_plan_state_row(
+        strategy="Assassinate Havilstein.",
+        goal="quests",
+        who="Assassin.",
+        steps=[
+            {"action": {"type": "travel", "query": "Gnoll Mountain"}, "why": "Go there.", "state": "open"},
+        ],
+        focus_state={"quest": q, "entry": entry},
+        plan_quest=q,
+        plan_turn=1,
+    )
+    lost = (
+        "You died: Near Fort Caractacus, with 1 Havilstein Hoar-Blood near you. This is an earlier save. "
+        "Do it differently this time, or do something else first and come back."
+    )
+
+    # A: Planner returns error -> holds briefly, then falls back to restored old plan.
+    dir_a = tmp_path / "fail_a"
+    _write_ai1182_state(dir_a, node_id="ai_1_t00020", row_t=10, row=row)
+    planner_a = life._Planner()
+    planner_a.plan = lambda *a: Decision(reply=None, error="provider down")
+    sa, pa = flying(life._Mind("plan_1"), planner_a)
+    sa._stash = {"containers": {}}
+    held_a = []
+    sa.stand_still = lambda *, paused=False: held_a.append(paused)
+    sa.dir = dir_a / "ai_2"
+    sa.dir.mkdir()
+    sa.opt.from_node = "ai_1_t00020"
+    reply_a, _ = pa.consult({"place": "West Weald Inn", "lost_before": lost, "nearby": []}, 0, "")
+    assert held_a == [True]
+    assert reply_a["action"] == {"type": "travel", "query": "Gnoll Mountain"}
+
+    # B: Planner times out -> holds up to timeout, then falls back to restored old plan.
+    dir_b = tmp_path / "fail_b"
+    _write_ai1182_state(dir_b, node_id="ai_1_t00020", row_t=10, row=row)
+    gate = threading.Event()
+    planner_b = life._Planner({"strategy": "Late.", "steps": []})
+    planner_b.plan = lambda *a: (gate.wait(3), Decision(reply=planner_b.plans[0], cost_usd=0.01))[1]
+    sb, pb = flying(life._Mind("plan_1"), planner_b)
+    sb._stash = {"containers": {}}
+    pb.planner._timeout = 0.04
+    held_b = []
+    sb.stand_still = lambda *, paused=False: held_b.append(paused)
+    sb.dir = dir_b / "ai_2"
+    sb.dir.mkdir()
+    sb.opt.from_node = "ai_1_t00020"
+    try:
+        reply_b, _ = pb.consult({"place": "West Weald Inn", "lost_before": lost, "nearby": []}, 0, "")
+    finally:
+        gate.set()
+    assert held_b == [True]
+    assert reply_b["action"] == {"type": "travel", "query": "Gnoll Mountain"}
+
+
+def test_ai1189_restart_without_loss_or_with_menu_open_does_not_hold(flying, tmp_path, monkeypatch):
+    from vibqa.play.drivers import Decision
+
+    q = "Assassination"
+    entry = "Kill Havilstein Hoar-Blood at Gnoll Mountain."
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: {q: entry})
+    row = commitment.build_plan_state_row(
+        strategy="Assassinate Havilstein.",
+        goal="quests",
+        who="Assassin.",
+        steps=[
+            {"action": {"type": "travel", "query": "Gnoll Mountain"}, "why": "Go there.", "state": "open"},
+        ],
+        focus_state={"quest": q, "entry": entry},
+        plan_quest=q,
+        plan_turn=1,
+    )
+    lost = (
+        "You died: Near Fort Caractacus, with 1 Havilstein Hoar-Blood near you. This is an earlier save. "
+        "Do it differently this time, or do something else first and come back."
+    )
+
+    # A: Restart without a loss -> does not hold for the first plan.
+    dir_a = tmp_path / "no_loss"
+    _write_ai1182_state(dir_a, node_id="ai_1_t00020", row_t=10, row=row)
+    gate_a = threading.Event()
+    planner_a = life._Planner({"strategy": "New.", "steps": []})
+    planner_a.plan = lambda *a: (gate_a.wait(3), Decision(reply=planner_a.plans[0], cost_usd=0.01))[1]
+    sa, pa = flying(life._Mind("plan_1"), planner_a)
+    sa._stash = {"containers": {}}
+    held_a = []
+    sa.stand_still = lambda *, paused=False: held_a.append(paused)
+    sa.dir = dir_a / "ai_2"
+    sa.dir.mkdir()
+    sa.opt.from_node = "ai_1_t00020"
+    try:
+        reply_a, _ = pa.consult({"place": "West Weald Inn", "nearby": []}, 0, "")
+    finally:
+        gate_a.set()
+    assert held_a == []
+    assert reply_a["action"] == {"type": "travel", "query": "Gnoll Mountain"}
+
+    # B: Restart with loss and menu open -> does not hold.
+    dir_b = tmp_path / "menu_open"
+    _write_ai1182_state(dir_b, node_id="ai_1_t00020", row_t=10, row=row)
+    gate_b = threading.Event()
+    planner_b = life._Planner({"strategy": "New.", "steps": []})
+    planner_b.plan = lambda *a: (gate_b.wait(3), Decision(reply=planner_b.plans[0], cost_usd=0.01))[1]
+    sb, pb = flying(life._Mind("pick_0"), planner_b)
+    sb._stash = {"containers": {}}
+    held_b = []
+    sb.stand_still = lambda *, paused=False: held_b.append(paused)
+    sb.dir = dir_b / "ai_2"
+    sb.dir.mkdir()
+    sb.opt.from_node = "ai_1_t00020"
+    menu = {"kind": "dialogue", "options": [{"i": 0, "label": "Goodbye"}]}
+    try:
+        reply_b, _ = pb.consult({"place": "West Weald Inn", "lost_before": lost, "menu": menu}, 0, "")
+    finally:
+        gate_b.set()
+    assert held_b == []
+    assert reply_b["action"] == {"type": "menu_select", "option": 0}
+
+
+def test_ai1189_steps_away_from_loss_strips_near_prefix_for_outdoor_deaths(flying, tmp_path, monkeypatch):
+    q = "Assassination"
+    entry = "Find Havilstein Hoar-Blood."
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: {q: entry})
+    row = commitment.build_plan_state_row(
+        strategy="Track Havilstein.",
+        goal="quests",
+        who="Assassin.",
+        steps=[
+            {"action": {"type": "travel", "query": "Gnoll Mountain"}, "why": "Head up.", "state": "open"},
+        ],
+        focus_state={"quest": q, "entry": entry},
+        plan_quest=q,
+        plan_turn=1,
+    )
+    _write_ai1182_state(tmp_path, node_id="ai_1_t00020", row_t=10, row=row)
+    s, p = flying(life._Mind())
+    s._stash = {"containers": {}}
+    s.cur["cell_id"] = "00028F90"
+    s.opt.career = {
+        "losses": [
+            {"cell": "00001234", "place": "Near Gnoll Mountain", "foes": {"Havilstein": 1}, "reason": "dead"},
+            {"cell": "00001234", "place": "Near Gnoll Mountain", "foes": {"Havilstein": 1}, "reason": "dead"},
+        ]
+    }
+    s.dir = tmp_path / "ai_2"
+    s.dir.mkdir()
+    s.opt.from_node = "ai_1_t00020"
+    lost = (
+        "You died: Near Gnoll Mountain, with 1 Havilstein Hoar-Blood near you. This is an earlier save. "
+        "That makes 2 times. Leave this place for later: do something else, and come back stronger "
+        "or by another way."
+    )
+    p._go_on({"place": "West Weald Inn", "lost_before": lost, "nearby": []}, 0)
+    assert p.plan is not None and p.plan.steps == []
+    assert p.focus is not None and p.focus.quest == q
