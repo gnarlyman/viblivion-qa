@@ -1221,9 +1221,12 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
             hits = [h for h in hits if not _named_item(h, term)]
         emptied = set() if re.fullmatch("[0-9a-f]{8}", term) else _emptied(session)
         hits, before = _searched_apart(hits, emptied)
-        if world and len(hits) < _LIMIT and term not in ("enemy", "corpse", "loot"):
+        # Nor do the dead keep it from looking: eight bodies here, and not a word of the two alive next door.
+        if world and sum(hit.get("dead") is not True for hit in hits) < _LIMIT and term not in (
+                "enemy", "corpse", "loot"):
             live = {obj["ref"] for obj in P.nearby_raw(obs)}
             actors = {h["name"].casefold() for h in hits if "dead" in h}
+            alive = any(h.get("dead") is False for h in hits)
             # AI-313: a path to a town wants its doors; books and smithing anvils nearer by filled the page.
             town = path_query and hasattr(world, "known_town") and world.known_town(term)
             # nat_01_zh: the Chorrol hammer had already been taken in nat_01_g. Keep live reappearances.
@@ -1261,7 +1264,8 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
                     continue
                 if live & {hit.get("ref"), hit.get("at_save")} or (  # of ten fighters with one name three lay
                         hit["type"] == "SPAWN" and not hit.get("at_save")  # dead near her: where is the next?
-                        and hit["name"].casefold() in actors):
+                        and hit["name"].casefold() in actors
+                        and (alive or world.same_space(cell, hit["cell"]))):
                     continue
                 if path_query and _named_item(hit, term) or town and hit["type"] not in ("DOOR", "CELL"):
                     continue

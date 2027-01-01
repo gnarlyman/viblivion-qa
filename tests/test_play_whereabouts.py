@@ -396,3 +396,31 @@ def test_the_dead_and_the_gone_serve_nobody(monkeypatch) -> None:
     ref = atlas.people_called("Captain Renault")[0]
     whereabouts.world_memory(s).met[ref] = (2.0, None)  # met after that save
     assert not whereabouts.not_in_world(s, "Captain Renault")
+
+
+def test_a_beast_is_where_the_save_has_it_and_dead_once_she_has_seen_it_so() -> None:
+    """Of the trolls of two caves she had killed all but two. The search knew only where each began."""
+    troll, other = 0x4D049, 0x4D04A
+    cells = {1: world._Cell("Swampy Cave", None, None), 2: world._Cell("Dry Rock Run", None, None)}
+    atlas = world.World(cells, {}, [
+        world._Record(ref, 1, "CREA", "Swamp Troll", (float(ref), 0.0, 0.0)) for ref in (troll, other)])
+    atlas.behind = lambda ref: None
+    places = {ref: whereabouts.Place(1, (5.0, 6.0, 7.0), None, False) for ref in (troll, other)}
+    body = {"ref": f"0x{troll:08X}", "ft": 36, "dead": 1, "pos": [0.0, 0.0, 0.0]}
+    made = {**body, "ref": "0xFF000001"}
+    session = SimpleNamespace(world=atlas, _stash={}, cur={
+        "cell_id": "0x00000001", "mode": 1, "pos": [0.0, 0.0, 0.0], "nearby": [body, made]})
+    for _ in range(2):
+        whereabouts._meet(session, session.cur)
+    assert session._stash["seen_dead"] == [troll]
+
+    def where(ref):
+        place = places.get(ref)
+        return place and place._replace(dead=ref in session._stash["seen_dead"])
+
+    hits = {h["at_save"]: h for h in atlas.search("Swamp Troll", "2", [0, 0, 0], where=where)}
+    assert hits[P.fmt_id(troll)]["dead"] is True and "dead" not in hits[P.fmt_id(other)]
+    assert hits[P.fmt_id(other)]["pos"] == [5.0, 6.0, 7.0] and hits[P.fmt_id(other)]["type"] == "SPAWN"
+    body["dead"] = 0  # days later another one lives there
+    whereabouts._meet(session, session.cur)
+    assert session._stash["seen_dead"] == []

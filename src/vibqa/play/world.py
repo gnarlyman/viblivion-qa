@@ -1716,10 +1716,10 @@ class World:
 
     def _where_now(self, matches: list[_Record], where: Callable[[int], Any],
                    seen: dict[int, dict[str, Any]]) -> list[_Record]:
-        """The same matches, with people where the save has them and without those it has taken out."""
+        """The same matches, with all who live where the save has them, without those it has taken out."""
         out = []
         for record in matches:
-            now = where(record.ref) if record.kind in ("NPC_", _ABSENT) else None
+            now = where(record.ref) if record.kind in _ACTOR_TYPES or record.kind == _ABSENT else None
             if now is None or record.kind == _ABSENT and not now.brought_on:
                 if record.kind != _ABSENT:
                     out.append(record)
@@ -1736,7 +1736,8 @@ class World:
                 seen[record.ref] = {"at_save": fmt_id(record.ref), **({"dead": True} if now.dead else {}),
                                     **({"left_by": now.door} if now.door else {}),
                                     **({"news": now.news} if now.news else {})}
-                out.append(record._replace(kind="NPC_", cell=cell, pos=now.pos))
+                kind = "NPC_" if record.kind == _ABSENT else record.kind
+                out.append(record._replace(kind=kind, cell=cell, pos=now.pos))
             elif record.kind != _ABSENT:
                 out.append(record)
         return out
