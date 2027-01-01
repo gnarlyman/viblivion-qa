@@ -12,7 +12,7 @@ from __future__ import annotations
 import mmap
 import struct
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from functools import cache, lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -402,8 +402,10 @@ def _turned(q: tuple[float, ...]) -> np.ndarray:
 
 
 def _solid_from_blocks(all_of: list[tuple[bytes, dict[str, Any]]], unknown: bytes,
-                       loose: set[int]) -> Mesh:
-    """Build a Mesh from pre-parsed NIF blocks, excluding node indices in `loose`."""
+                       loose: set[int], driven: Container[int] = ()) -> Mesh:
+    """Build a Mesh from pre-parsed NIF blocks, excluding node indices in `loose`. What has a mass lies about
+    and can be pushed away, unless it hangs on a node in `driven`: the gates of the Ayleids weigh 100 and go
+    only where their animation takes them (AI-1192)."""
     corners: list[np.ndarray] = []
     faces: list[np.ndarray] = []
 
@@ -426,20 +428,21 @@ def _solid_from_blocks(all_of: list[tuple[bytes, dict[str, Any]]], unknown: byte
         for x in block.get("shapes", ()):
             shape(x, turn, move, depth + 1)
 
-    def node(i: int, turn: np.ndarray, move: np.ndarray, depth: int = 0) -> None:
+    def node(i: int, turn: np.ndarray, move: np.ndarray, depth: int = 0, held: bool = False) -> None:
         _, block = get(i)
         if "scale" not in block or depth > 40 or i in loose:
             return
+        held = held or i in driven
         move = turn @ block["move"] + move
         turn = turn @ block["turn"] * block["scale"]
         kind, body = get(get(block["solid"])[1].get("body", -1))
-        if body and body["layer"] not in THROUGH and body["mass"] == 0:
+        if body and body["layer"] not in THROUGH and (held or body["mass"] == 0):
             t, m = turn, move
             if kind == b"bhkRigidBodyT":
                 t, m = turn @ _turned(body["quat"]), turn @ body["move"] + move
             shape(body["shape"], t, m)
         for x in block.get("children", ()):
-            node(x, turn, move, depth + 1)
+            node(x, turn, move, depth + 1, held)
 
     node(0, np.eye(3), np.zeros(3))
     if not corners:
@@ -452,8 +455,9 @@ def solid(data: bytes, rest: bool = False) -> Mesh:
     leaves of a gate and a wall that slides stand elsewhere when somebody has used the switch. `rest`: with
     that, where it stands until then."""
     all_of, unknown = blocks(data)
-    loose = set() if rest else nifmoves.moving(all_of)
-    return _solid_from_blocks(all_of, unknown, loose)
+    moving = nifmoves.moving(all_of)
+    return _solid_from_blocks(all_of, unknown, set(), moving) if rest else _solid_from_blocks(
+        all_of, unknown, moving)
 
 
 class Archive:
@@ -601,7 +605,7 @@ def _mesh_pair(data_folder: Path, model: str) -> tuple[Mesh | None, Mesh | None]
     try:
         all_of, unknown = blocks(data)
         moving = nifmoves.moving(all_of)
-        rest_mesh = _solid_from_blocks(all_of, unknown, set())
+        rest_mesh = _solid_from_blocks(all_of, unknown, set(), moving)
         rest_ok = rest_mesh if np.isfinite(rest_mesh.corners).all() else None
         if not moving:
             return rest_ok, rest_ok

@@ -28,19 +28,20 @@ def _node(name, x, solid_at=-1, children=(), controller=-1):
     return "NiNode", _text(name) + own + struct.pack(f"<I{len(children)}iI", len(children), *children, 0)
 
 
-def _body(shape):
+def _body(shape, mass=0.0):
     return "bhkRigidBody", struct.pack("<iB", shape, 1) + bytes(47) + struct.pack(
-        "<8f", 0, 0, 0, 0, 0, 0, 0, 1) + bytes(96 + 48) + struct.pack("<II", 0, 0)
+        "<8f", 0, 0, 0, 0, 0, 0, 0, 1) + bytes(96) + struct.pack("<f", mass) + bytes(44) + struct.pack(
+            "<II", 0, 0)
 
 
-def _gate(*, moves=True):
+def _gate(*, moves=True, mass=0.0):
     """A frame that stands still, and a leaf that goes up when the gate opens."""
     row = struct.pack("<iiBi5I", 10, -1, 0, 11, 0, 0, 5, 0, 0)
     return _file(
         _node("Root", 0, children=(1, 5), controller=8),
         _node("Frame", 0, 2), ("bhkCollisionObject", struct.pack("<iHi", 1, 1, 3)), _body(4),
         ("bhkBoxShape", struct.pack("<If8x3f4x", 0, 0.1, 1, 1, 1)),
-        _node("Leaf", 500, 6), ("bhkCollisionObject", struct.pack("<iHi", 5, 1, 7)), _body(4),
+        _node("Leaf", 500, 6), ("bhkCollisionObject", struct.pack("<iHi", 5, 1, 7)), _body(4, mass),
         ("NiControllerManager", bytes(22) + struct.pack("<iBIii", 0, 0, 1, 9, -1)),
         ("NiControllerSequence", _text("Open") + struct.pack("<II", 1, 1) + row + bytes(24)
          + struct.pack("<i", 8) + _text("Root") + struct.pack("<i", 11)),
@@ -54,6 +55,14 @@ def test_what_moves_in_a_mesh_is_not_solid_and_the_rest_is(moves):
     mesh = nif.solid(_gate(moves=moves))
     assert mesh.whole and mesh.corners[:, 0].min() == pytest.approx(-7)
     assert mesh.corners[:, 0].max() == pytest.approx(7 if moves else 507)
+
+
+@pytest.mark.parametrize("moves", [True, False])
+def test_a_gate_with_a_weight_stands_until_it_is_opened_and_loose_things_do_not_count(moves):
+    """AI-1192: the Iron Gates of the Ayleids weigh 100, and had no shape at all."""
+    at_rest = nif.solid(_gate(moves=moves, mass=100.0), rest=True)
+    assert at_rest.corners[:, 0].max() == pytest.approx(507 if moves else 7)
+    assert nif.solid(_gate(moves=moves, mass=100.0)).corners[:, 0].max() == pytest.approx(7)
 
 
 @pytest.mark.parametrize("kind, data", [

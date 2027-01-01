@@ -6,7 +6,8 @@ three counted as places that no way leads to. The floors are looked at as they a
 land of Oblivion (`crossings`), and a jump becomes a drop of the path grid: a way in this direction only.
 
 It is looked for between two parts only when no path, no gate and no ledge (`ledges`) leads from one to the
-other, the cheapest first.
+other, the cheapest first. A gate that opens from one side only leads nowhere from the other. In Fanacas the
+way to the statue goes over the rail of a gallery, and comes back through such a gate (AI-1192).
 """
 
 from __future__ import annotations
@@ -21,10 +22,10 @@ from typing import Any
 
 import numpy as np
 
-from vibqa.play import crossings, esm_names, floorroute, solid
-from vibqa.play.nav import rooms
+from vibqa.play import crossings, esm_names, floorroute, levers, solid
+from vibqa.play.nav import pathside, rooms
 
-VERSION = 1
+VERSION = 2
 WORKERS = 8
 
 
@@ -40,8 +41,10 @@ def _led_to(ways: dict[int, set[int]], part: int) -> set[int]:
 
 def search(placed: Any, cell: int, grid: Any) -> list[crossings.Row]:
     """From where to where one jumps in this place, as rows of `crossings`."""
-    part = floorroute._whole(grid)
+    part = floorroute._parts(grid)
     ways: dict[int, set[int]] = defaultdict(set)
+    for p in set(part):
+        ways[p].update(levers.beyond(grid, p, falls=False))
     for i, j in grid.drops.items():
         ways[part[i]].add(part[j])
     parts = set(part)
@@ -54,7 +57,17 @@ def search(placed: Any, cell: int, grid: Any) -> list[crossings.Row]:
     around = solid.around(placed, None, cell, x, y, reach, low[2] - rooms.ROOM, high[2] + rooms.ROOM, True)
     ground = solid.Surfaces(around, x, y, reach)
     out = []
-    for i, j, cost, way in sorted(crossings.search(lambda _: ground, grid.pts, part), key=lambda row: row[2]):
+    shut = levers.split(grid)
+    gates = [gate.leaf or gate.points[0] for gate in shut.walls if gate.leaf or gate.points] if shut else []
+    # A point that a shut gate closes may lie on either side of it.
+    use = [i for i in range(len(part)) if not (shut and shut.floor.of.get(i) in shut.walls)]
+
+    def barred(a: Any, b: Any) -> bool:
+        """The leaf of a gate is not always on the map, and its doorway looks open then."""
+        return any(pathside.nearest(a, b, leaf)[1] <= levers.BLOCKS for leaf in gates)
+
+    found = crossings.search(lambda _: ground, [grid.pts[i] for i in use], [part[i] for i in use], barred)
+    for i, j, cost, way in sorted(([use[i], use[j], *rest] for i, j, *rest in found), key=lambda row: row[2]):
         if part[j] not in _led_to(ways, part[i]):
             ways[part[i]].add(part[j])
             if not any(hop for _, hop in way):
@@ -83,7 +96,7 @@ def load(nav: Any, master: Path, cache_dir: Path,
     files = Path(master), Path(cache_dir), plugins
     solid.load(*files)  # one makes the map, not each worker
     split = sorted(((cell, grid) for cell, grid in nav.interiors.items()
-                    if len(set(floorroute._whole(grid))) > 1), key=lambda job: -len(job[1].pts))
+                    if len(set(floorroute._parts(grid))) > 1), key=lambda job: -len(job[1].pts))
     with ProcessPoolExecutor(WORKERS, initializer=_begin, initargs=files) as pool:
         found = {cell: rows for (cell, _), rows in zip(split, pool.map(_place, split), strict=True) if rows}
     cache.parent.mkdir(parents=True, exist_ok=True)

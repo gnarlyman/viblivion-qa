@@ -3,7 +3,7 @@
 import pytest
 from test_play_gates import _ledge, _Pool, _two_floors
 
-from vibqa.play import floorroute, solid
+from vibqa.play import floorroute, levers, solid
 from vibqa.play.nav import jumps
 
 
@@ -48,3 +48,22 @@ def test_the_jumps_are_looked_for_once(tmp_path, monkeypatch):
     assert looked == [1] and first == again == {1: [row]}
     jumps.add(nav, again)
     assert _on_foot(grid, 3, 0) and not _on_foot(grid, 0, 3)
+
+
+@pytest.mark.parametrize("leaf, found", [((1400.0, 96.0, 50.0), [(100.0, 0.0)]), ((8.0, 0.0, 100.0), [])])
+def test_a_gate_that_opens_from_below_only_is_no_way_down(monkeypatch, leaf, found):
+    """In Fanacas one jumps over the rail of a gallery and comes back through such a gate. Nobody jumps
+    through the bars of one (AI-1192)."""
+    _ground(monkeypatch, 100.0)
+    grid, _ = _two_floors(100.0, 0.0)
+    grid.pts += [(1400.0, 96.0, 50.0), (8.0, -60.0, 100.0)]
+    grid.adj = [[1, 4], [0, 5], [3], [2, 4], [0, 3], [1]]
+    grid._index()
+    gate = levers.Gate("000000AA", "Iron Gate", 1, (grid.pts[4],), (), plates=(grid.pts[3],), first=True,
+                       leaf=leaf)
+    grid.gates = (gate,)
+    assert [(a[2], b[2]) for a, b, *_ in jumps.search(None, 1, grid)] == found
+    grid.gates = (gate._replace(points=(grid.pts[4], grid.pts[5]), leaf=(1400.0, 96.0, 50.0)),)
+    assert [a for a, *_ in jumps.search(None, 1, grid)] == [list(grid.pts[1])]  # not from one that it closes
+    grid.gates = (gate._replace(plates=(grid.pts[0], grid.pts[3])),)
+    assert jumps.search(None, 1, grid) == []  # it opens from both sides: a way like any other
