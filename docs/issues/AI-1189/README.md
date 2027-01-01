@@ -37,3 +37,11 @@ After a loss the first plan is waited for, as `_await_news` already does for `MO
 
 ## A second gap, seen in `vanilla_new_evil_076` (code with #487)
 The restart said "You died: Near Gnoll Mountain [...]. That makes 2 times. Leave this place for later", so `_steps_away_from_loss` was asked. The step "travel Gnoll Mountain" stayed all the same, and was carried out at turn 1. `place_names` holds "near gnoll mountain", and that is not part of "travel Gnoll Mountain". The word "Near" is ours, added for places out of doors. It must go before the comparison.
+
+## Fix (2027-01-01, PR #491, `94697abf`, unverified live)
+
+Merged [PR #491](https://github.com/gnarlyman/viblivion-qa/pull/491) (`94697abf471f636cd2319fd212083b92872d4dbf`):
+- `src/vibqa/rt_play/pilot.py`: added `AFTER_A_LOSS` / `_urgent_plan_reason(why)` and updated `_news_to_come` + `_await_news` so the game holds on turn 0 for the first replacement plan after a loss (falling back to the restored old plan on failure/timeout, no hold without a loss or with a menu open). Also stripped leading `"near "` in `_steps_away_from_loss` so `"Near Gnoll Mountain"` matches `"travel Gnoll Mountain"`.
+- `tests/test_rt_play_commitment.py`: added 4 regression tests (post-loss hold, planner error/timeout fallback, no hold without loss/with menu open, `"Near "` prefix stripping).
+- Verification: `ruff check src tests` passed; 8-file `test_rt_play*.py` suite `498 passed, 1 warning in 10.26s`.
+- No games, WebUI, or chat services touched.
