@@ -333,6 +333,14 @@ def test_hours_later_a_person_is_where_their_day_has_taken_them(monkeypatch) -> 
     assert at(33.0).cell == 2  # the next morning
     spot[0] = spot[0]._replace(cell=1)  # at nine she was not where her day has her: nobody knows why
     assert at(18.5).cell == 1
+    # With the sheep by day. Of people outdoors the save names only the land (AI-1191).
+    s.world._schedules["00000035"] = [[8, 8, 1, False, [], [40.0, 50.0, 0.0]], [0, 24, 2, False, []]]
+    spot[0] = whereabouts.Place(60, (45.0, 60.0, 0.0), None, False)
+    assert at(12.0).pos == (45.0, 60.0, 0.0) and at(18.5).cell == 2
+    spot[0] = whereabouts.Place(2, (900.0, 0.0, 0.0), None, False)
+    s._stash = {"hours": 30.0}
+    whereabouts.saved(s, "save.ess")
+    assert at(33.0)[:2] == (1, (40.0, 50.0, 0.0))
 
 
 def test_not_everyone_who_is_out_of_sight_has_left_by_a_door() -> None:

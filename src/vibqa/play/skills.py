@@ -1815,7 +1815,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         ):
             # AI-289: Haiku v17bm took "arrived" 63-76 units from the Chorrol gate for stopping short and
             # sent go_to and forward moves eleven times until the run stalled. It never activated.
-            out["next"] = "You are at this door and it is under the crosshair: activate it now."
+            out["next"] = "You are at this door and it is under the crosshair: " + (
+                "it is locked." if locked_target(last) else "activate it now.")
         if getattr(session, "new_game", False):
             barred = door_memory(session).barred
             if outcome == "locked_door" and extra.get("blocked_by") not in (None, ref):
