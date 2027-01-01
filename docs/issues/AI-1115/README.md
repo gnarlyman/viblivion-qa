@@ -12,3 +12,18 @@ Veyra fought an Elytra Matron and backed off. `duel_recover` went over a ledge, 
 
 ## State
 Not fixed. Gap 1 belongs to the fight layer plan (AI-1082, AI-1083).
+
+## 2026-12-31: what the records say, and the first half of the fix (#437)
+
+171 falls of 120 units or more in 582 sessions with a fight trace. 72 of them, from 45 sessions, were replayed through the guard (`edges.mind`):
+
+| what led to the fall | falls |
+|---|---|
+| forward, with a known way back up (allowed) | 23 |
+| ground too steep to be a floor: the guard knew nothing and left every key free | about 28 |
+| the guard stops it by now, or she was falling already | 10 |
+| no key at all, or none that led over an edge: a blow threw her off | 11 |
+
+- **Fixed in #437:** on ground too steep to be a floor the surface itself counts. This was the fall of 1,300 units in the same session (`batch1_neutral_205`, step 6541).
+- **Correction to gap 1 above:** in Dunroot Burrow the guard did let go of the key (steps 9261 to 9275). Veyra stood on the lip with the drop behind, and a blow pushed them over it. "Steps backwards do not look for a drop" was wrong.
+- **Still open:** not to stand with the back to an edge. And the older guess inside `duel.py` (`_ledges`, by the paths, and three guards with fixed places): on 10,751 ordinary fight steps indoors it forbade a direction in 17 % of them, and in 98 % of those cases the ground went on level. It saw 42 of 342 real edges. It should ask `edges` instead.
