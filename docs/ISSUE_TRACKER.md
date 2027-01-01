@@ -1433,7 +1433,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1182](issues/AI-1182/README.md)** | AI play | IN SOAK (#487, unverified live) | After repeated deaths the old plan leads back to the same place before the new plan is there | #487 |
 | **[AI-1183](issues/AI-1183/README.md)** | AI play | IN SOAK (#488, unverified live) | Fanacas: a flickering can-reach flag ends walks, and she waits and heals below falling blades | #488 |
 | **[AI-1184](issues/AI-1184/README.md)** | AI play | IN SOAK (#488; Rotten Box opened live in vanilla_new_evil_072, rest unverified live) | A thing counts as out of reach after failed walks from another floor, although she stands before it | #488 |
-| **[AI-1185](issues/AI-1185/README.md)** | AI play | **OPEN** | A lunge in a fight wedges the character behind a leaning plank; no key gets out | - |
+| **[AI-1185](issues/AI-1185/README.md)** | AI play | IN SOAK (#495, unverified live); pocket check open | A lunge in a fight wedges the character behind a leaning plank; no key gets out | #495 |
 | **[AI-1186](issues/AI-1186/README.md)** | AI play | IN SOAK (#489, unverified live) | The way over a plane leads to a broken bridge: doors on tower bridges stood on no floor, and the lava guard did not know bridges | PR #489 |
 | **[AI-1187](issues/AI-1187/README.md)** | AI play | IN SOAK (#489, unverified live) | A trap door sunk in the floor does not come under the crosshair from 88 units | PR #489 |
 | **[AI-1188](issues/AI-1188/README.md)** | AI play | IN SOAK (#490, unverified live) | The steps of a walk count as decisions in a circle and end the session on the way out of it | PR #490 |

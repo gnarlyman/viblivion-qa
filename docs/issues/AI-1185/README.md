@@ -22,3 +22,8 @@ Seen once. Not fixed yet.
 During the fight of turn 751 Brienne stepped backwards between two stone blocks at (-1127, 5770, -1597). From 14:08:50 on no step moved them by more than 2 units: 13 `travel`, 3 `rejoin_path`, 2 `go_to`, 1 `retreat`, 1 `move back`. A Dread Zombie stood before the gap. Three fights against it ended as `hopeless` after 6 blows, although they dealt 133 and took 21: it heals 4.5 per half second, and only what comes into reach can be hit from there.
 
 Earlier cases: Veyra in Vilverin (#578) and at the bridge blades of Fanacas (3126, -480).
+
+## 2027-01-01: who is wedged ends the session (#495)
+`strand.py`: keys pressed to five of eight sides, 60 s in all, without leaving 24 units → `wedged`; the session ends and the career goes on from a save made before the spot. Not when over-encumbered. Checked on about 1,500 recorded chapters: three cases end, all real ones; nobody who got free alone (longest after 43 s) is ended. In soak, unverified live.
+
+Open: a drop into a pocket without room to stand is not yet seen as a hole beforehand (`edges.py`; 3 cases in 1,500 chapters).
