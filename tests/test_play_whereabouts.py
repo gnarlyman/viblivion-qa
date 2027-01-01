@@ -242,6 +242,29 @@ def test_who_leaves_by_a_door_before_her_eyes_is_behind_it(monkeypatch) -> None:
     assert whereabouts.left(s, "00000035") is None
 
 
+def test_the_next_of_many_with_one_name_is_found_past_the_dead(monkeypatch) -> None:
+    """Ten fighters in the Tournament of Ten Bloods are called Boethia's Chosen. With three of them dead near
+    her the search named nobody else, and Veyra went from body to body for ten minutes."""
+    atlas = world.World(
+        {1: world._Cell("Ring", 60, (0, 0)), 2: world._Cell("Ring", 60, (9, 0))}, {60: "Ring"},
+        [world._Record(ref, 1, "NPC_", "Chosen", (5.0, 5.0, 0.0)) for ref in range(0x50, 0x5A)])
+    at = {ref: whereabouts.Place(60, (36900.0 + ref, 5.0, 0.0), None, False) for ref in range(0x53, 0x5A)}
+    monkeypatch.setattr(whereabouts, "read", lambda path: at.get)
+    s = SimpleNamespace(world=atlas, nav=None, survey_query="", _stash={"hours": 4.0},
+                        name_of=lambda ref, base: "Chosen", cur=dict(
+                            cell_id="1", pos=[0, 0, 0], rot=[0, 0, 0], nearby_ok=True, cflags=0, mode=1,
+                            nearby=[dict(ref=f"0x{ref:08X}", ft=35, pos=[50.0, 0.0, 0.0], dead=1)
+                                    for ref in range(0x50, 0x53)]))
+    whereabouts.saved(s, "save.ess")
+    rows = vision.survey(s, "Chosen")
+    assert len(rows) == 8 and [row.get("dead") for row in rows[-2:]] == [None, True]
+    assert sorted(row["at_save"] for row in rows[:7]) == [f"{ref:08X}" for ref in range(0x53, 0x5A)]
+    gone = whereabouts.Place(0, (1.0, 1.0, 0.0), None, True)  # a body in no known cell
+    hits = atlas.search("Chosen", "1", [0, 0, 0], limit=99, where={0x55: gone}.get)
+    hit, = [h for h in hits if h.get("at_save")]
+    assert hit["dead"] and hit["at_save"] == "00000055"
+
+
 def test_who_is_not_where_the_save_had_them_is_looked_for_elsewhere(monkeypatch) -> None:
     """AI-615: rt_life_12 went in and out of one wing of the temple four times, and then to a Martina."""
     s, martin, door = _chapel()

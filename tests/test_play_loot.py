@@ -67,6 +67,16 @@ def test_what_is_worth_taking(row, why):
     assert loot.wanted(s, row, loot._Pack(s)) == why
 
 
+@pytest.mark.parametrize("room, weight, count, last, n", [
+    (1.5, 0.2, 5, False, 2),  # vanilla_new_knight_048 took all, and could not move (AI-1174)
+    (1.5, 0.2, 5, True, 5), (0.5, 0.2, 5, True, 2), (30, 8, 5, False, 1), (100, 8, 5, False, 5),
+    (0, 0, 7, False, 7), (0, 0.2, 5, False, 0)])
+def test_of_a_pile_she_takes_what_she_can_carry(room, weight, count, last, n):
+    pack = loot._Pack(_session(weight=225.0 - room))
+    assert pack.how_many(weight, count, last) == n
+    assert pack.fits(weight) == (pack.how_many(weight, count) > 0)
+
+
 def test_a_skill_that_is_mastered_needs_no_practice_weapon():
     club = apparel.Weapon("Club", "Blunt", False, 5, 0.9, 100, 8, False)
     held = [dict(id="00000041", ft=33, count=1), dict(id="00000042", ft=33, count=1)]

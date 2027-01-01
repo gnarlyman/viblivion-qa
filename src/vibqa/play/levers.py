@@ -2549,6 +2549,18 @@ def below(session: Any, ref: str | None) -> list[float] | None:
     return None if at is None else [float(v) for v in floor.pts[at][:3]]
 
 
+def before(session: Any, ref: str | None) -> list[float] | None:
+    """Where one stands at a gate that is placed far under or over the floor: on the spot that opens it, or
+    else in its way. The gates of the Tournament of Ten Bloods sink into the lava, 480 down: Veyra climbed
+    after the open one again and again, and heard that nobody gets the others out of there."""
+    gate = next((g for g in here(session) if g.ref == ref and g.leaf and g.points and not g.switches), None)
+    if gate is None or any(abs(p[2] - gate.leaf[2]) <= pathside.FLOOR for p in gate.points):
+        return None
+    if not is_open(session, gate) and (plates := _plates_here(session, gate)):
+        return list(_floor(session, bare=True).tread(gate, plates[0]))
+    return list(min(gate.points, key=lambda p: math.dist(p, session.cur["pos"])))
+
+
 def _let_down(session: Any) -> None:
     """The bridge at the door she came out of begins to move only as she comes. Wait for it once."""
     pos = session.cur.get("pos")
