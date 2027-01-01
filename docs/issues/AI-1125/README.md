@@ -18,3 +18,5 @@
 - `lab_sav4` (real planner, from before the talk): met him at the mark, got the order, went on to Berich Inian for the key.
 
 **Open:** not yet seen in a live career.
+
+- **Seen live:** `vanilla_new_knight_037`, turns 23-36 (2027-01-01 00:02-00:03 UTC). Savlian stood at the mark, gave the gate order, and the journal moved on. The character then went to Berich Inian for the key. Savlian was back at the mark because the character had been away in other towns meanwhile; the new advice to leave and come back has not been needed live yet.
