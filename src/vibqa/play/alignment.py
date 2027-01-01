@@ -269,9 +269,13 @@ def may_enter_or_pick(session: Any, door: str | None) -> str | None:
 
 def _behind(session: Any, door: str) -> str | None:
     """The quest that goes on behind this door, in the first room or a further one, and is worth a crime to
-    her. The house of Agarmir is only the way to its cellar."""
+    her. The house of Agarmir is only the way to its cellar. Malacath wants two cages of ogres opened: there
+    the quest points at the door itself (AI-1197)."""
     from vibqa.play import quest_things, quest_uses
 
+    title = quest_spots.aimed_at(session).get(P.parse_hex_id(door))
+    if title and of(session).may_steal_for(quest_side(session, title), other_way=False):
+        return title
     world = getattr(session, "world", None)
     if not hasattr(world, "leads_into"):
         return None

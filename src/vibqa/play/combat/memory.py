@@ -22,6 +22,7 @@ class CompanionRegistry:
     foe_stood: bool = False
     turned: set[int] = field(default_factory=set)
     told: set[tuple[int, str]] = field(default_factory=set)
+    rise: set[int] = field(default_factory=set)  # killed, they stand up again by themselves
 
 
 @dataclass(slots=True)
