@@ -167,6 +167,16 @@ def _nearly_dead_close(model_obs: dict[str, Any], track: Any) -> bool:
     return isinstance(pct, (int, float)) and 0 < pct <= 25
 
 
+def _healed_at_a_loss(model_obs: dict[str, Any]) -> bool:
+    """Whether the healing she has just tried under fire left her worse off. vanilla_new_knight_047 backed
+    away with a spell five times in the reach of Mehrunes Dagon. Each gave 23 health and cost 91, until she
+    died, with the door she had to reach beside her."""
+    result = (model_obs.get("last") or {}).get("result") or {}
+    tried = (result.get("healing_attempt") or {}).get("hp") or (
+        result.get("hp_before"), result.get("hp_after"))
+    return len(tried) == 2 and all(isinstance(v, (int, float)) for v in tried) and tried[1] < tried[0]
+
+
 def _failed_split(state: SituationState, turns: list[dict]) -> str | None:
     """Door on this side of a recent round trip with the same two enemies still close (nat_01_x)."""
     foes = {h.ref_id for h in state.live_hostiles() if h.dist <= 450 and abs(h.dz) < 180}
@@ -527,23 +537,26 @@ def generate_options(
                 )
             )
 
-        # Moving self-heal ONLY when safely separated (>= 450u from all hostiles) — never face-heal!
-        nearest_dist = min((h.dist for h in hostiles), default=9999.0)
+        # Moving self-heal ONLY when separated (>= 450u from all hostiles) — never face-heal! Nor again after
+        # one that cost more than it gave, nor with a remedy at hand that works at once.
+        nearest = min(hostiles, key=lambda h: h.dist, default=primary)
+        nearest_dist = nearest.dist if hostiles else 9999.0
+        remedy = (model_obs.get("injury") or {}).get("emergency_potion")
         if (
             state.player.hp_ratio < 0.65
             and state.player.has_heal_spell
             and state.player.mp >= 15.0
             and nearest_dist >= 450.0
             and "withdraw" not in masked
+            and not remedy
+            and not _healed_at_a_loss(model_obs)
         ):
             options.append(
                 OptionForecast(
                     option_id="retreat_and_heal",
                     kind="heal",
-                    summary=(
-                        f"Safely cast self-heal while separated ({round(nearest_dist)}u from {primary.name})"
-                    ),
-                    action={"type": "retreat", "ref": primary.ref_id, "heal": True},
+                    summary=f"Back away from {nearest.name} ({round(nearest_dist)}u off) and cast healing",
+                    action={"type": "retreat", "ref": nearest.ref_id, "heal": True},
                     horizon_s=2.0,
                     expected_hp_delta=min(state.player.max_hp - state.player.hp, 16.0),
                     p_death_10s=max(0.0, exchange.p_death_10s * 0.4),
@@ -551,18 +564,22 @@ def generate_options(
                     info_gain_score=0.0,
                     survival_margin=exchange.survival_margin * 1.25,
                     abort_if=["motion_blocked", "hp_drop_spike"],
-                    metadata={"target_ref": primary.ref_id},
+                    metadata={"target_ref": nearest.ref_id},
                 )
             )
 
-        # Emergency instant potion (open inventory to drink) when wounded and carrying one
+        # The pack stops the game: nothing hits her while she drinks.
         if state.player.hp_ratio < 0.55 and state.player.instant_heal_potions > 0:
             options.append(
                 OptionForecast(
                     option_id="drink_instant_heal",
                     kind="drink_instant_heal",
-                    summary="Open inventory to drink instant Restore Health potion",
-                    action={"type": "press", "key": "inventory"},
+                    summary=(
+                        f"Nearly dead ({round(state.player.hp)} of {round(state.player.max_hp)} health): "
+                        "drink as many healing potions as it takes, at once. The game stands still meanwhile"
+                        if remedy else "Open inventory to drink instant Restore Health potion"
+                    ),
+                    action={"type": "heal"} if remedy else {"type": "press", "key": "inventory"},
                     horizon_s=0.25,
                     expected_hp_delta=min(state.player.max_hp - state.player.hp, 40.0),
                     p_death_10s=max(0.0, exchange.p_death_10s * 0.25),

@@ -1606,6 +1606,36 @@ def test_self_heal_available_during_pursuit_before_contact() -> None:
     assert not any(o.option_id == "wait_hour_recharge" for o in opts)
 
 
+def test_healing_on_the_run_is_not_repeated_at_a_loss_nor_before_a_remedy() -> None:
+    """vanilla_new_knight_047 died beside Mehrunes Dagon with six healing potions, casting for 23 health at a
+    time while each of his blows cost 91 (AI-1167)."""
+    def foe(ref, name, dist):
+        return ({"ref": f"0x{ref}", "ft": 36, "pos": [0.0, dist, 0.0], "dist": dist, "hostile": 1, "dead": 0,
+                 "hp": 500.0},
+                {"ref": ref, "type": "CREA", "name": name, "dist": dist, "bearing_deg": 0.0, "dz": 0.0,
+                 "hostile": True, "dead": False})
+
+    rows = [foe("0004A91D", "Mehrunes Dagon", 560.0), foe("FF008400", "Spider Daedra", 960.0)]
+    injury = {"moving_heal": True}
+
+    def offers(hp, last=None, **more):
+        obs = _model_obs(hp=hp, nearby=[seen for _, seen in rows], injury={**injury, **more})
+        if last:
+            obs["last"] = {"action": "retreat", "result": last}
+        st = SituationTracker().update(_raw_obs(hp=hp, nearby=[raw for raw, _ in rows]), obs)
+        return {o.option_id: o for o in generate_options(st, obs)[0]}
+
+    back = offers(40.0)["retreat_and_heal"]
+    assert back.action == {"type": "retreat", "ref": "0004A91D", "heal": True}
+    assert "Mehrunes Dagon (560u" in back.summary and "Safely" not in back.summary
+    assert "retreat_and_heal" in offers(40.0, {"healing_attempt": {"hp": [30.0, 40.0]}})
+    assert "retreat_and_heal" not in offers(40.0, {"healing_attempt": {"hp": [60.0, 40.0]}})
+    assert "retreat_and_heal" not in offers(40.0, {"outcome": "unsafe", "hp_before": 60.0, "hp_after": 40.0})
+    remedy = offers(4.0, emergency_potion={"name": "Strong Potion of Healing", "count": 6})
+    assert "retreat_and_heal" not in remedy and remedy["drink_instant_heal"].action == {"type": "heal"}
+    assert "at once" in remedy["drink_instant_heal"].summary
+
+
 def test_rest_is_not_offered_during_door_pursuit_or_right_after_refusal() -> None:
     # sig_c06 t8650. A rejected rest advances no frames, so pursuit never clears on retries.
     obs = _model_obs(hp=23.0, injury={"moving_heal": True})
