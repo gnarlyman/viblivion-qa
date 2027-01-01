@@ -1646,3 +1646,12 @@ def test_a_long_journal_is_read_to_its_last_line() -> None:
         assert found is not None and len(found["quest_log"]) == lines
         assert found["skill_levels"] == tail["skill_levels"]
         assert found["quest_log"][-count:] == tail["quest_log"]
+    # Stage 4 and item 1 of the 261st line from the end read as the number 260. Nothing newer than that was
+    # in Urzara's journal any more, and the quest she worked at for 250 decisions was not in it (H-539).
+    assert tail["topics_count"] > 0
+    newer = struct.pack("<H", 400) + line * 139 + line[:4] + struct.pack("<H", 260)
+    data = rec.data[: start - 2] + newer + line * (260 - count) + rec.data[start:]
+    found = _parse_player_achr_tail(replace(rec, data=data, data_size=len(data)), ess)
+    assert found is not None and len(found["quest_log"]) == 400
+    for told in ("topics_count", "active_quest", "ready_to_level_up", "skill_levels"):
+        assert found[told] == tail[told]
