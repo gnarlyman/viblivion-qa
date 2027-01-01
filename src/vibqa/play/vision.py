@@ -1239,8 +1239,10 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
                 people["over"] = closed
             if near:
                 people["near"] = near
-            mapped = world.search(term, cell, pos, limit=_LIMIT * 40 if town else _LIMIT, **people)
-            if not town and len(mapped) == _LIMIT and all(gone(hit) for hit in mapped):
+            # The dead before her take no place from the living: the search finds them once more.
+            room = _LIMIT + sum(hit.get("dead") is True for hit in hits)
+            mapped = world.search(term, cell, pos, limit=_LIMIT * 40 if town else room, **people)
+            if not town and len(mapped) == room and all(gone(hit) for hit in mapped):
                 mapped = world.search(term, cell, pos, limit=_LIMIT + len(taken), **people)
             mapped = whereabouts.label(session, mapped)
             if whereabouts.missed(session, mapped):  # then where else? (AI-615)
@@ -1251,11 +1253,13 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
                 if gone(hit) or whereabouts.not_here(session, hit) or (
                         hit["type"] == "DOOR" and ask.only_back(session, obs, hit.get("ref"))):
                     continue
-                if hit.get("ref") in live or (hit["type"] == "SPAWN" and hit["name"].casefold() in actors):
+                if live & {hit.get("ref"), hit.get("at_save")} or (  # of ten fighters with one name three lay
+                        hit["type"] == "SPAWN" and not hit.get("at_save")  # dead near her: where is the next?
+                        and hit["name"].casefold() in actors):
                     continue
                 if path_query and _named_item(hit, term) or town and hit["type"] not in ("DOOR", "CELL"):
                     continue
-                if len(hits) >= _LIMIT:
+                if len(hits) >= room:
                     break
                 if not re.fullmatch("[0-9a-f]{8}", term) and (  # a reference is no name (AI-839)
                     term not in _GROUPS
@@ -1266,6 +1270,7 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
                 ):
                     continue
                 hits.append(_mark_sign(_aimed(hit, aims, shut)))
+            hits.sort(key=lambda hit: hit.get("dead") is True)
             if near and (town := world._town_at(near) if hasattr(world, "_town_at") else None):
                 _nearest_first(world, hits, town, cell)
             # In an interior, a distant namesake can hide a local fixture that
@@ -1305,6 +1310,8 @@ def laid_out(session: Any, hits: list[dict[str, Any]], path_query: bool = False)
     cell, pos = P.fmt_id(P.parse_hex_id(obs.get("cell_id"))), obs.get("pos")
     results = []
     for i, hit in enumerate(hits):
+        if hit["type"] == "ACTI" and (before := levers.before(session, hit.get("ref"))):
+            hit.update(approach=before, note=levers.at_gate(session, hit["ref"]))
         if hit["type"] != "SCENERY":
             _lay_way(session, obs, hit, remember=i == 0)
         leg = hit.get("getting_there") or hit

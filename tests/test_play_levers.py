@@ -972,6 +972,20 @@ def test_a_zone_placed_high_above_the_floor_opens_its_gate():
     assert levers.shut_by(hall, gate) == "by the Iron Gate, and what opens it is out of reach from here"
 
 
+def test_one_stands_on_the_floor_before_a_gate_that_is_placed_far_below_it():
+    """Veyra climbed after an open War Gate, which had sunk 480 into the lava."""
+    hall = _Hall()
+    gate = _gate()._replace(first=True, plates=((400.0, 0.0, 181.0),), zones=(_zone(400.0),),
+                            leaf=(810.0, 0.0, -478.0))
+    hall.levers = levers.Levers({1: (gate,)}, {})
+    assert levers.before(hall, GATE) == [400.0, 0.0, 0.0]  # what opens it
+    assert skills.interaction_approach(hall, GATE, "ACTI", gate.leaf) == [400.0, 0.0, 0.0]
+    levers._opened(hall, gate)
+    assert levers.before(hall, GATE) == list(POINTS[4])
+    hall.levers = levers.Levers({1: (gate._replace(leaf=(810.0, 0.0, 0.0)),)}, {})
+    assert levers.before(hall, GATE) is None is levers.before(hall, "00000A01")
+
+
 @pytest.mark.parametrize("wide, height, way", [
     (600.0, 0.0, False), (100.0, 0.0, True), (600.0, 900.0, True)])
 def test_no_path_leads_round_the_points_of_a_wide_gate_through_its_bars(wide, height, way):
