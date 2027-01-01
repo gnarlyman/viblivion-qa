@@ -524,7 +524,7 @@
 
 ---
 
-## Open AI Play Issues (464)
+## Open AI Play Issues (465)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1484,6 +1484,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1227](issues/AI-1227/README.md)** | AI play | IN SOAK (#534, unverified live) | To a quest question with three answers the first was taken, and the peaceful end was shut for good (Eridor) | #534, H-539 |
 | **[AI-1228](issues/AI-1228/README.md)** | AI Play Issue (viblivion-qa) | IN SOAK (#539, #540, #541, #542) | Player housing and multi-city home storage system across all 8 cities and DLC homes | PR #539 (85ee6423) · PR #541 (dfb815bc) · #542 |
 | **[AI-1229](issues/AI-1229/README.md)** | AI play | FIXED (#543). The way through the opened wall seen live in vanilla_new_good_064 (a fresh session); the retry inside one session is covered by tests only | A way given up before a switch opened it is never tried again (Fort Bulwark's secret wall) | #543, incident 680 |
+| **[AI-1230](issues/AI-1230/README.md)** | AI Play Issue (viblivion-qa) | **OPEN** | Arena exit loop, forbidden corpse double-loot, false 160-step standstill evictions, Fort Irony chest exit, and sheer-wall climb | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
