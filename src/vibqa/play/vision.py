@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable, Container, Iterable
+from collections.abc import Callable, Container, Iterable, Sequence
 from typing import Any
 
 from vibqa.play import (
@@ -369,24 +369,51 @@ def day_of(session: Any, name: str) -> dict[str, Any] | None:
     """The same for somebody behind a locked door, and when they come out. shara_after_018 found Velwyn
     Benirus asleep in his room at four, and took three decisions to wait for the morning."""
     seen = schedule_hint(session, f"living {name}", ALL_DAY) or {}
-    now = [p for p in seen.get("possible_places") or () if p.get("now")]
+    places = seen.get("possible_places") or ()
+    now = [p for p in places if p.get("now")]
     if not now:
         return None
     where = routine(session, f"living {name}", ALL_DAY)
-    hours = min(now, key=lambda p: bool(p["conditional"]))["hours"]
-    if hours[-5:-3].isdigit():
-        until = int(hours[-5:-3])
-    else:  # "all other hours", till they go elsewhere. It ended batch1_good_005 (AI-773)
-        clock = session.cur.get("game_hour") or 0.0
-        begins = [int(p["hours"][:2]) for p in seen["possible_places"] if p["hours"][:2].isdigit()]
-        if not begins:
-            return {"where": where,
-                    "hint": "They are there at all hours, so waiting does not bring them out. Find a key, "
-                            "another way in, or somebody who lets you in."}
-        until = min(begins, key=lambda h: (h - clock) % 24)
+    here, clock = min(now, key=lambda p: bool(p["conditional"])), session.cur.get("game_hour") or 0.0
+    until = _leaves(here, [p for p in places if not p["conditional"]], clock)
+    if until is None:
+        until = _leaves(here, places, clock)
+    if until is None:
+        return {"where": where,
+                "hint": "They are there at all hours, so waiting does not bring them out. Find a key, "
+                        "another way in, or somebody who lets you in."}
     return {"where": where,
             "hint": f"They keep to that place until {until}:00 or so. Do something else until then, or use "
                     f"wait_hour with until {until}, and look for them again."}
+
+
+def _leaves(here: dict[str, Any], places: Sequence[dict[str, Any]], clock: float) -> int | None:
+    """The next hour at which these hours have them in another place, or in none. Ranarr-Jo eats and sleeps in
+    one house and is out from midnight to four: of a day in parts, the next part can be the same room."""
+    def ends(p: dict[str, Any]) -> list[int]:
+        return [int(p["hours"][at]) for at in (slice(0, 2), slice(-5, -3)) if p["hours"][at].isdigit()]
+
+    def at(hour: int) -> dict[str, Any] | None:
+        spans = [(p, *ends(p)) for p in places if ends(p)]
+        return next((p for p, start, end in spans if (hour - start) % 24 < ((end - start) % 24 or 24)),
+                    next((p for p in places if not ends(p)), None))
+
+    turns = {hour for p in (here, *places) for hour in ends(p)}
+    for hour in sorted(turns, key=lambda h: (h - clock) % 24 or 24):
+        then = at(hour)
+        if then is None or any(then.get(k) != here.get(k) for k in ("place", "town")):
+            return hour
+    return None
+
+
+def who_is_in(session: Any, ref: str) -> str | None:
+    """At a locked door: the one she looks for is behind it, and when they come out. Urzara knew the house,
+    and waited before it at twelve, at six and at nine for a man who goes out at midnight."""
+    row = next(iter(getattr(session, "survey", None) or ()), None) or {}
+    if row.get("type") not in ("NPC_", "SPAWN") or row.get("dead") or row.get("via_ref") != ref:
+        return None
+    day = day_of(session, str(row.get("name") or ""))
+    return day and f"{row['name']} is behind it. {'; '.join(day['where'] or ())}. {day['hint']}"
 
 
 def _in_another_town(session: Any, schedule: dict | None) -> dict | None:
