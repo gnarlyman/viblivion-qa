@@ -406,3 +406,60 @@ def test_the_answer_that_opens_the_way_counts_not_the_excuse_before_it(tmp_path)
 def test_a_body_of_the_same_name_takes_nothing_from_the_living(tmp_path):
     assert _volanaro(tmp_path, body_health=0)[0].opens == {"volanaro": {"J'skar": 50}}
     assert not _volanaro(tmp_path, body_health=106)[0].opens
+
+
+def test_a_greeting_for_friends_counts_when_it_opens_something(tmp_path):
+    """AI-1214: Ajum-Kajin curses whoever he does not like, and his list is empty then."""
+    def says(ref, *more):
+        return _rec(b"INFO", ref, _cond(72, 1, 51, op=0) + b"".join(more))
+
+    def stage(n):
+        return _cond(58, n, 90, op=0)
+
+    path = tmp_path / "Greet.esm"
+    opens = _sub(b"NAME", struct.pack("<I", 71))
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"NPC_", _rec(b"NPC_", 51, _full("Ajum-Kajin")), _rec(b"NPC_", 52, _full("Dar-Ma")))
+        + _group(0, b"DIAL", _rec(b"DIAL", 70, _full("GREETING")), _group(
+            7, 70, says(80, stage(55), _cond(76, 90), opens), says(81, stage(45), _cond(76, 70), opens),
+            says(82, _cond(79, 3, 90, op=0)),
+            _rec(b"INFO", 83, _cond(72, 1, 52, op=0) + _cond(76, 60))),  # a warmer word and no more
+            _rec(b"DIAL", 71, _full("Who leads them?")), _group(7, 71, says(84))))
+    dialogue_gates._catalog.cache_clear()
+    gates = dialogue_gates.catalog(path)
+    assert [gates.gated("Ajum-Kajin", {90: n}, 56) for n in (40, 45, 55)] == [
+        {}, {"GREETING": 70}, {"GREETING": 90}]
+    assert gates.gated("Dar-Ma", {90: 45}, 56) == {} and not gates.takes(0, {})
+    menu = {"kind": "persuasion", "text": ["Ajum-Kajin"], "persuasion": {
+        "disposition": 56, "bribe": {"gold": 114, "disposition_if_paid": 75, "gold_if_paid": 2400}}}
+    dialogue_gates.annotate(menu, gates, {}, {90: 45})
+    assert "speak to them again" in menu["persuasion"]["bribe"]["likely_worth_it"]
+
+
+def test_a_person_whose_own_script_waits_to_be_liked(tmp_path):
+    """Ajum-Kajin gives in at 70 while the quest stands at 40. None of his answers says so (AI-1214)."""
+    script = """scn Ajum
+    Begin OnDeath
+        SetStage Kidnap 105
+    End
+    Begin GameMode
+    if ( GetStage Kidnap == 40 ) && ( willtalk == 0 )
+        if ( currenthealth <= 20 ) && ( GetStage Kidnap == 40 )
+            SetStage Kidnap 45
+        endif
+        ; if ( GetDisposition Player >= 10 )
+        if ( GetDisposition Player > 69 ) && ( GetStage Kidnap == 40 )
+            SetStage Kidnap 45
+        endif
+    endif
+    End
+    """
+    path = tmp_path / "Waits.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0) + _group(0, b"SCPT", _rec(b"SCPT", 60, _script(script)))
+        + _group(0, b"QUST", _rec(b"QUST", 90, _sub(b"EDID", b"Kidnap\0")))
+        + _group(0, b"NPC_", _rec(b"NPC_", 51, _full("Ajum-Kajin") + _sub(b"SCRI", struct.pack("<I", 60)))))
+    dialogue_gates._catalog.cache_clear()
+    gates = dialogue_gates.catalog(path)
+    assert [gates.gated("Ajum-Kajin", {90: n}, 56) for n in (30, 40, 45)] == [{}, {"GREETING": 70}, {}]

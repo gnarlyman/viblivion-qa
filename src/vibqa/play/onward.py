@@ -525,7 +525,9 @@ def _trusted(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if menu.get("kind") != "dialogue" or seen.get("stalled"):
         return None
     ref = getattr(talk._memory(session), "_speaker", None)
-    free = talk.opened(session, menu, ref)
+    free, why = talk.opened(session, menu, ref), "liked well enough now to be greeted like a friend"
+    if talk.warmer(session, menu, ref) and why not in onward_state(session).told.get("went_on", ()):
+        return {"action": {"type": "ask"}, "why": why}
     if not talk._is_list(menu):  # what she answers to a question of theirs is a decision
         free -= {topic for who, topic in quest_memory(session).put_off if who == ref}
     row = next((r for r in menu.get("options") or () if str(r.get("label")).casefold() in free), None)
