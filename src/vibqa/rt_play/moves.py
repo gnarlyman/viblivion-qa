@@ -19,10 +19,83 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from vibqa.play import locks, onward, potions, vision
+from vibqa.play import locks, loot, onward, potions, told, vision
+from vibqa.play import protocol as P
 from vibqa.play.combat.movement import WalkResult
 from vibqa.play.skills import KEY_NOTE
+from vibqa.play.state.memory import world_memory
 from vibqa.play.ui import menus
+from vibqa.play.ui.memory import ui_memory
+
+_REFUSAL_WORDS = ("may not exit", "until you have", "cannot leave", "authorized")
+
+
+def refused_door_text(session: Any, ref: Any) -> str | None:
+    """Return the active refusal text for `ref`, or None when not currently refused."""
+    norm = P.fmt_id(P.parse_hex_id(ref)) if ref else None
+    if not norm or session is None:
+        return None
+    if callable(fn := getattr(told, "refused_doors", None)):
+        if text := (fn(session) or {}).get(norm):
+            return str(text)
+    said = world_memory(session).said.get(norm)
+    if not isinstance(said, Mapping):
+        return None
+    text = str(said.get("text") or "").strip()
+    if not text:
+        return None
+    if "bag" in said and said["bag"] != told._bag(session):
+        return None
+    use = said.get("use")
+    if isinstance(use, Mapping) and told._acted_since(session, use, norm):
+        return None
+    low = text.casefold()
+    latched = norm in (getattr(session, "door_latches", None) or ())
+    if latched or said.get("times", 0) >= 2 or any(tok in low for tok in _REFUSAL_WORDS):
+        return text
+    return None
+
+
+def refused_door_refs(session: Any, refs: Iterable[Any]) -> set[str]:
+    """Door refs from `refs` that currently refused to open."""
+    out: set[str] = set()
+    for ref in refs:
+        if (norm := P.fmt_id(P.parse_hex_id(ref)) if ref else None) and refused_door_text(session, norm):
+            out.add(norm)
+    return out
+
+
+def unlootable_corpse_refs(session: Any, rows: Iterable[Mapping[str, Any]]) -> set[str]:
+    """Dead actor refs that must not be offered for looting."""
+    if session is None:
+        return set()
+    mem = ui_memory(session)
+    refused = {
+        norm for r in (mem.unsaved.get("refused_corpses") or ())
+        if (norm := P.fmt_id(P.parse_hex_id(r)))
+    }
+    base_by_ref: dict[str, str] = {}
+    cur = getattr(session, "cur", None)
+    if isinstance(cur, Mapping):
+        for raw in P.nearby_raw(cur):
+            if raw.get("ref") and raw.get("base"):
+                base_by_ref[raw["ref"]] = raw["base"]
+    checker = getattr(loot, "corpse_unlootable", None)
+    out: set[str] = set()
+    for row in rows:
+        if not isinstance(row, Mapping) or not row.get("dead"):
+            continue
+        norm = P.fmt_id(P.parse_hex_id(row.get("ref"))) if row.get("ref") else None
+        if not norm:
+            continue
+        if row.get("no_loot") or norm in refused:
+            out.add(norm)
+            continue
+        if callable(checker):
+            base = row.get("base") or base_by_ref.get(norm)
+            if base and checker(session, base):
+                out.add(norm)
+    return out
 
 MOST = 60  # of one list
 SURVEYED = 6
@@ -114,6 +187,8 @@ def listed(
     in_vain: dict[str, Any] | None = None,
     most: int = MOST,
     blocked: Callable[[Move], bool] = lambda _move: False,
+    refused_doors: Container[str] = (),
+    unlootable: Container[str] = (),
 ) -> list[Move]:
     """Each action once, the plan's first. `plan` holds (key, text, action), `quests` the titles that `travel`
     finds the way for, `unasked` the people she has not asked everything yet, `wanted` the words of the plan.
@@ -122,7 +197,7 @@ def listed(
     `in_vain`: what she did last, when the menu looks as it did before."""
     rows = [Move(key, text, action, "plan") for key, text, action in plan]
     rows += _menu(seen, wanted.casefold(), lost, in_vain) if seen.get("menu") else _world(
-        seen, quests, unasked, wanted.casefold(), emptied, victims)
+        seen, quests, unasked, wanted.casefold(), emptied, victims, refused_doors, unlootable)
     if question(seen.get("menu") or {}):
         rows = [r for r in rows if r.action["type"] == "menu_select"]
     if seen.get("over_encumbered") and not seen.get("menu"):  # she cannot take a step
@@ -519,8 +594,16 @@ def _more(row: dict[str, Any], but: Iterable[str]) -> str:
 
 # --- in the world ---
 
-def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None, wanted: str,
-           emptied: Container[str], victims: Mapping[str, str] = MappingProxyType({})) -> list[Move]:
+def _world(
+    seen: dict[str, Any],
+    quests: Iterable[str],
+    unasked: set[str] | None,
+    wanted: str,
+    emptied: Container[str],
+    victims: Mapping[str, str] = MappingProxyType({}),
+    refused_doors: Container[str] = (),
+    unlootable: Container[str] = (),
+) -> list[Move]:
     # `heal` drinks by itself when a spell is too slow, where v1's card opens the pack for it.
     pick = _lock(seen)
     bleak = {r["ref"]: r["outlook"] for r in seen.get("nearby") or () if r.get("outlook")}
@@ -548,7 +631,15 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
         seen.get("target") or {}).get("ref") or ""
     out += _one_leave(out, [
         row for thing in seen.get("nearby") or () for row in _thing(
-            thing, unasked, wanted, at_hand, health, victims.get(thing.get("ref")))
+            thing,
+            unasked,
+            wanted,
+            at_hand,
+            health,
+            victims.get(thing.get("ref")),
+            refused_doors,
+            unlootable,
+        )
         if row.action["type"] != "loot" or thing["ref"] not in emptied], seen)
     if (wait_until := _lock_wait_until(seen)) is not None:
         out.append(Move(f"wait_until_{wait_until}",
@@ -764,7 +855,8 @@ def _one_leave(
 
 
 def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_hand: str = "",
-           healths: dict[Any, Any] | None = None, victim: str | None = None) -> list[Move]:
+           healths: dict[Any, Any] | None = None, victim: str | None = None,
+           refused_doors: Container[str] = (), unlootable: Container[str] = ()) -> list[Move]:
     """`at_hand`: what one press would use or take now. `healths`: how much each enemy has left. `victim`: why
     she may attack this one, who means her no harm."""
     ref, kind, name = row.get("ref"), row.get("type"), row.get("name")
@@ -774,6 +866,8 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_h
     called, key = name or "something without a name", f"{name or kind}_{ref}".replace(" ", "_")
     if kind in ("NPC_", "CREA"):
         if row.get("dead"):
+            if row.get("no_loot") or ref in unlootable:
+                return []
             return [Move(f"loot_{key}", f"Search the body of {called}, {_far(row)}"
                          + (f": it has {row['has']}" if row.get("has") else ""),
                          {"type": "loot", "ref": ref}, "here")]
@@ -804,6 +898,8 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_h
                          {"type": "ask", "ref": ref}, "here")]
         return []
     if kind == "DOOR":
+        if ref in refused_doors:
+            return []
         to, back = row.get("leads_to"), row.get("back_to_previous")
         return [Move(f"door_{key}", f"Go through {called}" + (f" to {to}" if to else "") + f", {_far(row)}"
                      + (", back to where she came from" if back else "")

@@ -2222,7 +2222,7 @@ def fresh_lead_cards(
         return []
     from vibqa.rt_play import housing_cues
 
-    sufficient_home = housing_cues.has_sufficient_home(session)
+    any_home = housing_cues.has_any_home(session)
     j = dict(journal) if journal is not None else {}
     rested_ci = {str(k).casefold() for k in (rested or ())}
     buckets: dict[str, list[dict[str, str]]] = {}
@@ -2234,7 +2234,7 @@ def fresh_lead_cards(
             continue
         area = str(card.get("area") or "").strip()
         line = str(card.get("line") or "Jobs")
-        if sufficient_home and (line == "Houses" or housing_cues.is_house_purchase_title(title)):
+        if any_home and (line == "Houses" or housing_cues.is_house_purchase_title(title)):
             continue
         start = str(card.get("start") or "").strip()
         if _prereq_unmet(start, j, session):

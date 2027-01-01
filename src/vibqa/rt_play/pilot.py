@@ -779,6 +779,95 @@ class RtPilot(SituationController):
         if callable(hook := getattr(ds, "on_commitment_change", None)):
             hook(**payload)
 
+    def _record_quest_progress(self, quest: str) -> bool:
+        s = self.session
+        journal = quest_log.current(s)
+        entry = journal.get(quest)
+        watch_book = commitment.ui_memory.ledger(s).setdefault("quest_progress_watch", {})
+        rec = watch_book.get(quest)
+        try:
+            short_now = {str(k): int(v) for k, v in (errands.short(s) or {}).items()}
+        except Exception:  # noqa: BLE001 - mock sessions in tests may omit errand indexes
+            short_now = {}
+        ranks_now = {
+            str(k): int(v)
+            for k, v in ((getattr(s, "saved_stats", None) or {}).get("faction_ranks") or {}).items()
+            if isinstance(v, int) and not isinstance(v, bool)
+        }
+        if not isinstance(rec, dict) or rec.get("entry") != entry:
+            watch_book[quest] = {
+                "entry": entry,
+                "short": dict(short_now),
+                "ranks": dict(ranks_now),
+                "sites": [],
+            }
+            return False
+        progressed = False
+        prev_short = rec.get("short") or {}
+        if any(short_now.get(k, 0) < v for k, v in prev_short.items()):
+            progressed = True
+        prev_ranks = rec.get("ranks") or {}
+        if any(v > prev_ranks.get(k, -1) for k, v in ranks_now.items()):
+            progressed = True
+        rec["short"] = dict(short_now)
+        rec["ranks"] = dict(ranks_now)
+        if progressed:
+            spent = (commitment.ui_memory.ledger(s).get("visits") or {}).get("spent")
+            if isinstance(spent, dict):
+                spent.pop(quest, None)
+        return progressed
+
+    def _effective_silent(self, quest: str) -> str | None:
+        progressed = self._record_quest_progress(quest)
+        raw = quest_spots.silent(self.session, quest)
+        if not raw:
+            return None
+        if "decisions, and it did not move" not in str(raw):
+            return raw
+        if progressed:
+            return None
+        s = self.session
+        obs = getattr(s, "cur", None) or {}
+        exp = getattr(self, "expedition", None)
+        if exp is not None and exp.quest.casefold() == quest.casefold():
+            cur_cell = commitment.norm_cell(obs.get("cell_id"))
+            world = getattr(s, "world", None)
+            site = (
+                world.site(exp.root_cell)
+                if hasattr(world, "site") and hasattr(world, "space_of")
+                else ()
+            )
+            on_site = bool(
+                cur_cell
+                and (
+                    cur_cell in {commitment.norm_cell(c) for c in exp.region_cells}
+                    or (site and world.space_of(cur_cell) in site)
+                )
+            )
+            if on_site:
+                untried = self._open_ways(exp.region_cells, exp.quest)["untried"]
+                watch_book = commitment.ui_memory.ledger(s).setdefault("quest_progress_watch", {})
+                rec = watch_book.get(quest)
+                if (
+                    exp.root_cell
+                    and isinstance(rec, dict)
+                    and exp.root_cell not in rec.setdefault("sites", [])
+                    and untried
+                ):
+                    rec["sites"].append(exp.root_cell)
+                    spent = (commitment.ui_memory.ledger(s).get("visits") or {}).get("spent")
+                    if isinstance(spent, dict):
+                        spent.pop(quest, None)
+                    return None
+                if untried:
+                    return None
+                door_refs = [
+                    r["ref"] for r in P.nearby_raw(obs) if r.get("type") == "DOOR" and r.get("ref")
+                ]
+                if M.refused_door_refs(s, door_refs):
+                    return None
+        return raw
+
     def _sync_expedition(self, seen: dict[str, Any] | None, turn: int) -> None:
         s, obs = self.session, self.session.cur
         journal_now = quest_log.current(s)
@@ -812,7 +901,7 @@ class RtPilot(SituationController):
                 )
                 self._keep_state()
                 exp = None
-            elif exp.kind != "oblivion" and (silent_why := quest_spots.silent(s, exp.quest)):
+            elif exp.kind != "oblivion" and (silent_why := self._effective_silent(exp.quest)):
                 old_id, old_q, old_cell, old_entry = exp.id, exp.quest, exp.root_cell, exp.entry
                 self.expedition = None
                 commitment.store_session_expedition(s, None)
@@ -1948,10 +2037,15 @@ class RtPilot(SituationController):
             if changed_survey:
                 extra_seen["survey"] = updated_survey
         listed_seen = {**seen, **extra_seen} if extra_seen else seen
+        nearby_items = listed_seen.get("nearby") or ()
+        door_refs = [r.get("ref") for r in nearby_items if r.get("type") == "DOOR" and r.get("ref")]
+        refused_doors = M.refused_door_refs(s, door_refs) if in_world else ()
+        unlootable = M.unlootable_corpse_refs(s, nearby_items) if in_world else ()
         rows = M.listed(
             listed_seen, plan=steps, quests=quests, unasked=unasked, allowed=allowed, wanted=wanted,
             lost=self._pages > PAGES, emptied=loot.emptied(s), victims=self._victims(seen),
             in_vain=self.last_action if face and face == before else None, blocked=blocked,
+            refused_doors=refused_doors, unlootable=unlootable,
         )
         if kind == "dialogue" and seen["menu"].get("options") and not talk.more(
                 s, seen["menu"], getattr(talk._memory(s), "_speaker", None)):
@@ -2271,7 +2365,7 @@ class RtPilot(SituationController):
         return [title for title in self._led[1] if not (
             title.casefold() in rested
             or housing_cues.is_optional_house_quest(s, title)
-            or quest_spots.silent(s, title)
+            or self._effective_silent(title)
             or quest_news.stuck(s, title)
             or quest_things.locked_away(s, title))]
 
@@ -2563,6 +2657,10 @@ class RtPilot(SituationController):
         if kind == "buy" and (spell := market.only_a_spell(self.session, x.action.get("item"))) and (
                 market.knows(self.session, spell)):
             return "she knows this spell"
+        if kind == "ask" and (
+            why := housing_cues.redundant_house_topic_reason(self.session, x.action.get("topic"))
+        ):
+            return why
         if kind in GOES | PERSONAL and (done := self._done_with(x)):
             return f'{done[0]} has given all that "{done[1]}" wants of them'  # (AI-734)
         if str(x.action.get("query")).casefold() in onward.BEDS and FOR_A_LEVEL.search(x.why) and (
@@ -2641,16 +2739,27 @@ class RtPilot(SituationController):
             return "its statue faces the right way, and one more pull would turn it away"
         if kind == "go_to" and (seal := told.shut(self.session).get(x.action.get("ref"))):
             return f"it is shut off {seal}"  # (AI-697)
+        if kind == "go_to" and (refused := M.refused_door_text(self.session, x.action.get("ref"))):
+            return f'that door refused to open ("{refused}"): finish what it asks for first'
         if kind == "go_to" and levers.shut_passage(self.session, x.action.get("ref")):
             return "it is locked, and she can neither pick it nor has the key: take another way"  # (AI-799)
         if kind == "fast_travel" and (why := levers.locked_in(self.session)):
             return why  # the map works outdoors only
         if kind == "go_to" and x.action.get("ref") in levers.doors_off(self.session):
             return "a shut gate bars the way to it, and no switch for that gate is known"  # (AI-573)
-        if kind in GOES and str(x.action.get("query")).casefold() == just_found(seen) and (
-                gate := onward.shut_in(seen["survey"], x.action["query"])):
-            return f"it is shut off {gate}" + (
-                ": look for another way out of here" if gate.startswith("by the ") else "")  # (AI-584, 697)
+        if kind in GOES and str(x.action.get("query")).casefold() == just_found(seen):
+            if gate := onward.shut_in(seen["survey"], x.action["query"]):
+                return f"it is shut off {gate}" + (
+                    ": look for another way out of here" if gate.startswith("by the ") else ""
+                )  # (AI-584, 697)
+            if (rows := M.found(seen)) and (
+                d_ref := (
+                    (rows[0].get("getting_there") or {}).get("ref")
+                    or rows[0].get("via_ref")
+                    or (rows[0].get("ref") if rows[0].get("type") == "DOOR" else None)
+                )
+            ) and (refused := M.refused_door_text(self.session, d_ref)):
+                return f'the way out refused to open ("{refused}"): finish what it asks for first'
         if kind in GOES and str(x.action.get("query")).casefold() == just_found(seen) and (
                 title := vision.only_a_title(seen["survey"], x.action["query"])):
             return (f'nothing of that name is known, only a book or letter: "{title}". To go for that one, '
@@ -2662,7 +2771,7 @@ class RtPilot(SituationController):
         if kind in GOES and (why := next((
                 why for title in quest_log.current(self.session)
                 if title.casefold() == str(x.action.get("query")).casefold()
-                and (why := quest_spots.silent(self.session, title))), None)):
+                and (why := self._effective_silent(title))), None)):
             return why
         if kind in GOES:
             name = x.action.get("query")
@@ -2749,6 +2858,19 @@ class RtPilot(SituationController):
             quest_spots.rows(s, title) or quest_uses.rows(s, title) or quest_things.rows(s, title))
 
     def _is_there(self, seen: dict[str, Any], place: str) -> bool:
+        resolved = housing_cues.meant_place(self.session, place)
+        if resolved and resolved.casefold() != str(place or "").strip().casefold():
+            cur_cell = commitment.norm_cell((self.session.cur or {}).get("cell_id"))
+            for home in housing_cues.evaluate(self.session):
+                names = (
+                    str(home.get("name") or "").casefold(),
+                    str(home.get("entrance_query") or "").casefold(),
+                )
+                if resolved.casefold() in names and cur_cell in {
+                    commitment.norm_cell(c) for c in home.get("cells") or ()
+                }:
+                    return True
+            place = resolved
         # rt_shara_16 stood at the door of the guild in Leyawiin, and a plan from before the journey had her
         # take the map to Leyawiin: back to the town gate, 45 seconds of walking (AI-608).
         if place.casefold().strip() in onward.TOWNS and onward._is_in(self.session, place):
@@ -3790,7 +3912,7 @@ class RtPilot(SituationController):
             self.focus is None
             or housing_cues.is_optional_house_quest(self.session, self.focus.quest)
             or not self.focus.holds(quest_log.current(self.session))
-            or quest_spots.silent(self.session, self.focus.quest)
+            or self._effective_silent(self.focus.quest)
             or quest_news.stuck(self.session, self.focus.quest)
             or revisits.holds_back(self.session, self.focus.quest)
         ):
@@ -3955,7 +4077,7 @@ class RtPilot(SituationController):
                     or why.startswith(FAILED)
                     or has_raw_q
                 ):
-                    silent_why = str(quest_spots.silent(self.session, prev_focus.quest) or "")
+                    silent_why = str(self._effective_silent(prev_focus.quest) or "")
                     commitment.rest_quest(
                         self.session,
                         prev_focus.quest,
@@ -4089,7 +4211,7 @@ class RtPilot(SituationController):
             if raw_quest
             else None
         )
-        if matched_quest and (silent_why := quest_spots.silent(s, matched_quest)):
+        if matched_quest and (silent_why := self._effective_silent(matched_quest)):
             if self.focus is not None and self.focus.quest == matched_quest:
                 self.focus = None
             commitment.rest_quest(
