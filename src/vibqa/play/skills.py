@@ -982,7 +982,7 @@ def _other_side(grid, pos, ent, avoid, someone=False):
 
 def interaction_approach(session, ref, kind, pos):
     """Route elevated controls and shelf items to a reachable floor like a door landing."""
-    if landing := door_approach(session, ref):
+    if landing := door_approach(session, ref) or levers.before(session, ref):
         return landing
     if not getattr(session, "new_game", False) or not pos:
         return None

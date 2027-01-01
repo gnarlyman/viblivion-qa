@@ -1710,6 +1710,8 @@ class World:
             if now.gone:
                 continue
             if not now.cell:  # the save says that they are there, and not that they have moved
+                if now.dead:
+                    seen[record.ref] = {"at_save": fmt_id(record.ref), "dead": True}
                 out.append(record._replace(kind="NPC_") if record.kind == _ABSENT else record)
                 continue
             cell = now.cell
