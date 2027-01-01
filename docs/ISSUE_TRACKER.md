@@ -522,7 +522,7 @@
 
 ---
 
-## Open AI Play Issues (449)
+## Open AI Play Issues (450)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1467,6 +1467,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1212](issues/AI-1212/README.md)** | AI play | IN SOAK (#517, unverified live) | Two rules for one spike plate: every walk across ends on it | #517 |
 | **[AI-1213](issues/AI-1213/README.md)** | AI play | **OPEN** | Nobody knows that a fish cannot leave the water | - |
 | **[AI-1214](issues/AI-1214/README.md)** | AI play | IN SOAK (#518, #519, proven in a lab, unverified live) | Who talks only to a friend, and says so in the greeting | gnarlyman/viblivion-qa#518 · #519 |
+| **[AI-1215](issues/AI-1215/README.md)** | AI play | **OPEN** | An attack on an enemy the paths do not lead to runs in circles | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
