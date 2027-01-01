@@ -7,8 +7,8 @@ from vibqa.play import circles
 HALL, KEEP = "0x00085E4F", "0x00021072"
 
 
-def decision(cell=HALL, *, turn=1, kind="activate", name="Door", actor="model", **after):
-    return {"actor": actor, "turn": turn, "action": {"type": kind},
+def decision(cell=HALL, *, turn=1, kind="activate", name="Door", actor="model", decision=None, **after):
+    return {"actor": actor, "turn": turn, "action": {"type": kind}, "decision": decision,
             "model_obs": {"target": {"ref": "00000001", "name": name}},
             "after": {"cell_id": cell, "active_quest": "0x1", "active_quest_stage": 20, **after}}
 
@@ -34,6 +34,14 @@ def test_two_doors_back_and_forth_are_no_gain():
 def test_a_long_circle_ends_the_session():
     assert not spent(circles.STOP - 1).stuck
     assert spent(circles.STOP).stuck
+
+
+def test_the_steps_of_a_walk_do_not_end_the_session():
+    """batch1_knight_213 chose another errand in another town after she was told. 44 of her 100 steps were the
+    harness's own, "on to Castle Bruma Dungeon" and the next door: they ended the session on the way."""
+    g = spent(circles.STOP - 1, decision={"source": "onward"})
+    assert g.told() and not g.stuck
+    assert spent(circles.CHAIN, decision={"source": "onward"}).stuck  # unless they never end
 
 
 @pytest.mark.parametrize("gain", [
