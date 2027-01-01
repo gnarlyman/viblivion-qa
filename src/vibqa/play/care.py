@@ -6,7 +6,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import combat_magic, danger, engagement, foes, potions, reach, skills, trip, v3
+from vibqa.play import combat_magic, danger, engagement, foes, getaway, potions, reach, skills, trip, v3
 from vibqa.play import protocol as P
 from vibqa.play.combat import combat_memory
 from vibqa.play.ui import menus
@@ -1575,7 +1575,7 @@ def retreat_healing(session: Any, ref: str) -> dict:
         actor and actor.get("hostile") == 1 and actor.get("dead") == 0
         and (known := retreat_spells(start, session.magic))
     ):
-        return skills.retreat(session, ref)
+        return getaway.away(session, ref)
     worker = _Recovery(session)
     worker.one = True
     row = worker.choose(False, learned=set(known.values()))

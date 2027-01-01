@@ -90,6 +90,7 @@ from vibqa.play import (
     footing,
     free_gear,
     gather,
+    getaway,
     goal_board,
     ground,
     guides,
@@ -5953,7 +5954,7 @@ class PlaySession:
         if typ == "retreat":
             if action.get("heal"):
                 return lambda: self._watch_retreat(action["ref"], care.retreat_healing)
-            return lambda: self._watch_retreat(action["ref"], skills.retreat)
+            return lambda: self._watch_retreat(action["ref"], getaway.away)
         if typ == "evade":
             return lambda: navguide.evade(self, int(action["option"]))
         if typ == "rejoin_path":
