@@ -46,6 +46,7 @@ LADDER_RESET_OPEN = 450.0  # ...where no point of a path shows that she got on
 GRIND = 32.0  # less than this in two steps is sliding along a wall
 IN_THE_WAY = 130.0  # a person this near as we get stuck is likely what stopped us
 LEANS, YIELDS = 10, 5.0  # steps against somebody, and units these have to bring: then they give way
+ABOVE_IT = 40.0  # a swimmer so near to a point of the path is over it or under it
 FURTHER = 40.0  # units from where she last leaned on somebody: it is worth another try
 ROUND_MAX = 900.0  # so far she goes to come at a point from another side
 LOCK_NEAR = 700.0  # a locked door met this near to where she is stuck may be the reason
@@ -153,6 +154,8 @@ class Walker:
     def advance(self, obs: dict[str, Any]) -> None:
         """Drop the points she has passed, and look at the floor on the way to the next one."""
         pos = obs["pos"]
+        if self.points and self.depth is not None and dist_xy(pos, self.points[0]) <= ABOVE_IT:
+            self.depth = None  # under what was in the way: now to the height of the point itself
         afloat = self.indoors and self.depth is None and body_of(obs).get("swimming") == 1 and not submerged(
             obs)
         while self.points and waypoint_passed(

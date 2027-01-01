@@ -246,21 +246,28 @@ def opening(session: Any, obs: dict[str, Any], to: list[float]) -> float | None:
 
     At Fort Magia the path runs through a flooded tunnel, 40 units below one who floats before it. In a well
     at Cheydinhal it begins 440 deep, just under an arch. A roof that just clears her head on the map is in
-    the way too: an arch over a pool, 119 above her feet, held vanilla_new_good_024 for three minutes."""
+    the way too: an arch over a pool, 119 above her feet, held vanilla_new_good_024 for three minutes.
+
+    So every passage is followed that has room for her from here on. Over a thin arch in Nornal there was room
+    as well, but higher than a swimmer floats, and Veyrala was sent up instead of under it."""
     pos, far = obs["pos"], math.dist(obs["pos"][:2], to[:2])
-    ground, low, high = _surfaces(session, obs, REACH[0]), -math.inf, math.inf
+    ground, ways = _surfaces(session, obs, REACH[0]), [(-math.inf, math.inf)]
     if ground is None:
         return to[2] if to[2] < pos[2] - HOP else None
     look = min(far, UNDER) / far if far else 0.0
+    top = _afloat(getattr(session, "world", None), None, P.parse_hex_id(obs.get("cell_id")), pos, 0.0)
     for n in range(math.ceil(min(far, UNDER) / solid.GRAIN) + 1):
         x, y = (pos[k] + (to[k] - pos[k]) * min(look, n * solid.GRAIN / (far or 1.0)) for k in (0, 1))
-        floor, roof = ground.gap(x, y, to[2] + solid.STEP)
-        low, high = max(low, floor), min(high, roof)
-    if low <= pos[2] and pos[2] + solid.BODY + SPACE <= high or low >= high:
+        ways = [(low, high) for a, b in ways for floor, roof in ground.rooms(x, y)
+                if (high := min(b, roof)) - (low := max(a, floor)) >= solid.BODY - 8.0
+                and (top is None or low <= top)]
+    if not ways or any(low <= pos[2] and pos[2] + solid.BODY + SPACE <= high for low, high in ways):
         return None
-    room = high - low - solid.BODY
-    edge = min(SPACE, max(0.0, room / 2))
-    return max(low + edge, min(to[2], high - solid.BODY - edge))
+    depths = []
+    for low, high in ways:
+        edge = min(SPACE, max(0.0, (high - low - solid.BODY) / 2))
+        depths.append(max(low + edge, min(to[2], high - solid.BODY - edge)))
+    return min(depths, key=lambda z: abs(z - to[2]))
 
 
 def exact(session: Any, wps: list[list[float]]) -> bool:
