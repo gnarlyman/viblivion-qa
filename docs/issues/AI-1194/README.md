@@ -26,3 +26,10 @@ One question, one owner: "what does this way cost her?" The way to an offer pass
 Everscamps (`0004F9CD`) bring themselves back ten seconds after their death by their own script. A follower that does so is no longer defended or waited for, and an enemy after it no longer ends a walk (`companions.py`, by `bestiary.rises`).
 
 Not done: a warning for an open Oblivion Gate on the way before the first death there. The deaths themselves are weighed along the straight line to an offer since #496.
+
+## way_deaths destination cell/site follow-up (#502)
+- **PR #502** (`2110c90a894da2e16f562abdf4cd86f7e8076924`, unverified live):
+  - commitment.way_deaths now includes offer["cell"] and world.door_destination(offer["ref"]) (for DOOR offers) even when way_cells is absent, while skipping cells equal to origin_cell or inside origin_space's world.site (matching ell.py:42 without altering deaths_at for erify_leave).
+  - Resolves ia_ref / getting_there["ref"] via world._by_ref into dest_points for exterior corridor matching to indoor entrances, and supports string y_map_from stop names via world._set_down(...).
+  - Verified: 
+uff check src tests (All checks passed!); 8 	ests/test_rt_play*.py files (502 passed, 1 warning in 9.73s).
