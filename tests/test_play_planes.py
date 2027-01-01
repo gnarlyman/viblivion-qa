@@ -488,6 +488,19 @@ def test_a_door_drawn_by_lot_is_known_once_she_has_been_through():
     assert len(doors(_nav(), s.world, LOW, AT_GATE, TWIN, None) or "no") > 1
 
 
+def test_a_door_drawn_by_lot_says_where_it_led():
+    """vanilla_new_good_051 went back to "explore the untried Nether Tunnels" and came out where it had been
+    before. Both times the door was shown as a local gate (AI-1170)."""
+    s = _urzara(LOW)
+    tunnel = f"{TUNNEL:08X}"
+    assert vision.door_context(s.world, [], tunnel) == {"passage": ask.BY_CHANCE}
+    _through(s, LOW, [1000.0, 50.0, 0.0], CAVE, [0.0, 90.0, 0.0])
+    seen = vision.door_context(s.world, [], tunnel)
+    assert seen["leads_to"] == "Hate Tunnels" and seen["visited"] and "passage" not in seen
+    back = vision.door_context(s.world, [f"{CAVE:08X}", f"{LOW:08X}"], tunnel)
+    assert back["leads_to"] == "Hate Tunnels" and back["back_to_previous"]
+
+
 def test_what_is_no_passage_of_a_drawn_door_is_not_taken_for_one():
     s = _urzara(LOW)
     _through(s, LOW, [3000.0, 0.0, 0.0], CAVE, [0.0, 0.0, 0.0])  # far from the door: a spell, or a script

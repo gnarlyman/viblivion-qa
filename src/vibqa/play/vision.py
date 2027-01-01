@@ -127,6 +127,12 @@ def door_context(world: Any, history: list[str], ref: str, *, memory=None, came_
     dives = {"into_oblivion": True} if hasattr(world, "into_oblivion") and world.into_oblivion(ref) else {}
     if dives and not dest:  # the game draws which plane when she goes in
         return {"leads_to": "a plane of Oblivion", **dives}
+    door = getattr(world, "_by_ref", {}).get(P.parse_hex_id(ref))
+    if by_lot := not dest and bool(getattr(door, "leads", ())):
+        beyond = world._by_ref.get(world.fallen.get(door.ref))
+        if beyond is None:
+            return {"passage": ask.BY_CHANCE}
+        dest = P.fmt_id(beyond.cell)  # she has been through it, and it stays so
     if not dest:
         return {"passage": "local gate"} if dest == "" else {}
     out = {"leads_to": world.place(dest) or dest, **dives}
@@ -142,7 +148,7 @@ def door_context(world: Any, history: list[str], ref: str, *, memory=None, came_
         out["dead_end"] = True
     if len(history) > 1 and history[-2] == dest and came_by in (None, ref):
         out["back_to_previous"] = True
-    elif dest in history or (memory and dest in memory.visited):
+    elif by_lot or dest in history or (memory and dest in memory.visited):
         out["visited"] = True
     return out
 
