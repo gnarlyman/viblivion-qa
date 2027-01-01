@@ -162,6 +162,29 @@ def test_a_way_out_that_did_nothing_is_not_tried_twice(flying):
     assert M.face({}) is None
 
 
+def test_ai1214_persuasion_menu_leaves_via_done_button():
+    """vanilla_new_knight_054 pressed Tab five times in persuasion; Done is its way out."""
+    wheel = {
+        "kind": "persuasion",
+        "options": [
+            {"i": 0, "label": "Start"},
+            {"i": 1, "label": "Bribe"},
+            {"i": 2, "label": "Done"},
+        ],
+    }
+    rows = M.listed({"menu": wheel})
+    assert _keys(rows) == ["pick_0", "pick_1", "close"]
+    assert next(r.action for r in rows if r.key == "close") == {"type": "menu_select", "option": 2}
+
+    other = {
+        "kind": "enchantment",
+        "options": [{"i": 0, "label": "Create"}, {"i": 1, "label": "Done"}],
+    }
+    other_rows = M.listed({"menu": other})
+    assert _keys(other_rows) == ["pick_0", "pick_1", "close"]
+    assert next(r.action for r in other_rows if r.key == "close") == {"type": "press", "key": "tab"}
+
+
 def test_a_shop_is_left_to_sell_and_buy_but_for_what_the_plan_names():
     goods = [
         {"i": 0, "label": "Witsplinter", "stats": {"value": 331}},
