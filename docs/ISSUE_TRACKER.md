@@ -1488,7 +1488,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-1230](issues/AI-1230/README.md)**~~ | AI Play Issue (viblivion-qa) | Fixed (PR #544 6eb7e808b0a047a2ba37ff9bd54a5e36c5ca88f4, PR #545 8c7d33a8) | Arena exit loop, forbidden corpse double-loot, false 160-step standstill evictions, Fort Irony chest exit, and sheer-wall climb | #545 |
 | **[AI-1231](issues/AI-1231/README.md)** | AI play | IN SOAK (#546, unverified live) | Fanacas on a second visit: a floor plate that works a single time counts as opening its gates again and again | #546 |
 | **[AI-1232](issues/AI-1232/README.md)** | AI play | IN SOAK (#546, unverified live) | KeyError in recharge ends a session when a save read meanwhile no longer names the soul gem | #546 |
-| **[AI-1233](issues/AI-1233/README.md)** | AI play | **OPEN** | Stash carries a quest item home although a chest in the same room waits for it | - |
+| **[AI-1233](issues/AI-1233/README.md)** | AI play | IN SOAK (#546, unverified live) | Stash carries a quest item home although a chest in the same room waits for it | #546 |
 | **[AI-1234](issues/AI-1234/README.md)** | AI play | **OPEN** | A quest thing that somebody has picked up is looked for where it lay | - |
 | **[AI-1235](issues/AI-1235/README.md)** | AI play | **OPEN** | A chase in a fight runs off a slope into a cleft nobody gets out of | - |
 
