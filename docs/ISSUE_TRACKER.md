@@ -1387,7 +1387,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1141](issues/AI-1141/README.md)** | AI play | IN SOAK (#445, seen in a game lab, unverified live) | loot never uses a key on a chest (Arnora's chest, key in the pack) | #445 |
 | **[AI-1142](issues/AI-1142/README.md)** | AI play | IN SOAK (#445, seen in a game lab, unverified live) | With the Skeleton Key, Auto Attempt gives up after one try | #445 |
 | **[AI-1143](issues/AI-1143/README.md)** | AI play | IN SOAK (#447, seen in a game lab, unverified live) | Spike pits under a cover that sinks count as firm floor | PR #447 |
-| **[AI-1144](issues/AI-1144/README.md)** | AI play | **OPEN** | A heal cast at full health is reported as not confirmed | - |
+| **[AI-1144](issues/AI-1144/README.md)** | AI play | IN SOAK (#447, unverified live) | A heal cast at full health is reported as not confirmed | PR #447 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
