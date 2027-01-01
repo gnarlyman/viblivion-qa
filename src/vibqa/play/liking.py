@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from vibqa.play import care, dialogue_gates, loot, quest_log, quest_spots
+from vibqa.play import care, dialogue_gates, loot, quest_log, quest_spots, skills
 from vibqa.play.quests.memory import quest_memory
 
 QUEST_SHARE = 0.5  # of her gold, for an answer that a quest needs
@@ -104,12 +104,21 @@ def cast(session: Any, ref: str) -> dict[str, Any]:
 
 
 def cast_or_say_why(session: Any, ref: str) -> dict[str, Any]:
-    """The Charm as a step of its own. Five of nine of batch1_knight_042 came back as "unavailable" and no
-    more, and it took that for a wrong reference (AI-808)."""
+    """The Charm as a step of its own, and the way up to them with it, as in `ask`. Five of nine of
+    batch1_knight_042 came back as "unavailable" and no more, and it took that for a wrong reference (AI-808).
+    batch1_good_214 was told to go up to them, and left the house instead (AI-1174)."""
+    known = care._known_charm((session.cur or {}).get("possessions") or {}, session.magic,
+                              getattr(session, "saved_stats", None))
     out = cast(session, ref)
+    there = skills._find(session.cur, ref)
+    if (out["outcome"] == "unavailable" and known and there and not there.get("dead")
+            and not skills._hostiles(session.cur, skills.HOSTILE_NEAR)):
+        walk = skills.go_to(session, ref)
+        if walk["outcome"] != "arrived":
+            return walk
+        out = cast(session, ref)
+        out.update({k: out[k] + walk[k] for k in ("steps", "frames")})
     if out["outcome"] == "unavailable":
-        known = care._known_charm((session.cur or {}).get("possessions") or {}, session.magic,
-                                  getattr(session, "saved_stats", None))
         out["hint"] = ("They have to stand right before you, calm, with no enemy near. The person is not the "
                        "problem: go up to them first." if known else "You know no Charm that you can cast.")
     return out

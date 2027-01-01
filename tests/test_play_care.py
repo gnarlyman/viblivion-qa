@@ -223,7 +223,9 @@ def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeyp
     monkeypatch.setattr(care._Recovery, "step", step)
     monkeypatch.setattr(care._Recovery, "click", lambda self, option: option.update(equipped=True))
     monkeypatch.setattr(care._Recovery, "menu", lambda self: {"kind": "magic", "options": [row]})
+    monkeypatch.setattr(skills, "go_to", lambda *a: {"outcome": "stuck", "steps": 1, "frames": 9})
     result = session.PlaySession._skill_for(s, action)()
+    assert (result["outcome"] == "stuck") == (case == "wrong")  # it was somebody else: she walks
     assert keys.count("cast") == int(case in ("attempt", "spent", "walks", "aside", "fades"))
     assert (result["outcome"] == "cast_unconfirmed") == (case in ("attempt", "walks", "aside", "fades"))
     # The magicka is gone: that step is done, and the question that it was for comes next (AI-915).
