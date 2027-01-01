@@ -1,0 +1,195 @@
+"""Tests for `rt_play` housing cues, shop disambiguation, premature furnishing fails, and DLC slot shifts."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from tests import test_rt_play_life as life
+from vibqa.play import housing, market, quest_log, stash
+from vibqa.rt_play import housing_cues, pilot
+from vibqa.rt_play import moves as M
+
+flying = life.flying
+
+
+def _saved_session(
+    *,
+    cell: str = "0002C165",
+    stages: dict[int, int] | None = None,
+    items: list[dict] | None = None,
+    plugins: list[str] | None = None,
+    stash_state: dict | None = None,
+):
+    return SimpleNamespace(
+        cur={
+            "cell_id": cell,
+            "pos": [0.0, 0.0, 0.0],
+            "possessions": {
+                "items_complete": True,
+                "carry_capacity": 300.0,
+                "carry_weight": 250.0,
+                "items": list(items or ()),
+            },
+        },
+        plugins=plugins,
+        _stash=dict(stash_state or {"version": 1, "hours": 0.0, "containers": {}}),
+        _fake_stages=dict(stages or {}),
+        completed_quests=[],
+    )
+
+
+def _patch_fallback(monkeypatch):
+    monkeypatch.setattr(housing_cues, "_play_housing", lambda: None)
+    monkeypatch.setattr(quest_log, "stages_now", lambda s: getattr(s, "_fake_stages", {}))
+    monkeypatch.setattr(quest_log, "over", lambda s: set())
+
+
+def test_mograsha_shop_disambiguation_your_homes_and_stash_chore(flying, monkeypatch):
+    s, p = flying(life._Mind("plan_1"))
+    _patch_fallback(monkeypatch)
+    monkeypatch.setattr(housing, "status", lambda *_a, **_k: [])
+    s._fake_stages = {0x00085485: 30}
+    s.cur["cell_id"] = "0002C165"
+    s.cur["possessions"] = {
+        "items_complete": True,
+        "carry_capacity": 300.0,
+        "carry_weight": 250.0,
+        "items": [
+            {"id": "00092023", "count": 1},
+            {"id": "0005319E", "count": 1},
+        ],
+    }
+
+    homes = housing_cues.homes_brief(s, s.cur)
+    assert len(homes) == 1
+    assert homes[0]["name"] == "My Imperial City House"
+    assert homes[0]["city"] == "Imperial City"
+    assert homes[0]["has_storage"] is True
+    assert homes[0]["has_bed"] is True
+
+    note = housing_cues.shop_note(s, s.cur)
+    assert note is not None
+    assert "Three Brothers Trade Goods" in note
+    assert "Sergius Verus" in note
+    assert "My Imperial City House" in note
+
+    seen = {
+        "place": "Three Brothers Trade Goods",
+        "interior": True,
+        "hp": 100,
+        "max_hp": 100,
+        "mp": 50,
+        "max_mp": 50,
+        "carry_weight": 250,
+        "carry_capacity": 300,
+        "nearby": [],
+    }
+    monkeypatch.setattr(
+        stash,
+        "own",
+        lambda _s: {"00032F60": {"place": "My Imperial City House", "items": {}}},
+    )
+    monkeypatch.setattr(
+        stash,
+        "next_step",
+        lambda _s, _o, _v: {"type": "travel", "query": "My Imperial City House"},
+    )
+    monkeypatch.setattr(
+        market,
+        "to_store",
+        lambda _s: [(14.0, "Steel Mace", "00000D81", 1)],
+    )
+    monkeypatch.setattr(market, "packing", lambda _s: False)
+
+    enriched = p._with_housing(seen)
+    assert "not_your_house" in enriched
+    assert "stash_chore" in enriched
+    text = pilot.brief(enriched, "Play", None, [])
+    assert "NOT YOUR HOUSE:" in text
+    assert "STASH CHORE:" not in text
+
+    chores = M._chores(enriched)
+    assert any(m.key == "stash_now" and m.action == {"type": "stash"} for m in chores)
+    exp_chores = M._chores({**enriched, "expedition_active": True})
+    assert not any(m.key == "stash_now" for m in exp_chores)
+
+
+def test_elara_stage_10_premature_furnishing_buy_fails_never_done(flying, monkeypatch):
+    s, p = flying(life._Mind("plan_1"))
+    _patch_fallback(monkeypatch)
+    monkeypatch.setattr(housing, "status", lambda *_a, **_k: [])
+    s._fake_stages = {0x00085485: 10}
+    s.cur["cell_id"] = "0002C165"
+    s.cur["possessions"] = {
+        "items_complete": True,
+        "items": [{"id": "0005319E", "count": 1}],
+    }
+    step = pilot.Step({"type": "buy", "item": "House Storage Area"}, "furnish")
+    p.plan = pilot.Plan("Furnish shack.", [step], turn=0, journal=p._journal())
+    monkeypatch.setattr(p, "_in_vain", pilot.RtPilot._in_vain.__get__(p, pilot.RtPilot))
+    p._settle({"place": "Three Brothers Trade Goods", "nearby": []})
+    assert step.state == "failed"
+    assert step.state != "done"
+    assert "stage 10 -> 20" in (p._wish or "")
+
+    # Once stage reaches 20, furnishing purchase is allowed.
+    s._fake_stages = {0x00085485: 20}
+    assert housing_cues.premature_furnishing_reason(s, "House Storage Area") is None
+
+
+def test_benirus_haunted_and_unfurnished_stash_reason(flying, monkeypatch):
+    s, p = flying(life._Mind("plan_1"))
+    _patch_fallback(monkeypatch)
+    monkeypatch.setattr(stash, "own", lambda _s: {})
+    monkeypatch.setattr(stash, "next_step", lambda _s, _o, _v: None)
+
+    s._fake_stages = {0x0003636F: 40}
+    homes = housing_cues.homes_brief(s, s.cur)
+    assert homes[0]["stage_state"] == "haunted_until_cleared"
+    assert homes[0]["has_storage"] is False
+    assert homes[0]["has_bed"] is False
+    step = pilot.Step({"type": "stash"}, "store")
+    reason = p._in_vain(step, {})
+    assert reason is not None and "stage 110" in reason
+
+    s._fake_stages = {0x0003636F: 110}
+    homes = housing_cues.homes_brief(s, s.cur)
+    assert homes[0]["stage_state"] == "ready"
+    assert homes[0]["has_storage"] is True
+    assert homes[0]["has_bed"] is True
+
+
+def test_dlc_slot_shift_preserves_master_cells_in_fallback_evaluate(monkeypatch):
+    _patch_fallback(monkeypatch)
+    plugins = [
+        "Oblivion.esm",
+        "DLCThievesDen.esp",  # slot 01
+        "DLCFrostcrag.esp",   # slot 02
+    ]
+    s = _saved_session(
+        stages={0x01003E84: 18, 0x02000D53: 20},
+        items=[{"id": "02000D5D", "count": 1}],
+        plugins=plugins,
+    )
+    rows = housing_cues.evaluate(s, s.cur)
+    by_id = {r["home_id"]: r for r in rows}
+    fc = by_id["frostcrag"]
+    assert set(fc["cells"]) == {"0001540D", "00018093", "0001B836"}
+    assert fc["has_storage"] is True
+
+    db = by_id["dunbarrow"]
+    assert {"0005D36A", "0003347A", "000C46F0"} <= set(db["cells"])
+    assert {"01000CE6", "01000D94", "0100139D"} <= set(db["cells"])
+
+
+def test_multicity_owned_homes_report_each_city_state(monkeypatch):
+    _patch_fallback(monkeypatch)
+    s = _saved_session(
+        stages={0x00085485: 20, 0x00085484: 10},
+        items=[{"id": "00092023", "count": 1}, {"id": "0005319E", "count": 1}],
+    )
+    homes = {r["city"]: r for r in housing_cues.homes_brief(s, s.cur)}
+    assert homes["Imperial City"]["stage_state"] == "ready"
+    assert homes["Imperial City"]["has_storage"] is True
+    assert homes["Skingrad"]["stage_state"] == "visit_first"
+    assert homes["Skingrad"]["has_storage"] is False
