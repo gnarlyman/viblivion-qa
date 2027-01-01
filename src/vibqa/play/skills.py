@@ -2410,13 +2410,17 @@ def door_approach(session: Any, ref: str | None) -> list[float] | None:
 
 
 def _set_down(session: Any, ref: str | None) -> Any:
-    """That place with the way one looks there. Of two doors that have each other's, the right one."""
+    """That place with the way one looks there. Of two doors that have each other's, the right one. A place
+    far from the door, in another room even, is not in front of it. The game never sets anyone down there."""
     idx = getattr(session, "names_index", None)
     if not ref or idx is None:
         return None
     doors = getattr(getattr(session, "world", None), "_by_ref", None)
     door = doors.get(P.parse_hex_id(ref)) if isinstance(doors, dict) else None
-    return getattr(door, "stand", None) or (getattr(idx, "door_approach", None) or {}).get(ref)
+    if stand := getattr(door, "stand", None):
+        return stand
+    down, at = (getattr(idx, "door_approach", None) or {}).get(ref), getattr(door, "pos", None)
+    return None if down and at and math.dist(down[:2], at[:2]) > esm_names.CROSSED else down
 
 
 LANE = (290.0, 150.0)  # units out from where one arrives through a door

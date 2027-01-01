@@ -30,7 +30,7 @@ def hall(monkeypatch):
     monkeypatch.setattr(solid, "Surfaces", lambda boxed, *_: shut if boxed else free)
     world.atlas.walk_on(nav)
     return SimpleNamespace(nav=nav, world=world, levers=known, master="m", cache="c", plugins=None, cur=OBS,
-                           saved_journal=None)
+                           saved_journal=None, shut=shut, free=free)
 
 
 def _save(session, *off):
@@ -49,6 +49,17 @@ def test_the_way_is_there_from_the_save_on_that_has_the_box_as_gone(hall):
     assert DOOR in grid.pts and any(p[1] > 100.0 for p in way) and way[-1] == [*OUT]  # round the wall
     assert hall.world.way_out("1", list(DOOR)) == "000000A2"
     assert memory.ground_map is None and not len(cleared.standing(hall).model)
+
+
+@pytest.mark.parametrize("lay_on_it", [True, False])
+def test_what_moves_on_the_way_has_moved_when_the_box_on_it_is_gone(hall, monkeypatch, lay_on_it):
+    # The stairs below the pillar are a part of it, and the map has them shut. Since the map knows that
+    # (AI-1192), vanilla_new_good_059 was sent to the hidden door again, twelve times.
+    monkeypatch.setattr(solid, "around", lambda now, *a: len(a) > 7 or (lay_on_it and 0 in now.model))
+    monkeypatch.setattr(solid, "Surfaces", lambda blocked, *_: hall.shut if blocked else hall.free)
+    _save(hall, BOX)
+    grid = skills.nav_for(hall, OBS)
+    assert (DOOR in grid.pts) is lay_on_it
 
 
 def test_a_room_is_looked_at_once_for_each_change(hall, monkeypatch):
