@@ -18,3 +18,10 @@ Every walk to the door `0004B77E` at the foot of the stairs, 25 m away, led out 
 ## Open
 - Things that a script switches **on** later are still missing on the map.
 - When no way is known, a walk still goes to the path point of the nearest height, wherever that is.
+
+## Came back on 2027-01-01, mended in #509
+
+- `vanilla_new_good_059` was sent to the hidden door `00099B1D` twelve times and gave the quest up (incident 310).
+- Since AI-1192 (#494) the map knows that the stairs are a part of the pillar that moves, shut at rest. So the way down counted as barred by something without a known switch.
+- Now: if a thing that the game has switched off lay on that way, its script has opened the rest too. Checked with the save of 059: from three places the way leads down the stairs.
+- Not seen live yet.
