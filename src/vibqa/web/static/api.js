@@ -1,5 +1,7 @@
 /** Shared HTTP, SSE, formatting, run-settings and UI component helpers for the viblivion-qa WebUI. */
 
+import { recordApiMetric } from "./perf_telemetry.js";
+
 // ---------------------------------------------------------------------------
 // HTTP
 // ---------------------------------------------------------------------------
@@ -19,32 +21,43 @@ export function esc(value) {
 // its own parsed object, so callers may mutate what they receive.
 const inflightGets = new Map();
 
-export async function apiGet(url) {
-  let pending = inflightGets.get(url);
-  if (!pending) {
-    pending = fetch(url, { cache: "no-store" })
-      .then(async (res) => {
-        const text = await res.text();
-        if (!res.ok) throw new Error(`${res.status} ${res.statusText}: ${text}`);
-        return text;
-      })
-      .finally(() => inflightGets.delete(url));
-    inflightGets.set(url, pending);
+async function requestJson(url, options) {
+  const start = performance.now();
+  let status = 0, bytes = 0, headers_ms = null, server_ms = null, parseStart;
+  try {
+    const res = await fetch(url, options);
+    headers_ms = performance.now() - start;
+    status = res.status;
+    const match = res.headers.get("Server-Timing")?.match(/\bapp;dur=([\d.]+)/);
+    if (match) server_ms = Number(match[1]);
+    const data = await res.arrayBuffer();
+    bytes = data.byteLength;
+    const text = new TextDecoder().decode(data);
+    if (!res.ok) throw new Error(`${status} ${res.statusText}: ${text}`);
+    parseStart = performance.now();
+    return { text, value: JSON.parse(text) };
+  } finally {
+    const end = performance.now();
+    recordApiMetric({ url, method: options.method || "GET", status, bytes, headers_ms, server_ms,
+      total_ms: end - start, json_parse_ms: parseStart == null ? 0 : end - parseStart });
   }
-  return JSON.parse(await pending);
+}
+
+export async function apiGet(url) {
+  const pending = inflightGets.get(url);
+  if (pending) return JSON.parse((await pending).text);
+  const request = requestJson(url, { cache: "no-store" }).finally(() => inflightGets.delete(url));
+  inflightGets.set(url, request);
+  return (await request).value;
 }
 
 export async function apiPost(url, body = {}) {
-  const res = await fetch(url, {
+  const result = await requestJson(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) {
-    const msg = await res.text();
-    throw new Error(`${res.status} ${res.statusText}: ${msg}`);
-  }
-  return res.json();
+  return result.value;
 }
 
 // ---------------------------------------------------------------------------

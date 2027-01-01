@@ -47,6 +47,22 @@ function checkUiUpdate(sig) {
   else if (sig !== uiSignature && !isUserEditingInApp()) location.reload();
 }
 
+let pointerDownAt = 0, releaseTimer;
+document.addEventListener("pointerdown", () => {
+  clearTimeout(releaseTimer);
+  pointerDownAt = Date.now();
+}, true);
+function releasePointer() {
+  clearTimeout(releaseTimer);
+  releaseTimer = setTimeout(() => { pointerDownAt = 0; }, 120);
+}
+document.addEventListener("pointerup", releasePointer, true);
+document.addEventListener("pointercancel", releasePointer, true);
+export function isPointerInteracting() {
+  return pointerDownAt > 0 && Date.now() - pointerDownAt < 1500;
+}
+window.__vibqaPointerActive = isPointerInteracting;
+
 function isUserEditingInApp() {
   const modal = document.getElementById("modal-root");
   if (modal && !modal.classList.contains("hidden")) return true;
@@ -78,8 +94,8 @@ function scheduleRenderCurrent(delay = 400) {
   const wait = Math.max(delay, lastRenderEnd + MIN_RENDER_GAP_MS - Date.now());
   rerenderTimer = setTimeout(() => {
     rerenderTimer = null;
-    if (isUserEditingInApp()) {
-      scheduleRenderCurrent(delay);
+    if (isPointerInteracting() || isUserEditingInApp()) {
+      scheduleRenderCurrent(150);
       return;
     }
     renderCurrent();
@@ -321,21 +337,17 @@ startSse(
       return;
     }
     const payload = envelope?.payload || envelope || {};
-    window.__vibqaEvents.unshift({
-      id: envelope?.id || "",
-      topic,
-      payload,
-      at: new Date().toLocaleTimeString(),
-    });
-    if (window.__vibqaEvents.length > 60) window.__vibqaEvents.length = 60;
-
     if (topic && topic.startsWith("ops_")) {
       patchOpsLiveEvent(topic, payload);
       return;
     }
 
     if (JOB_TOPICS.includes(topic)) refreshStatus();
-    if (activeTab === "live") patchLiveEvents();
+    if (/^(job_|run_finished$|compare_finished$|build_finished$|worker_started$)/.test(topic)) {
+      window.__vibqaEvents.unshift({ id: envelope?.id || "", topic, payload, at: new Date().toLocaleTimeString() });
+      if (window.__vibqaEvents.length > 60) window.__vibqaEvents.length = 60;
+      if (activeTab === "live") patchLiveEvents();
+    }
 
     if (activeTab === "compare" && COMPARE_TOPICS.includes(topic)) {
       patchCompareLive(topic, payload);

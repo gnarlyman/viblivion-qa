@@ -99,7 +99,7 @@ function closeStreamingCodeFence(raw) {
 export function renderMarkdown(rawText, { streaming = false, documents = false } = {}) {
   const src = String(rawText ?? "");
   if (!src.trim()) return "";
-  const key = `${documents ? "doc" : "md"}:${streaming ? "1" : "0"}:${src}`;
+  const key = streaming ? null : `${documents ? "doc" : "md"}:${src}`;
   const hit = CACHE.get(key);
   if (hit !== undefined) return hit;
 
@@ -112,6 +112,7 @@ export function renderMarkdown(rawText, { streaming = false, documents = false }
   }
   const clean = DOMPurify.sanitize(dirty, PURIFY_CFG);
 
+  if (streaming) return clean;
   if (CACHE.size >= MAX_CACHE) {
     const oldest = CACHE.keys().next().value;
     CACHE.delete(oldest);

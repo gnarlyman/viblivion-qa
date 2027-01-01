@@ -102,14 +102,23 @@ async function ensureOverview(refreshQuotas = false) {
 }
 
 async function ensureLeadHistory(leadId) {
-  const data = await apiGet(`/api/ops/chat/${encodeURIComponent(leadId)}`);
-  // A delta can arrive while the history request is in flight.
+  const data = await apiGet(`/api/ops/chat/${encodeURIComponent(leadId)}?compact=true`);
   const history = new Map((data.messages || []).map(m => [m.id, m]));
   const newest = data.messages?.at(-1)?.id || 0;
-  for (const msg of STATE.messagesByLead.get(leadId) || []) {
-    if (msg.id > newest || history.get(msg.id)?.updated_at < msg.updated_at) history.set(msg.id, msg);
+  for (const msg of STATE.messagesByLead.get(leadId)?.values() || []) {
+    const base = history.get(msg.id);
+    if (!base) {
+      if (msg.id > newest) history.set(msg.id, msg);
+    } else if (msg.updated_at > base.updated_at) {
+      // A partial SSE update may be the first thing we saw for this ID.
+      history.set(msg.id, msg.partial ? { ...base, ...msg } : msg);
+    } else if (base.updated_at === msg.updated_at && base.thoughts_truncated &&
+               !msg.thoughts_truncated && msg.thoughts) {
+      base.thoughts = msg.thoughts;
+      base.thoughts_truncated = false;
+    }
   }
-  STATE.messagesByLead.set(leadId, [...history.values()]);
+  STATE.messagesByLead.set(leadId, history);
   if (STATE.overview && Array.isArray(STATE.overview.leads)) {
     const idx = STATE.overview.leads.findIndex((l) => l.lead_id === leadId);
     if (idx >= 0 && data.lead) STATE.overview.leads[idx] = { ...STATE.overview.leads[idx], ...data.lead };
@@ -265,27 +274,33 @@ function deliveryBadge(m) {
 }
 
 function emptySegment(m) {
-  return m.role === "assistant" && m.status === "done" && !m.content && !m.thoughts && !m.tool_calls?.length;
+  return m.role === "assistant" && m.status === "done" && !m.content && !thoughtsLength(m) && !m.tool_calls?.length;
 }
 
 function canSteer(lead) {
   return STATE.overview?.chat_service?.steering?.includes(lead.harness) || false;
 }
 
-function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } = {}) {
-  const tools = Array.isArray(m.tool_calls) ? m.tool_calls : [];
-  const ctx = m.context && Object.keys(m.context).length ? m.context : null;
-  const peerFrom = ctx?.peer_from || "";
-  const queuedLead = m.role === "user" && m.status === "queued" && !m.delivery &&
+function thoughtsLength(m) {
+  return m.thoughts_len ?? (m.thoughts?.length || 0);
+}
+
+function queuedLeadFor(m) {
+  return m.role === "user" && m.status === "queued" && !m.delivery &&
     STATE.overview?.leads?.find((l) => l.lead_id === m.lead_id && l.active_turn_id);
+}
+
+function messageRevKey(m) {
+  const queuedLead = queuedLeadFor(m);
+  return [m.updated_at || "", m.status || "", m.delivery || "", m.thoughts_truncated ? "1" : "0",
+    thoughtsLength(m), (m.content || "").length, Array.isArray(m.tool_calls) ? m.tool_calls.length : 0,
+    queuedLead ? `${queuedLead.active_turn_id}:${canSteer(queuedLead) ? 1 : 0}` : ""].join("|");
+}
+
+function renderMessageHead(m) {
+  const peerFrom = m.context?.peer_from;
+  const queuedLead = queuedLeadFor(m);
   const forceTurn = queuedLead?.harness === "agy" && queuedLead.active_turn_id;
-  const isStreaming = m.status === "streaming";
-  const olderTools = tools.length > 5 ? tools.slice(0, -5) : [];
-  const recentTools = tools.length > 5 ? tools.slice(-5) : tools;
-  const lastToolObj = tools.length ? tools[tools.length - 1] : null;
-  const lastToolLabel = lastToolObj
-    ? `${lastToolObj.status === "running" ? "running " : ""}${lastToolObj.name}`
-    : "";
   const authorLabel = peerFrom
     ? `Peer · ${peerFrom}`
     : m.role === "user"
@@ -295,7 +310,6 @@ function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } =
         : "Lead Agent";
 
   return `
-      <header class="ops-msg-head">
         <span class="ops-msg-author">${esc(authorLabel)}</span>
         <span class="muted small mono">${esc((m.created_at || "").slice(11, 19))}</span>
         ${deliveryBadge(m)}
@@ -307,70 +321,173 @@ function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } =
             data-lead="${esc(m.lead_id)}" data-turn="${forceTurn}" data-message="${m.id}"
             title="Stop the current task and run this queued message first">Force send</button>` : ""}
         </span>` : ""}
-      </header>
-      ${ctx && !peerFrom ? `<div class="ops-ctx-badge small mono">Attached: ${esc(ctx.label || ctx.hash || JSON.stringify(ctx))}</div>` : ""}
-      ${m.thoughts ? `
-        <details class="ops-thoughts" ${thoughtsOpen ? "open" : ""}>
-          <summary class="small muted">Reasoning / Thinking (${m.thoughts.length} chars)</summary>
-          <pre class="ops-pre">${esc(m.thoughts)}</pre>
-        </details>` : ""}
-      ${tools.length ? `
-        <div class="ops-tools">
-          ${olderTools.length ? `
-            <details class="ops-tools-fold" ${toolsFoldOpen ? "open" : ""}>
-              <summary class="small muted mono">${olderTools.length} earlier tool step${olderTools.length === 1 ? "" : "s"} completed</summary>
-              <div class="ops-tools-older">${olderTools.map(renderToolChip).join("")}</div>
-            </details>` : ""}
-          ${recentTools.map(renderToolChip).join("")}
-        </div>` : ""}
-      <div class="ops-msg-body">${m.content ? `<div class="ops-md">${renderMarkdown(m.content, { streaming: isStreaming, documents: m.role === "assistant" })}</div>` : isStreaming ? `<span class="muted small">Thinking / running initial tools…</span>` : ""}</div>
-      ${isStreaming ? `
-        <footer class="ops-live-activity"
-          data-ops-heartbeat
-          data-created="${esc(m.created_at || "")}"
-          data-updated="${esc(m.updated_at || m.created_at || "")}"
-          data-tool-count="${tools.length}"
-          data-last-tool="${esc(lastToolLabel)}">
-          ${formatHeartbeatInner(m.created_at, m.updated_at || m.created_at, tools.length, lastToolLabel)}
-        </footer>` : ""}`;
+      `;
 }
 
-function renderMessageBubble(m) {
-  if (emptySegment(m)) return "";
-  const isStreaming = m.status === "streaming";
-  const isPeer = Boolean(m.context?.peer_from);
-  return `
-    <article class="ops-msg is-${esc(m.role)} ${isPeer ? "is-peer" : ""} ${isStreaming ? "is-streaming" : ""}" data-msg-id="${m.id}">
-      ${renderMessageInner(m)}
-    </article>`;
+function renderTools(tools) {
+  const older = tools.slice(0, -5);
+  return `${older.length ? `
+    <details class="ops-tools-fold">
+      <summary class="small muted mono">${older.length} earlier tool step${older.length === 1 ? "" : "s"} completed</summary>
+      <div class="ops-tools-older">${older.map(renderToolChip).join("")}</div>
+    </details>` : ""}
+    ${tools.slice(-5).map(renderToolChip).join("")}`;
 }
 
-function updateMessageElementInPlace(el, m) {
-  if (emptySegment(m)) return el.remove();
-  const isStreaming = m.status === "streaming";
-  const isPeer = Boolean(m.context?.peer_from);
-  const thoughtsOpen = Boolean(el.querySelector("details.ops-thoughts")?.open);
-  const toolsFoldOpen = Boolean(el.querySelector("details.ops-tools-fold")?.open);
-  const thoughtsPre = el.querySelector("details.ops-thoughts > pre.ops-pre");
-  const thoughtsScroll = thoughtsPre ? thoughtsPre.scrollTop : 0;
-  const openMdDetails = [];
-  el.querySelectorAll(".ops-md details").forEach((d, idx) => {
-    if (d.open) openMdDetails.push(idx);
+// Keep the latest message for the trailing render, even when only thoughts changed.
+const bodyState = new WeakMap();
+function patchBody(body, m) {
+  let state = bodyState.get(body);
+  if (!state) {
+    state = { at: -Infinity };
+    bodyState.set(body, state);
+  }
+  state.latest = m;
+  const streaming = m.status === "streaming";
+  const wait = state.at + 110 - performance.now();
+  if (!streaming || wait <= 0) {
+    clearTimeout(state.timer);
+    state.timer = null;
+  }
+  if (state.content === m.content && state.streaming === streaming && state.role === m.role) return;
+  if (streaming && wait > 0) {
+    state.timer ??= setTimeout(() => {
+      state.timer = null;
+      if (!body.isConnected) return;
+      patchBody(body, state.latest);
+      const box = body.closest(".ops-transcript");
+      if (box && getScrollState(m.lead_id).pinnedBottom) applyTranscriptScroll(box, m.lead_id);
+    }, Math.ceil(wait));
+    return;
+  }
+  state.at = performance.now();
+  state.content = m.content;
+  state.streaming = streaming;
+  state.role = m.role;
+  const open = [...body.querySelectorAll(".ops-md details")].map(d => d.open);
+  body.innerHTML = m.content
+    ? `<div class="ops-md">${renderMarkdown(m.content, { streaming, documents: m.role === "assistant" })}</div>`
+    : streaming ? '<span class="muted small">Thinking / running initial tools…</span>' : "";
+  if (open.length) body.querySelectorAll(".ops-md details").forEach((d, i) => {
+    if (i < open.length) d.open = open[i];
   });
+}
 
-  el.className = `ops-msg is-${m.role} ${isPeer ? "is-peer" : ""} ${isStreaming ? "is-streaming" : ""}`;
-  el.innerHTML = renderMessageInner(m, { thoughtsOpen, toolsFoldOpen });
-
-  if (openMdDetails.length) {
-    const nextDetails = el.querySelectorAll(".ops-md details");
-    for (const idx of openMdDetails) {
-      if (nextDetails[idx]) nextDetails[idx].open = true;
+const loadingThoughts = new Set();
+async function showThoughts(details, m) {
+  const pre = details.querySelector("pre");
+  if (!m.thoughts_truncated) {
+    if (pre.textContent !== (m.thoughts || "")) pre.textContent = m.thoughts || "";
+    return;
+  }
+  const url = `/api/ops/chat/${encodeURIComponent(m.lead_id)}/messages/${m.id}`;
+  if (loadingThoughts.has(url)) return;
+  loadingThoughts.add(url);
+  pre.textContent = "Loading…";
+  try {
+    const { message } = await apiGet(url);
+    const current = STATE.messagesByLead.get(m.lead_id)?.get(m.id);
+    if (!current?.thoughts_truncated || current.updated_at !== m.updated_at) return;
+    if (typeof message?.thoughts !== "string" || (message.updated_at && message.updated_at !== m.updated_at)) {
+      throw new Error("Missing or stale thoughts");
     }
+    current.thoughts = message.thoughts;
+    current.thoughts_truncated = false;
+    patchStreamingTranscriptInPlace(m.lead_id, current);
+  } catch {
+    if (details.open) pre.textContent = m.thoughts || "Reasoning unavailable. Reopen to retry.";
+  } finally {
+    loadingThoughts.delete(url);
   }
-  if (thoughtsOpen && thoughtsScroll > 0) {
-    const newPre = el.querySelector("details.ops-thoughts > pre.ops-pre");
-    if (newPre) newPre.scrollTop = thoughtsScroll;
+}
+
+function onThoughtsToggle({ target }) {
+  if (!target.open || !target.matches(".ops-msg > details.ops-thoughts")) return;
+  const leadId = target.closest(".ops-transcript")?.dataset.opsTranscript;
+  const id = target.closest(".ops-msg")?.dataset.msgId;
+  const m = STATE.messagesByLead.get(leadId)?.get(Number(id));
+  if (m) showThoughts(target, m);
+}
+
+const signatures = new WeakMap();
+const toolInputs = new WeakMap();
+function patchHtml(el, html) {
+  if (signatures.get(el) === html) return;
+  signatures.set(el, html);
+  el.innerHTML = html;
+}
+
+function updateMessageElementInPlace(el, m, rev) {
+  const streaming = m.status === "streaming";
+  const classes = `ops-msg is-${m.role}${m.context?.peer_from ? " is-peer" : ""}${streaming ? " is-streaming" : ""}`;
+  if (el.className !== classes) el.className = classes;
+  el.dataset.msgRev = rev;
+  const head = el.firstElementChild;
+  const body = el.querySelector(":scope > .ops-msg-body");
+  patchHtml(head, renderMessageHead(m));
+
+  const ctx = m.context;
+  let badge = el.querySelector(":scope > .ops-ctx-badge");
+  if (ctx && !ctx.peer_from && Object.keys(ctx).length) {
+    if (!badge) {
+      badge = document.createElement("div");
+      badge.className = "ops-ctx-badge small mono";
+      head.after(badge);
+    }
+    const label = `Attached: ${ctx.label || ctx.hash || JSON.stringify(ctx)}`;
+    if (badge.textContent !== label) badge.textContent = label;
+  } else badge?.remove();
+
+  const tools = Array.isArray(m.tool_calls) ? m.tool_calls : [];
+  let steps = el.querySelector(":scope > .ops-tools");
+  if (tools.length) {
+    if (!steps) {
+      steps = document.createElement("div");
+      steps.className = "ops-tools";
+      body.before(steps);
+    }
+    // Partial deltas reuse the previous array. Only format new tool snapshots.
+    if (toolInputs.get(steps) !== tools) {
+      toolInputs.set(steps, tools);
+      const open = steps.querySelector("details")?.open;
+      patchHtml(steps, renderTools(tools));
+      const fold = steps.querySelector("details");
+      if (open && fold && !fold.open) fold.open = true;
+    }
+  } else {
+    steps?.remove();
+    steps = null;
   }
+
+  const length = thoughtsLength(m);
+  let details = el.querySelector(":scope > .ops-thoughts");
+  if (length) {
+    if (!details) {
+      details = document.createElement("details");
+      details.className = "ops-thoughts";
+      details.innerHTML = '<summary class="small muted"></summary><pre class="ops-pre"></pre>';
+      (steps || body).before(details);
+    }
+    const summary = `Reasoning / Thinking (${length} chars)`;
+    if (details.firstChild.textContent !== summary) details.firstChild.textContent = summary;
+    if (details.open) showThoughts(details, m);
+  } else details?.remove();
+
+  patchBody(body, m);
+  let footer = el.querySelector(":scope > footer[data-ops-heartbeat]");
+  if (streaming) {
+    if (!footer) {
+      footer = document.createElement("footer");
+      footer.className = "ops-live-activity";
+      footer.dataset.opsHeartbeat = "";
+      el.append(footer);
+    }
+    const last = tools.at(-1);
+    const label = last ? `${last.status === "running" ? "running " : ""}${last.name}` : "";
+    const updated = m.updated_at || m.created_at || "";
+    Object.assign(footer.dataset, { created: m.created_at || "", updated, toolCount: tools.length, lastTool: label });
+    patchHtml(footer, formatHeartbeatInner(m.created_at, updated, tools.length, label));
+  } else footer?.remove();
 }
 
 function resolveActiveLead(ov) {
@@ -402,7 +519,7 @@ function renderChatTabsInner(leads, lead) {
             </button>`;
         }).join("")}
         <div class="spacer"></div>
-        ${STATE.currentRouteTab === "ops" ? "" : `<button type="button" class="icon-btn" data-ops-do="expand-ops" aria-label="Open Ops" title="Open Ops">&#x2922;</button>`}
+        <button type="button" class="icon-btn" data-ops-do="expand-ops" aria-label="Open Ops" title="Open Ops">&#x2922;</button>
         <button type="button" class="icon-btn" data-ops-do="close-drawer" aria-label="Collapse chat" title="Collapse chat (Ctrl+.)">&#x276F;</button>`;
 }
 
@@ -458,12 +575,12 @@ function patchChatShellInPlace(shell, ov) {
   const leads = ov?.leads || [];
   const lead = resolveActiveLead(ov);
   const tabsEl = shell.querySelector(".ops-lead-tabs");
-  if (tabsEl) tabsEl.innerHTML = renderChatTabsInner(leads, lead);
+  if (tabsEl) patchHtml(tabsEl, renderChatTabsInner(leads, lead));
 
   const barEl = shell.querySelector(".ops-lead-bar");
   const active = document.activeElement;
   if (barEl && (!active || !barEl.contains(active))) {
-    barEl.innerHTML = renderChatLeadBarInner(ov, lead);
+    patchHtml(barEl, renderChatLeadBarInner(ov, lead));
   }
 
   const actions = shell.querySelector(".ops-send-actions");
@@ -473,50 +590,56 @@ function patchChatShellInPlace(shell, ov) {
   }
 
   const box = shell.querySelector(".ops-transcript");
-  if (box) {
-    const msgs = STATE.messagesByLead.get(lead.lead_id) || [];
-    syncTranscriptMessagesInPlace(box, lead.lead_id, msgs);
-  }
+  if (box) syncTranscriptMessagesInPlace(box, lead.lead_id);
 }
 
-function syncTranscriptMessagesInPlace(box, leadId, msgs) {
-  const st = getScrollState(leadId);
-  const savedTop = st.pinnedBottom ? box.scrollTop : st.scrollTop;
-  programmaticScrollDepth += 1;
-  try {
-    if (!msgs.length) {
-      if (!box.querySelector(".ops-empty")) {
-        const lead = resolveActiveLead(STATE.overview);
-        box.innerHTML = renderEmptyChat(lead);
-      }
-      return;
-    }
-    box.querySelector(".ops-empty")?.remove();
-    const validIds = new Set(msgs.map((m) => String(m.id)));
-    box.querySelectorAll("[data-msg-id]").forEach((node) => {
-      if (!validIds.has(node.getAttribute("data-msg-id"))) node.remove();
-    });
-    for (const m of msgs) {
-      const existing = box.querySelector(`[data-msg-id="${m.id}"]`);
-      if (existing) {
-        updateMessageElementInPlace(existing, m);
-      } else {
-        box.insertAdjacentHTML("beforeend", renderMessageBubble(m));
-      }
-    }
-    box.scrollTop = st.pinnedBottom ? box.scrollHeight : savedTop;
-    st.scrollTop = box.scrollTop;
-  } finally {
-    programmaticScrollDepth -= 1;
+// Each mounted transcript has a direct ID index. Streaming updates touch one article.
+const transcriptNodes = new WeakMap();
+function patchMessage(box, m, before = null) {
+  const nodes = transcriptNodes.get(box);
+  let existing = nodes.get(m.id);
+  if (emptySegment(m)) {
+    existing?.remove();
+    return nodes.delete(m.id);
   }
+  const rev = messageRevKey(m);
+  if (existing?.getAttribute("data-msg-rev") === rev) return false;
+  if (!existing) {
+    if (!nodes.size) box.querySelector(":scope > .ops-empty")?.remove();
+    existing = document.createElement("article");
+    existing.dataset.msgId = m.id;
+    existing.innerHTML = '<header class="ops-msg-head"></header><div class="ops-msg-body"></div>';
+    nodes.set(m.id, existing);
+    box.insertBefore(existing, before);
+  }
+  updateMessageElementInPlace(existing, m, rev);
+  return true;
+}
+
+function syncTranscriptMessagesInPlace(box, leadId) {
+  const messages = STATE.messagesByLead.get(leadId) || new Map();
+  const nodes = transcriptNodes.get(box);
+  let changed = false;
+  for (const [id, node] of nodes) {
+    if (messages.has(id)) continue;
+    node.remove();
+    nodes.delete(id);
+    changed = true;
+  }
+  // History can fill in older messages ahead of an early SSE delta.
+  let next = null;
+  for (const m of [...messages.values()].reverse()) {
+    if (patchMessage(box, m, next)) changed = true;
+    next = nodes.get(m.id) || next;
+  }
+  if (!nodes.size && !box.querySelector(".ops-empty")) box.innerHTML = renderEmptyChat(resolveActiveLead(STATE.overview));
+  if (changed && getScrollState(leadId).pinnedBottom) applyTranscriptScroll(box, leadId);
 }
 
 function renderChatPane(ov) {
   const leads = ov?.leads || [];
   const lead = resolveActiveLead(ov);
-  const msgs = STATE.messagesByLead.get(lead.lead_id) || [];
   const draft = STATE.draftByLead.get(lead.lead_id) || "";
-
 
   return `
     <div class="ops-chat-shell" data-chat-lead="${esc(lead.lead_id)}">
@@ -528,11 +651,7 @@ function renderChatPane(ov) {
         ${renderChatLeadBarInner(ov, lead)}
       </div>
 
-      <div class="ops-transcript" data-ops-transcript="${esc(lead.lead_id)}">
-        ${msgs.length
-          ? msgs.map(renderMessageBubble).join("")
-          : renderEmptyChat(lead)}
-      </div>
+      <div class="ops-transcript" data-ops-transcript="${esc(lead.lead_id)}"></div>
 
       <form class="ops-composer" data-ops-form="${esc(lead.lead_id)}">
         <label class="ops-ctx-chip small" hidden>
@@ -819,7 +938,8 @@ function renderOpsToolbarInner(ov) {
           ${tag(`GPU Slots: ${gpu.used} / ${gpu.cap}`, { tone: gpu.used >= 11 ? "warning" : "info", title: `${gpu.ai_sessions} AI play + ${gpu.active_runs} QA runs` })}`;
 }
 
-function drawOpsPage() {
+let deferredPage;
+function drawOpsPage(background = false) {
   const root = STATE.pageRoot;
   if (!root || !root.isConnected || !STATE.overview) return;
   const ov = STATE.overview;
@@ -827,6 +947,11 @@ function drawOpsPage() {
   // Keep filter focus and scroll positions across live updates.
   const existingPage = root.querySelector(".ops-page");
   if (existingPage) {
+    if (background && window.__vibqaPointerActive?.()) {
+      clearTimeout(deferredPage);
+      deferredPage = setTimeout(() => drawOpsPage(true), 150);
+      return;
+    }
     const toolbar = existingPage.querySelector(".ops-page-head .toolbar");
     if (toolbar) toolbar.innerHTML = renderOpsToolbarInner(ov);
 
@@ -976,12 +1101,12 @@ function drawOpsDrawer() {
     patchChatShellInPlace(existing, STATE.overview);
   } else {
     panel.innerHTML = renderChatPane(STATE.overview);
-    applyTranscriptScroll(panel.querySelector(".ops-transcript"), lead.lead_id);
+    const box = panel.querySelector(".ops-transcript");
+    transcriptNodes.set(box, new Map());
+    syncTranscriptMessagesInPlace(box, lead.lead_id);
+    if (!getScrollState(lead.lead_id).pinnedBottom) applyTranscriptScroll(box, lead.lead_id);
   }
-  const ctx = currentRouteContext();
-  const chip = panel.querySelector(".ops-ctx-chip");
-  chip.hidden = !ctx;
-  chip.querySelector("code").textContent = ctx?.label || "";
+  syncOpsDrawerRoute(STATE.currentRouteTab);
 }
 
 export function toggleOpsDrawer(force) {
@@ -998,7 +1123,14 @@ export function toggleOpsDrawer(force) {
 
 export function syncOpsDrawerRoute(activeTab) {
   STATE.currentRouteTab = activeTab;
-  drawOpsDrawer();
+  const panel = document.getElementById("ops-drawer-panel");
+  const chip = panel?.querySelector(".ops-ctx-chip");
+  if (!chip) return;
+  const ctx = activeTab === "ops" ? null : currentRouteContext();
+  chip.hidden = !ctx;
+  const code = chip.querySelector("code");
+  if (code.textContent !== (ctx?.label || "")) code.textContent = ctx?.label || "";
+  panel.querySelector('[data-ops-do="expand-ops"]').classList.toggle("hidden", activeTab === "ops");
 }
 
 function scrollTranscriptToEnd(container) {
@@ -1056,9 +1188,9 @@ function openNewWorkOrderModal() {
   });
 }
 
-function refreshVisibleSurfaces() {
+function refreshVisibleSurfaces(background = false) {
   if (STATE.currentRouteTab === "ops" && STATE.pageRoot?.isConnected) {
-    drawOpsPage();
+    drawOpsPage(background);
   }
   if (STATE.drawerOpen) {
     drawOpsDrawer();
@@ -1215,20 +1347,20 @@ export function patchOpsLiveEvent(topic, payload) {
     // The event stream starts at the newest ID after reconnect. Recover the missing interval.
     if (STATE.overview && (STATE.drawerOpen || STATE.currentRouteTab === "ops")) {
       Promise.all([ensureOverview(false), ensureLeadHistory(STATE.activeLeadId)])
-        .then(refreshVisibleSurfaces).catch(() => {});
+        .then(() => refreshVisibleSurfaces(true)).catch(() => {});
     }
     return;
   }
   if (topic === "ops_chat_message" || topic === "ops_chat_delta") {
     const msg = payload?.message;
     if (msg && msg.lead_id) {
-      const list = STATE.messagesByLead.get(msg.lead_id) || [];
-      const idx = list.findIndex((m) => m.id === msg.id);
-      if (idx >= 0 && list[idx].updated_at > msg.updated_at) return;
-      if (idx >= 0) list[idx] = msg;
-      else list.push(msg);
+      const list = STATE.messagesByLead.get(msg.lead_id) || new Map();
+      const previous = list.get(msg.id);
+      if (previous?.updated_at > msg.updated_at) return;
+      const merged = msg.partial && previous ? { ...previous, ...msg } : msg;
+      list.set(msg.id, merged);
       STATE.messagesByLead.set(msg.lead_id, list);
-      STATE.pendingMsgs.set(`${msg.lead_id}:${msg.id}`, msg);
+      STATE.pendingMsgs.set(`${msg.lead_id}:${msg.id}`, merged);
       // Coalesce rapid deltas onto the next animation frame without dropping multi-lead updates
       if (!STATE.rafScheduled) {
         STATE.rafScheduled = true;
@@ -1237,7 +1369,8 @@ export function patchOpsLiveEvent(topic, payload) {
           const batch = [...STATE.pendingMsgs.values()];
           STATE.pendingMsgs.clear();
           for (const item of batch) {
-            patchStreamingTranscriptInPlace(item.lead_id, item);
+            const current = STATE.messagesByLead.get(item.lead_id)?.get(item.id);
+            if (current) patchStreamingTranscriptInPlace(item.lead_id, current);
           }
         });
       }
@@ -1248,34 +1381,20 @@ export function patchOpsLiveEvent(topic, payload) {
     const idx = STATE.overview.leads.findIndex((l) => l.lead_id === payload.lead.lead_id);
     if (idx >= 0) STATE.overview.leads[idx] = { ...STATE.overview.leads[idx], ...payload.lead };
     updateOpsNavBadges();
-    refreshVisibleSurfaces();
+    refreshVisibleSurfaces(true);
     return;
   }
   // Queue / lease / incident updates: patch side columns & chrome in place (never resets transcript scroll or draft!)
   ensureOverview(false).then(() => {
-    refreshVisibleSurfaces();
+    refreshVisibleSurfaces(true);
   }).catch(() => {});
 }
 
 function patchStreamingTranscriptInPlace(leadId, msg) {
-  document.querySelectorAll(`[data-ops-transcript="${CSS.escape(leadId)}"]`).forEach((box) => {
-    const st = getScrollState(leadId);
-    const savedTop = st.pinnedBottom ? box.scrollTop : st.scrollTop;
-    programmaticScrollDepth += 1;
-    try {
-      const existing = box.querySelector(`[data-msg-id="${msg.id}"]`);
-      if (existing) {
-        updateMessageElementInPlace(existing, msg);
-      } else {
-        box.querySelector(".ops-empty")?.remove();
-        box.insertAdjacentHTML("beforeend", renderMessageBubble(msg));
-      }
-      box.scrollTop = st.pinnedBottom ? box.scrollHeight : savedTop;
-      st.scrollTop = box.scrollTop;
-    } finally {
-      programmaticScrollDepth -= 1;
-    }
-  });
+  const box = document.getElementById("ops-drawer-panel")?.querySelector(".ops-transcript");
+  if (box?.dataset.opsTranscript === leadId && patchMessage(box, msg) && getScrollState(leadId).pinnedBottom) {
+    applyTranscriptScroll(box, leadId);
+  }
 }
 
 let drawerInitialized = false;
@@ -1285,6 +1404,7 @@ export function initOpsDrawer() {
   installChatSidebar();
   installMarkdownCopyHandler();
 
+  document.addEventListener("toggle", onThoughtsToggle, true);
   document.addEventListener("click", handleOpsClick);
   document.addEventListener("submit", handleOpsSubmit);
   document.addEventListener(
@@ -1351,7 +1471,7 @@ export function initOpsDrawer() {
       const updated = el.getAttribute("data-updated") || created;
       const count = Number.parseInt(el.getAttribute("data-tool-count") || "0", 10) || 0;
       const lastTool = el.getAttribute("data-last-tool") || "";
-      el.innerHTML = formatHeartbeatInner(created, updated, count, lastTool);
+      patchHtml(el, formatHeartbeatInner(created, updated, count, lastTool));
     });
   }, 1000);
 }
