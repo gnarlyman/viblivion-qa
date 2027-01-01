@@ -521,7 +521,7 @@
 | ~~**[H-537](issues/H-537/README.md)**~~ | Harness / crash list | FIXED (#511) | vibqa crashes lists every heap failure under the same issue | #511 |
 | **[H-538](issues/H-538/README.md)** | Harness / AI Play Performance | IN SOAK (#532, unverified live) | Fort Strand 313-422 ms walk stalls from uncached loot._Pack + SPOT_SKIP_MOVE=45 < sprint step | #532 |
 | **[H-539](issues/H-539/README.md)** | QA harness | IN SOAK (#533, unverified live) | Player's quest log in long careers cut off at a false count: newer quests missing (Elara since 204, Urzara since 226) | #533 |
-| **[H-540](issues/H-540/README.md)** | Harness / QA Issue (viblivion-qa) | **OPEN** | Reuse cached Surfaces heightmap in footing.ahead to stop waypoint walk stutters | - |
+| ~~**[H-540](issues/H-540/README.md)**~~ | Harness / QA Issue (viblivion-qa) | Fixed (PR #545 8c7d33a8) | Reuse cached Surfaces heightmap in footing.ahead to stop waypoint walk stutters | #545 |
 
 ---
 
