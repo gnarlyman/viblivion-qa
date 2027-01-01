@@ -1395,7 +1395,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1149](issues/AI-1149/README.md)** | AI play | IN SOAK (#450, seen in a game lab, unverified live) | A body that only tells its news at first was never searched | #450 |
 | ~~**[AI-1150](issues/AI-1150/README.md)**~~ | Harness / AI play | FIXED (PR #451, 6ccb0695) | Refusals without a mover ahead trigger visual diagnosis and four 400 ms obstacle waits | PR #451, 6ccb0695 |
 | **[AI-1151](issues/AI-1151/README.md)** | AI play | IN SOAK (#454, seen in a game lab, unverified live) | Andragil killed in the shield test: a fight was chosen where the blows are only to be borne | #454 |
-| **[AI-1152](issues/AI-1152/README.md)** | AI play | **OPEN** | A bought house is not found by its new name, and a merchant is given up right after a trade | - |
+| **[AI-1152](issues/AI-1152/README.md)** | AI play | IN SOAK (#455, checked on game data, unverified live) | A bought house is not found by its new name, and a merchant is given up right after a trade | #455 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
