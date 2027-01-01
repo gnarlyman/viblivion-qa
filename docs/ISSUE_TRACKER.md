@@ -513,7 +513,7 @@
 
 ---
 
-## Open AI Play Issues (371)
+## Open AI Play Issues (372)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1380,6 +1380,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1134](issues/AI-1134/README.md)** | AI play | IN SOAK (#435, tests only, unverified live) | cast refuses her own powers as unknown (Pilgrim's Grace) | #435 · PR #436, 596578ed |
 | **[AI-1135](issues/AI-1135/README.md)** | AI play | **OPEN** | A lock cannot be opened with a scroll or spell: the plan's step is dropped without a word | - |
 | **[AI-1136](issues/AI-1136/README.md)** | AI play | **OPEN** | A plan's step still runs after what it was for has come about (trial of breath) | - |
+| **[AI-1137](issues/AI-1137/README.md)** | AI play / trade & quest_things | OPEN (triaged from raw_incident #431; non-engine) | Upgrade counter quests (Battlehorn Castle): missing 9th receipt hidden from planner, false engine_bug filed | batch1_knight_210 · raw_incident #431 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
