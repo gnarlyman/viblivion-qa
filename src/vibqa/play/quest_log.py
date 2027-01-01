@@ -205,7 +205,9 @@ class Updates:
         return None
 
     def _late(self, form: int, quest: Quest, saved: SavedJournal | None) -> str | None:
-        """The entry of an earlier stage that was written for one who is as far as the highest one."""
+        """The entry of an earlier stage that was written for one who is as far as the highest one. Of a quest
+        whose parts can be done in any order, the newest one: Mograsha had the word of Skingrad for Bruma, and
+        read on that the Count of Bravil was still to be asked, from a gate closed before."""
         done = self.quests[form].done_stages or frozenset()
         rows = [(s, i) for f, s, i in getattr(saved, "entries", None) or () if f == form and s in done]
         reached = [s for s in self._reached.get(form, ()) if s in done and all(s != at for at, _ in rows)]
@@ -218,6 +220,8 @@ class Updates:
                 rows.insert(0, (stage, fits[0]))
         if not rows:
             return None
+        if quest.branches:
+            return _entry_text(quest, *rows[0])
         best = max(rows, key=lambda row: far(quest, *row, done))
         logged = max((s for s, text in quest.entries if text and s in done), default=0)
         return _entry_text(quest, *best) if best[0] < logged <= far(quest, *best, done) else None
