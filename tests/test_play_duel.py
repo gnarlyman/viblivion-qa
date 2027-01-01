@@ -381,6 +381,19 @@ def test_escape_door_is_the_nearest_load_door_in_reach():
     assert duel.escape_door(_Sess(), obs) is None
 
 
+def test_the_game_tells_which_door_is_locked_before_she_tries_it():
+    """AI-1224: vanilla_new_evil_103 ran from the Gatekeeper to the gate that is locked until it is dead. The
+    key that the game names opens it, and a door once found locked may be open by now."""
+    obs, sess = _obs(1, first_at=150.0), _Sess()
+    door, sess.name_of = obs["nearby"][-1], lambda ref, base: None
+    door.update(locked=1, lock_level=100, key="0x000120FC")
+    assert duel.escape_door(sess, obs) is None
+    obs["possessions"] = {"items": [{"id": "0x000120FC", "count": 1}]}
+    assert duel.escape_door(sess, obs) == "0001D11A"
+    obs["possessions"], door["locked"], sess.keyed_doors = {}, 0, {"0001D11A"}
+    assert duel.escape_door(sess, obs) == "0001D11A"
+
+
 def test_a_locked_door_is_no_way_out_of_a_fight(monkeypatch):
     """AI-467: four goblins at Odiil Farm, and each fight ended at the farmhouse in the lockpick menu."""
     from vibqa.play import skills

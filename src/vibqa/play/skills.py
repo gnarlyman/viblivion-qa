@@ -1155,7 +1155,7 @@ class _GateWalk:
         door = shut_door_between(s, s.cur, beyond) if self.nav else None
         if (door is None or door == self.ref or self._spent(door) or not passage.local(s, door)
                 or door in getattr(s, "blocked_gates", {}) or _turned_away(s, door)
-                or shut_to_her(s, s.cur, door) or self._foe(s.cur)):
+                or seen_locked(s, s.cur, door) or self._foe(s.cur)):
             return False
         self.tried.add(door)
         self.passed.discard(door)
@@ -2740,14 +2740,25 @@ def no_lock_on(session: Any, obs: dict[str, Any], target: dict[str, Any]) -> boo
     return False
 
 
+def seen_locked(session: Any, obs: dict[str, Any], ref: str) -> bool:
+    """A door she has found locked and carries no key for."""
+    return not (lock_key(session, obs, ref) or {}).get("carried") and (
+        ref in combat_memory(session).keyed_doors or locked_target(obs) == ref)
+
+
 def shut_to_her(session: Any, obs: dict[str, Any], ref: str) -> bool:
-    """A door she has seen locked and carries no key for. It is no way out of a fight.
+    """A door that is locked and that she carries no key for. It is no way out of a fight.
 
     life_01_036 stood at the farm with four goblins. The nearest door was the locked farmhouse, and each of
-    four fights ended with a walk to it and the lockpick menu, after two blows in all (AI-467)."""
-    if (lock_key(session, obs, ref) or {}).get("carried"):
-        return False
-    return ref in combat_memory(session).keyed_doors or locked_target(obs) == ref
+    four fights ended with a walk to it and the lockpick menu, after two blows in all (AI-467).
+
+    The game tells the lock of each door nearby, and its key. Only without its word does it count what she
+    has seen at the door: Veyrala fled from the Gatekeeper to the gate that stays shut until it is dead."""
+    told = next((e for e in obs.get("nearby") or () if P.fmt_id(P.parse_hex_id(e.get("ref"))) == ref), {})
+    if told.get("locked") not in (0, 1) or told.get("opens_by_use"):
+        return seen_locked(session, obs, ref)
+    key = P.fmt_id(P.parse_hex_id(told.get("key")))
+    return told["locked"] == 1 and not (key and _key_status(session, obs, key)["carried"])
 
 
 def gate_to_open(session: Any, obs: dict[str, Any], tries: dict[str, int]) -> str | None:

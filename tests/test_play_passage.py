@@ -629,7 +629,7 @@ def test_a_shut_door_that_the_floors_lead_through_is_opened_once(monkeypatch, st
         return {"outcome": "opened", "steps": 2, "frames": 40}
 
     monkeypatch.setattr(skills, "open_door", open_door)
-    monkeypatch.setattr(skills, "shut_to_her", lambda *a: locked)
+    monkeypatch.setattr(skills, "seen_locked", lambda *a: locked)
     walk = skills._GateWalk(s, own)
     assert walk.opens([0, 24, 0]) is opened and used == [GATE] * opened
     assert walk.waited == ([2, 40] if opened else [0, 0])
