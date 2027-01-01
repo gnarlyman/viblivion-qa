@@ -321,7 +321,7 @@
       36,
       37
      ],
-     "do": "Open both rusty doors (one is in the Pothole Caverns) to free both groups."
+     "do": "Open both locked rusty doors, 0009DB42 and 0009DB41, to free both groups. Both are in Bleak Mine, none is in the Pothole Caverns. Pick each lock unseen, or open it with its cage key, which a guard of the mine carries."
     },
     {
      "at": [
