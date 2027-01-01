@@ -35,6 +35,29 @@ def test_the_scamp_on_the_ledge_is_let_go_after_two_seconds_and_counts_again_wit
     assert skills._hostiles(again, 1500.0)  # the two seconds start over
 
 
+@pytest.mark.parametrize(("way", "cflags", "counts"), [
+    ([], 0, True),  # straight there
+    ([[200.0, 450.0, 375.0]], 0, True),
+    ([[3000.0, 450.0, 375.0]], 0, False),  # a long way round
+    (None, 0, False),  # the Scamp on its ledge
+    ([], 1, False),  # under the open sky
+])
+def test_where_no_path_leads_the_floor_of_the_room_tells(monkeypatch, way, cflags, counts):
+    """vanilla_new_good_056 was told that no way leads to Mankar Camoran, and ran at him (AI-1199)."""
+    from vibqa.play import footing
+
+    looked = []
+    monkeypatch.setattr(skills, "nav_for", lambda *_: SimpleNamespace(anchored_route=lambda *_: []))
+    monkeypatch.setattr(P, "is_interior", lambda obs: not cflags)
+    monkeypatch.setattr(footing, "over_floor", lambda *a: looked.append(a[2]) or way)
+    s = SimpleNamespace()
+    for frame in range(1000, 1000 + 4 * reach.SETTLE, 60):
+        obs = _obs(frame)
+        reach.observe(s, obs)
+    assert (reach.away(obs, FOE) is None) is counts
+    assert len(looked) == (0 if cflags else 1)  # nobody has moved: one look is enough
+
+
 def test_a_flag_that_comes_and_goes_is_no_way(monkeypatch):
     # batch1_good_216: a Vampire Sorcerer behind a gate in Fanacas, 46 times within a quarter of an hour.
     s = SimpleNamespace()

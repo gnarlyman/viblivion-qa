@@ -382,6 +382,20 @@ def test_a_name_is_looked_up_and_walked_to():
     assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
 
 
+@pytest.mark.parametrize(("action", "goes"), [
+    ({"type": "survey", "query": "Olava the Fair"}, False),
+    ({"type": "travel", "option": 0}, True),  # she has read it, and wants to go
+])
+def test_where_she_died_she_goes_only_when_she_says_so(action, goes):
+    """vanilla_new_evil_085 was led back into the mine that had killed it (AI-1200)."""
+    s = player([{**smith(), "danger": "Pillaged Mine: died there once"}])
+    s.survey_query = "Olava the Fair"
+    onward.asked(s, action, s.cur)
+    onward.onward_state(s).plan["next"] = "look"
+    out = onward.step(s, seen("searched"))
+    assert bool(out and out["action"]["type"] == "travel") is goes
+
+
 @pytest.mark.parametrize("ask, beaten, goes", [
     ("survey", False, False), ("survey", True, True), ("travel", False, True)])
 def test_a_look_for_an_enemy_she_cannot_beat_is_no_walk_to_it(monkeypatch, ask, beaten, goes):

@@ -214,21 +214,30 @@ def ahead(session: Any, obs: dict[str, Any], wps: list[list[float]]) -> list[lis
 
 
 def around(session: Any, obs: dict[str, Any], goal: list[float], most: float = AROUND) -> list[list[float]]:
-    """The points to walk by to somebody behind what stands between them (AI-696), without a jump or a drop
-    she can't come back up. Empty when nothing solid is between, or no such way is known."""
+    """The points to walk by to somebody behind what stands between them (AI-696). Empty when nothing solid
+    is between, or no such way is known."""
+    return over_floor(session, obs, goal, most) or []
+
+
+def over_floor(session: Any, obs: dict[str, Any], goal: list[float], most: float = AROUND
+               ) -> list[list[float]] | None:
+    """The points to walk by to somebody over the floor itself, without a jump or a drop she can't come back
+    up. Empty when it is straight there, and None when no such way is known."""
     pos = obs.get("pos")
     if not pos or not goal or not obs.get("cell_id") or cleared.standing(session) is None:
-        return []
+        return None
     at, to = [float(v) for v in pos[:3]], [float(v) for v in goal[:3]]
     far = math.dist(at[:2], to[:2])
     if far > most:
-        return []
+        return None
     ground = _surfaces(session, {**obs, "pos": [(a + b) / 2 for a, b in zip(at, to, strict=True)]},
                        far / 2 + BESIDE, keep=False)
-    if ground is None or ground.clear(at, to) is not False:
+    if ground is None or (straight := ground.clear(at, to)) is None:
+        return None
+    if straight:
         return []
     found = ground.ways(at, [to], most, fall=BACK_UP, leaps=False)
-    return [p for p, _ in found[0][1] if math.dist(p[:2], at[:2]) > CLOSE] if found else []
+    return [p for p, _ in found[0][1] if math.dist(p[:2], at[:2]) > CLOSE] if found else None
 
 
 def opening(session: Any, obs: dict[str, Any], to: list[float]) -> float | None:

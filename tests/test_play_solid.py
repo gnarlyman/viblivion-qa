@@ -469,10 +469,12 @@ def test_the_way_round_to_a_foe_behind_a_solid_thing(known):
     assert way and max(p[0] for p in way) > 300 and all(
         ground.clear(a, b) for a, b in zip([[0, 100, 0], *way], [*way, [0, 600, 0]], strict=True))
     assert footing.around(world, world.cur, [200, 100, 0]) == []  # nothing stands there
+    assert footing.over_floor(world, world.cur, [200, 100, 0]) == []
     assert footing.around(world, world.cur, [0, 600, 0], most=300.0) == []  # too far for a fight
     # Over a low wall she could jump. That is no way for a fight: only what she can walk both ways is.
     known(_ground(_box(-900, 300, 900, 332, -10, 60)))
     assert footing.around(world, world.cur, [0, 600, 0]) == []
+    assert footing.over_floor(world, world.cur, [0, 600, 0]) is None
 
 
 @pytest.mark.parametrize(("top", "limit"), [(None, -math.inf), (-265.0, -350.0)])
