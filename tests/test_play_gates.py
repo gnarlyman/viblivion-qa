@@ -196,6 +196,30 @@ DOOR = {"ref": "00024E76", "name": "Gate", "pos": [(a + b) / 2 for a, b in zip(
     POINTS[4], POINTS[5], strict=True)]}
 
 
+def test_a_locked_door_is_not_called_a_gate_that_no_hand_opens(monkeypatch):
+    """Urzara stood before a cage of ogres and read both "a gate is not opened by hand" and "activate it
+    once", for a door that was locked (AI-1196)."""
+    hall, _ = _locked_hall(monkeypatch)
+    hall.cur["hud"] = ["Gate", "Very Hard"]
+    levers.lock(hall, DOOR)
+    assert DOOR["ref"] in {gate.ref for gate in levers.here(hall)}
+    assert levers.at_gate(hall, DOOR["ref"]) is None  # she aims at it, and sees the lock
+
+
+@pytest.mark.parametrize("locked, key, says", [
+    (0, None, "shut: activate it once"),
+    (1, None, "shut and locked: it takes its key, a lockpick or a spell"),
+    (1, {"name": "Cage Key", "carried": None}, "shut and locked: it takes its key (Cage Key), a lock"),
+    (1, {"name": "Cage Key", "carried": True}, "shut and locked: you carry its key (Cage Key), activate it")])
+def test_the_note_on_a_shut_door_says_when_it_is_locked(monkeypatch, locked, key, says):
+    monkeypatch.setattr(skills, "lock_hint", lambda *a: key)
+    row = {"ref": "0x24E76", "ft": 24, "open_state": 3, "locked": locked}
+    session = SimpleNamespace(cur={"nearby": [row]}, world=None, new_game=True,
+                              names_index=SimpleNamespace(load_doors=set()))
+    note = skills.swing_note(session, DOOR["ref"])
+    assert note.startswith(says) and "open" not in note  # situation_v1 reads the state out of it
+
+
 def test_a_door_she_cannot_open_is_a_wall(monkeypatch):
     """rt_life_29 went to and fro between two locked gates for five minutes (AI-677)."""
     hall, grid = _locked_hall(monkeypatch)
