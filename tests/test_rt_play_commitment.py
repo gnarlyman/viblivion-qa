@@ -3915,3 +3915,111 @@ def test_ai1208_cast_optional_ref_schema_planner_guidance_and_gone_hint(flying):
     assert step.tries == 1
     assert step.cut == 0
     assert p._wish is not None and p._wish.startswith(pilot.FAILED)
+
+
+# --- AI-1226: uncast `cast` steps fail & reachable planned door survives `revisits.in_vain` ---
+
+def test_ai1226_uncast_cast_step_fails_never_done_and_blocks_dependent_steps(flying, monkeypatch):
+    monkeypatch.setattr(pilot.quest_uses, "castable", lambda _s, _item: False)
+    monkeypatch.setattr(
+        pilot.struck,
+        "spells",
+        lambda _s, _code, ashore=False: (
+            [(40.0, SimpleNamespace(name="Open Average Lock"))] if ashore else []
+        ),
+    )
+
+    # Case 1: [cast, go_to] on turn == plan.turn while swimming -> fails with underwater reason, wakes planner
+    replan = _plan_reply(None, {"type": "survey", "query": "A Rusty Key"})
+    s, p = flying(life._Mind("plan_1"), life._Planner(replan))
+    s.cur["body"] = {"swimming": 1}
+    cast_step = pilot.Step({"type": "cast", "item": "Open Average Lock"}, "open sunken gate")
+    gate_step = pilot.Step({"type": "go_to", "ref": "00025D59"}, "activate unlocked gate")
+    p.plan = pilot.Plan("Open gate.", [cast_step, gate_step], turn=10, journal=p._journal())
+    p._settle({"nearby": []})
+    assert cast_step.state == "failed"
+    assert gate_step.state == "open"
+    assert p._wish is not None and p._wish.startswith("a step failed: cast Open Average Lock")
+    assert "swimming" in p._wish
+    assert p._why_plan({}, 10) == p._wish
+    p._wake_planner({}, 10)
+    assert p.planning is not None
+    assert "cast" in pilot.RESTS_ON
+    assert p._waits() is True
+    assert p.planning.done.wait(3)
+
+    # Case 2: [go_to (done), cast, go_to] ashore -> fails with 4-clause message, never "done"
+    s2, p2 = flying(life._Mind("plan_1"))
+    s2.cur["body"] = {"swimming": 0}
+    approach = pilot.Step({"type": "go_to", "ref": "00025D59"}, "approach gate", state="done")
+    cast2 = pilot.Step({"type": "cast", "item": "Open Average Lock"}, "unlock gate")
+    enter = pilot.Step({"type": "go_to", "ref": "00025D59"}, "activate gate")
+    p2.plan = pilot.Plan("Unlock.", [approach, cast2, enter], turn=10, journal=p2._journal())
+    p2._settle({"nearby": []})
+    assert cast2.state == "failed"
+    assert enter.state == "open"
+    assert p2._wish is not None and p2._wish.startswith("a step failed: cast Open Average Lock")
+    assert "no open quest gave her a spell of that name to cast" in p2._wish
+
+    # Case 3: non-first uncastable `cast` behind `heal` (tries=1) breaks instead of skipping to `go_to`
+    monkeypatch.setattr(pilot.care, "no_heal_now", lambda _s: None)
+    s3, p3 = flying(life._Mind("plan_1"))
+    s3.cur["body"] = {"swimming": 1}
+    heal_step = pilot.Step({"type": "heal"}, "heal first", tries=1)
+    cast3 = pilot.Step({"type": "cast", "item": "Open Average Lock"}, "unlock gate")
+    enter3 = pilot.Step({"type": "go_to", "ref": "00025D59"}, "activate gate")
+    p3.plan = pilot.Plan("Heal then unlock.", [heal_step, cast3, enter3], turn=10, journal=p3._journal())
+    monkeypatch.setattr(p3, "_settle", lambda _seen: None)
+    rows = p3._moves(
+        {
+            "hp": 50.0,
+            "max_hp": 100.0,
+            "nearby": [{"ref": "00025D59", "type": "DOOR", "name": "Gate", "dist": 100.0}],
+        },
+        lambda a: a,
+    )
+    assert [r.action["type"] for r in rows if r.source == "plan"] == ["heal"]
+    assert all(r.key != "plan_2" for r in rows)
+
+
+def test_ai1226_planned_door_step_survives_ambient_revisits_filter(flying, monkeypatch):
+    monkeypatch.setattr(
+        pilot.revisits,
+        "in_vain",
+        lambda _s, row, _q=None: (
+            'you were in Darkfathom Cave 3 times for "Whom Gods Annoy"'
+            if row.get("ref") == "00035A98" or row.get("leads_to") == "Darkfathom Cave"
+            else None
+        ),
+    )
+    monkeypatch.setattr(pilot.revisits, "holds_back", lambda _s, _q: False)
+    door = {
+        "ref": "00035A98",
+        "type": "DOOR",
+        "name": "Wood Door to Darkfathom Cave",
+        "leads_to": "Darkfathom Cave",
+        "dist": 353.0,
+        "dz": 318.0,
+        "in_view": True,
+    }
+    seen = {"nearby": [door], "hp": 332.0, "max_hp": 332.0}
+
+    # Without a plan step targeting the door, ambient `door_..._00035A98` is still filtered.
+    _s1, p1 = flying(life._Mind(), life._Planner(_plan_reply(None)))
+    monkeypatch.setattr(p1, "_leads_on", lambda: ["Sins of the Father"])
+    rows_ambient = p1._moves(seen, lambda a: a)
+    assert all(r.action.get("ref") != "00035A98" for r in rows_ambient)
+
+    # With an open plan step targeting 00035A98, `plan_1` stays at rows[0] and _obvious picks it.
+    _s2, p2 = flying(life._Mind(), life._Planner(_plan_reply(None)))
+    monkeypatch.setattr(p2, "_leads_on", lambda: ["Sins of the Father"])
+    hood = pilot.Step({"type": "wear", "item": "Shrouded Hood"}, "wear hood", state="done")
+    go_door = pilot.Step({"type": "go_to", "ref": "00035A98"}, "enter cave")
+    shrine = pilot.Step({"type": "travel", "query": "Shrine of Sheogorath"}, "reach shrine")
+    p2.plan = pilot.Plan("Enter Darkfathom.", [hood, go_door, shrine], turn=279, journal=p2._journal())
+    rows_plan = p2._moves(seen, lambda a: a)
+    assert rows_plan[0].key == "plan_1"
+    assert rows_plan[0].source == "plan"
+    assert rows_plan[0].action == {"type": "go_to", "ref": "00035A98"}
+    obvious = p2._obvious(seen, rows_plan)
+    assert obvious is not None and obvious.key == "plan_1"
