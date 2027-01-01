@@ -193,6 +193,30 @@ def test_her_own_spell_is_cast_on_herself(monkeypatch, sign, outcome):
     assert hands == [("Water Breathing", False), ("Own", False)]
 
 
+@pytest.mark.parametrize("kind, again", [("power", "recharging"), ("lesser_power", "cast")])
+def test_a_power_of_hers_is_cast_like_a_spell(monkeypatch, kind, again):
+    """batch1_neutral_209 looked up Pilgrim's Grace, and was told twice that she knows no such spell."""
+    from vibqa.play import combat_magic
+
+    s, asked = _gifted(), []
+    s._stash = {"hours": 30.0}
+    s.cur["possessions"] = {"spells": [{"id": "0x444"}], "effects": []}
+    grace = {"name": "Pilgrim's Grace", "kind": kind, "effects": [{"range": "self", "hostile": False}]}
+    s.magic = SimpleNamespace(describe=lambda form: grace if form == "00000444" else {})
+    monkeypatch.setattr(combat_magic, "select", lambda s, name, *, power=False, scroll=False: (
+        asked.append(power) or (True, 1, 1)))
+    step = s.step
+
+    def work(turn, kind):
+        s.cur["possessions"]["effects"] = [{"active": True, "spell_id": "0x444"}]
+        return step(turn, kind)
+
+    s.step = work
+    assert quest_uses.castable(s, "Pilgrim's Grace")
+    assert quest_uses.cast(s, "Pilgrim's Grace")["outcome"] == "cast" and asked == [True]
+    assert quest_uses.cast(s, "Pilgrim's Grace")["outcome"] == again  # the one works once a day
+
+
 def test_a_reward_is_not_waited_for():
     # "Manipulate Weather" at the end of the Shivering Isles: no entry speaks of it.
     s = _gifted(says="")

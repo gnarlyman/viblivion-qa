@@ -31,7 +31,7 @@ from typing import Any, NamedTuple
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play import quest_log, quest_spots, quest_things
-from vibqa.play.quests import struck
+from vibqa.play.quests import fated, struck
 from vibqa.play.quests.memory import quest_memory
 
 USED = {b"ACTI", b"CONT"}
@@ -40,6 +40,7 @@ ON_HER = 0  # the range of a spell that she casts on herself
 SETTLES = 2 * P.SHIM_FPS  # frames until a spell has begun to work
 TRIES = 3  # casts at somebody, who may step aside
 SAID = 4  # of them that `how` names
+POWERS = ("power", "lesser_power")  # the first of them works once a day
 STRUCK_BACK = 5.0  # health lost at the thing that says a spell was the wrong one
 BEGUN = ("==", ">=", ">")  # one of these says from which stage on. "Before stage 40" alone is always so
 _HER = re.compile(r"isactionref\s+player(ref)?(\s*==\s*1)?|getactionref\s*==\s*player(ref)?")
@@ -97,6 +98,7 @@ class Uses(NamedTuple):
     takers: tuple[Taker, ...] = ()
     refills: frozenset[str] = frozenset()  # placed containers whose script puts things into them
     scrolls: tuple[struck.Scroll, ...] = ()  # in chests beside what waits for spells
+    fates: dict[str, fated.Fate] = {}  # noqa: RUF012 - by base: who dies of one hit with a certain thing
 
 
 def load(master: Path, plugins: E.Plugins = None) -> Uses:
@@ -292,7 +294,7 @@ def _load(paths: E.Files, signature: str) -> Uses:
             pos = struct.unpack_from("<3f", dict(E._subrecords(record))[b"DATA"])
             scrolls += [struck.Scroll(P.fmt_id(form), P.fmt_id(ref), label, pos, cell) for form in inside]
     return Uses(out, frozenset(map(P.fmt_id, react)), frozenset(reacting), _gifts(paths, quests, scripts),
-                tuple(takers), frozenset(refills), tuple(scrolls))
+                tuple(takers), frozenset(refills), tuple(scrolls), fated.load(paths, signature))
 
 
 def _meant_for(script: str) -> str:
@@ -532,14 +534,15 @@ def to_read(session: Any, what: str) -> tuple[str, str] | None:
 
 
 def to_herself(session: Any, what: str) -> tuple[str, str] | None:
-    """(form, name) of the spell of this name that she knows and casts on herself. Urzara knew two spells to
-    breathe under water. The one was refused as no gift of a quest, the other was taken for a scroll."""
+    """(form, name) of the spell or power of this name that she knows and casts on herself. Urzara knew two
+    spells to breathe under water. One was refused as no gift of a quest, the other was taken for a scroll.
+    And Pilgrim's Grace, which the lookup of spells had shown to Veyra, was refused as unknown."""
     what = " ".join(what.casefold().split())
     describe = getattr(getattr(session, "magic", None), "describe", lambda _: {})
     for row in ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("spells") or ():
         form = P.fmt_id(P.parse_hex_id(row.get("id")))
         known = (describe(form) or {}) if form else {}
-        if known.get("kind") == "spell" and str(known.get("name")).casefold() == what and (
+        if known.get("kind") in ("spell", *POWERS) and str(known.get("name")).casefold() == what and (
                 known.get("effects")) and all(
                 e.get("range") == "self" and e.get("hostile") is False for e in known["effects"]):
             return form, known["name"]
@@ -549,14 +552,19 @@ def to_herself(session: Any, what: str) -> tuple[str, str] | None:
 def _read_out(session: Any, form: str, name: str, *, scroll: bool = True) -> dict[str, Any]:
     """Cast a scroll or a spell of hers on herself, and take the one she had in hand again: healing and
     fighting count on it."""
-    from vibqa.play import combat_magic
+    from vibqa.play import combat_magic, powers
+
+    kind = None if scroll else (session.magic.describe(form) or {}).get("kind")
+    if kind == "power" and not powers.ready(session, form):
+        return {"outcome": "recharging", "steps": 0, "frames": 0,
+                "hint": f"{name} works once a day, and she has used it. Ask again a day later."}
 
     def stock() -> float:
         return _count(session, form) if scroll else session.cur.get("mp") or 0.0
 
     had = stock()
     own = P.fmt_id(P.parse_hex_id((session.cur.get("possessions") or {}).get("selected_spell")))
-    chosen, steps, frames = combat_magic.select(session, name, scroll=scroll)
+    chosen, steps, frames = combat_magic.select(session, name, scroll=scroll, power=kind in POWERS)
     if not chosen or session.cur.get("mode") != 1:
         return {"outcome": "unconfirmed_spell", "steps": steps, "frames": frames}
     for turn in (P.compile_action({"type": "press", "key": "cast"}, session.seq), None):
@@ -567,6 +575,8 @@ def _read_out(session: Any, form: str, name: str, *, scroll: bool = True) -> dic
     spent = stock() < had or any(
         e.get("active") and P.fmt_id(P.parse_hex_id(e.get("spell_id"))) == form
         for e in (session.cur.get("possessions") or {}).get("effects") or () if isinstance(e, dict))
+    if spent and kind == "power":
+        powers.used(session, form)
     before = (session.magic.describe(own) or {}).get("name") if own and own != form else None
     if before and session.cur.get("mode") == 1:
         _, more, ran = combat_magic.select(session, before)
@@ -766,6 +776,17 @@ def _blows(session: Any, title: str, use: Use) -> str | None:
             "that, on touch or on a target.")
 
 
+def _one_hit(session: Any, title: str) -> str | None:
+    """Who dies of one hit with a thing that she carries for this quest."""
+    known = _known(session)
+    form = next((f for f, name, _ in quest_spots.open_stages(session) if name == title), None) if (
+        known and known.fates) else None
+    fate = next((f for f in known.fates.values() if f.quest == form and _count(session, f.form)), None) if (
+        form is not None) else None
+    return fate and (f"{fated.told(fate)} She has it with her. Go to them then, without a word, and attack: "
+                     "she takes it in hand by herself.")
+
+
 def how(session: Any, title: str) -> str | None:
     """What this quest wants her to use or cast, or None."""
     if gift := _asked_for(session, title):
@@ -781,6 +802,8 @@ def how(session: Any, title: str) -> str | None:
                 f"with item \"{gift.name}\", where she was told to. Then hear what is said.")
     if use := next((use for name, use in to_strike(session) if name == title), None):
         return _blows(session, title, use)
+    if said := _one_hit(session, title):
+        return said
     if not (hits := rows(session, title)):
         return None
     what = "; ".join(f"{hit['examine']} ({session.world.location_label(hit['cell'], hit['pos'])})"

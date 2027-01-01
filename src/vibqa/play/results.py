@@ -187,7 +187,7 @@ _ROWS = (
     _means(_S.IMPOSSIBLE, _C.MISSING, _U.LATER, """
         no_free_seat no_partner no_shop no_show no_smith not_for_sale not_in_saved_log"""),
     _means(_S.IMPOSSIBLE, _C.REFUSED, _U.LATER, """
-        cannot_create console_not_allowed kept refused refused_by_game refused_peace silenced
+        cannot_create console_not_allowed kept recharging refused refused_by_game refused_peace silenced
         unavailable unsuitable_leader visit_on_foot wait_blocked"""),
     _means(_S.IMPOSSIBLE, _C.FRIEND, _U.LATER, "people_near"),
     _means(_S.IMPOSSIBLE, _C.BAD_REQUEST, Retry.NEVER, """
@@ -218,6 +218,7 @@ _ROWS = (
     _means(_S.FAILED, _C.NO_ROUTE, _U.ELSEWHERE, """
         blocked escape_door_failed motion_blocked pull_door_failed stuck"""),
     _means(_S.FAILED, _C.TIME, _U.ELSEWHERE, "timeout"),
+    _means(_S.FAILED, _C.MISSING, _U.SUPPLIED, "hit missed"),  # the one arrow is shot
     _means(_S.FAILED, _C.OUT_OF_REACH, _U.ELSEWHERE, "in_their_sight no_hit no_shot"),
     _means(_S.FAILED, _C.MENU, Retry.NOW, """
         console_still_open enchanting_failed gem_not_opened menu_stays mortar_not_opened not_chosen
