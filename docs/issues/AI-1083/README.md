@@ -160,3 +160,16 @@ Open: whether a weak heal is worth a blow when death is sure otherwise, and whet
 | stuck at a door | 7 | 3 |
 
 Flights from an enemy that keeps up are the largest group of the bad ones, many after 100 to 180 steps of running. Question for the owner of the flight rule: after how many steps without gaining ground is turning round the better choice?
+
+## 2027-01-01: what bad flights have in common (634 flights, 140 sessions)
+
+| how the flight ended | flights | bad within six decisions |
+| --- | --- | --- |
+| rid of them | 264 | 2 |
+| the enemy kept up all the way | 143 | 18 |
+| danger, no reason given (struck while running) | 60 | 10 |
+| through a door, one came after her | 54 | 1 |
+| no way off | 17 | 4 |
+| stuck at a door | 7 | 3 |
+
+Flights from an enemy that keeps up are the largest group of the bad ones, many after 100 to 180 steps of running. Question for the owner of the flight rule: after how many steps without gaining ground is turning round the better choice?
