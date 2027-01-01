@@ -991,8 +991,6 @@ def _home_state(
     if owned and not haunted and home.merchant_name:
         if not has_storage and any(r.kind == "storage" for r in home.receipts):
             priority.append("Storage Area")
-        if not has_bed and any(r.kind == "bed" for r in home.receipts):
-            priority.append("Bedroom Area")
 
     return {
         "home_id": home.home_id,
@@ -1044,10 +1042,14 @@ def _evaluate_all(session: Any, obs: Mapping[str, Any] | None = None) -> list[di
     cur_cell = _norm_id(cur.get("cell_id"))
     carried_and_seen = _carried_ids(session, cur) | sync_receipts(session, cur)
     stages, progress, closed = _quest_snapshot(session)
-    return [
+    rows = [
         _home_state(home, stages, progress, closed, carried_and_seen, cur_cell)
         for home in cat.homes
     ]
+    if any(r["owned"] and r["has_storage"] for r in rows):
+        for r in rows:
+            r["priority_upgrades"] = []
+    return rows
 
 
 def status(session: Any, obs: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:

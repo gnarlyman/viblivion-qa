@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from vibqa.play import belongings, quest_log, stash
 from vibqa.play import protocol as P
-from vibqa.play import quest_log, stash
 
 _FURNISHING_TOKENS = (
     "area",
@@ -447,11 +447,8 @@ def _evaluate(session: Any, obs: Mapping[str, Any] | None = None) -> list[dict[s
         else:
             stage_state = "unfurnished"
         priority: list[str] = []
-        if not haunted and spec.merchant_name:
-            if not has_storage and storage_ids:
-                priority.append("Storage Area")
-            if not has_bed and bed_ids:
-                priority.append("Bedroom Area")
+        if not haunted and spec.merchant_name and not has_storage and storage_ids:
+            priority.append("Storage Area")
         merchant_cell = P.fmt_id(spec.merchant_cell) if spec.merchant_cell else None
         rows.append({
             "home_id": spec.home_id,
@@ -470,6 +467,9 @@ def _evaluate(session: Any, obs: Mapping[str, Any] | None = None) -> list[dict[s
             "priority_upgrades": priority,
             "receipt_prefix": spec.receipt_prefix,
         })
+    if any(r["has_storage"] for r in rows):
+        for r in rows:
+            r["priority_upgrades"] = []
     return rows
 
 
@@ -597,6 +597,101 @@ def unfurnished_stash_reason(session: Any) -> str | None:
         return (
             f"{h['name']} is haunted until Where Spirits Have Lease reaches stage 110; "
             "its containers are not safe yet"
+        )
+    return None
+
+
+def has_sufficient_home(session: Any, obs: Mapping[str, Any] | None = None) -> bool:
+    """True once the character owns at least one home with active safe storage."""
+    return any(bool(row.get("has_storage")) for row in homes_brief(session, obs))
+
+
+_CITY_HOUSE_TITLES = {spec.quest_title.casefold(): spec for spec in _HOMES[:7]}
+_GOLD_RESERVE = 3000
+_COSMETIC_TOKENS = (
+    "dining",
+    "sitting",
+    "wall hangings",
+    "racks",
+    "reading",
+    "study",
+    "kitchen",
+    "servants",
+    "balcony",
+    "upper hall",
+    "den area",
+    "dressing",
+    "display case",
+    "wine cellar",
+    "barracks",
+    "training room",
+    "library",
+    "alchemy lab",
+)
+_STORAGE_TOKENS = ("storage", "vault", "captain's quarters", "captains quarters")
+_CHORROL_SHOP = "00000807"
+
+
+def is_house_purchase_title(title: str | None) -> bool:
+    """True when `title` is one of the 7 city house purchase/furnishing quests."""
+    key = " ".join(str(title or "").casefold().split())
+    return key in _CITY_HOUSE_TITLES
+
+
+def is_optional_house_quest(session: Any, title: str | None) -> bool:
+    """True when a city house quest should not bind commitment or be surfaced as a mandatory lead.
+
+    Returns False only when that house is owned at stage 10 (`visit_first`), since visiting it once
+    costs no gold. Stage-20 cosmetic furnishing quests never bind the player.
+    """
+    key = " ".join(str(title or "").casefold().split())
+    spec = _CITY_HOUSE_TITLES.get(key)
+    if spec is None:
+        return False
+    homes = evaluate(session)
+    match = next(
+        (
+            h
+            for h in homes
+            if h.get("home_id") == spec.home_id or h.get("city") == spec.city
+        ),
+        None,
+    )
+    if match is not None:
+        return match.get("stage_state") != "visit_first"
+    return has_sufficient_home(session)
+
+
+def unneeded_furnishing_reason(session: Any, item_name: str | None) -> str | None:
+    """Skip cosmetic furnishings and low-gold duplicate storage purchases."""
+    text = " ".join(str(item_name or "").casefold().split())
+    if not text:
+        return None
+    has_prefix = any(
+        text.startswith(p) or f" {p}" in text
+        for p in ("house ", "frostcrag ", "battlehorn ", "deepscorn ")
+    ) or "captain's quarters" in text or "captains quarters" in text
+    if not has_prefix or not _looks_like_furnishing(text):
+        return None
+    cur = getattr(session, "cur", None) or {}
+    cur_cell = _norm_hex(cur.get("cell_id"))
+    is_storage = any(tok in text for tok in _STORAGE_TOKENS) or (
+        cur_cell == _CHORROL_SHOP and ("bedroom" in text or "suite" in text)
+    )
+    if not is_storage:
+        if any(tok in text for tok in (*_COSMETIC_TOKENS, "bedroom", "suite")):
+            return (
+                "one storage-ready home is enough: skip cosmetic furnishings "
+                "and keep gold for gear, repairs and supplies"
+            )
+        return None
+    if not has_sufficient_home(session):
+        return None
+    gold = belongings.gold_count(cur.get("possessions") or {})
+    if gold is not None and gold < _GOLD_RESERVE:
+        return (
+            f"she already has a storage-ready home, and her gold is below "
+            f"the {_GOLD_RESERVE} reserve"
         )
     return None
 
