@@ -274,7 +274,7 @@ GUARD = "Nothing on this list is worth doing now. Stand by for a moment: a new p
 class Step:
     action: dict[str, Any]
     why: str
-    state: str = "open"  # open | done | failed
+    state: str = "open"  # open | done | failed | superseded
     tries: int = 0
     cut: int = 0
     looked: int = 0  # tries that only found the place, with no step towards it yet
@@ -295,6 +295,7 @@ class Plan:
     strategy: str
     steps: list[Step]
     goal: str | None = None
+    quest: str | None = None
     turn: int = 0
     journal: Any = None
     went_on: int = 0  # the decision at which a step of it was last done
@@ -1170,7 +1171,13 @@ class RtPilot(SituationController):
             focus_state=self.focus.to_dict() if self.focus else None,
             expedition=self.expedition,
             plan_quest=(
-                self.focus.quest if self.focus else (self.expedition.quest if self.expedition else None)
+                self.plan.quest
+                if self.plan and self.plan.quest
+                else (
+                    self.focus.quest
+                    if self.focus
+                    else (self.expedition.quest if self.expedition else None)
+                )
             ),
             plan_turn=self.plan.turn if self.plan else None,
             last_event=last_event if last_event is not None else self._last_commitment_event,
@@ -1215,6 +1222,13 @@ class RtPilot(SituationController):
         if not old or not old[0].steps or old[0].steps[0].action["type"] == "attack":
             return  # whom she fought then may not be there, or was too much for her
         self.plan = old[0]
+        saved_quest = str(
+            snap.get("plan_quest") or (restored_focus.quest if restored_focus else "")
+        ).strip()
+        self.plan.quest = (
+            focus.serves({"quest": saved_quest, "strategy": self.plan.strategy}, journal_now)
+            or (saved_quest or None)
+        )
         self.plan.strategy = " ".join(f"{lost} {self.plan.strategy}".split())
         self.plan.journal, self.plan.turn, self._wish = self._journal(), turn - FRESH, (
             f"she goes on from an earlier save. {lost}".strip())
@@ -1234,6 +1248,7 @@ class RtPilot(SituationController):
         # Only between two moves: a walk that is under way belongs to the plan before.
         self._take_plan(turn, seen)
         self._sync_expedition(seen, turn)
+        self._retire_obsolete_steps()
         self._keep_place()
         s.plan_buys = {str(x.action["item"]): x.action.get("count") or 1 for x in (
             self.plan.open if self.plan else ()) if x.action["type"] == "buy" and x.action.get("item")}
@@ -1568,11 +1583,14 @@ class RtPilot(SituationController):
             self.lately = deque(((what, r) for what, r in self.lately if what not in released
                                  or not _failed(_receipt("", r))), maxlen=LATELY)
         dealer = self._settle(seen) if in_world else None
-        urged = self._sent_on() if in_world else None
+        sent = self._retire_obsolete_steps()
+        urged = sent if in_world else None
         steps, self._stands_for, self._trades = [], {}, set()
         # In order: the one after the next only when that has failed, is used up, or cannot be done here.
-        wants = {self._sought, *(x.action.get("query") for x in self.plan.steps if x.state != "done")} if (
-            self.plan) else None
+        wants = {
+            self._sought,
+            *(x.action.get("query") for x in self.plan.steps if x.state not in ("done", "superseded")),
+        } if self.plan else None
         waiting = self._waits()
         first = next(iter(self.plan.open), None) if self.plan else None
         for x in self.plan.open if self.plan and not (in_world and waiting) else ():
@@ -1750,6 +1768,57 @@ class RtPilot(SituationController):
         return M.Move("way_back", f"Run back out by the door you came in by, past them all: "
                       f"{s.name_of(ref, None) or 'the door'}, {M._far(door)}",
                       {"type": "go_to", "ref": ref, "past_enemies": True}, "here")
+
+    def _plan_quest_moved(self, plan: Plan) -> str | None:
+        if plan.journal is None or (now := self._journal()) == plan.journal:
+            return None
+        before = dict(plan.journal)
+        now_map = dict(now)
+        raw_quest = (
+            plan.quest
+            or (
+                self.focus.quest
+                if self.focus and before.get(self.focus.quest) == self.focus.entry
+                else None
+            )
+            or (
+                self.expedition.quest
+                if self.expedition and before.get(self.expedition.quest) == self.expedition.entry
+                else None
+            )
+            or (focus.serves({"strategy": plan.strategy}, before) if before else None)
+        )
+        matched = (
+            next((q for q in before if q.casefold() == raw_quest.casefold()), None)
+            if raw_quest
+            else None
+        )
+        if matched is not None:
+            if now_map.get(matched) == before[matched]:
+                return None
+            return f'"{matched}" is complete' if matched not in now_map else f'"{matched}" moved on'
+        if any(x.state == "done" and not x.sent for x in plan.steps):
+            if ended := next((q for q in before if q not in now_map), None):
+                return f'"{ended}" is complete'
+            if moved := next((q for q, v in now_map.items() if before.get(q) != v), None):
+                return f'"{moved}" moved on'
+        return None
+
+    def _retire_obsolete_steps(self) -> Step | None:
+        if (plan := self.plan) is None:
+            return None
+        urged = self._sent_on()
+        if plan.open and (why := self._plan_quest_moved(plan)):
+            changed = False
+            for x in list(plan.open):
+                if x is urged or x.sent:
+                    continue
+                x.state = "superseded"
+                self.since_plan.append(f"{said(x.action)} -> not run: {why}")
+                changed = True
+            if changed:
+                self._keep_state()
+        return urged
 
     def _sent_on(self) -> Step | None:
         """The step that goes where the journal has just sent her. What is left of a fight before it is over.
@@ -2130,7 +2199,8 @@ class RtPilot(SituationController):
             return (
                 "no open quest gave her a spell of that name to cast, "
                 "she knows no self-spell or power of that name, "
-                "and she carries no scroll of that name for herself"
+                "she carries no scroll of that name for herself, "
+                "and it opens no lock before her"
             )
         if kind == "wear":
             what = str(x.action.get("item") or "")
@@ -3283,6 +3353,8 @@ class RtPilot(SituationController):
             resolved = None
         if resolved and (self.focus is None or self.focus.quest != resolved or not self.focus.holds(journal)):
             self.focus = focus.Focus(resolved, journal[resolved])
+        elif not resolved and self.focus is not None and not self.focus.holds(journal):
+            self.focus = None
         return False
 
     def _should_check_strays(self, reply: Any, plan: Plan, wants: list[dict[str, Any]]) -> bool:
@@ -3420,6 +3492,12 @@ class RtPilot(SituationController):
             return
         self._doubts, self._last_doubt_sig = 0, None
         plan.clock = self._asked_at
+        asked_journal = dict(journal or ())
+        plan.quest = (
+            focus.serves(d.reply, asked_journal)
+            or focus.serves(d.reply, quest_log.current(s))
+            or plan.quest
+        )
         plan.turn, plan.journal, self._patience = turn, journal, min(
             max(PATIENCE[0], SLOWER * median(self._took)), PATIENCE[1])
         self._who = " ".join(str(d.reply.get("who") or "").split()[:60]) or self._who if isinstance(
@@ -3791,7 +3869,9 @@ def read_plan(reply: Any) -> tuple[Plan, list[dict[str, Any]], str] | None:
     wants = [{k: v for k, v in w.items() if k in ("topic", "query") and v} for w in reply.get("look_up") or ()
              if isinstance(w, dict) and w.get("topic") in V3.TOPICS]
     goal = reply.get("goal") if isinstance(reply.get("goal"), str) else None
-    return (Plan(" ".join(reply["strategy"].split()[:90]), steps[:MOST_STEPS], goal), wants,
+    raw_quest = reply.get("quest")
+    quest = raw_quest.strip() if isinstance(raw_quest, str) and raw_quest.strip() else None
+    return (Plan(" ".join(reply["strategy"].split()[:90]), steps[:MOST_STEPS], goal, quest=quest), wants,
             str(reply.get("errand") or ""))
 
 
@@ -3868,8 +3948,10 @@ def brief(seen: dict[str, Any], goal: str, plan: Plan | None, recent: list[dict[
     lines = [f"WHO SHE IS: {who or short(goal, WHO)}" if planned else (
         f"WHO SHE IS AND WHAT SHE WANTS: {goal}")]
     if plan:
-        lines.append(f"THE PLAN: {plan.strategy}")
-        if past := [f"{said(x.action)} ({x.state})" for x in plan.steps if x.state != "open"]:
+        superseded_only = not plan.open and any(x.state == "superseded" for x in plan.steps)
+        if not superseded_only:
+            lines.append(f"THE PLAN: {plan.strategy}")
+        if past := [f"{said(x.action)} ({x.state})" for x in plan.steps if x.state in ("done", "failed")]:
             lines.append(f"STEPS BEHIND HER: {'; '.join(past)}")
         if plan.open:
             lines.append("STEPS AHEAD, IN ORDER: " + "; ".join(said(x.action) for x in plan.open))

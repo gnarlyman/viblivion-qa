@@ -6,6 +6,7 @@ protection, strict schema invariants, and `plan_state.jsonl` v2 lineage restore.
 from __future__ import annotations
 
 import json
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -860,12 +861,14 @@ def test_cast_in_vain_mentions_carried_scrolls_and_planner_documents_scrolls(fly
     assert p._in_vain(step, {}) == (
         "no open quest gave her a spell of that name to cast, "
         "she knows no self-spell or power of that name, "
-        "and she carries no scroll of that name for herself"
+        "she carries no scroll of that name for herself, "
+        "and it opens no lock before her"
     )
     flat = " ".join(minds.PLANNER.split())
     assert "one of her own spells or powers that works on herself" in flat
     assert "Do not write wear before attack for a quest weapon or arrow that kills in one hit" in flat
     assert "reads a carried scroll that works on herself or by script" in flat
+    assert "casts a spell or scroll that opens the lock before her" in flat
     assert "stays beside a teacher under water for a trial of breath" in flat
 
 
@@ -1809,3 +1812,196 @@ def test_ai1133_ai1134_fated_wear_skipped_before_attack_and_hints_forwarded(flyi
         p._hear({"last": {"action": action_kind, "result": {"outcome": outcome, "hint": hint_text}}})
         p._judge(10, {})
         assert hint_text in p.since_plan[-1]
+
+
+# --- 16. AI-1136: Retire obsolete plan steps when the plan's quest completes or moves on ---
+
+def test_ai1136_completed_trial_retires_fallback_listen_steps_in_menu_and_underwater(
+    flying, monkeypatch
+):
+    log = {"Alteration Training": "Stay underwater with Tooth-in-the-Sea for three hours."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    endure1 = pilot.Step({"type": "listen", "endure": True}, "Stay beside him during the trial.")
+    endure2 = pilot.Step({"type": "listen", "endure": True}, "Continue if the first interval times out.")
+    endure3 = pilot.Step({"type": "listen", "endure": True}, "Keep waiting until the journal confirms.")
+    s, p = flying(life._Mind("pick_0", "plan_1"), life._Planner())
+    p.plan = pilot.Plan(
+        "Complete the underwater trial.",
+        [endure1, endure2, endure3],
+        quest="Alteration Training",
+        turn=790,
+        journal=p._journal(),
+    )
+    p.focus = focus.Focus("Alteration Training", log["Alteration Training"])
+    endure1.state = "done"
+    # Trial completes and drops out of the active journal; MOVED_ON replan is in flight.
+    log.clear()
+    done_ev = threading.Event()
+    p.planning = SimpleNamespace(done=done_ev, error=None, result=None)
+    p._asked = (796, pilot.MOVED_ON, ())
+    p._patience = 0.0  # Even without patience, obsolete steps must never be offered.
+
+    # Turn 796: dialogue menu does not offer obsolete plan_1 or feed old strategy to brief().
+    menu_seen = {
+        "mode": "menu",
+        "menu": {
+            "kind": "dialogue",
+            "options": [{"i": 0, "label": "Goodbye"}],
+        },
+    }
+    menu_rows = p._moves(menu_seen, lambda a: a)
+    assert all(r.key != "plan_1" for r in menu_rows)
+    assert [x.state for x in p.plan.steps] == ["done", "superseded", "superseded"]
+    assert all("not run:" in line and "Alteration Training" in line for line in p.since_plan[-2:])
+    brief_text = pilot.brief(menu_seen, "Urzara.", p.plan, [], planned=True)
+    assert "THE PLAN: Complete the underwater trial." not in brief_text
+    assert "superseded" not in brief_text
+    assert "listen endure (done)" in brief_text
+
+    # Turn 797: underwater back in world with MOVED_ON replan pending -> stands by / surfaces,
+    # never runs fallback listen endure; even if replan fails (planning=None), no plan_1 returns.
+    s.cur = {**s.cur, "mode": 1, "body": {"underwater": True, "swimming": True, "breath": 18.0}}
+    world_rows = p._moves({"nearby": []}, lambda a: a)
+    assert all(r.action.get("type") != "listen" for r in world_rows)
+    assert any(r.key in (pilot.UP, "stand_by") for r in world_rows)
+    p.planning = None
+    after_fail_rows = p._moves({"nearby": []}, lambda a: a)
+    assert all(r.key != "plan_1" and r.action.get("type") != "listen" for r in after_fail_rows)
+
+
+def test_ai1136_superseded_steps_do_not_cause_catch_up_to_skip_new_plan_steps(flying, monkeypatch):
+    log = {"Alteration Training": "Stay underwater for the trial."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    new_reply = {
+        "strategy": "Leave the bay and head to Bravil.",
+        "quest": "Buying a house in Bravil",
+        "steps": [
+            {"action": {"type": "cast", "item": "Water Breathing"}, "why": "Renew breathing."},
+            {"action": {"type": "fast_travel", "query": "Bravil"}, "why": "Buy a house."},
+        ],
+    }
+    s, p = flying(life._Mind(), life._Planner(new_reply))
+    ask_npc = pilot.Step({"type": "ask", "ref": "0003C166"}, "Finish trial.")
+    wb = pilot.Step({"type": "cast", "item": "Water Breathing"}, "Old backup.")
+    ft = pilot.Step({"type": "fast_travel", "query": "Bravil"}, "Old exit.")
+    p.plan = pilot.Plan(
+        "Finish Alteration Training.",
+        [ask_npc, wb, ft],
+        quest="Alteration Training",
+        turn=10,
+        journal=p._journal(),
+    )
+    p.focus = focus.Focus("Alteration Training", log["Alteration Training"])
+    ask_npc.state = "done"
+    log.clear()
+    log["Buying a house in Bravil"] = "Speak to the Count."
+    p._wish = pilot.MOVED_ON
+    p._wake_planner({}, 11)
+    assert p.planning.done.wait(5)
+    p._retire_obsolete_steps()
+    assert [x.state for x in p.plan.steps] == ["done", "superseded", "superseded"]
+    # Even if superseded steps were present in _were_open (mid-flight retirement), _catch_up ignores them.
+    p._were_open = list(p.plan.steps)
+    p._take_plan(12, {})
+    assert p.plan.quest == "Buying a house in Bravil"
+    assert [x.state for x in p.plan.steps] == ["open", "open"]
+    assert [x.action["type"] for x in p.plan.steps] == ["cast", "fast_travel"]
+
+
+def test_ai1136_unrelated_quest_change_preserves_plan_steps_and_sent_on_great_gate_runs(
+    flying, monkeypatch
+):
+    log = {
+        "Alteration Training": "Stay underwater for three hours.",
+        "Other Quest": "Stage 10.",
+    }
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    endure1 = pilot.Step({"type": "listen", "endure": True}, "Keep holding breath.")
+    s, p = flying(life._Mind())
+    p.plan = pilot.Plan(
+        "Complete trial.",
+        [endure1],
+        quest="Alteration Training",
+        turn=1,
+        journal=p._journal(),
+    )
+    # Unrelated quest moving does NOT retire Alteration Training's open step.
+    log["Other Quest"] = "Stage 20."
+    rows = p._moves({"nearby": []}, lambda a: a)
+    assert endure1.state == "open"
+    assert any(r.key == "plan_1" and r.action == {"type": "listen", "endure": True} for r in rows)
+
+    # _sent_on() urgent combat destination is preserved when the plan's own quest moves on.
+    log_gate = {"Defense of Bruma": "Protect Martin until the Great Gate opens."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log_gate))
+    fight = pilot.Step({"type": "attack", "ref": "FF003684", "style": "tactical"}, "Guard Martin.")
+    gate = pilot.Step({"type": "travel", "query": "Great Gate"}, "Enter the Great Gate.")
+    p.plan = pilot.Plan(
+        "Defend Bruma.",
+        [fight, gate],
+        quest="Defense of Bruma",
+        turn=5,
+        journal=p._journal(),
+    )
+    p._foes = lambda: True
+    log_gate["Defense of Bruma"] = "The Great Gate has opened! I must enter it at once."
+    gate_rows = p._moves({}, lambda a: a)
+    assert gate.state == "open"
+    assert any(
+        r.key == "plan_1" and r.action == {"type": "travel", "query": "Great Gate", "past_enemies": True}
+        for r in gate_rows
+    )
+
+
+def test_ai1136_plan_quest_persists_through_keep_state_and_go_on(tmp_path, monkeypatch):
+    log = {"Alteration Training": "Complete the underwater trial."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    monkeypatch.setattr(pilot.errands, "take", lambda _s, _e: None)
+    monkeypatch.setattr(pilot.preparation, "active", lambda _g: False)
+    sess_a = tmp_path / "sess_a"
+    sess_a.mkdir()
+    s = life._Session(sess_a, life._Mind())
+    s.turn_index = 4
+    p = pilot.RtPilot(s)
+    p.plan = pilot.Plan(
+        "Complete trial.",
+        [pilot.Step({"type": "listen", "endure": True}, "Hold breath.")],
+        quest="Alteration Training",
+        journal=p._journal(),
+    )
+    p.focus = focus.Focus("Alteration Training", log["Alteration Training"])
+    p._keep_state()
+    state_file = s.dir / "situation" / pilot.STATE
+    row = json.loads(state_file.read_text(encoding="utf-8").splitlines()[-1])
+    assert row["plan_quest"] == "Alteration Training"
+
+    sess_b = tmp_path / "sess_b"
+    sess_b.mkdir()
+    s2 = life._Session(sess_b, life._Mind())
+    s2.opt.from_node = "sess_a_t00004"
+    p2 = pilot.RtPilot(s2)
+    p2._go_on({}, 0)
+    assert p2.plan is not None and p2.plan.quest == "Alteration Training"
+    # Even if a chore reply clears focus on a moved journal, focus is cleared cleanly.
+    log.clear()
+    assert p2._strays({"strategy": "Look around.", "steps": []}, pilot.MOVED_ON) is False
+    assert p2.focus is None
+
+
+def test_ai1136_plan_without_quest_label_retires_when_a_step_finished_the_quest(flying, monkeypatch):
+    log = {"Alteration Training": "Complete the underwater trial."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    done_step = pilot.Step({"type": "listen", "endure": True}, "First interval.")
+    done_step.state = "done"
+    extra_step = pilot.Step({"type": "listen", "endure": True}, "Fallback interval.")
+    s, p = flying(life._Mind())
+    p.plan = pilot.Plan(
+        "Hold breath beside the teacher.",
+        [done_step, extra_step],
+        quest=None,
+        journal=p._journal(),
+    )
+    log.clear()
+    rows = p._moves({"nearby": []}, lambda a: a)
+    assert extra_step.state == "superseded"
+    assert all(r.key != "plan_1" for r in rows)
