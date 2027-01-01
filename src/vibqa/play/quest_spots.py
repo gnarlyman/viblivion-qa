@@ -32,6 +32,7 @@ ZONE = "trigzone01.nif"  # a box that nobody sees. Its script runs when she walk
 THIN, LONG = 97.0 / 309.2, 207.5 / 309.2  # half its sides, as shares of the radius the model gives. A zone
 # stands on any of them.
 BODY = 100.0  # units above the floor that somebody reaches up into a zone with
+NAMED = {b"CONT", b"ACTI", b"DOOR"}  # kinds of things with a name that a quest can point at
 AIM = 300.0  # units round a place a quest points at
 NAMELESS = {b"STAT", b"ACTI", b"CONT", b"LIGH", b"LVLC", b"SOUN"}  # kinds of things that may have no name
 NODE = 600.0  # units from a zone to a path point that tells how high the floor is
@@ -83,6 +84,7 @@ class Spot(NamedTuple):
     leave: str = ""  # a thing that has to be out of her pack there
     who: str = ""  # somebody who has to be there with her
     speaks: bool = False  # and who has something to say there, and nowhere else
+    named: str = ""  # what it points at has this name: a chest, a shrine, a lever or a door
 
     def waits(self, stage: int | None) -> bool:
         """Whether the quest stands where only her coming moves it."""
@@ -303,8 +305,9 @@ def _load(source: Records, targets: Targets) -> dict[int, tuple[Spot, ...]]:
     quests: dict[int, tuple[str, int]] = {}
     boxes: dict[int, tuple[float, int]] = {}
     plain: set[int] = set()
+    titled: dict[int, str] = {}
     walks: dict[int, dict[str, tuple[tuple[str, int], ...]]] = {}
-    for tag, _, form, record in source.forms({b"SCPT", b"QUST", b"PACK"} | NAMELESS):
+    for tag, _, form, record in source.forms({b"SCPT", b"QUST", b"PACK"} | NAMELESS | NAMED):
         row = dict(E._subrecords(record))
         if tag == b"PACK":
             for quest, asks in _stages_of(record).items():
@@ -312,6 +315,8 @@ def _load(source: Records, targets: Targets) -> dict[int, tuple[Spot, ...]]:
             continue
         if tag in NAMELESS and not row.get(b"FULL"):
             plain.add(form)
+        elif tag in NAMED and (name := E._zstr(row.get(b"FULL", b"")).strip()):
+            titled[form] = name
         if tag == b"SCPT":
             scripts[form] = E._zstr(row.get(b"SCTX", b""))
         elif tag == b"ACTI":
@@ -352,7 +357,7 @@ def _load(source: Records, targets: Targets) -> dict[int, tuple[Spot, ...]]:
             for ref, asks in rows if asks]  # without a condition it is one of several, and which is not known
     places, zones, spots_of, people = _places(
         source, {row[0] for rows in wanted.values() for row in rows}, set(pointed), boxes,
-        {ref for _, ref, _ in aims}, plain,
+        {ref for _, ref, _ in aims}, plain | set(titled),
         {row[8] for rows in wanted.values() for row in rows if len(row) > 8})
     out = {}
     for form, rows in wanted.items():
@@ -369,7 +374,10 @@ def _load(source: Records, targets: Targets) -> dict[int, tuple[Spot, ...]]:
         out[form] = (*out.get(form, ()), Spot(P.fmt_id(ref), pos, cell, radius, stage, asks, zone=True))
     for form, ref, asks in aims:
         if ref in spots_of and P.fmt_id(ref) not in {s.ref for s in out.get(form, ()) if not s.aim}:
-            out[form] = (*out.get(form, ()), Spot(P.fmt_id(ref), *spots_of[ref], AIM, 0, asks, aim=True))
+            *at, base = spots_of[ref]
+            if base not in titled or any(op == "==" for op, _ in asks):
+                out[form] = (*out.get(form, ()), Spot(
+                    P.fmt_id(ref), *at, AIM, 0, asks, aim=True, named=titled.get(base, "")))
     return out
 
 
@@ -378,13 +386,13 @@ def _places(source: Records, names: set[str | int], refs: set[int],
             company: set[str | int]) -> tuple[
         dict[str | int, tuple[int, tuple[float, float, float], int]],
         dict[int, tuple[tuple[float, float, float], int, float]],
-        dict[int, tuple[tuple[float, float, float], int]], dict[str | int, str]]:
+        dict[int, tuple[tuple[float, float, float], int, int]], dict[str | int, str]]:
     """Where the things with these names stand. People and beasts walk about, and are left out. And the zones
     among `refs`, as (place on the floor, cell, half the shorter side). And those of `aims` that are among the
-    `plain` things, which have no name. And the references of the people called as in `company`. A number in
+    `plain` things, with what they are. And the references of the people called as in `company`. A number in
     `names` is the thing itself, and one in `company` what somebody is one of: two of them are nobody."""
     people: dict[str | int, str] = {}
-    bare: dict[int, tuple[tuple[float, float, float], int]] = {}
+    bare: dict[int, tuple[tuple[float, float, float], int, int]] = {}
     out: dict[str | int, tuple[int, tuple[float, float, float], int]] = {}
     zones: dict[int, tuple[tuple[float, float, float], int, float]] = {}
     paths: dict[int, bytes] = {}
@@ -402,8 +410,8 @@ def _places(source: Records, names: set[str | int], refs: set[int],
         row = dict(E._subrecords(record))
         name = E._zstr(row.get(b"EDID", b"")).lower()
         if fid in aims and len(row.get(b"NAME", b"")) == 4 and len(row.get(b"DATA", b"")) >= 12 and (
-                struct.unpack("<I", row[b"NAME"])[0] in plain):
-            bare[fid] = struct.unpack_from("<3f", row[b"DATA"]), cell
+                (base := struct.unpack("<I", row[b"NAME"])[0]) in plain):
+            bare[fid] = struct.unpack_from("<3f", row[b"DATA"]), cell, base
         for key in (name, fid):
             if key in names and len(row.get(b"DATA", b"")) >= 12:
                 out[key] = fid, struct.unpack_from("<3f", row[b"DATA"]), cell
@@ -487,8 +495,42 @@ def aiming(session: Any) -> list[tuple[str, Spot]]:
     ahead = {title for title, _ in waiting(session)}
     return [(title, s) for form, title, stage in (open_stages(session) if isinstance(known, dict) else ())
             for s in (*known.get(form, ()), *(() if title in ahead else _still(session, form)),
-                      *_guided(form, stage)) if s.aim and holds(s.asks, math.inf, stage)
+                      *_guided(form, stage)) if s.aim and not s.named and holds(s.asks, math.inf, stage)
             and not quest_targets.not_now(session, form, P.parse_hex_id(s.ref))]
+
+
+def marked(session: Any) -> list[tuple[str, Spot]]:
+    """(title, thing) of the quests in the log that point at one chest, shrine, lever or door by its name.
+    The journal tells of "an old sack hidden in the bushes beneath the Great Oak", and at 60 stages of the
+    game nothing else says which thing that is (AI-1178)."""
+    known = getattr(session, "quest_spots", None)
+    return [(title, s) for form, title, stage in (open_stages(session) if isinstance(known, dict) else ())
+            for s in known.get(form, ()) if s.named and holds(s.asks, math.inf, stage)
+            and not quest_targets.not_now(session, form, P.parse_hex_id(s.ref))
+            and not quest_targets.finished_with(session, form, P.parse_hex_id(s.ref))]
+
+
+def marks(session: Any, title: str) -> list[dict[str, Any]]:
+    """Those of this quest as rows of a survey, if it points at nobody: people are asked first."""
+    wanted = " ".join(title.casefold().split())
+    known = {s.ref: s for name, s in marked(session) if " ".join(name.casefold().split()) == wanted}
+    if not known or quest_targets.people(session, title):
+        return []
+    doors = getattr(session.world, "door_destination", lambda ref: None)
+    return [{**row, "name": (name := known[row["ref"]].named),
+             **({"type": "DOOR"} if doors(row["ref"]) is not None else {"examine": name})}
+            for row in rows(session, title, marked)]
+
+
+def mark(session: Any, title: str) -> str | None:
+    """Everything that this quest points at by its name, or None. They may be for her to choose from."""
+    if not (hits := marks(session, title)):
+        return None
+    if why := _unanswered(session, title):
+        return f"Nothing happens there now: {why}."
+    what = "; ".join(
+        f"{hit['name']} ({session.world.location_label(hit['cell'], hit['pos'])})" for hit in hits)
+    return f"It points at this now: {what}. travel with query \"{title}\" goes there."
 
 
 WATCH = 1500.0  # units round a quest's place within which the people it is about are watched
@@ -515,7 +557,7 @@ def _call(session: Any, obs: dict[str, Any]) -> None:
     from vibqa.play import quest_log
 
     book, hours = ui_memory.ledger(session).setdefault("quest_calls", {}), _hours(session)
-    places = aiming(session)
+    places = aiming(session) + marked(session)
     if not places and not book:
         return
     now = {title: stage for _, title, stage in open_stages(session)}

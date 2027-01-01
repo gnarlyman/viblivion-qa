@@ -1072,7 +1072,7 @@ def where_it_goes_on(session: Any, term: str) -> list[dict[str, Any]]:
             or quest_things.rows(session, term)
             or quest_things.rows(session, quest_things.named(session, term)) or hearsay.rows(session, term)
             or locks.rows(session, term)
-            or quest_spots.rows(session, term, quest_spots.aiming))
+            or quest_spots.rows(session, term, quest_spots.aiming) or quest_spots.marks(session, term))
 
 
 def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:

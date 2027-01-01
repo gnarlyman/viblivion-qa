@@ -355,6 +355,7 @@ def _told(session: Any, quest: dict[str, Any]) -> str:
              or quest_things.how(session, title)
              or hearsay.how(session, title)
              or quest_spots.aim(session, title)
+             or quest_spots.mark(session, title)
              or _external_target_hint(session, title, quest_targets.how(session, title)))
     return f"{title} ({' '.join(filter(None, parts))})" + (f" {ahead}" if ahead else "")
 

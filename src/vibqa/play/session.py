@@ -6078,7 +6078,8 @@ class PlaySession:
                         if ahead := quest_spots.how(self, title) or quest_uses.how(
                                 self, title) or quest_things.how(self, title) or hearsay.how(
                                     self, title) or quest_spots.aim(
-                                        self, title) or quest_targets.how(self, title):
+                                        self, title) or quest_spots.mark(
+                                            self, title) or quest_targets.how(self, title):
                             result["quests"][0]["next"] = ahead
                     if (
                         result["outcome"] == "pending_checkpoint" and self.cur.get("mode") == 1
