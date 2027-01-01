@@ -129,7 +129,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "set_quantity": {"type": True, "count": True},
     "drop": {"type": True, "option": False, "item": False},
     "wear": {"type": True, "item": True},
-    "cast": {"type": True, "item": True},
+    "cast": {"type": True, "item": True, "ref": False},  # on whom, for what a quest gave her to use on others
     "surface": {"type": True},
     "evade": {"type": True, "option": True},
     "rejoin_path": {"type": True},
@@ -576,6 +576,8 @@ def validate_reply_v3(
         if menu_kind is not None:
             raise P.ActionError(f"{typ} works in the world, with no menu open")
         out["item"] = _thing(action["item"], typ)
+        if "ref" in action:
+            out["ref"] = _ref(action["ref"], nearby_refs)
     elif typ == "drop" and action.get("option") is None:
         if menu_kind not in (None, "inventory"):
             raise P.ActionError("drop without an option works in the world and in the inventory")

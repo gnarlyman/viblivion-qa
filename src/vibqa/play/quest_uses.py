@@ -20,6 +20,7 @@ And a thing can wait to be struck by spells (quests/struck.py)."""
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
 import struct
@@ -38,6 +39,7 @@ USED = {b"ACTI", b"CONT"}
 CARRIED = quest_things.GOODS
 ON_HER = 0  # the range of a spell that she casts on herself
 SETTLES = 2 * P.SHIM_FPS  # frames until a spell has begun to work
+ABOVE_THEM, TURNS, FACING = -20.0, 5, 4.0  # degrees up, so as to pass over people; turns at most; degrees off
 TRIES = 3  # casts at somebody, who may step aside
 SAID = 4  # of them that `how` names
 POWERS = ("power", "lesser_power")  # the first of them works once a day
@@ -79,6 +81,7 @@ class Gift(NamedTuple):
     name: str
     stage: int  # the stage that comes with it, or that it waits for
     to: str = ""  # the one it is for. Empty when she casts it on herself
+    area: int | None = None  # feet, when it works on somebody else and no script says on whom
 
 
 class Taker(NamedTuple):
@@ -331,7 +334,7 @@ def _people(paths: E.Files, names: set[str]) -> dict[str, str]:
 
 def _gifts(paths: E.Files, quests: dict[str, tuple[int, int]], scripts: dict[int, str]
            ) -> dict[int, tuple[Gift, ...]]:
-    spells: dict[str, tuple[str, str, str]] = {}
+    spells: dict[str, tuple[str, str, str, int | None]] = {}
     waits: dict[str, tuple[str, int]] = {}  # by its name in the scripts: who gives it may set no stage
     for _, form, record in E.records(paths, {b"SPEL"}):
         rows = list(E._subrecords(record))
@@ -346,22 +349,24 @@ def _gifts(paths: E.Files, quests: dict[str, tuple[int, int]], scripts: dict[int
                 if tag == b"SCIT" and len(data) >= 4]
         wait = next(filter(None, map(_waits_for, does)), None)
         if wait and all(e[4] == ON_HER for e in effects):
-            spells[edid], waits[edid] = (*spell, ""), wait
+            spells[edid], waits[edid] = (*spell, "", None), wait
         elif all(e[0] == b"SEFF" and e[4] == ON_HER for e in effects):
-            spells[edid] = *spell, ""
+            spells[edid] = *spell, "", None
         elif who := next(filter(None, map(_meant_for, does)), ""):
-            spells[edid] = *spell, who
-    people = _people(paths, {who for _, _, who in spells.values() if who})
+            spells[edid] = *spell, who, None
+        elif all(e[4] != ON_HER for e in effects):
+            spells[edid] = *spell, "", max(e[2] for e in effects)
+    people = _people(paths, {who for _, _, who, _ in spells.values() if who})
     out: dict[int, tuple[Gift, ...]] = {}
 
     def given(script: str, stages: list[tuple[str, int]]) -> None:
         for name in map(str.lower, _GIVES.findall(script)):
-            form, label, who = spells.get(name, ("", "", ""))
+            form, label, who, area = spells.get(name, ("", "", "", None))
             wanted = [waits[name]] if name in waits else stages
             for quest, stage in wanted if form and (not who or who in people) else ():
                 if quest in quests:
                     form_of = quests[quest][0]
-                    gift = Gift(form, label, stage, people.get(who, ""))
+                    gift = Gift(form, label, stage, people.get(who, ""), area)
                     out[form_of] = tuple(dict.fromkeys((*out.get(form_of, ()), gift)))
 
     for tag, _, _, record in E.talk(paths):
@@ -378,6 +383,12 @@ def _gifts(paths: E.Files, quests: dict[str, tuple[int, int]], scripts: dict[int
                 stage = struct.unpack("<H", data[:2])[0]
             elif name == b"SCTX":
                 given("\n".join(quest_spots._lines(E._zstr(data))), [(quest, stage)])
+    # The statue of Sanguine gives her Stark Reality by its own script, in the breath that sets the stage.
+    for script in scripts.values():
+        if _GIVES.search(script):
+            for _, rows in itertools.groupby(quest_spots._under(script), key=lambda row: tuple(row[0])):
+                branch = "\n".join(line for _, line in rows)
+                given(branch, [(quest.lower(), int(stage)) for quest, stage in _ON.findall(branch)])
     return out
 
 
@@ -503,9 +514,13 @@ def gifts(session: Any) -> list[tuple[str, Gift]]:
 
 
 def _asked_for(session: Any, title: str) -> Gift | None:
-    """The spell that this quest waits for. Its journal names it. A mere reward stands in no entry."""
+    """The spell that this quest waits for. Its journal names it. A mere reward stands in no entry. The entry
+    after a spell for others tells how that went."""
     title = " ".join(title.casefold().split())
+    stands = {name: stage for _, name, stage in quest_spots.open_stages(session)}
     for name, gift in gifts(session):
+        if gift.area is not None and stands[name] != gift.stage:
+            continue
         if " ".join(name.casefold().split()) == title and (
                 gift.name.casefold() in quest_log.current(session, moved_on=True).get(name, "").casefold()):
             return gift
@@ -597,9 +612,87 @@ def _in_hand_again(session: Any, own: str | None) -> tuple[int, int]:
     return combat_magic.select(session, before)[1:] if before and session.cur.get("mode") == 1 else (0, 0)
 
 
-def cast(session: Any, what: str) -> dict[str, Any]:
+def _whom(session: Any, gift: Gift, ref: str | None) -> tuple[str | None, int | None]:
+    """On whom to cast it: (the one she names, or whom its quest points at here), or (nobody, the number of
+    the marker) when it points at a place and the spell reaches far round it."""
+    from vibqa.play import v3
+
+    obs = session.cur
+    there = {row["ref"] for row in P.nearby_raw(obs) if row["type"] == "NPC_" and not row.get("dead")}
+    if ref:
+        return ref if ref in there else None, None
+    asks = {form for form, rows in _known(session).gifts.items() if gift in rows}
+    marks = [(i, m) for i, m in enumerate(v3.markers_raw(obs)) if not m["door"]] if (
+        P.parse_hex_id(obs.get("active_quest")) in asks) else []
+    who = next((m["target"] for _, m in marks if m["target"] in there), None)
+    return who, next((i for i, _ in marks), None) if who is None and _wide(gift) else None
+
+
+def _wide(gift: Gift) -> bool:
+    """Whether it reaches farther than she stands from the one or the place that it is for."""
+    from vibqa.play import ranged, skills
+
+    return (gift.area or 0) * ranged.FOOT > skills.MARKER_ARRIVE
+
+
+def _cast_at(session: Any, gift: Gift, ref: str | None) -> dict[str, Any]:
+    """Cast what works on others at one of them, once. Who they are is for her to say."""
+    who, marker = _whom(session, gift, ref)
+    if who is None and marker is None:
+        return {"outcome": "gone", "steps": 0, "frames": 0,
+                "hint": f"{gift.name} works on somebody else. Cast it with the ref of somebody alive nearby."}
+    own = P.fmt_id(P.parse_hex_id((session.cur.get("possessions") or {}).get("selected_spell")))
+    out = _over_heads(session, gift, who, marker) if _wide(gift) else throw(
+        session, who, struck.Spell(gift.form, gift.name, scroll=False, touch=False))
+    more, ran = _in_hand_again(session, own if own != gift.form else None)
+    return {**out, "steps": out["steps"] + more, "frames": out["frames"] + ran, "spell": gift.name}
+
+
+def _over_heads(session: Any, gift: Gift, who: str | None, marker: int | None) -> dict[str, Any]:
+    """Cast it at the wall behind them. It works on those whom a straight line joins with the spot it strikes.
+    Cast at one guest of Sanguine's dinner it took two of the five: the table was before the others."""
+    from vibqa.play import combat_magic, skills, v3
+
+    chosen, steps, frames = combat_magic.select(session, gift.name)
+
+    def end(outcome: str, **more: Any) -> dict[str, Any]:
+        return {"outcome": outcome, "steps": steps, "frames": frames, **more}
+
+    def step(turn: P.TurnFile) -> None:
+        nonlocal steps, frames
+        turn.seq = session.seq
+        frames += int(session.step(turn, "quest_cast").get("frames_run") or 0)
+        steps += 1
+
+    if not chosen or session.cur.get("mode") != 1:
+        return end("unconfirmed_spell")
+    target = v3.markers_raw(session.cur)[marker]["pos"] if who is None else None
+    walk = skills.go_to(session, who) if who else skills.go_to_marker(session, marker)
+    steps, frames = steps + int(walk.get("steps") or 0), frames + int(walk.get("frames") or 0)
+    if walk["outcome"] not in ("arrived", "already_here"):
+        return end(walk["outcome"], **{k: walk[k] for k in ("hint",) if k in walk})
+    if who:
+        if (them := skills._find(session.cur, who)) is None:
+            return end("gone")
+        target = them["pos"]
+    for _ in range(TURNS):
+        obs = session.cur
+        turn = P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0.0, target)
+        up = ABOVE_THEM - (P.pitch_deg_of(obs) or 0.0)
+        if max(abs(turn), abs(up)) < FACING:
+            break
+        lines, took = skills._mouse_lines(*P.look_counts(turn, up))
+        step(P.TurnFile(session.seq, took + 2, False, lines))
+    had = session.cur.get("mp") or 0.0
+    step(P.compile_action({"type": "press", "key": "cast"}, session.seq))
+    step(P.TurnFile(session.seq, SETTLES, False))
+    spent = session.cur.get("mode") != 1 or (session.cur.get("mp") or 0.0) < had
+    return end("cast" if spent else "cast_unconfirmed")
+
+
+def cast(session: Any, what: str, ref: str | None = None) -> dict[str, Any]:
     """The `cast` action: she casts the spell that a quest gave her for that, one that opens the lock before
-    her, or one of her own or a scroll on herself."""
+    her, or one of her own or a scroll on herself. `ref`: on whom, if it works on others."""
     from vibqa.play import combat_magic, locks, skills
 
     if use := _at_thing(session, what):
@@ -615,6 +708,8 @@ def cast(session: Any, what: str) -> dict[str, Any]:
         return {"outcome": "no_confirmed_spell", "steps": 0, "frames": 0,
                 "hint": f"No open quest gave her a spell called {what}, and she has no spell or scroll "
                         "of that name for herself. She heals and fights by herself." + wet}
+    if gift.area is not None:
+        return _cast_at(session, gift, ref)
     if gift.to and skills._find(session.cur, gift.to) is None:
         return {"outcome": "gone", "steps": 0, "frames": 0,
                 "hint": f"{gift.name} is for {_name(session, gift)}, who is not here. travel with that name "
@@ -823,6 +918,9 @@ def how(session: Any, title: str) -> str | None:
         if gift.to:
             return (f"She was given {gift.name} for {_name(session, gift)}, and it goes on once she has cast "
                     f"it on them: travel to them, and there the action cast with item \"{gift.name}\".")
+        if gift.area is not None:
+            return (f"She was given {gift.name} for it, and it goes on once she has cast that on whom the "
+                    f"journal names: the action cast with item \"{gift.name}\" and the ref of one of them.")
         return (f"She was given {gift.name} for it, and it goes on once she has cast that: the action cast "
                 f"with item \"{gift.name}\", where she was told to. Then hear what is said.")
     if use := next((use for name, use in to_strike(session) if name == title), None):
