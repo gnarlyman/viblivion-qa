@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import duel, navgrid
+from vibqa.play.combat.healing import outweighed
 from vibqa.play.nav import near
 from vibqa.play.session import PlaySession
 from vibqa.play.ui.memory import ui_memory
@@ -2477,6 +2478,28 @@ def test_no_heal_at_half_health_for_a_foe_that_heals_itself(monkeypatch, ours, i
     A, R = duel.ACT_ATTACK, duel.ACT_RECOIL
     sent, _ = _race_kinds(monkeypatch, [(A, ours, 30.0), (A, ours, its), (A, ours, its), (R, ours, its)])
     assert (sent[3] == "duel_mend") == heals
+
+
+@pytest.mark.parametrize("ours, its, per_blow, heals", [
+    (84.0, 40.0, 4.0, True),  # her blows do little
+    (84.0, 40.0, 22.0, False),  # one of them spares her more than the heal gives
+    (20.0, 40.0, 22.0, True),  # near death she heals: she does not strike then
+])
+def test_the_small_heal_gives_way_to_a_blow_that_is_worth_more(monkeypatch, ours, its, per_blow, heals):
+    """Veyrala at 90 of 295 health cast five small heals at a Daedroth with 40 left. Each gave 12 and cost a
+    bite of 30."""
+    monkeypatch.setattr(duel.Reach, "per_strike", property(lambda self: per_blow))
+    A, R = duel.ACT_ATTACK, duel.ACT_RECOIL
+    sent, result = _race_kinds(monkeypatch, [(A, ours, its)] * 3 + [(R, ours, its)])
+    assert (sent[3] == "duel_mend") == heals
+
+
+@pytest.mark.parametrize("gain, per_blow, dealt, lost, more", [
+    (8.0, 22.0, 240.0, 330.0, True), (8.0, 22.0, 400.0, 50.0, False),  # a blow spares little where she wins
+    (8.0, 0.0, 0.0, 0.0, False),  # nothing known of her blows yet
+    (8.0, 9.0, 0.0, 0.0, True)])
+def test_a_blow_is_worth_what_it_spares_her(gain, per_blow, dealt, lost, more):
+    assert outweighed(gain, per_blow, dealt, lost) is more
 
 
 SHAFT_CELL = "0x0001D0C8"

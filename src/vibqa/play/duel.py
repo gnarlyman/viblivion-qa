@@ -41,6 +41,7 @@ from vibqa.play import (
 from vibqa.play import protocol as P
 from vibqa.play import reach as out_of_play
 from vibqa.play import shed as ballast
+from vibqa.play.combat.healing import exchange, outweighed
 from vibqa.play.combat.memory import combat_memory
 from vibqa.play.nav import near, traps
 
@@ -557,8 +558,6 @@ BOLT_CODES = {"FIDG", "FRDG", "SHDG", "DGHE"}
 # chases as fast as we run heals nothing, and the next attack started below the floor and left at once.
 PROJECT = os.environ.get("VIBQA_DUEL_PROJECT", "1") == "1"
 PROJECT_MARGIN = float(os.environ.get("VIBQA_DUEL_PROJECT_MARGIN", "0"))
-PROJECT_PRIOR = 1.0  # health dealt per health lost before this fight shows its own (lab: 1.0-1.5)
-PROJECT_WEIGHT = 40.0  # health lost the prior counts as
 # Blows in a row from the first one on that took nothing. Of 2,652 recorded fights nine began with ten such,
 # and one of them still got through later. Two wisps at Azura's shrine took 172 blows from Veyra: the game had
 # never brought them to life (no `act`). Of all who stood near anybody in 16 sessions that was so with these
@@ -984,6 +983,12 @@ PRESSED_GAIN = 1.5  # a heal with a foe at our heels has to give this many times
 PRESSED_BITE = 8.0  # health a blow takes, until this fight has shown it
 
 
+def heal_gain(spell: dict[str, Any]) -> float:
+    """The health a cast of this spell gives back."""
+    return float(sum((e.get("magnitude") or 0) * max(1, e.get("duration") or 0)
+                     for e in spell.get("effects") or () if e.get("effect") == "Restore Health"))
+
+
 def strong_heal(session: Any, spells: Any, magic: Any) -> dict[str, Any] | None:
     """The self heal that gives most a cast, with an estimate of its cost. None when it is the only one.
 
@@ -996,15 +1001,13 @@ def strong_heal(session: Any, spells: Any, magic: Any) -> dict[str, Any] | None:
         sid = _spell_id(item.get("id"))
         spell = magic.describe(sid) if sid and magic else {}
         if spell.get("kind") == "spell" and spell.get("name") and care.restores_health(spell.get("effects")):
-            gain = sum((e.get("magnitude") or 0) * max(1, e.get("duration") or 0) for e in spell["effects"]
-                       if e.get("effect") == "Restore Health")
-            found.append((gain, sid, spell["name"]))
+            found.append((heal_gain(spell), sid, spell["name"]))
     if len({g for g, _, _ in found}) < 2:
         return None
     gain, sid, name = max(found)
     skill = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Restoration")
     ease = 1.4 - 0.012 * min(100.0, float(skill)) if isinstance(skill, (int, float)) else 1.4
-    return {"id": sid, "name": name, "gain": float(gain), "cost": gain ** 1.28 * ease}
+    return {"id": sid, "name": name, "gain": gain, "cost": gain ** 1.28 * ease}
 
 
 def strong_first(hp: Any, full: float, mp: float, heal: dict[str, Any], used: bool) -> bool:
@@ -1044,10 +1047,8 @@ def _power_floor(session: Any, obs: dict[str, Any], sure: bool = False) -> float
 
 def finish_margin(hp: float, foes_hp: float, dealt: float, lost: float, heals: float) -> float:
     """Health projected to be left after finishing foes with `foes_hp` health between them, at this
-    fight's exchange so far (`dealt` per `lost`, shrunk to PROJECT_PRIOR), with a share of the `heals`
-    (health) magicka still buys."""
-    ratio = (dealt + PROJECT_PRIOR * PROJECT_WEIGHT) / (lost + PROJECT_WEIGHT)
-    return hp + PROJECT_HEAL_SHARE * heals - foes_hp / max(ratio, 0.2)
+    fight's exchange so far, with a share of the `heals` (health) magicka still buys."""
+    return hp + PROJECT_HEAL_SHARE * heals - foes_hp / exchange(dealt, lost)
 
 
 def _never(foe_hp: float | None, net: float, frames: int) -> bool:
@@ -1789,6 +1790,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     casting = False  # the arm is up for a spell on herself, not for a blow
     mend_mp: float | None = None
     mends = mended = 0
+    blow_first = 0  # ticks at which a blow was worth more than the heal at hand
     airs: list[str] = []  # how each rise for air ended
     choking = False  # her air was gone with the last frame she was seen alive
     counts: dict[str, int] = {}  # steps and frames spent in the Magic menu (paused) selecting spells
@@ -1834,6 +1836,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     bolt: dict[str, Any] | None = None  # see LAST_HIT: the strongest target damage spell
     bolt_cost, bolt_mp, bolt_t, bolts = 10.0, None, -10**9, 0
     big_heal: dict[str, Any] | None = None  # see strong_heal
+    small_gain = 0.0
     mend_big, bites = False, []
     held_t = -10**9  # when she last pressed for a power attack
     if MEND or ZAP or LAST_HIT:
@@ -1847,6 +1850,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 known = (obs.get("possessions") or {}).get("spells")
                 mend_spell, mend_name = fight_heal(known, magic, sel)
                 big_heal = strong_heal(session, known, magic)
+                small_gain = heal_gain(magic.describe(mend_spell)) if mend_spell else 0.0
             for item in (obs.get("possessions") or {}).get("spells") or []:
                 sid = _spell_id(item.get("id"))
                 spell = magic.describe(sid) if sid and magic else {}
@@ -2014,6 +2018,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         if trace:
             trace.write(json.dumps({"end": outcome, "ref": ref, "swings": swings, "frames": frames,
                                     "mend": [mend_why, mends, mended, round(mend_cost, 1)],
+                                    "blow_first": blow_first,
                                     "silenced": silenced_ticks,
                                     "strikes": booked, "zap": [zaps, zapped, round(zap_cost, 1)],
                                     "drank": drinks, "star": star_cast, "boost": boosts,
@@ -2776,9 +2781,17 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     0.0, (prev_d.get(v.ref, v.d) - v.d) / step_frames) > v.reach.theirs + 20.0
                 for v in views)
         )
-        hurt = (hurt or safe_rest) and not race
         hp_frac_low = isinstance(hp, (int, float)) and hp < MEND_URGENT * max_hp
         dire = isinstance(hp, (int, float)) and hp < MEND_DIRE * max_hp
+        big = bool(big_heal and mend_spell and mp_now is not None and mp_now >= big_heal["cost"] and (
+            hp_frac_low or strong_first(hp, max_hp, mp_now, big_heal, mend_big)))
+        # The small heal gives less than a blow is worth: strike on. Not near death, where she does not strike
+        # either, nor while nobody can reach her. The strong one is never put off (see combat/healing.py).
+        if mend_spell and hurt and not (big or safe_rest or dire) and outweighed(
+                small_gain, opp.reach.per_strike, max(0.0, dealt_total - regrown), lost_total):
+            blow_first += 1
+            race, low = True, False
+        hurt = (hurt or safe_rest) and not race
         # Only a kill window now: it recoils or staggers within our reach. sig_p55 seq 2171-2433: Scamp 206C
         # at 6-30 health kept 200-300 off for 260 ticks; refusing every heal while it lived took us 67 -> 0.
         finish_now = bool(
@@ -2828,8 +2841,6 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             and not (opp.hp is not None and opp.hp <= 2 * opp.reach.per_strike and len(views) == 1)
             and powers.worth_it([(v.hp, v.d) for v in views], margin)
         )
-        big = bool(big_heal and mend_spell and mp_now is not None and mp_now >= big_heal["cost"] and (
-            hp_frac_low or strong_first(hp, max_hp, mp_now, big_heal, mend_big)))
         if big and hp_frac_low and not mend_ready and not race:
             close = [v for v in views if v.d < min(v.reach.theirs, MEND_REACH) + 120.0]
             mend_ready = bool(
