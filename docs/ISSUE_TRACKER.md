@@ -1404,7 +1404,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1158](issues/AI-1158/README.md)** | AI play | IN SOAK (#458, checked on saves, unverified live) | People whom a quest has taken out of the world are still searched for | #458 |
 | ~~**[AI-1159](issues/AI-1159/README.md)**~~ | AI play | FIXED (#460, #461; seen live in vanilla_new_evil_066) | A letter that works only when read from the pack is never read | #460 · follow-up: left_behind · vanilla_new_evil_066 (raw_incident #506) |
 | **[AI-1160](issues/AI-1160/README.md)** | AI play | IN SOAK (#465, unverified live) | Veyra kept looking for quest givers who are gone for good: lost trainings were still offered | #465 |
-| **[AI-1161](issues/AI-1161/README.md)** | AI play | **OPEN** | Floors that sink into spikes were taken for cliffs: eleven falls in Lindai, and off one plate was onto the next | - |
+| **[AI-1161](issues/AI-1161/README.md)** | AI play | IN SOAK (#466, unverified live) | Floors that sink into spikes were taken for cliffs: eleven falls in Lindai, and off one plate was onto the next | #466 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
