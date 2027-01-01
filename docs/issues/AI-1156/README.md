@@ -30,3 +30,10 @@ Owner: `rt_play/pilot.py`.
 ### Third loss: `vanilla_new_knight_041` t16–19, and the exact spot
 
 `pilot._news_to_come` was made for this gate (AI-892), but where it is used it only removes rows that begin with `FLIGHTS`. Fights stay, and so does `survey_road_escape`. In 041 she ran for the city gate of Bruma and Martin died. Waiting for the running planner job costs no game time.
+
+## Resolution
+Fixed in PR #459 (`c4d599b6`) in `src/vibqa/rt_play/pilot.py`:
+- Simplified `_news_to_come(seen)` to drop the `WELL` 0.6 HP floor (`not (seen or {}).get("menu") and self.planning is not None and self._asked[1] == MOVED_ON`).
+- Added `_await_news(seen, turn, allowed)` called right after the pre-`_moves` `_wake_planner` in `consult`: holds the game still via `stand_still(paused=True)` so zero game time passes while awaiting the in-flight `MOVED_ON` plan, installs and settles the new plan before `_moves`, and falls back to the old rows only on error or timeout.
+- Removed the obsolete `FLIGHTS` filter from `_moves()`.
+- Tests: updated `test_nobody_runs_from_what_the_quest_has_just_asked_for` and `test_news_in_the_journal_brings_a_plan_at_once`; added `test_ai1156_bruma_great_gate_notice_waits_with_game_held_and_enters_gate`.
