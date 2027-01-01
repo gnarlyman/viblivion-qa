@@ -1385,7 +1385,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1139](issues/AI-1139/README.md)** | AI play | **OPEN** | No way to get arrested when a quest needs her in jail (Two Sides of the Coin) | - |
 | **[AI-1140](issues/AI-1140/README.md)** | AI play | IN SOAK (#443, unverified live) | buy gives up on a ware at the edge of the page (two furnishings in Novaroma) | #443 |
 | **[AI-1141](issues/AI-1141/README.md)** | AI play | IN SOAK (#445, seen in a game lab, unverified live) | loot never uses a key on a chest (Arnora's chest, key in the pack) | #445 |
-| **[AI-1142](issues/AI-1142/README.md)** | AI play | **OPEN** | With the Skeleton Key, Auto Attempt gives up after one try | - |
+| **[AI-1142](issues/AI-1142/README.md)** | AI play | IN SOAK (#445, seen in a game lab, unverified live) | With the Skeleton Key, Auto Attempt gives up after one try | #445 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
