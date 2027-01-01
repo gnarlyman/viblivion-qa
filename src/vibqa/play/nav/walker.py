@@ -102,6 +102,7 @@ class Walker:
         self._turned: set[tuple[float, ...]] = set()
         self._bounce = Bounce()
         self._swam_round = False
+        self._stride: list[list[float]] = []  # where her last step began and ended
         self._leans = False  # on somebody who stands in the only way
         self._leaned_at: list[float] | None = None
         self.high = self.top = -math.inf  # where she is, and the highest point since she left the ground
@@ -113,6 +114,7 @@ class Walker:
     def plan(self, obs: dict[str, Any], goal: list[float], shut: Mapping[str, Any] | None = None) -> bool:
         """Lay the path to that spot. False when there is no safe one."""
         self.goal, self.left_from, self.exact = list(goal), list(obs["pos"]), False
+        self._stride = []
         self.replans += 1
         way = near.path(self.session, self.grid, obs, goal, self.avoid, shut)
         self.points = list(way.points) if way else []
@@ -125,11 +127,13 @@ class Walker:
     def lay(self, obs: dict[str, Any], points: list[list[float]], goal: list[float]) -> None:
         """Go by these points, and pass each of them."""
         self.points, self.goal, self.left_from, self.exact = points, list(goal), list(obs["pos"]), True
+        self._stride = []
         self.replans += 1
         self.gains.clear()
 
     def again(self) -> None:
         """Something has moved her: lay the path anew."""
+        self._stride = []
         self.points, self.left_from, self.goal = [], None, None
         self.gains.clear()
 
@@ -158,15 +162,41 @@ class Walker:
             self.depth = None  # under what was in the way: now to the height of the point itself
         afloat = self.indoors and self.depth is None and body_of(obs).get("swimming") == 1 and not submerged(
             obs)
-        while self.points and waypoint_passed(
-                [*pos[:2], self.points[0][2]] if afloat else pos, self.points, interior=self.indoors,
-                rejoined=self.strict, detouring=self.exact or footing.exact(self.session, self.points),
-                left_from=self.left_from):
+        stride, self._stride = self._stride, []
+        if not stride or stride[1] != pos:
+            stride = []  # something else has moved her since
+        while self.points and (self._passed(pos, afloat) or (stride := self._ran_over(stride, afloat))):
             self.left_from = self.points.pop(0)
             self.depth = None
             self._fresh(pos, LADDER_RESET)
         if not afloat and (more := footing.ahead(self.session, obs, self.points)):
             self.points[:0], self.left_from = more, list(pos)
+
+    def _passed(self, pos: list[float], afloat: bool) -> bool:
+        return waypoint_passed(
+            [*pos[:2], self.points[0][2]] if afloat else pos, self.points, interior=self.indoors,
+            rejoined=self.strict, detouring=self.exact or footing.exact(self.session, self.points),
+            left_from=self.left_from)
+
+    def _ran_over(self, stride: list[list[float]], afloat: bool) -> list[list[float]]:
+        """What is left of her last step after the next point, if that lay on it. A step lasts until the next
+        one is there, and in a full inn it was 160 units long: it began before a corner and ended behind it,
+        and she ran to and fro over it until the time was up. Where a point must be met she slows down."""
+        if not stride or self._tight(stride[0]):
+            return []
+        (a, b), p = stride, self.points[0]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        part = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / ((dx * dx + dy * dy) or 1.0)
+        part = max(0.0, min(1.0, part))
+        beside = [u + (v - u) * part for u, v in zip(a[:3], b[:3], strict=True)]
+        return [beside, b] if self._passed(beside, afloat) else []
+
+    def _tight(self, pos: list[float]) -> bool:
+        """The next point has to be met: the way turns there round something, or onto a stair."""
+        return bool(self.points) and (
+            self.strict or self.exact or footing.exact(self.session, self.points)
+            or (self.indoors and len(self.points) > 1 and abs(self.points[1][2] - pos[2]) > TRAVEL_Z_TOL)
+        )
 
     def aim(self, obs: dict[str, Any], goal: list[float]) -> list[float]:
         """What to walk at now. She keeps to the edge of the path between two points."""
@@ -254,10 +284,7 @@ class Walker:
             self.spent(hop)
             self.gains.clear()
             return
-        tight = bool(self.points) and (
-            self.strict or self.exact or footing.exact(self.session, self.points)
-            or (self.indoors and len(self.points) > 1 and abs(self.points[1][2] - before[2]) > TRAVEL_Z_TOL)
-        )
+        tight = self._tight(before)
         far = math.dist if submerged(obs) else dist_xy  # a swimmer has the way down before her too
         near_wp = far(before[:3], self.points[0][:3]) if tight else math.inf
         slow = near_wp <= 105.0 and abs(turn) <= WALK_MAX_BEARING
@@ -273,6 +300,7 @@ class Walker:
         else:
             paced = walk_step(self.session.seq, turn, pitch)
         after = self.step(leaps.along(self.session, obs, paced, [aim, *self.points]), WORD)
+        self._stride = [list(before), list(after["pos"])] if after.get("pos") else []
         if not after.get("pos") or abs(turn) > WALK_MAX_BEARING or (
                 submerged(obs) and abs(after["pos"][2] - before[2]) >= STUCK_MIN_PROGRESS):
             self.gains.clear()  # turning is no failed step, and going down is getting on
