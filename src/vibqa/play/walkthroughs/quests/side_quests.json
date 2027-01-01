@@ -391,10 +391,15 @@
   },
   {
    "at": [
-    30,
+    30
+   ],
+   "do": "Get arrested, robbing and hurting nobody: in Castle Bruma Dungeon, while the jailor looks on, `activate` a locked Prison Cell Door and choose Auto Attempt. Trying the lock is the crime. Then choose Go to Jail, not the fine."
+  },
+  {
+   "at": [
     35
    ],
-   "do": "Get yourself arrested in Bruma and talk to Jorundr from the cells."
+   "do": "In the cell talk to Jorundr. Only then sleep in the bed there: that serves the sentence."
   },
   {
    "at": [

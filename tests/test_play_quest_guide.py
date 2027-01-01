@@ -465,3 +465,13 @@ def test_the_notebook_alone_is_not_enough_for_ranarr_jo(monkeypatch, done, now, 
         int(entry["form"], 16): (frozenset(done), {})})
     text = quest_guide.brief(session(entry, max(done)))[entry["title"]]
     assert now in text and gone not in text
+
+
+def test_how_to_get_into_the_jail_of_bruma_and_what_to_do_there():
+    """Veyra stood before guards and shut doors for 130 decisions, and nobody minds that. Trying the lock of a
+    cell before the jailor did it. Asleep before the talk, they would have served the sentence for nothing."""
+    entry = entry_of("Two Sides of the Coin")
+    now = quest_guide.brief(session(entry, 30))[entry["title"]]
+    assert "Auto Attempt" in now and "Go to Jail, not the fine." in now and "bed" not in now
+    now = quest_guide.brief(session(entry, 35))[entry["title"]]
+    assert now.index("talk to Jorundr") < now.index("sleep") and "Auto Attempt" not in now
