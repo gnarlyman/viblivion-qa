@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import hazards, hurting, navguide, onward, skills, trip
+from vibqa.play import hazards, hurting, navguide, onward, skills, smashers, trip
 from vibqa.play import protocol as P
 from vibqa.play.nav import traps
 
@@ -278,3 +278,13 @@ def test_a_pit_that_never_rises_does_not_hold_her(pit, monkeypatch):
     for _ in range(traps.TRIES):
         assert traps.leave(pit)["steps"] == traps.RISES + 1
     assert not traps.firing(pit)
+
+
+def test_a_plate_has_one_price_and_back_is_no_cheaper_than_on(pit, monkeypatch):
+    """AI-1212: every walk across it ended on it, and the next one stepped on it again."""
+    far = [1020.0, 2250.0, RIM]
+    pit.fell([1027.0, -135.0, -1787.0], 60.0)
+    pit.fell([1027.0, -135.0, RIM], 60.0)
+    assert not traps.paying(pit, 2400.0, far)  # by the step she could not pay for the way
+    monkeypatch.setattr(smashers, "on", lambda session: object())
+    assert traps.paying(pit, 2400.0, far)
