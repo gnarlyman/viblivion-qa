@@ -39,3 +39,11 @@ Fixed in PR #459 (`c4d599b6`) in `src/vibqa/rt_play/moves.py`: added `_unhurt_op
 - t13 `evade` 289 -> 228, t14 `retreat` at 228 (79 %) -> 95: a run of 5,000 units with the Clannfear striking from behind ("It kept up with you"), t15 `go_to` door -> 35, t17 `evade`, t19 `go_to` door, dead. Not one blow struck.
 - #459 drops `leave_*` only when an `attack` card is priced. Here `evade` and `retreat` were chosen.
 Rule: from a single enemy that is as fast, running costs more than fighting; above about half health `evade`/`retreat`/door runs should not be offered (or be priced with its speed).
+
+### Follow-up Resolution (`vanilla_new_evil_065` t13-19)
+Fixed in PR #464 (`b70499a0`) in `src/vibqa/rt_play/pilot.py` and `src/vibqa/rt_play/moves.py`:
+- Exposed live `ThreatPosterior.move_speed` per hostile ref in `extra_seen["foe_speeds"]`.
+- Under `retreat_pointless(seen)`, also suppressed non-plan `evade` and `survey_road_escape`.
+- Above half health (`>= 50%`) against a sole killable melee foe at least as fast as the player (`220 u/s`, excluding ranged foes, slow `Mudcrab`, and `behind_the_door`), suppressed non-plan `evade`, `retreat`, `survey_road_escape`, `past_enemies`, and non-crosshair door runs; aligned `_unhurt_open_duel` to the same rule.
+- With fast melee pursuers present, dropped non-plan door runs whose speed-adjusted chase cost (`1.25 * exposed * dps`) is `>= hp` (when `plan`/`attack`/`heal`/`drink` remains) and annotated survivable ones (`>= 5` HP) with `(costs about N health on the run)`.
+- Tests: updated `test_ai1155_full_health_open_field_1v1_does_not_inject_unpriced_leave` and added `test_ai1155_evil065_clannfear_sequence_blocks_evade_retreat_and_lethal_door_runs`.
