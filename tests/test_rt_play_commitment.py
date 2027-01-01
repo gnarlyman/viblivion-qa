@@ -859,11 +859,12 @@ def test_cast_in_vain_mentions_carried_scrolls_and_planner_documents_scrolls(fly
     step = pilot.Step({"type": "cast", "item": "Scroll of Unlocking"}, "open lock")
     assert p._in_vain(step, {}) == (
         "no open quest gave her a spell of that name to cast, "
-        "she knows no self-spell of that name, "
+        "she knows no self-spell or power of that name, "
         "and she carries no scroll of that name for herself"
     )
     flat = " ".join(minds.PLANNER.split())
-    assert "one of her own spells that works on herself" in flat
+    assert "one of her own spells or powers that works on herself" in flat
+    assert "Do not write wear before attack for a quest weapon or arrow that kills in one hit" in flat
     assert "reads a carried scroll that works on herself or by script" in flat
     assert "stays beside a teacher under water for a trial of breath" in flat
 
@@ -1734,3 +1735,77 @@ def test_ai1127_locked_door_wait_move_parses_lock_note_and_drops_when_absent():
         {"target": {"ref": "00012345", "name": "Door", "lock_note": "Private home."}},
     ):
         assert _wait_moves(no_hour_seen) == []
+
+
+def test_ai1133_ai1134_fated_wear_skipped_before_attack_and_hints_forwarded(flying, monkeypatch):
+    from vibqa.play.quests.fated import Fate
+
+    s, p = flying(life._Mind())
+    s.quest_uses = SimpleNamespace(
+        fates={
+            "00030142": Fate(
+                who="Adamus Phillida",
+                form="000355B8",
+                name="Rose of Sithis",
+                arrow=True,
+                bare=True,
+                hours=((15, 6),),
+                quest=0x1234,
+            )
+        }
+    )
+    s.apparel = SimpleNamespace(
+        weapons={"0x00025231": SimpleNamespace(name="Silver Bow", skill="Marksman", damage=8)}
+    )
+    s.cur["possessions"] = {
+        "items": [{"id": "0x000355B8", "count": 1}, {"id": "0x00025231", "count": 1}]
+    }
+    monkeypatch.setattr(
+        pilot.quest_spots, "open_stages", lambda _s: [(0x1234, "Permanent Retirement", 20)]
+    )
+    monkeypatch.setattr(pilot.shed, "to_wear", lambda _s, what: (what, False))
+
+    wear_bow = pilot.Step({"type": "wear", "item": "Silver Bow"}, "equip bow")
+    wear_arrow = pilot.Step({"type": "wear", "item": "Rose of Sithis"}, "equip arrow")
+    atk = pilot.Step({"type": "attack", "ref": "00030143"}, "shoot target")
+    p.plan = pilot.Plan("Assassinate.", [wear_bow, wear_arrow, atk], turn=1, journal=p._journal())
+    p._settle({})
+    assert wear_bow.state == "done"
+    assert wear_arrow.state == "done"
+    assert atk.state == "open"
+    assert any("attack equips the bow and arrow" in line for line in p.since_plan)
+    assert any("attack equips it for the shot or blow" in line for line in p.since_plan)
+
+    # Non-fated wear or wear without a following attack is NOT skipped.
+    amulet = pilot.Step({"type": "wear", "item": "Dreamworld Amulet"}, "sleep with it")
+    p.plan = pilot.Plan("Dream.", [amulet], turn=2, journal=p._journal())
+    p._settle({})
+    assert amulet.state == "open"
+
+    # Hints from fated attack refusal/miss and recharging power cast reach since_plan.
+    for action_kind, step_act, outcome, hint_text in (
+        (
+            "attack",
+            {"type": "attack", "ref": "00030143"},
+            "refused",
+            "Only while they wear no armor: from 15:00 to 21:00.",
+        ),
+        (
+            "attack",
+            {"type": "attack", "ref": "00030143"},
+            "missed",
+            "Rose of Sithis lies where it flew to: find it with survey and take it with loot.",
+        ),
+        (
+            "cast",
+            {"type": "cast", "item": "Pilgrim's Grace"},
+            "recharging",
+            "Pilgrim's Grace works once a day, and she has used it.",
+        ),
+    ):
+        st = pilot.Step(step_act, "test")
+        p._doing = (M.same(step_act), action_kind, st)
+        p._ends = []
+        p._hear({"last": {"action": action_kind, "result": {"outcome": outcome, "hint": hint_text}}})
+        p._judge(10, {})
+        assert hint_text in p.since_plan[-1]
