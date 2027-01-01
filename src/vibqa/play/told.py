@@ -212,12 +212,32 @@ def load_holds(master: Path, plugins: E.Plugins = None) -> dict[str, Hold]:
     return _load_doors(*E.active(master, plugins))[1]
 
 
+def load_latches(master: Path, plugins: E.Plugins = None) -> frozenset[str]:
+    """Every door to another place that its own script locks and unlocks when it is used, by its own ID."""
+    return _load_doors(*E.active(master, plugins))[2]
+
+
+def latch(lines: tuple[str, ...]) -> bool:
+    """Whether using this can lock it as well as unlock it: then its lock tells only what it said last."""
+    return any(re.match(r"lock\b", line) for line in lines) and "unlock" in lines
+
+
+def opens_by_use(session: Any, ref: str) -> bool:
+    """Whether to use this door whatever its lock says. The Arena locks the way out when somebody tries it
+    before the end of the match, and unlocks it at the next try after it. batch1_knight_217 had won, and was
+    told that every way out was locked (AI-1180). In a fight it is no way out."""
+    return ref in (getattr(session, "door_latches", None) or ()) and not skills._hostiles(
+        getattr(session, "cur", None) or {}, 1500.0) and ref not in shut_doors(session)
+
+
 @lru_cache(maxsize=2)
-def _load_doors(paths: E.Files, signature: str) -> tuple[dict[str, Sealed], dict[str, Hold]]:
+def _load_doors(paths: E.Files, signature: str) -> tuple[
+        dict[str, Sealed], dict[str, Hold], frozenset[str]]:
     scripts: dict[int, tuple[list[tuple[str, ...]], set[str]]] = {}
     goods: dict[str, tuple[str, str]] = {}
     doors: dict[int, int] = {}
     staged: dict[int, tuple[str, ...]] = {}
+    latches: set[int] = set()
     quests: dict[str, tuple[int, str]] = {}
     for tag, form, record in E.records(paths, {b"SCPT", b"DOOR", b"QUST"} | quest_things.GOODS):
         row = dict(E._subrecords(record))
@@ -227,6 +247,8 @@ def _load_doors(paths: E.Files, signature: str) -> tuple[dict[str, Sealed], dict
             text = E._zstr(row.get(b"SCTX", b""))
             if _STAGES.search("\n".join(use := on_use(text))):
                 staged[form] = use
+            if latch(use):
+                latches.add(form)
             if ways := seals(text):
                 scripts[form] = ways, {name for how, name, _, _ in _CARRIES.findall(text.lower())
                                        if how == "getequipped"}
@@ -243,13 +265,17 @@ def _load_doors(paths: E.Files, signature: str) -> tuple[dict[str, Sealed], dict
     holds = {form: Hold(use, tuple((name, *quests[name]) for name in dict.fromkeys(
         _STAGES.findall("\n".join(use))) if name in quests))
         for form, script in doors.items() if (use := staged.get(script))}
-    seals_of, holds_of = {}, {}
-    for form, ref, _, record in E.standing(paths, asks.keys() | holds.keys()):
+    latched = {form for form, script in doors.items() if script in latches}
+    seals_of, holds_of, latches_of = {}, {}, set()
+    for form, ref, _, record in E.standing(paths, asks.keys() | holds.keys() | latched):
         if form in asks:
             seals_of[P.fmt_id(ref)] = asks[form]
-        if form in holds and any(tag == b"XTEL" for tag, _ in E._subrecords(record)):
-            holds_of[P.fmt_id(ref)] = holds[form]
-    return seals_of, holds_of
+        if form in holds.keys() | latched and any(tag == b"XTEL" for tag, _ in E._subrecords(record)):
+            if form in holds:
+                holds_of[P.fmt_id(ref)] = holds[form]
+            if form in latched:
+                latches_of.add(P.fmt_id(ref))
+    return seals_of, holds_of, frozenset(latches_of)
 
 
 def held(session: Any) -> dict[str, str]:

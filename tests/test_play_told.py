@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import levers, loot, onward, told, vision
+from vibqa.play import levers, loot, onward, skills, told, vision
 from vibqa.play.soak.chapters import TurnRing
 
 DOOR, BASE = "0004D779", "0018D140"
@@ -235,6 +235,43 @@ def test_no_other_way_in_is_known_either():
     assert onward.shut_in([above, sealed], "Forbidden Grotto") == "by a door"
     assert onward.shut_in([{**above, "no_way": None}, sealed], "Forbidden Grotto") is None
     assert onward.shut_in([above], "Forbidden Grotto") is None and onward.shut_in([], "x") is None
+
+
+ARENA = """Begin OnActivate
+    if IsActionRef player == 1
+        if Arena.FightOver == 0
+            MessageBox "You may not exit the Arena until you have slain your opponent!"
+            Lock 100
+        endif
+        if Arena.FightOver == 1
+            Unlock
+            Activate
+        endif
+    endif
+End"""
+
+
+def test_a_door_that_locks_itself_opens_when_it_is_used_again():
+    """batch1_knight_217 had won the match, and every way out passed for locked (AI-1180)."""
+    assert told.latch(told.on_use(ARENA)) and not told.latch(told.on_use(ARENA.replace("Lock 100", "")))
+    assert not told.latch(told.on_use(ARENA.replace("Unlock", "")))
+    door = {"ref": "0x00091B75", "ft": 24, "open_state": 3, "locked": 1, "lock_level": 100,
+            "link": "0x00127671", "pos": [0.0, 0.0, 0.0]}
+    foe = {"ref": "0x0018AE5B", "ft": 35, "hostile": 1, "dead": 0, "pos": [300.0, 0.0, 0.0], "dist": 300.0}
+
+    def seen(*nearby, latches=frozenset({"00091B75"})):
+        s = SimpleNamespace(
+            levers=levers.Levers({}, {}), door_latches=latches, world=None, nav=None, _stash={"hours": 5.0},
+            cur={"mode": 1, "cell_id": "0x00000001", "cflags": 1, "pos": [0.0, 0.0, 0.0], "world_frame": 10,
+                 "target": {"ref": "0x00091B75", "form_type": 24}, "hud": ["Needs a key"],
+                 "nearby": [dict(row) for row in nearby]})
+        levers.observe_live(s, s.cur)
+        return skills.locked_target(s.cur), levers.shut_passage(s, "00091B75"), skills.shut_to_her(
+            s, s.cur, "00091B75")
+
+    assert seen(door) == (None, False, False)
+    assert seen(door, latches=frozenset()) == ("00091B75", True, True)
+    assert seen(door, foe) == ("00091B75", True, True)  # the match is not over: no way out of this fight
 
 
 HELD = """Begin OnActivate

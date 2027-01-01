@@ -2616,13 +2616,16 @@ def place_changed(session: Any, obs: dict[str, Any], within: float = math.inf) -
 
 def locked_target(obs: dict[str, Any]) -> str | None:
     """The *current* door prompt. An older failure must not veto a newly opened route, and nor does the word
-    that is still on the screen for a moment after somebody has opened the door."""
+    that is still on the screen for a moment after somebody has opened the door, nor a lock that goes when
+    she uses the door (`levers.observe_live` marks it)."""
     target = obs.get("target") or {}
     if target.get("form_type") != 24 or not any(
             str(line).strip().casefold() in P.LOCK_PROMPTS for line in obs.get("hud") or ()):
         return None
     ref = _target_ref(obs)
-    return None if _state_in(obs, ref) in (1, 2) else ref
+    return None if _state_in(obs, ref) in (1, 2) or any(
+        row.get("opens_by_use") and P.fmt_id(P.parse_hex_id(row.get("ref"))) == ref
+        for row in obs.get("nearby") or ()) else ref
 
 
 PROMPT_FRAMES = 120  # the word for its lock has come up to 77 frames after the door was in view

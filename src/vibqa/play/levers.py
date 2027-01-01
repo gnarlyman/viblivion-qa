@@ -991,10 +991,11 @@ def is_open(session: Any, gate: Gate) -> bool | None:
 
 def _unlocks(session: Any, ref: str, level: Any) -> bool:
     """Whether she has the key to this door, enough lockpicks and skill to try it or a spell that opens it, or
-    it is her guild's."""
+    it is her guild's, or it opens when she uses it."""
     from vibqa.play import alignment, locks, skills
+    from vibqa.play import told as wants
 
-    if _hers(session, ref):
+    if _hers(session, ref) or wants.opens_by_use(session, ref):
         return True
     if (skills.lock_key(session, session.cur, ref) or {}).get("carried"):
         return True
@@ -1094,6 +1095,7 @@ def _at_hand(levers: Levers, ref: str, row: dict[str, Any]) -> None:
 def observe_live(session: Any, obs: dict[str, Any] | None) -> None:
     """Update gate open/shut state and interior door locks from live shim `obs['nearby']` telemetry."""
     from vibqa.play import skills
+    from vibqa.play import told as wants
     from vibqa.play.combat.memory import combat_memory
 
     levers = getattr(session, "levers", None)
@@ -1126,7 +1128,9 @@ def observe_live(session: Any, obs: dict[str, Any] | None) -> None:
                     _opened(session, gate, want)
                     changed = True
         elif ft == 24 and interior:
-            if row.get("open_state") in (1, 2) or row.get("locked") == 0:
+            if row.get("locked") == 1 and wants.opens_by_use(session, ref_str):
+                row["opens_by_use"] = True
+            if row.get("open_state") in (1, 2) or row.get("locked") == 0 or row.get("opens_by_use"):
                 mem.keyed_doors.discard(ref_str)
                 if ref_str in known and ("lock" in known[ref_str] or "passage" in known[ref_str]):
                     unlocked(session, ref_str)
