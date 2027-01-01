@@ -518,7 +518,7 @@
 
 ---
 
-## Open AI Play Issues (420)
+## Open AI Play Issues (421)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1434,6 +1434,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1183](issues/AI-1183/README.md)** | AI play | IN SOAK (#488, unverified live) | Fanacas: a flickering can-reach flag ends walks, and she waits and heals below falling blades | #488 |
 | **[AI-1184](issues/AI-1184/README.md)** | AI play | IN SOAK (#488, unverified live) | A thing counts as out of reach after failed walks from another floor, although she stands before it | #488 |
 | **[AI-1185](issues/AI-1185/README.md)** | AI play | **OPEN** | A lunge in a fight wedges the character behind a leaning plank; no key gets out | - |
+| **[AI-1186](issues/AI-1186/README.md)** | AI play | **OPEN** | The way over a plane leads to a broken bridge: doors on tower bridges stood on no floor, and the lava guard did not know bridges | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
