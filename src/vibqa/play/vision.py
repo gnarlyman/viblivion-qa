@@ -413,7 +413,8 @@ def who_is_in(session: Any, ref: str) -> str | None:
     """At a locked door: the one she looks for is behind it, and when they come out. Urzara knew the house,
     and waited before it at twelve, at six and at nine for a man who goes out at midnight."""
     row = next(iter(getattr(session, "survey", None) or ()), None) or {}
-    if row.get("type") not in ("NPC_", "SPAWN") or row.get("dead") or row.get("via_ref") != ref:
+    if row.get("type") not in ("NPC_", "SPAWN") or row.get("dead") or (
+            row.get("getting_there") or {}).get("ref") != ref:
         return None
     day = day_of(session, str(row.get("name") or ""))
     return day and f"{row['name']} is behind it. {'; '.join(day['where'] or ())}. {day['hint']}"
