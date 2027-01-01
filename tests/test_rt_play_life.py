@@ -887,20 +887,70 @@ def test_an_answer_waits_for_the_next_plan_while_there_is_something_to_do(flying
     assert len(planner.asked) == 1 + again
 
 
-@pytest.mark.parametrize("why, hp, stays", [
-    (pilot.MOVED_ON, 460, True), (pilot.MOVED_ON, 250, False), ("the plan is old", 460, False),
-    (None, 460, False)])
-def test_nobody_runs_from_what_the_quest_has_just_asked_for(flying, monkeypatch, why, hp, stays):
-    """The Great Gate was open and had to be entered at once. Veyra went to the town instead, while the plan
-    for the gate was being written, and Martin died (AI-892)."""
-    s, p = flying(_Mind())
-    flights = ["survey_road_escape", "escape_via_travel", "way_back", "withdraw_via_0001"]
-    monkeypatch.setattr(pilot.M, "listed", lambda seen, **kw: [
-        M.Move(key, key, {"type": "travel", "query": key}, "situation") for key in (*flights, "engage")])
-    p.planning = SimpleNamespace(done=threading.Event()) if why else None
-    p._asked = (4, why, None)
-    keys = {row.key for row in p._moves({"hp": hp, "max_hp": 500}, lambda action: action)}
-    assert "engage" in keys and (keys.isdisjoint(flights) if stays else keys.issuperset(flights))
+@pytest.mark.parametrize("hp, reply, expects_gate", [
+    (
+        460,
+        {"strategy": "Enter the Great Gate.", "steps": [
+            {"action": {"type": "travel", "query": "0002756E", "past_enemies": True}, "why": "Save Martin"},
+        ]},
+        True,
+    ),
+    (
+        250,
+        {"strategy": "Enter the Great Gate.", "steps": [
+            {"action": {"type": "travel", "query": "0002756E", "past_enemies": True}, "why": "Save Martin"},
+        ]},
+        True,
+    ),
+    (250, Decision(reply=None, error="driver_error"), False),
+])
+def test_nobody_runs_from_what_the_quest_has_just_asked_for(
+    flying, monkeypatch, hp, reply, expects_gate
+):
+    """After a journal move-on (AI-892 / AI-1156), hold the game still and wait for the new plan regardless
+    of HP, falling back to old rows only if the planner fails or times out."""
+    log = {"Defense of Bruma": "Protect Martin until the Great Gate opens."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    planner = _Planner(reply)
+    orig_plan = planner.plan
+
+    def delayed(*args):
+        time.sleep(0.08)
+        return orig_plan(*args)
+
+    planner.plan = delayed
+    s, p = flying(_Mind(), planner)
+    monkeypatch.setattr(p, "_foes", lambda: True)
+    held: list[bool] = []
+    s.stand_still = lambda *, paused=False: held.append(paused)
+    p.plan = pilot.Plan("Hold the line beside Martin.", [
+        pilot.Step({"type": "attack", "ref": "FF005224"}, "guard Martin"),
+    ], turn=1, journal=p._journal())
+    p._patience = 0.0
+    p._plan_after = 0.0
+    log["Great Gate"] = "The Great Gate has opened! I must enter it at once."
+    foe = {"ref": "FF005224", "type": "CREA", "name": "Storm Atronach", "dist": 137.0, "hostile": True}
+    seen = {
+        "hp": hp,
+        "max_hp": 500,
+        "nearby": [foe],
+        "situation": {
+            "hostiles": [foe],
+            "options": [{
+                "id": "survey_road_escape",
+                "summary": "Survey road to Bruma",
+                "action": {"type": "survey", "query": "path to Bruma"},
+            }],
+        },
+    }
+    action, _ = p.consult(seen, 5, "", nearby_refs={foe["ref"]})
+    assert held == [True]
+    assert not s.held
+    if expects_gate:
+        assert action["action"] == {"type": "travel", "query": "0002756E", "past_enemies": True}
+    else:
+        assert action["action"]["type"] != "travel"
+        assert p._plan_failed is True
 
 
 def test_the_planner_hears_what_happened_while_it_wrote_and_what_people_said(flying):
@@ -1176,7 +1226,7 @@ def test_news_in_the_journal_brings_a_plan_at_once(flying, monkeypatch):
     assert p.planning is None  # the last call failed: that rest holds
     p._plan_failed = False
     p.consult({}, 4, "", nearby_refs=set())
-    assert p.planning is not None
+    assert planner.asked == [pilot.MOVED_ON] and p._asked[1] == pilot.MOVED_ON
 
 
 def test_where_the_journal_sends_her_comes_before_the_rest_of_the_fight(flying, monkeypatch):

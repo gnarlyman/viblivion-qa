@@ -1264,6 +1264,7 @@ class RtPilot(SituationController):
         if not self._diagnosing and not (self._detour and self._may_detour(seen)):
             self._wake_planner(seen, turn)
             woke = True
+        self._await_news(seen, turn, allowed)
         rows = self._moves(seen, allowed)
         self._take_vision()
         if move := self._visual_move(seen, rows, allowed):
@@ -1712,8 +1713,6 @@ class RtPilot(SituationController):
                 rows.append(back)
             rows = [row for row in rows if row.action["type"] != "retreat"] or rows
         rows = M.no_escape(rows, seen) if in_world else rows
-        if in_world and self._news_to_come(seen):
-            rows = [row for row in rows if row.source == "plan" or not row.key.startswith(FLIGHTS)] or rows
         if in_world and (friends := {ref for ref, _ in companions.turned(s, s.cur)}) and (
                 alignment.of(s).moral != "evil"):  # her own blow made them fight her (AI-614)
             rows = [row for row in rows if row.action["type"] != "attack" or (
@@ -1763,14 +1762,59 @@ class RtPilot(SituationController):
         row = next((row for row in seen.get("nearby") or () if row.get("ref") == ref), {})
         return bool(row.get("hostile") or row.get("enemy") or alignment.may_attack_person(self.session, ref))
 
-    def _news_to_come(self, seen: dict[str, Any]) -> bool:
-        """Whether the quest has just moved on and the plan for that is seconds away, with health to wait for
-        it. batch1_neutral_103 read that the Great Gate was open and must be entered at once, and broke
-        contact toward the town with 460 of 500 health: Martin was dead before the plan was there. rt_life_30
-        and rt_life_33 had done the same (AI-892)."""
-        hp, full = seen.get("hp"), seen.get("max_hp")
-        return self.planning is not None and self._asked[1] == MOVED_ON and isinstance(hp, (int, float)) and (
-            isinstance(full, (int, float)) and hp >= WELL * full)
+    def _news_to_come(self, seen: dict[str, Any] | None = None) -> bool:
+        """Whether the quest has just moved on and the plan for that is still being written."""
+        return not (seen or {}).get("menu") and self.planning is not None and self._asked[1] == MOVED_ON
+
+    def _await_news(self, seen: dict[str, Any], turn: int, allowed: M.Allowed) -> bool:
+        """Hold the game still and wait for a `MOVED_ON` plan before choosing on the old one."""
+        if not self._news_to_come(seen):
+            return False
+        s, job = self.session, self.planning
+        if job is None:
+            return False
+        budget = (
+            float(getattr(self.planner, "_timeout", None) or PLAN_S)
+            if isinstance(job, PlanJob)
+            else self._patience
+        )
+        if budget <= 0:
+            return False
+        if callable(hold := getattr(s, "stand_still", None)):
+            hold(paused=True)
+        until = time.monotonic() + budget
+        while time.monotonic() < until:
+            self._poll_planner()
+            if self._pending_reply is not None or job.done.is_set():
+                break
+            wait_s = min(0.05, max(0.0, until - time.monotonic()))
+            if wait_s <= 0:
+                break
+            if job.done.wait(wait_s):
+                self._poll_planner()
+                break
+            s._honour_control()
+            s._check_wall()
+            if hasattr(s, "_check_shim_end"):
+                s._check_shim_end()
+        self._poll_planner()
+        if self._pending_reply is None and not (not isinstance(job, PlanJob) and job.done.is_set()):
+            return False
+        before = self.plan
+        self._take_plan(turn, seen)
+        if self.plan is before and self._plan_failed:
+            return False
+        self._sync_expedition(seen, turn)
+        self._retire_obsolete_steps()
+        self._keep_place()
+        s.plan_buys = {
+            str(x.action["item"]): x.action.get("count") or 1
+            for x in (self.plan.open if self.plan else ())
+            if x.action["type"] == "buy" and x.action.get("item")
+        }
+        if not seen.get("menu"):
+            self._settle(seen, allowed)
+        return self.plan is not before
 
     def _way_back(self, off: Container[str]) -> M.Move | None:
         """The run to the door she came in by. The list of what is near ends with the twelfth thing, so in a
