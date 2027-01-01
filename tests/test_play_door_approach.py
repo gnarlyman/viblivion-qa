@@ -119,7 +119,8 @@ def test_tent_door_with_its_point_above_the_centre_pole_is_found_by_looking_arou
     # v15ay: Savlian Matius's tent exit sat 126 above the player at 30 units; every look hit the pole.
     door, pole = "0002A5D8", "0002A5CD"
     session = SimpleNamespace(
-        new_game=True, seq=0, nav=None, stuck_targets={},
+        new_game=True, seq=0, nav=None, stuck_targets={door: 3, pole: 1},
+        stuck_where={door: [[0.0, 30.0, 126.0]] * 3},
         cur=dict(pos=[0.0, 0.0, 0.0], rot=[0.0, 0.0], mode=1, cflags=1, cell_id="0002A5C0", hp=100,
                  nearby=[dict(ref=door, ft=24, pos=[0.0, 30.0, 126.0])]),
     )
@@ -136,6 +137,8 @@ def test_tent_door_with_its_point_above_the_centre_pole_is_found_by_looking_arou
     session.step = step
     result = skills.go_to(session, door)
     assert result["outcome"] == "arrived" and kinds.count("ring") == 4
+    # batch1_good_210 had just traded with Sergius Verus, and was told that he could not be reached
+    assert session.stuck_targets == {pole: 1} and session.stuck_where == {}
 
 
 @pytest.mark.parametrize("facing", [True, False])

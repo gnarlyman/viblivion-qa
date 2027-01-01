@@ -459,6 +459,33 @@ def test_what_a_script_can_give_her_is_nobodys_until_she_looks(tmp_path):
     assert whose == {"11": None, "12": False, "13": None, "14": False, "21": None, "22": False}
 
 
+def test_a_house_goes_by_both_its_names_once_a_quest_can_rename_it(tmp_path):
+    # batch1_good_210: the shack on the Waterfront was bought, and "My Imperial City House" was nowhere.
+    def edid(name):
+        return _sub(b"EDID", name.encode() + b"\0")
+
+    master = tmp_path / "Houses.esm"
+    master.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"QUST", _rec(b"QUST", 3, _sub(
+            b"SCTX", b'SetCellFullName ShackCell "My City House"\r\n'
+                     b'setcellfullname HallCell, "Old Hall - Mine"')))
+        + _group(0, b"DOOR", _rec(b"DOOR", 13, _full("Wooden Door")))
+        + _group(0, b"CELL",
+                 _cell(1, "Market", _placed(21, 13, (100, 0, 0), link=22),
+                       _placed(23, 13, (200, 0, 0), link=24)),
+                 _rec(b"CELL", 2, edid("ShackCell") + _full("Shack for Sale")), _group(6, 2, _group(
+                     8, 2, _placed(22, 13, (0, 0, 0), link=21))),
+                 _rec(b"CELL", 3, edid("HallCell") + _full("Old Hall")), _group(6, 3, _group(
+                     8, 3, _placed(24, 13, (0, 0, 0), link=23)))))
+    for _ in range(2):  # as read, and as kept
+        atlas = world.load(master, tmp_path)
+        assert atlas.place("00000002") == "My City House (Shack for Sale until it is yours)"
+        assert atlas.place("00000003") == "Old Hall - Mine" and atlas.place("00000001") == "Market"
+        for query in ("My City House", "Wooden Door to My City House", "Shack for Sale"):
+            assert "00000015" in [hit.get("ref") for hit in atlas.search(query, "00000001", [0, 0, 0])], query
+
+
 def test_owned_books_stay_in_distance_order_and_keep_ownership_information(tmp_path):
     def owner(form, rank=0):
         return _sub(b"XOWN", struct.pack("<I", form)) + _sub(b"XRNK", struct.pack("<i", rank))
