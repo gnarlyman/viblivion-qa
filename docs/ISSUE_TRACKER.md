@@ -518,7 +518,7 @@
 
 ---
 
-## Open AI Play Issues (431)
+## Open AI Play Issues (432)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1445,6 +1445,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1194](issues/AI-1194/README.md)** | AI play | rt_play in soak (#496); play/ path & survey side open | Long walks lead past an open Oblivion Gate where the character has just died | #496 |
 | **[AI-1195](issues/AI-1195/README.md)** | AI play | IN SOAK (#496, unverified live) | After a foe cannot be reached, quarantined attack still suppresses retreats and spins 20-30 wait 500 ms turns | #496 |
 | **[AI-1196](issues/AI-1196/README.md)** | AI play | IN SOAK (#497, unverified live) | Two notes on a locked door contradict each other, and neither says that it is locked | #497 |
+| **[AI-1197](issues/AI-1197/README.md)** | AI play | **OPEN** | A lock that the quest itself wants opened counts as a mere crime | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
