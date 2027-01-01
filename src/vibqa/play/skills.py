@@ -4115,8 +4115,24 @@ def _next_to(obs: dict[str, Any]) -> str | None:
     return min(rows, key=lambda r: r["dist"])["ref"] if rows else None
 
 
+def _shielded(session: Any, obs: dict[str, Any], held: bool) -> P.TurnFile:
+    """A second of bearing it: the shield held towards the nearest who strikes at her, or just still."""
+    from vibqa.play import chores  # it imports this module
+
+    near = _hostiles(obs, chores.SPAR_REACH)
+    foe = min((r for r in P.nearby_raw(obs) if r["ref"] in near), key=lambda r: r["dist"], default=None)
+    if foe is None or swims(obs) or not chores.shield_ready(session):
+        return P.TurnFile(session.seq, P.SHIM_FPS, False)
+    if _body(obs).get("weapon_out") != 1:
+        return P.compile_action({"type": "press", "key": "ready"}, session.seq)
+    _, lines, _ = chores.face(session, obs, foe)
+    return P.TurnFile(session.seq, P.SHIM_FPS, False, lines if held else ["0 mouse_button 1 down", *lines],
+                      keep_buttons=2)
+
+
 def endure(session: Any) -> dict[str, Any]:
-    """Stand still and take the blows, where she must not strike back. Kynareth's bear has to be borne for
+    """Stand still and take the blows, behind the shield if she has one on, where she must not strike back.
+    Kynareth's bear has to be borne for
     15 seconds. `listen` gave up at the sight of it, and Urzara fought it and failed the trial (AI-963).
 
     Under water it is a trial of breath: six minutes beside a teacher on the bed of the Niben. She stays with
@@ -4125,8 +4141,11 @@ def endure(session: Any) -> dict[str, Any]:
     quiet = 0.0
     under = _submerged(session.cur)
     whom = _next_to(session.cur) if under else None
+    held = False
 
     def done(outcome: str, **more: Any) -> dict[str, Any]:
+        if held and session.cur.get("mode") == 1:
+            session.step(P.TurnFile(session.seq, 2, False, ["0 mouse_button 1 up"]), "endure")
         return {"outcome": outcome, "steps": steps, "frames": frames, **more}
 
     while steps < (UNDER_S if under else ENDURE_S):
@@ -4147,8 +4166,10 @@ def endure(session: Any) -> dict[str, Any]:
         if swims(obs) and not under:
             return done("entered_liquid", hint="You swim. Stand on firm ground, or dive to them.")
         if (obs.get("hp") or 0) < ENDURE_FLOOR * full:
-            return done("hp_low", hint="Too hurt to bear any more of it.")
-        obs = session.step(P.TurnFile(session.seq, P.SHIM_FPS, False), "endure")
+            return done("hp_low", hint="Too hurt to bear any more of it. Heal, and do not strike back.")
+        turn = _shielded(session, obs, held)
+        held = bool(turn.keep_buttons)
+        obs = session.step(turn, "endure")
         steps, frames = steps + 1, frames + int(obs.get("frames_run") or 0)
         if obs.get("stop_reason") in ("invalid_sample", "cell_changed"):
             return done(obs["stop_reason"])

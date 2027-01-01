@@ -275,6 +275,17 @@ def wants_unseen(session: Any) -> bool:
     return False
 
 
+def to_bear(session: Any, name: str | None) -> bool:
+    """Whether the one of this name only tests her, in a step that is open now: she is to take the blows, and
+    one of hers can end it for good. Urzara agreed to be tested with the shield by Andragil, fought, and
+    killed the only one who teaches Block beyond 70."""
+    return bool(name) and any(
+        name in step["bear"] and _span(step)[0] <= stage <= _span(step)[1]
+        for entry in entries() if any("bear" in step for step in entry["steps"])
+        for status, stage in (_standing(session, entry),) if status == "open" and stage is not None
+        for step in _as_it_stands(session, entry, stage)["steps"] if "bear" in step)
+
+
 def too_soon(session: Any, action: dict[str, Any], title: str | None) -> str | None:
     """Why it is no use to lie in wait for people now: in the quest that the plan is for, they meet at a later
     stage. batch1_knight_171 listened above an alley three times, and nobody had a reason to come yet."""

@@ -244,3 +244,12 @@ def test_when_her_weapon_breaks_she_draws_another(monkeypatch, base, broke, carr
 def test_whatever_she_holds_counts_as_a_weapon():
     items = [dict(id="0x0000000F", ft=30, equipped=True), dict(id=f"0x{KATANA}", ft=33, equipped=True)]
     assert immunity.in_hand({"possessions": {"items": items}}) == KATANA and immunity.in_hand({}) is None
+
+
+def test_who_only_tests_her_is_not_fought(monkeypatch):
+    """Whatever mind chose the fight: Andragil's test of the shield is borne (AI-1151)."""
+    s = _shara(monkeypatch, KATANA)
+    monkeypatch.setattr(session.quest_guide, "to_bear", lambda s, name: name == "Will-o-the-Wisp")
+    monkeypatch.setattr(session.skills, "endure", lambda s: {"outcome": "quiet"})
+    monkeypatch.setattr(session.companions, "turned", lambda s, obs: [])
+    assert session.PlaySession._skill_for(s, {"type": "attack", "ref": REF})() == {"outcome": "quiet"}

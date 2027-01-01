@@ -478,6 +478,36 @@ def test_a_trial_is_borne_without_a_blow(monkeypatch, more, outcome, looks):
     assert not any(turn.lines for turn in s.sent)
 
 
+def test_a_trial_is_borne_behind_the_shield(monkeypatch):
+    """Urzara stood before Andragil with the shield on, and should block. It is raised once, kept up, and let
+    go at the end."""
+    from vibqa.play import chores
+
+    s = _bear(ends=6)
+    s.cur |= {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "body": {"weapon_out": 0}}
+    foe = {"ref": "0000A131", "dist": 90.0, "pos": [0.0, 90.0, 0.0]}
+    monkeypatch.setattr(skills.P, "nearby_raw", lambda obs: [foe])
+    monkeypatch.setattr(skills, "_hostiles", lambda obs, near: {foe["ref"]})
+    monkeypatch.setattr(chores, "shield_ready", lambda session: True)
+    monkeypatch.setattr(chores, "face", lambda session, obs, foe: (0.0, ["1 mouse_move 3 0"], 1))
+    first = s.step
+
+    def step(turn, kind):
+        out = first(turn, kind)
+        out["body"] = {"weapon_out": 1}  # the first press draws it
+        return out
+
+    s.step = step
+    assert skills.endure(s)["outcome"] == "menu_opened"
+    down = [any("button 1 down" in line for line in turn.lines) for turn in s.sent]
+    assert down == [False, True, False, False, False, False]
+    assert all(turn.keep_buttons == 2 for turn in s.sent[1:])
+    s = _bear(blow=60.0)
+    s.cur |= {"body": {"weapon_out": 1}}
+    assert skills.endure(s)["outcome"] == "hp_low" and s.sent[-1].lines == ["0 mouse_button 1 up"]
+
+
+
 def _dive(monkeypatch, *, air=lambda s: False, away=(), ends=None):
     """On the bed of the bay, beside her teacher."""
     s = _bear(near=False, blow=0.0, ends=ends)

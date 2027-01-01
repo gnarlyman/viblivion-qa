@@ -475,3 +475,14 @@ def test_how_to_get_into_the_jail_of_bruma_and_what_to_do_there():
     assert "Auto Attempt" in now and "Go to Jail, not the fine." in now and "bed" not in now
     now = quest_guide.brief(session(entry, 35))[entry["title"]]
     assert now.index("talk to Jorundr") < now.index("sleep") and "Auto Attempt" not in now
+
+
+@pytest.mark.parametrize("name, stage", [
+    ("Andragil", 20), ("Forest Guardian", 21)])
+def test_who_only_tests_her_is_borne_while_the_test_is_on(name, stage):
+    """Urzara killed Andragil in the test of the shield, and with that the only master of Block."""
+    entry = next(e for e in quest_guide.entries() if any(name in s.get("bear", ()) for s in e["steps"]))
+    assert quest_guide.to_bear(session(entry, stage), name)
+    assert not quest_guide.to_bear(session(entry, stage), "Bandit")
+    assert not quest_guide.to_bear(session(entry, stage), None)
+    assert not any(quest_guide.to_bear(session(entry, at), name) for at in (100, None))

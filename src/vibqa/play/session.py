@@ -6340,6 +6340,9 @@ class PlaySession:
                 if any(ref == action["ref"] for ref, _ in companions.turned(self, self.cur)) and (
                         alignment.of(self).moral != "evil"):
                     return lambda: truce.offer(self, action["ref"])  # a friend whom her blow hit (AI-614)
+                foe = skills._find(self.cur, action["ref"])
+                if foe and quest_guide.to_bear(self, self.name_of(foe["ref"], foe["base"])):
+                    return lambda: skills.endure(self)
                 combat_memory(self).companions.strikes_at = action["ref"]
                 if refusal := care.no_fight(self, action["ref"]) or reach.refusal(self.cur, action["ref"]):
                     return lambda: refusal

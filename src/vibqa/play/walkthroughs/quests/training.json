@@ -243,7 +243,10 @@
      "at": [
       20
      ],
-     "do": "Say you are ready and block Andragil's attacks with a shield for about forty seconds."
+     "bear": [
+      "Andragil"
+     ],
+     "do": "Say you are ready, then `listen` with endure: the shield is held against Andragil's blows for forty seconds. Do not strike back."
     },
     {
      "at": [
@@ -254,7 +257,7 @@
    ],
    "watch": [
     "Killing Andragil, or their death, ends this training for good.",
-    "Draw no weapon and keep the shield on, or the test ends."
+    "Keep a whole shield on, and attack nobody during the test."
    ],
    "reward": "Andragil trains Block from 70 to 100 for gold.",
    "people": [
