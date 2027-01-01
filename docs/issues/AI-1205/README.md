@@ -25,3 +25,7 @@ A place farther than 500 from its door is not the spot before it. The walk then 
 ## Open
 
 - A walk whose goal is far from every path still goes straight on from the last path point, here into lava.
+
+## Seen live (2027-01-01, `batch1_knight_226`)
+
+- From the shore (56881, 54761) one walk led to the portal, "arrived". Out through it, back to the shrine, quest done, reward Spell Breaker.
