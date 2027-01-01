@@ -10,3 +10,5 @@ The game draws by lot where such a cave door leads. The harness learns it on the
 
 ## Fix
 `door_context` uses what was learned: the place behind the door, and that it was visited. Before that it says that the place is drawn by lot.
+
+**2027-01-01, #475 merged.** `vision.door_context` uses the learned doors. With the real map `0009BDDE` now says "The Scratch Paths, visited". Not yet seen in a live career.
