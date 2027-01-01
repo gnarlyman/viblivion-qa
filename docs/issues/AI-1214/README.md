@@ -9,3 +9,10 @@
 **Fix:** greetings that open something for a friend count like a topic that is held back. Somebody with an empty list is won over first (free rounds, Charm, gold), and is then spoken to anew, since a greeting comes only as a talk begins. When nothing gets there, the answer says which disposition it takes.
 
 **Second fault, seen at the end of 054:** four bribes had brought him to 96, which was enough. Then "Close this menu" pressed Tab five times in the persuasion menu, where Tab does nothing, and the session ended `stalled`. `rt_play/moves.py` knows "Exit" and "Close" as the button to leave by, but the wheel's is "Done". Owner: agy.
+
+## `rt_play/moves.py` Fix (`gnarlyman/viblivion-qa#518`)
+
+- Merged [gnarlyman/viblivion-qa#518](https://github.com/gnarlyman/viblivion-qa/pull/518) (`15d04482`):
+  - `src/vibqa/rt_play/moves.py` (`_menu`): Recognize `"Done"` as the leave button when `kind == "persuasion"`, so `"close"` clicks `"Done"` instead of pressing `Tab`. Non-persuasion menus remain unchanged.
+  - `tests/test_rt_play_life.py`: Added `test_ai1214_persuasion_menu_leaves_via_done_button`.
+- Verified: `pytest -q tests/test_rt_play_life.py tests/test_rt_play_moves_results.py` (`296 passed in 6.52s`), `ruff check src/vibqa/rt_play/moves.py tests/test_rt_play_life.py` (`All checks passed!`).
