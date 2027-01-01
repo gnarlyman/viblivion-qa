@@ -258,6 +258,27 @@ def test_the_bars_of_a_cell_are_where_the_door_is_drawn_and_not_at_its_hinge(mon
     assert not levers.locked_off(hall, POINTS[8])
 
 
+def test_an_enemy_behind_a_locked_door_is_none_from_wherever_she_looks(monkeypatch):
+    """Raelynn stood behind the door of Moss Rock Cavern and ended the walks of vanilla_new_knight_051."""
+    hall, _ = _locked_hall(monkeypatch)
+    monkeypatch.setattr(levers, "parts", lambda *_: None)  # the line between the two misses the door
+    hall.cur.update(world_frame=1000, pos=list(POINTS[2]), hp=100.0)
+    foe = {"ref": "0x185379", "ft": 35, "hostile": 1, "dead": 0, "can_reach": 1, "hp": 114.0,
+           "after": "0x00000014", "pos": list(POINTS[8])}
+
+    def away():
+        row = dict(foe)
+        reach.observe(hall, {**hall.cur, "nearby": [row]})
+        return row.get("away")
+
+    assert away() is None  # she does not know of the lock yet
+    hall.cur["hud"] = ["Gate", "Needs a key"]
+    levers.lock(hall, DOOR)
+    assert away() == reach.BEHIND
+    levers.unlocked(hall, DOOR["ref"])
+    assert away() is None
+
+
 @pytest.mark.parametrize("prompt, more", [
     ("Very Hard", {"key": {"carried": True}}), ("Easy", {}), ("Very Hard", {"skill": 100}), ("Open", {})])
 def test_a_door_she_can_open_is_none(monkeypatch, prompt, more):

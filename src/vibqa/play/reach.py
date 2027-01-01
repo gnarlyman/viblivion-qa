@@ -222,7 +222,15 @@ def _live_door_between(session: Any, obs: dict[str, Any], spot: Any) -> bool:
 
 def _kept_apart(session: Any, obs: dict[str, Any], spot: Any) -> bool:
     """Whether a gate or a door that is taken for shut stands between her and this place."""
-    return _live_door_between(session, obs, spot) or levers.parts(session, obs.get("pos"), spot) is not None
+    return _live_door_between(session, obs, spot) or _walled_off(session, obs, spot)
+
+
+def _walled_off(session: Any, obs: dict[str, Any], spot: Any) -> bool:
+    """Whether the bars of a gate are between them, or every way there leads through a door that she found
+    locked. A line that misses the door says nothing: Raelynn stood right behind the one in Moss Rock Cavern,
+    and with each step to the side she counted as an enemy again and ended the walk (AI-1201)."""
+    return levers.parts(session, obs.get("pos"), spot) is not None or (
+        _same_place(session, obs) and levers.locked_off(session, spot))
 
 
 def _barred(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) -> bool:
@@ -234,7 +242,7 @@ def _barred(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) 
     rows = combat_memory(session).behind_bars
     now, spot = obs.get("world_frame"), actor.get("pos")
     live_door = isinstance(now, int) and _live_door_between(session, obs, spot)
-    if not isinstance(now, int) or (not live_door and levers.parts(session, obs.get("pos"), spot) is None):
+    if not isinstance(now, int) or not (live_door or _walled_off(session, obs, spot)):
         rows.pop(ref, None)
         return False
     health = obs.get("hp"), actor.get("hp")

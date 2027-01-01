@@ -1199,8 +1199,8 @@ def _frame(door: dict[str, Any]) -> list[float]:
 def locked_off(session: Any, pos: Any) -> bool:
     """Whether a door that she cannot open is between her and this spot. Veyra went to talk to the same
     prisoner 14 times, and stood before the bars each time."""
-    if not pos or not any(gate.cell == P.parse_hex_id(session.cur.get("cell_id"))
-                          for gate in _locked(session).values()):
+    if not pos or getattr(session, "nav", None) is None or not any(
+            gate.cell == P.parse_hex_id(session.cur.get("cell_id")) for gate in _locked(session).values()):
         return False
     gate = known_shut(session, pos)
     return gate is not None and gate.locked
