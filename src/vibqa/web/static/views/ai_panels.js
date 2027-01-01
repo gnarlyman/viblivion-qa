@@ -8,7 +8,7 @@ import { clock, size } from "./ai_video.js";
 import { PURPOSES, ago, count, duration, money, pace, recordingHref, sessionHref, sessionName, titled, vitalsHtml } from "./ai_shared.js";
 import { VERDICTS, capital, didWords, placeWords, plain, resultWords, stopWords } from "./ai_words.js";
 
-export const PANELS = ["Goals", "Decisions", "Character", "Lifetime", "Gear", "Tactics", "Incidents", "Guide", "Run"];
+export const PANELS = ["Goals", "Decisions", "Character", "Lifetime", "Gear", "Tactics", "Incidents", "Run"];
 
 const toned = (text, tone) => `<span${tone ? ` class="tone-text-${tone}"` : ""}>${esc(text)}</span>`;
 const number = (v) => (Number.isFinite(v) ? v.toLocaleString() : String(v ?? "–"));
@@ -420,7 +420,7 @@ function incidentsPanel(d) {
   return list.slice().reverse().map((inc) => [`inc-${inc.incident_id}`, incidentCardHtml(inc)]);
 }
 
-// ---- Guide ----
+// ---- Guidance in the turn history ----
 export function sourceLink(source) {
   const label = source?.attribution || source?.file || "Walkthrough source";
   try {
@@ -441,28 +441,6 @@ export function pageOrigin(hint, driver) {
   return esc(origin) + (hint.query ? `: “${esc(hint.query)}”` : "");
 }
 
-function walkthrough(g, archived, source, previous) {
-  const hint = g ? g.hint : archived;
-  const from = sourceLink(g?.source || source);
-  const cited = from ? `<p class="aip-note">Source: ${from}</p>` : "";
-  if (!hint && g?.reference) {
-    return section("Walkthrough", [], { note: "Read on demand. No page was sent this turn." })
-      + (previous ? `<h3>Last page sent, on turn ${esc(previous.turn)}</h3><p class="aip-note">${pageOrigin(previous.hint, previous.driver)}, page ${esc(previous.hint.page)}</p>
-        <p class="aip-text">${esc(previous.hint.instruction)}</p>` : "") + cited;
-  }
-  if (!hint) return section("Walkthrough", [], { note: g ? "Finished. No further hints." : "This session has no walkthrough." });
-  const timing = g ? `Sent for turn ${esc(g.turn)}` : "After the last turn";
-  if (hint.page) return `<h3>Guide page ${esc(hint.page)} of ${esc(hint.total)}</h3><p class="aip-note">${timing}. ${pageOrigin(hint, g?.driver)}</p>
-    <p class="aip-text">${esc(hint.instruction)}</p>${cited}`;
-  const trigger = g?.trigger;
-  const when = trigger ? `Seen at sample ${esc(trigger.seq)}: ${esc(trigger.evidence)}` : g?.restored ? "Resumed from the saved objective" : g ? "First objective" : "";
-  return `<h3>Walkthrough step ${esc(hint.step)} of ${esc(hint.total)}</h3>
-    <div class="ai-meter" aria-hidden="true"><div style="width:${Math.round(((Number(hint.step) - 1) / Math.max(1, Number(hint.total))) * 100)}%"></div></div>
-    <p class="aip-note">${timing}. ${when}</p><p class="aip-text">${esc(hint.instruction)}</p>
-    ${g?.until ? `<p class="aip-note"><b>Next step when</b> ${esc(g.until)}</p>` : ""}
-    ${trigger?.skipped?.length ? `<p class="aip-note">Skipped checks: ${esc(trigger.skipped.join(", "))}</p>` : ""}${cited}`;
-}
-
 function share(value) {
   return Number.isFinite(value) ? `${Math.round(value * 1000) / 10}%` : "";
 }
@@ -474,22 +452,6 @@ export function adviceDetails(hint) {
     ${hint.expected ? `<p class="aip-note"><b>Expected</b> ${esc(hint.expected)}</p>` : ""}
     ${sid ? `<p class="aip-note"><b>Learned in</b> <a href="${esc(sessionHref(sid))}">${esc(sid)}</a>${hint.source.turn == null ? "" : `, turn ${esc(hint.source.turn)}`}</p>` : ""}
     ${level ? `<p class="aip-note"><b>Confidence</b> ${level}${hint.status ? `, ${esc(hint.status)}` : ""}</p>` : ""}`;
-}
-
-function guidePanel(d, previous) {
-  const latest = d.latest;
-  const current = d.guidance || latest?.guidance;
-  const driver = d.session.driver;
-  const hint = d.breadcrumb, review = d.breadcrumbs_review, batch = d.breadcrumb_batch;
-  const changes = Array.isArray(review?.changes) ? review.changes : [];
-  return [
-    ["walkthrough", `<div class="ai-guidance">${walkthrough(current && { driver, ...current }, d.observation?.walkthrough || latest?.after_hint, d.guide_source, previous)}</div>`],
-    ["learned", `<h3>Learned advice</h3>${hint?.advice ? `<p class="aip-note">Shown on turn ${esc(hint.turn)}</p>${adviceDetails(hint)}` : '<p class="aip-note">None shown this turn.</p>'}${
-      batch ? `<p class="aip-note">${esc(batch.available)} pieces of advice available, batch <span class="mono">${esc(String(batch.sha256).slice(0, 8))}</span></p>` : ""}`],
-    ["review", changes.length ? section("What this run taught", changes.map((c) => row(c.advice || c.id, `${share(c.before) || "–"} → ${share(c.after) || "–"}`, {
-      sub: [c.shown_turn == null ? "" : `Turn ${esc(c.shown_turn)}`, esc(c.status || ""), c.live_state && c.live_state !== c.outcome ? `the live result was ${esc(c.live_state)}` : "", esc(c.reason || "")].filter(Boolean).join(", "),
-    })), { note: review.batch_size ? `Confidence over ${esc(review.batch_size)} runs. The evidence is from this run.` : "" }) : ""],
-  ];
 }
 
 // ---- Run ----
@@ -527,7 +489,7 @@ function recordingsPart(d, view) {
   ], { note: `${saved.length || view.recording ? "" : "None yet. "}<a href="#settings">Folder and quality</a>` });
 }
 
-function runPanel(d, previous, view, ask) {
+function runPanel(d, view, ask) {
   const s = d.session;
   const isRt = s.soak;
   const build = [s.build_label, s.build_sha].filter(Boolean).join(", ");
@@ -577,7 +539,7 @@ function callsPart(c) {
   ])}</div>`;
 }
 
-/** `ctx`: { previous: the last guide page sent, view: the live video, ask: the stop question } */
+/** `ctx`: { view: the live video, ask: the stop question } */
 export function panelParts(name, d, ctx) {
   switch (name) {
     case "Goals": return goalsPanel(d);
@@ -587,8 +549,7 @@ export function panelParts(name, d, ctx) {
     case "Gear": return gearPanel(d);
     case "Tactics": return tacticsPanel(d);
     case "Incidents": return [...crashParts(d, ctx.crashData), ...incidentsPanel(d)];
-    case "Guide": return guidePanel(d, ctx.previous);
-    default: return runPanel(d, ctx.previous, ctx.view, ctx.ask);
+    default: return runPanel(d, ctx.view, ctx.ask);
   }
 }
 

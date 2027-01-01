@@ -265,7 +265,8 @@ def test_a_finished_session_tells_how_it_went(page) -> None:
 
 def test_panels_take_the_place_of_the_turns_and_are_remembered(page) -> None:
     _open(page, "/#ai?s=a", _bodies())
-    for name in ("Goals", "Character", "Gear", "Tactics", "Guide", "Run"):
+    assert page.locator('[data-panel="Guide"]').count() == 0
+    for name in ("Goals", "Character", "Gear", "Tactics", "Run"):
         page.locator(f'[data-panel="{name}"]').click()
         assert page.locator(".aiw-panel h2").inner_text() == name
         assert page.locator(".aiw-panel-body").inner_text().strip()
