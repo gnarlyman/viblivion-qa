@@ -1029,12 +1029,9 @@ def is_open(session: Any, gate: Gate) -> bool | None:
 def _unlocks(session: Any, ref: str, level: Any) -> bool:
     """Whether she has the key to this door, enough lockpicks and skill to try it or a spell that opens it, or
     it is her guild's, or it opens when she uses it."""
-    from vibqa.play import alignment, locks, skills
-    from vibqa.play import told as wants
+    from vibqa.play import alignment, locks
 
-    if _hers(session, ref) or wants.opens_by_use(session, ref):
-        return True
-    if (skills.lock_key(session, session.cur, ref) or {}).get("carried"):
+    if _lets_her(session, ref):
         return True
     memory = world_memory(session)
     kept = memory.picks_and_skill
@@ -1044,8 +1041,17 @@ def _unlocks(session: Any, ref: str, level: Any) -> bool:
     _, picks, skill, strongest = kept
     if strongest >= locks.TUMBLERS.get(str(level or "").casefold(), math.inf):
         return True
-    return locks.any_chance(level, skill, picks) if alignment.in_sight(session, ref) else (
+    return locks.any_chance(level, skill, picks) if alignment.no_other_way(session, ref) else (
         locks.worth_it(level, skill, picks, door=True))
+
+
+def _lets_her(session: Any, ref: str) -> bool:
+    """Whether this door is no hindrance to her: her guild's, or one that her use or her key opens."""
+    from vibqa.play import skills
+    from vibqa.play import told as wants
+
+    return _hers(session, ref) or wants.opens_by_use(session, ref) or bool(
+        (skills.lock_key(session, session.cur, ref) or {}).get("carried"))
 
 
 def _sides(session: Any, ref: str) -> list[Any]:
@@ -2537,11 +2543,49 @@ def locked_in(session: Any) -> str | None:
 
     To batch1_good_140 the hall of the Fighters Guild was such a place. Three times the map refused her
     indoors, four times there was "no_route", and nothing said why (AI-948)."""
+    shut = _shut_ways_out(session, lambda ref: (
+        _known(session)[ref]["passage"] if shut_passage(session, ref) else None))
+    return f"every way out of here is locked: {', '.join(list(shut.values())[:4])}" if shut else None
+
+
+def only_by_force(session: Any, door: str | None) -> bool:
+    """Whether this door leads out, and nothing but a picked lock lets her out of this building. The host of
+    vanilla_new_knight_053 asked them in by a door that was open from the street and locked from within, and
+    went nowhere that day or night."""
+    words = _lock_words(session)
+    if door not in words:
+        return False
+    shut = _shut_ways_out(session, lambda ref: None if _lets_her(session, ref) else words.get(ref)) or {}
+    return door in shut and (_outside(session, door) or not any(_outside(session, ref) for ref in shut))
+
+
+def _lock_words(session: Any) -> dict[str, str]:
+    """The locks of the doors about her and of those she found shut elsewhere, whether or not she could pick
+    them: `_known` leaves out a door that she could."""
+    shut = {ref: row["passage"] for ref, row in _known(session).items()
+            if "passage" in row and not _stale(session, ref)}
+    for row in session.cur.get("nearby") or ():
+        if row.get("ft") == 24 and (ref := P.parse_hex_id(row.get("ref"))):
+            shut.pop(P.fmt_id(ref), None)
+            if row.get("open_state") == 3 and row.get("locked") == 1:
+                shut[P.fmt_id(ref)] = _lock_word(row.get("lock_level")) or "locked"
+    return shut
+
+
+def _outside(session: Any, ref: str) -> bool:
+    world, door = session.world, session.world._by_ref.get(P.parse_hex_id(ref))
+    beyond = world._by_ref.get(door.link) if door is not None else None
+    return beyond is not None and (
+        beyond.cell not in world._cells or world._cells[beyond.cell].world is not None)
+
+
+def _shut_ways_out(session: Any, word: Callable[[str], str | None]) -> dict[str, str] | None:
+    """The shut doors between her and the open, or None when a way is left."""
     from vibqa.play import floorroute
 
     world, obs = getattr(session, "world", None), session.cur
     cell = P.parse_hex_id(obs.get("cell_id"))
-    if not P.is_interior(obs) or not hasattr(world, "_by_ref") or cell not in world._cells:
+    if not P.is_interior(obs) or not hasattr(world, "_by_ref") or cell not in getattr(world, "_cells", ()):
         return None
     rooms, shut = [cell], {}
     for room in rooms:
@@ -2550,15 +2594,13 @@ def locked_in(session: Any) -> str | None:
             beyond = world._by_ref.get(door.link)
             if beyond is None:  # a door to one of several places
                 return None
-            if shut_passage(session, ref):
-                shut[ref] = f"{door.name or 'door'} {ref} ({_known(session)[ref]['passage']})"
-            elif beyond.cell not in world._cells or world._cells[beyond.cell].world is not None:
+            if lock := word(ref):
+                shut[ref] = f"{door.name or 'door'} {ref} ({lock})"
+            elif _outside(session, ref):
                 return None
             elif beyond.cell not in rooms:
                 rooms.append(beyond.cell)
-    if not shut:
-        return None
-    return f"every way out of here is locked: {', '.join(list(shut.values())[:4])}"
+    return shut
 
 
 def _behind(session: Any) -> set[str]:

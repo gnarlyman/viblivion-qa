@@ -162,3 +162,35 @@ def test_locked_in_and_told_to_leave_every_pick_is_worth_it(brienne, monkeypatch
     assert not locks.door_worth(brienne, FRONT, "Needs a key", 5, 38)
     assert not locks.door_worth(brienne, FRONT, "Hard", 5, 0)
     assert not locks.door_worth(brienne, DOWN, "Hard", 5, 38)  # to the cellar: no way out
+
+
+@pytest.mark.parametrize("shut, out", [
+    ((FRONT,), True), ((FRONT, DOWN), True), ((DOWN,), False), ((), False)])
+def test_whoever_is_locked_in_by_a_friendly_host_picks_the_lock_unseen(brienne, monkeypatch, shut, out):
+    # vanilla_new_knight_053 in the house of Gilen Norvalo: asked in, and no door let them out for a day
+    from vibqa.play import levers
+
+    brienne.alignment, brienne.name_of = alignment.parse("lawful good"), lambda ref, base: "Ralsa Norvalo"
+    brienne.world._cells = {HOUSE: NS(world=None), CELLAR: NS(world=None), TOWN: NS(world=0x3C)}
+    for ref, row in brienne.world._by_ref.items():
+        row.ref = ref
+    monkeypatch.setattr(locks, "security", lambda session: 5)
+    monkeypatch.setattr(locks, "picks_carried", lambda session: 14)
+    monkeypatch.setattr(alignment, "_behind", lambda session, ref: None)
+    monkeypatch.setattr(levers, "_stale", lambda session, ref: False)
+    monkeypatch.setattr(levers, "_lets_her", lambda session, ref: False)
+    monkeypatch.setattr(levers, "_known", lambda session: {DOWN: {"passage": "hard"}} if DOWN in shut else {})
+    at = {"ref": FRONT, "type": "DOOR", "lock_prompt": "Hard", "crime_warning": True}
+    row = {"ref": f"0x{FRONT}", "base": "0x1", "ft": 24, "pos": [0.0, 90.0, 0.0], "open_state": 3,
+           "lock_level": 42}
+    look(brienne, nearby=[*scene()["nearby"], {**row, "locked": int(FRONT in shut)}])
+    assert bool(alignment.may_enter_or_pick(brienne, FRONT)) is out
+    assert not alignment.may_enter_or_pick(brienne, DOWN)  # to the cellar: no way out
+    assert alignment.in_sight(brienne, FRONT) is None  # not while the host looks on
+    assert locks.door_worth(brienne, FRONT, "Hard", 5, 14) is out
+    if out:
+        assert "picks it when nobody looks" in locks.note(brienne, at)
+        monkeypatch.setattr(alignment, "watcher", lambda session: None)
+        assert locks.note(brienne, at).startswith(f"{locks.UNSEEN}: {alignment.LOCKED_IN}")
+        monkeypatch.setattr(levers, "_lets_her", lambda session, ref: True)  # she has found the key
+        assert not alignment.may_enter_or_pick(brienne, FRONT)

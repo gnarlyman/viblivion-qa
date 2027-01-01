@@ -20,14 +20,15 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from vibqa.play import esm_names as E
+from vibqa.play import levers, quest_guide, quest_spots, welcome
 from vibqa.play import protocol as P
-from vibqa.play import quest_guide, quest_spots, welcome
 
 LAWS, MORALS = ("lawful", "neutral", "chaotic"), ("good", "neutral", "evil")
 KEYS = tuple("true_neutral" if law == moral else f"{law}_{moral}" for moral in MORALS for law in LAWS)
 # Every save from before 2026-12-25 was played under "never steal", by someone who helped whoever asked.
 BEFORE = "lawful_good"
 ANY = "random"
+LOCKED_IN = "every way out of here is locked, and nobody opens it for you"
 
 # What a quest serves. MURDER: it goes on only when somebody dies who has done no wrong.
 GOOD, EVIL, EITHER, THIEVES, MURDER = "good", "evil", "either", "thieves", "murder"
@@ -255,15 +256,23 @@ def in_sight(session: Any, door: str | None) -> str | None:
     return "your quest wants you caught at it" if quest_guide.to_be_caught(session, door) else None
 
 
+def no_other_way(session: Any, door: str | None) -> bool:
+    """Whether she may open this door, and whatever it costs in picks: she has no better use for them."""
+    return in_sight(session, door) is not None or levers.only_by_force(session, door)
+
+
 def may_enter_or_pick(session: Any, door: str | None) -> str | None:
-    """Why she may open this door against the law, or None. For gain, or for a quest that is worth a theft to
-    her and goes on behind it. Whether somebody looks on is another question: see `watcher`."""
+    """Why she may open this door against the law, or None. For gain, to get out of where she is locked in, or
+    for a quest that is worth a theft to her and goes on behind it. Whether somebody looks on is another
+    question: see `watcher`."""
     if door is None:
         return None
     if why := in_sight(session, door):
         return why
     if of(session).for_gain:
         return "you take what is of use to you"
+    if levers.only_by_force(session, door):
+        return LOCKED_IN
     return f'"{title}" goes on behind it' if (title := _behind(session, door)) else None
 
 
