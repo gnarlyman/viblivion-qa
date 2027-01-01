@@ -10,3 +10,11 @@ Error: `Page.evaluate: TypeError: Failed to fetch dynamically imported module: h
 **Likely cause, from reading the code:** `static/api.js` line 3 now imports `./perf_telemetry.js`. These tests serve only `/views/*.js` and `/api.js` from their fake site, so the import fails. Serving `perf_telemetry.js` too in those tests should fix it. Not tried.
 
 The live WebUI serves the whole folder and is not affected by this.
+
+## Resolution (2027-01-01, PR #484, `c775ef34`)
+
+Updated mocked `http://qa/` static JS routing in `tests/test_ai_overview.py` (shared `_route_static_js` helper across all 5 tests) and `tests/test_compare_view.py` to serve `http://qa/**/*.js` via `urlsplit(r.request.url).path.lstrip("/")` (matching `tests/test_ops_chat_ui.py` and `tests/test_ops_documents.py`).
+
+- Merged [PR #484](https://github.com/gnarlyman/viblivion-qa/pull/484) (`c775ef3438bbad9bcfb92d2ba6a57a5c622b99fe`); tests only, no `src/` or `service/` changes so live `:8770` runtime unchanged.
+- `ruff check src tests`: passed (8 pre-existing lint issues in unrelated `tools/nitime121_exhaustive_suite.py` left untouched).
+- `pytest -q` (11 WebUI/Playwright files including `test_ai_overview.py` and `test_compare_view.py`): `72 passed, 1 warning in 48.38s`.
