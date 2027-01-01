@@ -332,7 +332,7 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
     out += _one_leave(out, [
         row for thing in seen.get("nearby") or () for row in _thing(
             thing, unasked, wanted, at_hand, health, victims.get(thing.get("ref")))
-        if row.action["type"] != "loot" or thing["ref"] not in emptied])
+        if row.action["type"] != "loot" or thing["ref"] not in emptied], seen)
     if (wait_until := _lock_wait_until(seen)) is not None:
         out.append(Move(f"wait_until_{wait_until}",
                         f"This is locked: wait until {wait_until:02d}:00",
@@ -454,7 +454,7 @@ def _lock(seen: dict[str, Any]) -> str | None:
     door, note = seen.get("target") or {}, str((seen.get("target") or {}).get("lock_note") or "")
     if not door.get("lock_prompt") or note.startswith(KEY_NOTE.split("(")[0]):
         return None
-    if door.get("crime_warning") and not note.startswith(locks.UNSEEN):
+    if door.get("crime_warning") and not note.startswith((locks.UNSEEN, locks.IN_SIGHT)):
         return ""
     return f"Pick the lock of {door.get('name') or 'this'}, only if the way leads through it. {note}".rstrip()
 
@@ -493,13 +493,45 @@ def _far(row: dict[str, Any]) -> str:
     return f"{units / 21.3:.0f} m away" if isinstance(units, (int, float)) else "somewhere"
 
 
-def _one_leave(cards: list[Move], rows: list[Move]) -> list[Move]:
+def _unhurt_open_duel(
+    cards: list[Move], flees: list[Move], seen: Mapping[str, Any] | None
+) -> bool:
+    """Whether cards already price an attack on the sole foe in an open field while unhurt."""
+    if len(flees) != 1 or not seen:
+        return False
+    ref = flees[0].action.get("ref")
+    if not any(c.action["type"] == "attack" and c.action.get("ref") == ref for c in cards):
+        return False
+    if (seen.get("injury") or {}).get("missing_hp"):
+        return False
+    hp, full = seen.get("hp"), seen.get("max_hp")
+    if isinstance(hp, (int, float)) and isinstance(full, (int, float)) and hp < full:
+        return False
+    if len((seen.get("situation") or {}).get("hostiles") or ()) >= 2:
+        return False
+    nearby = seen.get("nearby") or ()
+    if any(isinstance(r, Mapping) and (r.get("type") == "DOOR" or r.get("leads_to")) for r in nearby):
+        return False
+    return not any(
+        isinstance(r, Mapping)
+        and r.get("ref") == ref
+        and (r.get("outlook") or r.get("killable") is False or r.get("tougher_than_beaten"))
+        for r in nearby
+    )
+
+
+def _one_leave(
+    cards: list[Move], rows: list[Move], seen: Mapping[str, Any] | None = None
+) -> list[Move]:
     """To get away is one idea, whoever it is from. Mazgra stood against Mankar Camoran, his two children and
     an atronach. Four moves said "Get away from" one of them, and each ended within a second under the blows
     of the other three. The next name was a new move: 25 choices in 35 seconds (AI-709). A card that has
     weighed a retreat goes before them all, else the nearest one's is left."""
     flees = [row for row in rows if row.action["type"] == "retreat"]
-    kept = [] if any(card.action["type"] == "retreat" for card in cards) else flees[:1]
+    if any(card.action["type"] == "retreat" for card in cards) or _unhurt_open_duel(cards, flees, seen):
+        kept: list[Move] = []
+    else:
+        kept = flees[:1]
     return [row for row in rows if row.action["type"] != "retreat" or row in kept]
 
 

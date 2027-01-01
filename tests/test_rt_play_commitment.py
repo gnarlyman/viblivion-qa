@@ -2350,3 +2350,180 @@ def test_ai1155_no_getaway_persists_across_outdoor_grid_seams_only(flying):
     p._no_getaway = ("00004494", frozenset({"0000FF01", "0000FF02"}))
     s.cur = {**s.cur, "cell_id": "0x00004495", "cflags": 0, "nearby": [foe1]}
     assert p._getaway_spent({"nearby": [foe1]}) is False
+
+
+# --- 20. AI-1156, AI-1157, and AI-1155 follow-up (evil_061 t49) ---
+
+def test_ai1156_bruma_great_gate_notice_waits_with_game_held_and_enters_gate(flying, monkeypatch):
+    import time
+
+    log = {"Defense of Bruma": "Martin and I have arrived on the battlefield."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    gate_reply = _plan_reply(
+        "Great Gate",
+        {"type": "travel", "query": "0002756E", "past_enemies": True},
+    )
+    planner = life._Planner(gate_reply)
+    orig_plan = planner.plan
+
+    def slow_plan(*args):
+        time.sleep(0.08)
+        return orig_plan(*args)
+
+    planner.plan = slow_plan
+    s, p = flying(life._Mind("plan_1"), planner)
+    monkeypatch.setattr(p, "_foes", lambda: True)
+    held: list[bool] = []
+    s.stand_still = lambda *, paused=False: held.append(paused)
+    executed: list[dict] = []
+    s.execute = lambda action, **kw: executed.append(action)
+
+    p.plan = pilot.Plan(
+        "Hold the line beside Martin.",
+        [pilot.Step({"type": "attack", "ref": "FF005224"}, "guard Martin")],
+        quest="Defense of Bruma",
+        turn=10,
+        journal=p._journal(),
+    )
+    p._patience = 0.0
+    p._plan_after = 0.0
+    # Simulate post-notice state from 040 t12 / 041 t17 / neutral_103 t210.
+    log["Great Gate"] = "The Great Gate has opened! I must enter it at once."
+    foes = [
+        {"ref": f"FF00522{i}", "type": "CREA", "name": "Storm Atronach", "dist": 140.0 + i, "hostile": True}
+        for i in range(7)
+    ]
+    martin = {"ref": "0001E745", "type": "NPC_", "name": "Brother Martin", "dist": 162.0, "health_pct": 92}
+    seen = {
+        "hp": 252.4,
+        "max_hp": 437.0,
+        "just_read": ["The Great Gate has opened! I must enter it at once."],
+        "nearby": [*foes, martin],
+        "situation": {
+            "hostiles": foes,
+            "options": [{
+                "id": "survey_road_escape",
+                "summary": "Survey mapped pathgrid road toward town to break contact safely",
+                "action": {"type": "survey", "query": "path to Bruma"},
+            }],
+        },
+    }
+    reply, _ = p.consult(seen, 17, "", nearby_refs={r["ref"] for r in seen["nearby"]})
+    assert held == [True]
+    assert executed == []
+    assert reply["action"] == {"type": "travel", "query": "0002756E", "past_enemies": True}
+
+
+def test_ai1157_lock_with_in_sight_note_is_offered_to_lawful_character():
+    from vibqa.play import locks
+
+    base_target = {
+        "ref": "000517D2",
+        "name": "Castle Bruma Dungeon",
+        "lock_prompt": True,
+        "crime_warning": True,
+    }
+    sit = {
+        "hostiles": [],
+        "options": [{
+            "id": "activate_target",
+            "summary": "Open door",
+            "action": {"type": "activate"},
+        }],
+    }
+    in_sight_rows = M.listed({
+        "target": {**base_target, "lock_note": f"{locks.IN_SIGHT}: the quest wants you caught."},
+        "situation": sit,
+    })
+    pick = next(r for r in in_sight_rows if r.key == "activate_target")
+    assert pick.text.startswith("Pick the lock of Castle Bruma Dungeon")
+    assert locks.IN_SIGHT in pick.text
+
+    unseen_rows = M.listed({
+        "target": {**base_target, "lock_note": f"{locks.UNSEEN}: nobody is watching."},
+        "situation": sit,
+    })
+    assert any(r.key == "activate_target" for r in unseen_rows)
+
+    blocked_rows = M.listed({
+        "target": {**base_target, "lock_note": "To pick this lock is a crime. Look for its key."},
+        "situation": sit,
+    })
+    assert all(r.key != "activate_target" for r in blocked_rows)
+
+
+def test_ai1155_full_health_open_field_1v1_does_not_inject_unpriced_leave():
+    lion = {
+        "ref": "FF004B7E",
+        "type": "CREA",
+        "name": "Mountain Lion",
+        "dist": 1077.0,
+        "hostile": True,
+        "health_pct": 100,
+    }
+    engage = {
+        "id": "engage_tactical",
+        "summary": "Tactical on Mountain Lion",
+        "action": {"type": "attack", "ref": lion["ref"], "style": "tactical"},
+    }
+    sit_one = {"hostiles": [lion], "options": [engage]}
+
+    # evil_061 t49: full HP, 1 foe, no door, engage card present, no retreat card -> suppress unpriced leave.
+    rows = M.listed({"hp": 289.0, "max_hp": 289.0, "nearby": [lion], "situation": sit_one})
+    assert all(not r.key.startswith("leave_") for r in rows)
+    assert any(r.key == "engage_tactical" for r in rows)
+
+    # Hurt by hp/max_hp or injury.missing_hp -> keep leave_*.
+    assert any(
+        r.key.startswith("leave_")
+        for r in M.listed({"hp": 240.0, "max_hp": 289.0, "nearby": [lion], "situation": sit_one})
+    )
+    assert any(
+        r.key.startswith("leave_")
+        for r in M.listed({
+            "hp": 289.0,
+            "max_hp": 289.0,
+            "injury": {"missing_hp": 30},
+            "nearby": [lion],
+            "situation": sit_one,
+        })
+    )
+
+    # Door nearby -> keep leave_*.
+    door = {"ref": "0000CCCC", "type": "DOOR", "name": "Cave Door", "dist": 200.0, "leads_to": "Cave"}
+    assert any(
+        r.key.startswith("leave_")
+        for r in M.listed({"hp": 289.0, "max_hp": 289.0, "nearby": [lion, door], "situation": sit_one})
+    )
+
+    # 2+ hostiles -> keep leave_*.
+    wolf = {"ref": "FF004B99", "type": "CREA", "name": "Timber Wolf", "dist": 900.0, "hostile": True}
+    assert any(
+        r.key.startswith("leave_")
+        for r in M.listed({
+            "hp": 289.0,
+            "max_hp": 289.0,
+            "nearby": [lion, wolf],
+            "situation": {"hostiles": [lion, wolf], "options": [engage]},
+        })
+    )
+
+    # Flagged foe (tougher_than_beaten / outlook / killable=False) -> keep leave_*.
+    for flag in (
+        {"tougher_than_beaten": "About 2x tougher"},
+        {"outlook": "kills you in 5 seconds"},
+        {"killable": False},
+    ):
+        flagged = {**lion, **flag}
+        assert any(
+            r.key.startswith("leave_")
+            for r in M.listed({
+                "hp": 289.0,
+                "max_hp": 289.0,
+                "nearby": [flagged],
+                "situation": {"hostiles": [flagged], "options": [engage]},
+            })
+        )
+
+    # Without situation.options attack card -> keep leave_*.
+    assert any(r.key.startswith("leave_") for r in M.listed({"hp": 289.0, "max_hp": 289.0, "nearby": [lion]}))
