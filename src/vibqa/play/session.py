@@ -1626,6 +1626,8 @@ class PlaySession:
                 if aids := hazards.nearby(self, obs, limit=1200, restorative=True):
                     visible["nearby_restoratives"] = [hazards.compact(h, obs) for h in aids[:2]]
                 target = visible.get("target") or {}
+                if target.get("type") == "DOOR" and told.opens_by_use(self, target["ref"]):
+                    target = visible["target"] = told.as_it_opens(target)
                 if block := skills.locked_target(obs):
                     self.__dict__.pop("_no_prompt", None)
                     visible["locked_door"] = block

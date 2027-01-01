@@ -1032,7 +1032,8 @@ def _free(session: Any, obs: dict[str, Any], ref: str) -> bool:
 def _forbidden(session: Any, obs: dict[str, Any], ref: str) -> bool:
     """Whether the law keeps her from it: she has no reason to break it that suits her, or somebody looks on.
     Only a door can be worth it here. What to steal is for `loot` to say."""
-    if not (obs.get("crime_warning") or ref in vision.access_warnings(session, obs)):
+    if told.opens_by_use(session, ref) or not (
+            obs.get("crime_warning") or ref in vision.access_warnings(session, obs)):
         return False
     kind = P.FORM_TYPES.get((obs.get("target") or {}).get("form_type"))
     return (kind != "DOOR" or not alignment.may_enter_or_pick(session, ref)
