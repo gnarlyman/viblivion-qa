@@ -518,7 +518,7 @@
 
 ---
 
-## Open AI Play Issues (435)
+## Open AI Play Issues (436)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1449,6 +1449,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1198](issues/AI-1198/README.md)** | AI play | IN SOAK (#500, unverified live) | Nearly dead in the water every heal is refused while a foe is about | #500 |
 | **[AI-1199](issues/AI-1199/README.md)** | AI play | IN SOAK (#501, unverified live) | "No way to it" although only the path data ends short of the enemy | #501 |
 | **[AI-1200](issues/AI-1200/README.md)** | AI play | IN SOAK (#501, unverified live) | A cave that killed the character is offered as "in Tamriel", and they walk back in | #501 |
+| **[AI-1201](issues/AI-1201/README.md)** | AI play | **OPEN** | An enemy behind a locked door counts as a threat with every step to the side | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
