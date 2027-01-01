@@ -27,7 +27,11 @@ deep. A walk is left alone there: it follows a path, and of ten such steps in 37
 
 Whoever runs over an edge flies on. Mograsha ran after a mage, 100 units above a ledge with a way back up,
 flew over that ledge and slid down the rock behind it into a hole nobody gets out of. So there must be a way
-back from where she comes down at a run, too."""
+back from where she comes down at a run, too.
+
+The side of a mountain has no floor for far more than such a look. Veyra ran down it after a foe, nothing was
+known there, and every key was free for 1,300 units (AI-1115). Where no floor is found, what lies under her
+counts: how deep she slides."""
 
 from __future__ import annotations
 
@@ -139,10 +143,12 @@ def fall(floors: solid.Surfaces, pos: list[float], heading: float, reach: float,
     of a rock, and only the way back to the floor is free."""
     ux, uy = math.sin(math.radians(heading)), math.cos(math.radians(heading))
     own = floors._near(pos, FEET, feet, 1)
-    if not own and (not slopes or (back := _home(floors, pos)) is None or abs(
+    if not own and (not slopes or (back := _home(floors, pos)) is not None and abs(
             (heading - back + 180.0) % 360.0 - 180.0) <= TOWARD):
         return 0.0, None
-    z, open_at, below = own[0][2] if own else pos[2], 0, None
+    if not own and back is None and pos[2] - floors.gap(pos[0], pos[1], pos[2] + solid.STEP)[0] > feet:
+        return 0.0, None  # in the air
+    z, open_at, below, slides = own[0][2] if own else pos[2], 0, None, None
     for n in range(1, math.ceil(reach / solid.GRAIN) + OUT + 1):
         x, y = pos[0] + ux * n * solid.GRAIN, pos[1] + uy * n * solid.GRAIN
         if (at := floors.column(x, y)) is None:
@@ -161,12 +167,15 @@ def fall(floors: solid.Surfaces, pos: list[float], heading: float, reach: float,
         if open_at < GAP and floors._blocked(*at, z):
             return 0.0, None  # a wall or a rail is in the way
         open_at += 1
+        if (under := floors.gap(x, y, (slides[2] if slides else z) + solid.STEP)[0]) > -math.inf:
+            slides = [x, y, under]
         h = max((h for h in here if h < z), default=-math.inf)
         if h > (-math.inf if below is None else below[2]):
             below = [x, y, h]
         if open_at >= GAP and below is not None:
             break
-    return (z - below[2], below) if open_at >= GAP and below is not None else (0.0, None)
+    low = below or slides  # no floor as far as she looks: down the side of a mountain
+    return (z - low[2], low) if open_at >= GAP and low is not None else (0.0, None)
 
 
 def landing(floors: solid.Surfaces, pos: list[float], z: float, heading: float) -> list[float] | None:
