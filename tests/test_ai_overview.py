@@ -1,10 +1,18 @@
 """Check the actual AI overview across polls, without a live server or a game."""
 
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
 from vibqa.web import ai as ai_web
+
+
+def _route_static_js(page, static: Path) -> None:
+    page.route(
+        "http://qa/**/*.js",
+        lambda r: r.fulfill(path=static / urlsplit(r.request.url).path.lstrip("/")),
+    )
 
 
 def test_start_form_pins_checkpoint_and_sends_explicit_limits() -> None:
@@ -17,9 +25,7 @@ def test_start_form_pins_checkpoint_and_sends_explicit_limits() -> None:
         page = browser.new_page()
         page.set_default_timeout(2500)
         page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
-        page.route("http://qa/views/*.js",
-                   lambda r: r.fulfill(path=static / "views" / r.request.url.split("/")[-1]))
-        page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
+        _route_static_js(page, static)
         old = dict(node_id="pilot_t00012", build_id=135, goal="field_training", location="Test inn",
                    level=3, driver="codex-cli", model="test-pilot", images=False, effort="low")
         options = dict(builds=[dict(id=135, label="Test build")], source=old,
@@ -86,11 +92,7 @@ def test_start_form_offers_deepseek_models_images_and_effort() -> None:
         page = browser.new_page()
         page.set_default_timeout(2500)
         page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
-        page.route(
-            "http://qa/views/*.js",
-            lambda r: r.fulfill(path=static / "views" / r.request.url.split("/")[-1]),
-        )
-        page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
+        _route_static_js(page, static)
         missing = "The DeepSeek API key is missing. Set it in AI Sessions or in the server environment."
         no_key = {"required": True, "saved": False, "environment": False, "available": False}
         options = dict(
@@ -183,8 +185,7 @@ def test_preview_identity_and_first_frame() -> None:
         page = browser.new_page()
         page.set_default_timeout(3000)
         page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
-        page.route("http://qa/views/*.js", lambda r: r.fulfill(path=static / r.request.url[10:]))
-        page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
+        _route_static_js(page, static)
         page.route(
             "**/frames/*",
             lambda r: r.fulfill(
@@ -241,8 +242,7 @@ def test_vitals_update_between_turns_in_both_views() -> None:
         browser = p.chromium.launch()
         page = browser.new_page()
         page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
-        page.route("http://qa/views/*.js", lambda r: r.fulfill(path=static / r.request.url[10:]))
-        page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
+        _route_static_js(page, static)
         for route in ("ai?all=1", "ai?s=a"):
             page.goto("http://qa/#" + route)
             page.evaluate("""async () => {
@@ -279,8 +279,7 @@ def test_driver_level_and_location_display() -> None:
         browser = p.chromium.launch()
         page = browser.new_page()
         page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
-        page.route("http://qa/views/*.js", lambda r: r.fulfill(path=static / r.request.url[10:]))
-        page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
+        _route_static_js(page, static)
         page.goto("http://qa/#ai?all=1")
         page.evaluate("""async () => {
             window.setTimeout = () => {};
