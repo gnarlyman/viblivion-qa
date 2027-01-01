@@ -18,3 +18,9 @@ The rule "a door does not shake off whoever followed through one" was there, but
 ## Open
 - Earlier in the same incident (t179 to t185) the walk to the shrine was "stuck" three times among six undead on a walkway, with 340 health each and healing themselves.
 - "no cure for Astral Vapors" keeps magicka from coming back; the plan used potions for it.
+
+## `rt_play` `withdraw_via_*` follow-up (#505)
+- **PR #505** (`ad2437ce9cc885ae4b168bc307a893f93efda296`, unverified live):
+  - `RtPilot._withdraw_door(row, seen)` resolves the door ref behind `withdraw_via_*` moves (both `go_to` and crosshair `activate` options via `situation.options` / `last_options` / `target`).
+  - `RtPilot._moves` filters those moves after `M.listed(...)` when `duel._back_to_them(s, s.cur, wdoor)` returns `True`, so raw `door_*` rows are not resurrected and `source == "plan"` steps stay untouched.
+  - Verified: `ruff check src tests` (`All checks passed!`); 8 `tests/test_rt_play*.py` files (`503 passed, 1 warning in 9.63s`).
