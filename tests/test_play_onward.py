@@ -122,6 +122,16 @@ def test_outside_a_building_she_stays_before_its_door():
         s.cur = world(HALL, GATE)
         out = onward.decide(s, seen(), "n")
         assert (out and out[0]["action"]) == ({"type": "activate"} if on else None)
+    s = player([smith(via=GATE)], world=SimpleNamespace(leads_into=lambda ref, cell: (ref, cell) == (
+        GATE, "00000003")))  # the house she asked for begins right behind this door (AI-1177)
+    onward.asked(s, {"type": "travel", "option": 0, **stay}, s.cur)
+    s.cur, view = world(HALL, GATE), seen()
+    view["last"]["result"]["next"] = "You are at this door: activate it now."
+    assert onward.decide(s, view, "n") is None and view["last"]["result"]["next"] == onward.STAY_OUT
+    s = player([smith(via=GATE)])
+    onward.asked(s, {"type": "travel", "option": 0, **stay}, s.cur)
+    s.cur = world(HALL, GATE)
+    onward.decide(s, seen(), "n")
     s.survey = [smith(via=DOOR)]  # behind the city gate she still means to stay outside
     s.cur = world(STREET)
     assert onward.decide(s, seen(None), "n")[0]["action"]["type"] == "survey"
