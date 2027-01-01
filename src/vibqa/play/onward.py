@@ -910,6 +910,8 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     if plan["to"].get("only_named") and (hit.get("failed_approaches") or hit.get("no_route") or not (
             _by_name(hit, plan["to"]["query"])) or _some_other(session, hit, obs)):
         return None  # she was looking round
+    if plan["to"].get("only_named") and hit.get("danger"):
+        return None  # to go where she died is for her to decide
     if plan["to"].get("only_named") and hit.get("name") in prospects.hopeless(session).values():
         return None  # she looked whether it is still after her. vanilla_new_evil walked back to it
     if revisits.in_vain(session, hit, plan["to"]["query"]):

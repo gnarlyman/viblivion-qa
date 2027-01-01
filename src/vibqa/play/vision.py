@@ -9,6 +9,7 @@ from typing import Any
 
 from vibqa.play import (
     afoot,
+    fell,
     hazards,
     hearsay,
     lava,
@@ -1314,6 +1315,7 @@ def laid_out(session: Any, hits: list[dict[str, Any]], path_query: bool = False)
     obs, world = session.cur, getattr(session, "world", None)
     cell, pos = P.fmt_id(P.parse_hex_id(obs.get("cell_id"))), obs.get("pos")
     results = []
+    fell.mark(session, hits)
     for i, hit in enumerate(hits):
         if hit["type"] == "ACTI" and (before := levers.before(session, hit.get("ref"))):
             hit.update(approach=before, note=levers.at_gate(session, hit["ref"]))
@@ -1480,6 +1482,8 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "cell",
                 "connections",
                 "leads_to",
+                "place",
+                "danger",
                 "destination_area",
                 "back_to_previous",
                 "dead_end",

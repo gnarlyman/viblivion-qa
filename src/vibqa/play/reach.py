@@ -65,7 +65,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import companions, levers
+from vibqa.play import companions, footing, levers
 from vibqa.play import protocol as P
 from vibqa.play.combat.memory import combat_memory
 
@@ -83,6 +83,7 @@ CLOSE = 300.0  # units in 3D: this near it matters whatever its path test says
 STAND_OFF = 480 if os.environ.get("VIBQA_STAND_OFF", "1") != "0" else math.inf
 NEARER = 40.0  # units nearer than ever before: the two are getting together, or it breaks new ground
 DETOUR = 2.0  # times the straight distance: a longer way on our map is no way for a fight
+MOVED = 150.0  # while neither has gone farther than this, the floor is not looked at again
 IN_THE_DOOR = 120.0  # units from the way: a shut door this near stands in it
 STOREY = 250.0  # units up or down between us and an enemy that seldom comes (see `apart`)
 OVERHEAD = 200.0  # nearly straight above or below her: no blade reaches so far
@@ -115,14 +116,16 @@ def apart(obs: dict[str, Any], actor: dict[str, Any]) -> bool:
 
 def _mapped(session: Any, obs: dict[str, Any], spot: list[float]) -> bool:
     """Whether our map of paths leads there without a long way round, a shut door in it or a gate that nobody
-    has seen open. The game has looked at the gate: it says that there is no way (AI-877)."""
+    has seen open. The game has looked at the gate: it says that there is no way (AI-877).
+
+    In a room without paths near the enemy neither that map nor the game can tell, and the floor does."""
     from vibqa.play import engagement, skills
 
     if _same_place(session, obs) and levers.between(session, spot)[0]:
         return False
     pos, grid = obs["pos"], skills.nav_for(session, obs)
     route = grid.anchored_route(list(pos), list(spot)) if hasattr(grid, "anchored_route") else None
-    if not route:
+    if not (route := route or _over_floor(session, obs, spot)):
         return False
     legs = list(zip([pos, *route[:-1]], route, strict=True))
     if sum(math.dist(a[:3], b[:3]) for a, b in legs) > DETOUR * math.dist(pos[:3], spot[:3]):
@@ -130,6 +133,26 @@ def _mapped(session: Any, obs: dict[str, Any], spot: list[float]) -> bool:
     shut = [row.get("mid") or row["pos"] for row in obs.get("nearby") or ()
             if row.get("ft") == 24 and row.get("open_state") == 3 and row.get("pos")]
     return not any(engagement._segment_distance(door, a, b) < IN_THE_DOOR for door in shut for a, b in legs)
+
+
+def _over_floor(session: Any, obs: dict[str, Any], spot: list[float]) -> list[list[float]]:
+    """The way there over the floor of a room in which no path leads to this enemy. Empty when there is none.
+
+    Mankar Camoran stood before his throne, 488 units from the last point of any path. vanilla_new_good_056
+    ran at him over the open floor, was told that there is no way, and let him heal. Of 182 enemies like
+    that in the rooms of 42 sessions, 42 of the 74 with a way over the floor were beside her within 20
+    seconds, and 23 of the 108 without one. Under the open sky the floor tells nothing: 5 of 22, 10 of 43."""
+    if not P.is_interior(obs):
+        return []
+    pos, known = obs["pos"], combat_memory(session).floor_ways
+    for cell, here, there, way in known:
+        if cell == obs.get("cell_id") and math.dist(here, pos[:3]) <= MOVED and math.dist(
+                there, spot[:3]) <= MOVED:
+            return way
+    way = footing.over_floor(session, obs, spot, DETOUR * math.dist(pos[:3], spot[:3]))
+    way = [] if way is None else [*way, list(spot)]
+    known.append((obs.get("cell_id"), list(pos[:3]), list(spot[:3]), way))
+    return way
 
 
 def _stands_off(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) -> bool:
@@ -292,6 +315,7 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
     shut = memory.shut_doors
     if any(doors.get(ref) in (1, 2) for ref in shut):  # opened, whoever did it: there may be a way now
         since.clear()
+        memory.floor_ways.clear()
     memory.shut_doors = {ref for ref, state in doors.items() if state == 3}
     memory.doorways.update(  # see skills.doorway
         (P.fmt_id(P.parse_hex_id(row["ref"])), row["mid"]) for row in obs.get("nearby") or ()

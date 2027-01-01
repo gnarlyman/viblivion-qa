@@ -51,6 +51,7 @@ class CombatMemory:
     behind_bars: dict[str, Observation] = field(default_factory=dict)
     over_edges: dict[str, Observation] = field(default_factory=dict)
     no_way_since: dict[str, Observation] = field(default_factory=dict)
+    floor_ways: deque[tuple[Any, ...]] = field(default_factory=lambda: deque(maxlen=16))
     shut_doors: set[str] = field(default_factory=set)
     doorways: dict[str, Point] = field(default_factory=dict)
     was_beside: dict[str, int | None] = field(default_factory=dict)
