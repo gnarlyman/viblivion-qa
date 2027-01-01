@@ -22,3 +22,7 @@
 - Jorundr's cell `000937E8` picked: the jailor came at once. He said: "Since we are friends, don't worry. I'll look the other way and take care of that fine for you."
 
 That is the game's own rule (INFO `000281B9`): an Imperial guard who likes the player more than 90 pays a fine below 1,000. All guards of Bruma are Imperials. So Urzara cannot be jailed for a lock. The guide now says to leave the quest then.
+
+## Resolution (`rt_play/moves.py`)
+Fixed in PR #459 (`c4d599b6`): updated `moves._lock` to accept `note.startswith((locks.UNSEEN, locks.IN_SIGHT))` alongside #458 (`a2771197`).
+- Test: `test_ai1157_lock_with_in_sight_note_is_offered_to_lawful_character`.

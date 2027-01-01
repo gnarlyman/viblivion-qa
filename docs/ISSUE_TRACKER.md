@@ -1400,7 +1400,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-1154](issues/AI-1154/README.md)**~~ | AI play | FIXED (PR #457, 5043c1a5) | Five one-second waits for a plan end the session as stalled | PR #457, 5043c1a5 |
 | ~~**[AI-1155](issues/AI-1155/README.md)**~~ | AI play | FIXED (PR #457, 5043c1a5) | After a run that did not help, the same run is offered again as a journey past the enemies | PR #457, 5043c1a5 |
 | ~~**[AI-1156](issues/AI-1156/README.md)**~~ | AI play | FIXED (PR #459, c4d599b6) | After a quest notice that changes everything, she goes on with the old plan | PR #459, c4d599b6 |
-| **[AI-1157](issues/AI-1157/README.md)** | AI play | IN PROGRESS (#458 merged; one line in rt_play/moves.py open, agy) | A lock that the quest wants her caught at is never offered to a lawful character | #458 |
+| ~~**[AI-1157](issues/AI-1157/README.md)**~~ | AI play | FIXED (PR #459, c4d599b6) | A lock that the quest wants her caught at is never offered to a lawful character | #458 · PR #459, c4d599b6 |
 | **[AI-1158](issues/AI-1158/README.md)** | AI play | IN SOAK (#458, checked on saves, unverified live) | People whom a quest has taken out of the world are still searched for | #458 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
