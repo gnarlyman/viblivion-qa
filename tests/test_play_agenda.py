@@ -173,10 +173,10 @@ def test_arena_pit_gate_needs_an_instant_potion_and_full_health(monkeypatch):
     gate = "00127671"
     potion = {"name": "Potion of Healing"}
 
-    def fake(ref, hp, has_potion):
+    def fake(ref, hp, has_potion, **more):
         monkeypatch.setattr(belongings, "emergency_potion", lambda *a, **k: potion if has_potion else None)
-        s = SimpleNamespace(cur=dict(mode=1, hp=hp, target=dict(ref=ref)), peak_hp=126, magic=object(),
-                            ARENA_PIT_GATES=gates)
+        s = SimpleNamespace(cur=dict(mode=1, hp=hp, target=dict(ref=ref), **more), peak_hp=126,
+                            magic=object(), ARENA_PIT_GATES=gates)
         return session.PlaySession._arena_pit_unready(s)
 
     assert fake("00091B7E", 126, False)["outcome"] == "refused"
@@ -185,6 +185,9 @@ def test_arena_pit_gate_needs_an_instant_potion_and_full_health(monkeypatch):
     assert "full health" in fake(gate, 60, True)["hint"]
     assert fake(gate, 126, True) is None
     assert fake("0002C395", 60, False) is None
+    # Full is what it is now, not the most it ever was (AI-1166).
+    assert fake(gate, 100, True)["outcome"] == "refused"
+    assert fake(gate, 100, True, possessions={"max_hp": 100}) is None
 
 
 def test_walk_to_a_trainer_already_known_unaffordable_is_refused_once(monkeypatch):
