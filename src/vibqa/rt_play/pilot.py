@@ -534,6 +534,7 @@ class RtPilot(SituationController):
         self._began = False  # whether `_go_on` has looked for the plan of the save she started from
         self._death_noted = False
         self._no_getaway: tuple[str, frozenset[str]] | None = None
+        self._idle_wait = False
         self._kept: dict[str, Any] | None = None  # the last row of STATE
         self.errors = 0
 
@@ -1019,6 +1020,7 @@ class RtPilot(SituationController):
             self._last.clear()
             self._plan_failed = False
             self._no_getaway = None
+            self._idle_wait = False
             self.lately.clear()
             onward_state(self.session).plan = None
         if not self._plan_failed:
@@ -1257,14 +1259,24 @@ class RtPilot(SituationController):
         allowed = self._allowed(seen, nearby_refs, n_markers, n_options)
         if not seen.get("menu"):
             self._settle(seen, allowed)
+        had_idle_wait = self._idle_wait
+        woke = False
         if not self._diagnosing and not (self._detour and self._may_detour(seen)):
             self._wake_planner(seen, turn)
+            woke = True
         rows = self._moves(seen, allowed)
         self._take_vision()
         if move := self._visual_move(seen, rows, allowed):
             choice = Choice(move.key, sure=1.0)
             self._note(turn, rows, move, choice, "", "obvious", 0.0)
             return self._go(seen, turn, note, move, choice, "vision")
+        if len(rows) == 1 and rows[0].key == "wait":
+            self._wish = self._wish or NO_MOVE
+            self._idle_wait = True
+            if not self._diagnosing and self.planning is None and (
+                not woke or (not had_idle_wait and self.plan is not None and bool(self.plan.open))
+            ):
+                self._wake_planner(seen, turn)
         if not self._diagnosing:
             self._look(seen, turn)
         if move := self._obvious(seen, rows):
@@ -1429,11 +1441,13 @@ class RtPilot(SituationController):
             return True
         if self.minds.planner is None or move.source == "plan":
             return False
-        if seen.get("menu"):
-            return self._leaves_shop(seen["menu"], move)
         if move.key == "wait":  # nothing is left to do here, whatever the plan says
             self._wish = self._wish or NO_MOVE
+            if self.planning is None:
+                self._idle_wait = True
             return False
+        if seen.get("menu"):
+            return self._leaves_shop(seen["menu"], move)
         if doubted and self.plan and self.plan.open:
             sig = self._doubt_signature(seen)
             if sig is not None and sig == getattr(self, "_last_doubt_sig", None):
@@ -1729,7 +1743,7 @@ class RtPilot(SituationController):
             rows.append(idle)
         elif not rows:
             rows.append(M.Move("wait", "Wait a second: there is nothing you can do right now",
-                               {"type": "wait", "ms": 1000.0}, "here"))
+                               {"type": "wait", "ms": 1000.0}, "idle"))
 
         def blocked(move: M.Move) -> bool:
             key = self._move_key(move, seen, stage)
@@ -2378,8 +2392,17 @@ class RtPilot(SituationController):
         bad_cell, bad_foes = state
         obs = getattr(self.session, "cur", None) or {}
         here = commitment.norm_cell(obs.get("cell_id"))
+        world = getattr(self.session, "world", None)
+        same_sp = getattr(world, "same_space", None)
+        same_place = here == bad_cell or bool(
+            P.is_interior(obs) is False
+            and callable(same_sp)
+            and bad_cell
+            and here
+            and same_sp(bad_cell, here)
+        )
         now_foes = self._live_foe_refs(seen)
-        if not now_foes or here != bad_cell or not (bad_foes <= now_foes):
+        if not now_foes or not same_place or not (bad_foes <= now_foes):
             self._no_getaway = None
             return False
         return True
@@ -3146,7 +3169,7 @@ class RtPilot(SituationController):
         if not (why := self._why_plan(seen, turn)):
             return
         self._sync_expedition(seen, turn)
-        s, self._wish = self.session, None
+        s, self._wish, self._idle_wait = self.session, None, False
         if refresh := getattr(s, "planner_view", None):
             seen = refresh(seen)
         past = s._recent()
@@ -3222,7 +3245,11 @@ class RtPilot(SituationController):
             return self._wish
         if not plan.open:
             return "every step is done or failed"
-        if self._wish and (turn - plan.turn >= AFRESH or self._wish in (OFFER, LAST_STEP)):
+        if self._wish and (
+            turn - plan.turn >= AFRESH
+            or self._wish in (OFFER, LAST_STEP)
+            or getattr(self, "_idle_wait", False)
+        ):
             return self._wish
         if turn - plan.turn < FRESH:
             return None
@@ -3615,6 +3642,7 @@ class RtPilot(SituationController):
             news = self.since_plan[self._news_from:]
             self.plan, self.since_plan, self._sought, self._offered = plan, news + behind, None, set()
             self._wish = self._still_wished(plan)
+            self._idle_wait = False
             self._plans += 1
         if errand:
             errands.take(s, errand)
