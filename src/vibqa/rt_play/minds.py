@@ -263,9 +263,14 @@ Actions for `steps`:
   guard to arrest her at once, tell `strategy` to choose going to jail rather than paying the fine:
   going to jail is fine, while paying the fine takes her away and can fail the quest. Everything else
   she casts by herself.
-- `stash` takes no arguments: she goes to the storage in `your_stash` and puts in what `would_go_in`. A walk
-  there alone puts nothing away. When `your_stash` names something `first`, a chest here waits for that thing,
-  and `stash` puts it into the right one.
+- `stash` takes no arguments: she goes to the nearest storage-ready home or guild container in `your_stash`
+  and puts in what `would_go_in`. A walk there alone puts nothing away. Each city's house keeps its own
+  stored gear tracked in `your_stash`, and bedroom-furnished houses provide a free legal `"bed"`. When
+  `your_stash` names something `first`, a chest here waits for that thing, and `stash` puts it in.
+- After buying a house (`your_homes`, `stage_state == "visit_first"`), go inside it once (`travel` to its
+  owned name, e.g. `"My Imperial City House"`, `"Rosethorn Hall - My House"`, `"Arborwatch - My House"`)
+  to reach stage 20 before visiting the furnishing merchant. The furnishing merchant's shop is NOT your
+  house. Buy `Storage Area` and `Bedroom Area` upgrades first.
 `guide` in what you see says what each open quest wants now. Follow it, also when it says why somebody will
 not come along or talk yet. `look_up` tells more:
 it takes {"topic", "query"} with the topics journal (the title of a quest), guide (a quest or place),

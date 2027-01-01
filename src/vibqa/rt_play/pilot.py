@@ -103,7 +103,7 @@ from vibqa.play.soak import ChurnDetector, QuarantineLedger, StuckLoopAlert, not
 from vibqa.play.state import WorldSnapshot
 from vibqa.play.ui import screen
 from vibqa.play.viewer import on_disk
-from vibqa.rt_play import commitment, focus, ledger
+from vibqa.rt_play import commitment, focus, housing_cues, ledger
 from vibqa.rt_play import moves as M
 from vibqa.rt_play.minds import MOST_STEPS, PLAN_S, STEPS, Choice
 
@@ -252,6 +252,7 @@ SKIP = frozenset({  # read elsewhere in the brief, or of no use for one choice
     "v", "turn", "stop_reason", "t_ms", "mode", "cell", "pos", "yaw_deg", "looking_down_deg", "nearby",
     "survey", "survey_query", "situation", "stash", "conditions", "gear_priorities", "readiness",
     "your_goals", "menu", "last", "armor_pieces_worn", "observed_hp_peak", "recent_areas", "pathgrid",
+    "stash_chore",
     "last_checkpoint", "compass", "hp", "max_hp", "mp", "max_mp", "carry_weight", "carry_capacity", "place",
     "game_clock", "interior", "body", "recent_speech_and_notices", "your_errand", "current_area", "target",
     "hud", "recently_completed", "walkthrough", "guide_check",
@@ -1424,6 +1425,15 @@ class RtPilot(SituationController):
             else "she is back at an earlier save, with the plan of then"
         )
 
+    def _with_housing(self, seen: dict[str, Any]) -> dict[str, Any]:
+        s = self.session
+        updates: dict[str, Any] = {}
+        if note := housing_cues.shop_note(s, s.cur):
+            updates["not_your_house"] = note
+        if cue := housing_cues.stash_chore_cue(s, s.cur, seen):
+            updates["stash_chore"] = cue
+        return {**seen, **updates} if updates else seen
+
     def consult(self, seen: dict[str, Any], turn: int, note: str, *, nearby_refs: set[str] | None = None,
                 n_markers: int | None = None, n_options: int | None = None) -> tuple[dict, dict]:
         """In place of the question to Sonnet, with the game running."""
@@ -1440,6 +1450,7 @@ class RtPilot(SituationController):
         self._sync_expedition(seen, turn)
         self._retire_obsolete_steps()
         self._keep_place()
+        seen = self._with_housing(seen)
         s.plan_buys = {str(x.action["item"]): x.action.get("count") or 1 for x in (
             self.plan.open if self.plan else ()) if x.action["type"] == "buy" and x.action.get("item")}
         allowed = self._allowed(seen, nearby_refs, n_markers, n_options)
@@ -1849,7 +1860,10 @@ class RtPilot(SituationController):
             # vain: batch1_neutral_048 went to hand over a letter that she did not have (AI-822).
             if in_world and x is not first and (self._in_vain(x, seen) or action["type"] in GOES and (
                     self._is_there(seen, str(action.get("query") or "")))):
-                if x.action["type"] == "cast":
+                if x.action["type"] == "cast" or (
+                    x.action["type"] == "buy"
+                    and housing_cues.premature_furnishing_reason(s, x.action.get("item"))
+                ):
                     break
                 continue  # 24 clicks to look for something to repair, on the way to other things (AI-556)
             if (
@@ -2447,7 +2461,11 @@ class RtPilot(SituationController):
             if why == SMITH_ONLY and (smith := next(iter(market.smiths(self.session)), None)):
                 return {**smith, "for": kind}
             if why:
-                if kind == "cast":
+                premature_buy = (
+                    kind == "buy"
+                    and housing_cues.premature_furnishing_reason(self.session, x.action.get("item")) == why
+                )
+                if kind == "cast" or premature_buy:
                     self._fails(x, why)
                     if x.state == "failed":
                         break
@@ -2535,6 +2553,9 @@ class RtPilot(SituationController):
             # "Once the stone is secured, deliver it to Martin": rt_life_23 had not got into the room with the
             # stone, and rode to him without it (AI-657).
             return f"she does not carry it yet: {x.needs}"
+        if kind == "buy" and (why := housing_cues.premature_furnishing_reason(
+                self.session, x.action.get("item"))):
+            return why
         if kind == "buy" and (spell := market.only_a_spell(self.session, x.action.get("item"))) and (
                 market.knows(self.session, spell)):
             return "she knows this spell"
@@ -2600,8 +2621,12 @@ class RtPilot(SituationController):
         if kind == "repair":
             return self._sound()
         if kind == "stash" and not stash.next_step(self.session, self.session.cur, seen):
-            return "nothing of hers would go in: what she never uses is for a merchant" if (
-                stash.own(self.session)) else "she has no storage of her own"  # (AI-593)
+            return (
+                "nothing of hers would go in: what she never uses is for a merchant"
+                if stash.own(self.session)
+                else housing_cues.unfurnished_stash_reason(self.session)
+                or "she has no storage of her own"
+            )  # (AI-593)
         if kind == "loot" and not x.action.get("ref") and loot.finished(self.session):
             return "she has searched this building, and it has nothing more for her"  # (AI-572)
         if kind == "go_to" and levers.needless(self.session, x.action.get("ref")):
@@ -3576,6 +3601,10 @@ class RtPilot(SituationController):
             }
         if storage := stash.brief(s):
             about["your_stash"] = storage
+        if homes := housing_cues.homes_brief(s, s.cur):
+            about["your_homes"] = homes
+        if shop_warn := housing_cues.shop_note(s, s.cur):
+            about["not_your_house"] = shop_warn
         if places := revisits.told(s):
             about["been_there_for_nothing"] = places
         journal_now = quest_log.current(s)

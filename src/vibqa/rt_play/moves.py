@@ -659,6 +659,19 @@ def _chores(seen: dict[str, Any]) -> list[Move]:
     if not in_expedition and (useless := (seen.get("ballast") or {}).get("items")):
         out.append(Move("lighten", f"Drop what is heavy and of no use any more, in one action: "
                         f"{', '.join(useless)}", {"type": "drop"}, "here"))
+    if (
+        not in_expedition
+        and safe
+        and isinstance(chore := seen.get("stash_chore"), Mapping)
+        and not any(m.action.get("type") == "stash" for m in out)
+    ):
+        out.append(Move(
+            "stash_now",
+            f"Store spare gear at {chore['where']} ({chore['items']}, {chore['weight']} weight), "
+            "in one action",
+            {"type": "stash"},
+            "here",
+        ))
     if seen.get("broken_gear"):
         out.append(Move("open_pack", "Open your pack: something you wear is broken",
                         {"type": "press", "key": "inventory"}, "here"))

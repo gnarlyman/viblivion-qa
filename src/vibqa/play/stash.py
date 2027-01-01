@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import belongings, bonuses, quest_spots, quest_uses, v3
+from vibqa.play import belongings, bonuses, housing, quest_spots, quest_uses, v3
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play.ui import menus
@@ -94,7 +94,16 @@ def _place(session, ref):
             session._stash_places = load(path, getattr(session, "plugins", None))
         except (OSError, ValueError):
             return None
-    return session._stash_places.get(fid)
+    found = session._stash_places.get(fid)
+    if found is not None:
+        return found
+    return _home_place(session, fid)
+
+
+def _home_place(session, fid: str) -> Place | None:
+    if (hc := housing.active_containers(session).get(fid)) is None:
+        return None
+    return Place(hc.base, hc.cell, None, 0, hc.name)
 
 
 def allowed(session: Any, ref: str) -> bool:
@@ -163,7 +172,13 @@ def _state(session):
 
 
 def checkpoint(session):
-    return deepcopy(_state(session))
+    housing.sync_receipts(session)
+    snap = deepcopy(_state(session))
+    if homes := housing.brief(session):
+        snap["homes"] = deepcopy(homes)
+    else:
+        snap.pop("homes", None)
+    return snap
 
 
 def _hour(o):
@@ -344,6 +359,7 @@ def observe(session, before, after, action=None):
         return
     state = _state(session)
     _time(state, before, after)
+    housing.sync_receipts(session, after)
     top, prev = _top(after), _top(before)
     if prev == MENU and top != QUANTITY and (after.get("delivered") or {}).get("btn_up"):
         _take_all(session, before, after)
@@ -478,11 +494,14 @@ def check_action(session, obs, visible, parsed):
     # Menu rows have names but no form IDs. A same-name copy could be the one
     # reserved for practice. A quantity dialog must check its original item.
     kept = market.stays(session)
-    if kept:
+    protected = housing.protected_names(session)
+    if kept or protected:
         item = session._stash_pending["row"] if top == QUANTITY else row
         name = item.get("label")
         if kind != "menu_select" or not item.get("stats") or not name:
             raise P.ActionError("Choose a named inventory row so practice gear can be checked.")
+        if protected and name.casefold() in protected:
+            raise P.ActionError(f"Keep {name}: it is a house key or furnishing receipt.")
         for fid in kept:
             gear = session.apparel.weapons.get(fid) or session.apparel.by_id.get(fid)  # a staff is neither
             if name in (gear and gear.name, session.name_of(None, fid)):
@@ -491,6 +510,7 @@ def check_action(session, obs, visible, parsed):
 
 def summary(session, obs, visible=None):
     state = _state(session)
+    housing.sync_receipts(session, obs)
     inv = obs.get("possessions") or {}
     available = inv.get("items_complete") is True
     carried = {_id(i.get("id")) for i in inv.get("items") or [] if i.get("count", 0) > 0}
@@ -539,6 +559,9 @@ def summary(session, obs, visible=None):
                     state="trusted", cell=cell, base=place.base, permitted=True, name=place.name, items={}
                 )
                 break
+    for ref, row in _home_storage(session).items():
+        if ref not in result:
+            result[ref] = {**deepcopy(row), "permitted": True}
     cap, weight = inv.get("carry_capacity"), inv.get("carry_weight")
     out = {"containers": result}
     if open_ref:
@@ -576,10 +599,106 @@ def summary(session, obs, visible=None):
     return out if result or "visit" in out else {}
 
 
+def _home_storage(session) -> dict[str, dict[str, Any]]:
+    """Top-ranked active safe chest per owned home that does not yet have a trusted recorded container."""
+    recorded_cells = {
+        row.get("cell")
+        for row in (_state(session).get("containers") or {}).values()
+        if row.get("state") == "trusted" and row.get("cell")
+    }
+    homes = housing.status(session)
+    out: dict[str, dict[str, Any]] = {}
+    for home in homes:
+        if not home["containers"]:
+            continue
+        if recorded_cells.intersection(home["cells"]):
+            continue
+        hc = home["containers"][0]
+        out[hc.ref] = dict(
+            state="trusted",
+            cell=hc.cell,
+            base=hc.base,
+            pos=None,
+            place=hc.home_name,
+            name=hc.name,
+            home_id=hc.home_id,
+            city=hc.city,
+            items={},
+        )
+    return out
+
+
+def _rank_destinations(session, obs, kept: dict[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+    """Order storage destinations: aimed/nearby, current cell, same-city owned home, nearest walk."""
+    import math
+
+    obs = obs or {}
+    cell = _id(obs.get("cell_id"))
+    pos = obs.get("pos")
+    aimed = _id((obs.get("target") or {}).get("ref")) if obs.get("crime_warning") is False else None
+    world = getattr(session, "world", None)
+    cur_region = ""
+    if cell and world is not None and callable(fn := getattr(world, "region", None)):
+        try:
+            cur_region = str(fn(cell) or "")
+        except Exception:  # noqa: BLE001
+            cur_region = ""
+    stops = list(getattr(session, "discovered_stops", ()) or ())
+    home_cells = {
+        cid: h["city"]
+        for h in housing.status(session)
+        for cid in h["cells"]
+    }
+
+    def key(pair: tuple[str, dict[str, Any]]) -> tuple[Any, ...]:
+        ref, row = pair
+        row_cell = row.get("cell")
+        is_home = bool(row.get("home_id") or row_cell in home_cells)
+        city = str(row.get("city") or home_cells.get(row_cell, "")).casefold()
+        same_city_home = is_home and bool(cur_region and city and city in cur_region.casefold())
+        walk_cost = math.inf
+        if (
+            cell
+            and pos
+            and row_cell
+            and world is not None
+            and callable(fn := getattr(world, "walks_to", None))
+        ):
+            try:
+                est = fn(cell, pos, row_cell, row.get("pos"), stops)
+            except Exception:  # noqa: BLE001
+                est = None
+            if est is not None and math.isfinite(est[0]):
+                walk_cost = float(est[0])
+        if ref == aimed:
+            tier = 0
+        elif cell and row_cell == cell:
+            tier = 1
+        elif same_city_home:
+            tier = 2
+        elif is_home and math.isfinite(walk_cost):
+            tier = 3
+        elif math.isfinite(walk_cost):
+            tier = 4
+        elif is_home:
+            tier = 5
+        else:
+            tier = 6
+        return (tier, walk_cost, not is_home, str(row.get("place") or ""), ref)
+
+    return sorted(kept.items(), key=key)
+
+
 def own(session) -> dict[str, dict[str, Any]]:
-    """The containers she may still use as storage."""
-    return {ref: row for ref, row in _state(session)["containers"].items()
-            if row.get("state") == "trusted" and allowed(session, ref)}
+    """The containers she may still use as storage, including unseeded owned safe homes."""
+    kept = {
+        ref: row
+        for ref, row in (_state(session).get("containers") or {}).items()
+        if row.get("state") == "trusted" and allowed(session, ref)
+    }
+    for ref, row in _home_storage(session).items():
+        kept.setdefault(ref, row)
+    return kept
 
 
 def next_step(session, obs, visible) -> dict[str, Any] | None:
@@ -598,11 +717,14 @@ def next_step(session, obs, visible) -> dict[str, Any] | None:
         return None
     if aimed in kept:
         return {"type": "stash", "direction": "deposit"}
-    if ref := next((ref for ref in kept if ref in near), None):
+    ranked = _rank_destinations(session, obs, kept)
+    if ref := next((ref for ref, _ in ranked if ref in near), None):
         return {"type": "go_to", "ref": ref}
     cell = _id(obs.get("cell_id"))
-    places = [_place(session, ref).name if row.get("cell") == cell else row.get("place")
-              for ref, row in kept.items()]
+    places = [
+        _place(session, ref).name if row.get("cell") == cell and _place(session, ref) else row.get("place")
+        for ref, row in ranked
+    ]
     where = next((place for place in places if place and place != "Cyrodiil wilderness"), None)
     return {"type": "travel", "query": where.removeprefix("Near ")} if where else None
 
@@ -617,10 +739,25 @@ def brief(session) -> dict[str, Any] | None:
                           for chest, _, name in waits]}
     if not (kept := own(session)):
         return None
+    ranked = _rank_destinations(session, getattr(session, "cur", None) or {}, kept)
     spare = [f"{name} ({weight:g})" for weight, name, *_ in market.to_store(session)[:8]]
-    return {"at": [row.get("place") for row in kept.values()],
-            "holds": sorted({it["name"] for row in kept.values() for it in row["items"].values()})[:12],
-            "would_go_in": spare}
+    out: dict[str, Any] = {
+        "at": [row.get("place") for _, row in ranked],
+        "holds": sorted({it["name"] for _, row in ranked for it in row["items"].values()})[:12],
+        "would_go_in": spare,
+    }
+    by_place: dict[str, list[str]] = {}
+    for _, row in ranked:
+        place = str(row.get("place") or "").strip()
+        if not place:
+            continue
+        names = sorted({it["name"] for it in row["items"].values()})
+        if names or place not in by_place:
+            prev = set(by_place.get(place, ()))
+            by_place[place] = sorted(prev | set(names))[:12]
+    if len(by_place) > 1 or any(row.get("home_id") for _, row in ranked):
+        out["by_place"] = by_place
+    return out
 
 
 def _run(session):
@@ -755,7 +892,10 @@ def _pack(run, ref):
     packing = market.packing(session)
     want = {session.name_of(None, fid) or name: (fid, count)
             for _, name, fid, count in market.to_store(session)} | market.to_pack(session)
+    protected = housing.protected_items(session)
     for name, (fid, count) in want.items():
+        if _id(fid) in protected:
+            continue
         source = session.cur.get("possessions") or {}
         if packing and source.get("carry_capacity", 0) - source.get("carry_weight", 0) >= market.PACK_ROOM:
             break
@@ -840,6 +980,8 @@ def _transfer_open(run, ref, action):
         if fid in holdings.bound(session):
             return dict(outcome="refused", hint=f"{name} is a quest item. It cannot be stored, and it weighs "
                         "nothing.")
+        if fid in housing.protected_items(session):
+            return dict(outcome="refused", hint=f"Keep {name}: it is a house key or furnishing receipt.")
         if fid in market.stays(session):
             return dict(outcome="refused", hint=f"Keep {name}: the best or the practice piece of its kind.")
     if direction == "withdraw":
