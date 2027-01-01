@@ -2290,6 +2290,22 @@ def test_a_spot_where_healing_came_to_nothing_is_left(monkeypatch, after, moved,
     assert care.no_heal_now(s) == says
 
 
+@pytest.mark.parametrize("hp, mp, code, says", [
+    (542.0, -18.0, "STMA", "low_magicka"), (400.0, -18.0, "STMA", None), (542.0, 60.0, "STMA", None),
+    (542.0, -18.0, "FOMA", None)])
+def test_no_heal_while_the_magicka_for_it_cannot_come_back(monkeypatch, hp, mp, code, says):
+    """vanilla_new_good_062 chose it 14 times, with -18 magicka and Astral Vapors. Worse hurt she may."""
+    s = _sipping(monkeypatch, 542)
+    s.cur["mp"] = -18.0
+    monkeypatch.setattr(care._Recovery, "at_once", lambda self: None)
+    monkeypatch.setattr(care._Recovery, "run", lambda self: "low_magicka")
+    assert care.no_heal_now(s) is None
+    care.heal(s)
+    s.cur["hp"], s.cur["mp"] = hp, mp
+    s.cur["possessions"]["effects"] = [{"code": code, "active": True, "state": "ongoing"}]
+    assert care.no_heal_now(s) == says
+
+
 @pytest.mark.parametrize("due, says", [(False, "silenced"), (True, None)])
 def test_silenced_with_no_potion_due_heal_and_drink_say_the_same(monkeypatch, due, says):
     """Each sent batch1_good_069 to the other, eight times in turn (AI-853)."""

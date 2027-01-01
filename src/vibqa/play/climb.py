@@ -154,9 +154,17 @@ def _land(session: Any, top: list[float], out: dict[str, Any],
         out["frames"] += int(obs.get("frames_run") or 0)
         if obs.get("pos") and frames == LAND:
             level = level + 1 if abs(obs["pos"][2] - pos[2]) < DOWN else 0
-        if level > 1:  # at the top of a jump it is so for one look only
+        if level > 1 or _stands_up_there(obs, top):  # level at the top of a jump for one look only
             break
     return obs
+
+
+def _stands_up_there(obs: dict[str, Any], top: list[float]) -> bool:
+    """She has floor under her feet, as high as the spot. To go on for the very spot then is no help: a
+    step lasts until the next one is there. It took vanilla_new_good_062 20 units past it, to and fro on a
+    broken wall in the Lost Catacombs, until she ran back over its edge. She had been up twice."""
+    return obs.get("mode") == 1 and bool(obs.get("pos")) and motor.body_of(obs).get("support") == 2 and (
+        -FLAT <= obs["pos"][2] - top[2] <= STRIDE)
 
 
 def spots(grid: Any, pos: list[float], reach: float) -> list[tuple[float, list[float]]]:

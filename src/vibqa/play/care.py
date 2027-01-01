@@ -21,6 +21,7 @@ from vibqa.play import (
 )
 from vibqa.play import protocol as P
 from vibqa.play.combat import combat_memory
+from vibqa.play.state.memory import world_memory
 from vibqa.play.ui import menus
 from vibqa.play.ui.memory import ui_memory
 
@@ -1693,7 +1694,17 @@ def no_heal_now(session: Any) -> str | None:
     in a row: refused each time, as they were too close (AI-679)."""
     if not getattr(session, "new_game", False) or not _number((session.cur or {}).get("hp")):
         return None
-    return "under_fire" if _in_vain_here(session) else _recovery(session)[0].at_once()
+    if _in_vain_here(session):
+        return "under_fire"
+    return "low_magicka" if _still_dry(session) else _recovery(session)[0].at_once()
+
+
+def _still_dry(session: Any) -> bool:
+    """The last heal failed for want of magicka, none comes back by itself, and nothing has changed since.
+    vanilla_new_good_062 had Astral Vapors, -18 magicka and 542 of 566 health, and chose it 14 times."""
+    dry, obs = world_memory(session).dry, session.cur
+    return dry is not None and stunted(obs) and _number(obs.get("mp")) and (
+        obs["hp"] >= dry[0] - 1.0 and obs["mp"] <= dry[1] + 1.0)
 
 
 ELSEWHERE = 300.0  # units from where a heal came to nothing
@@ -1724,6 +1735,8 @@ def heal(session: Any, *, fought: bool = False, enough: float = 1.0) -> dict[str
         (session.cur.get("hp"), _nearest_hostile(session.cur)) if new_game and outcome == "unsafe" else None
     )
     after = session.cur.get("hp")
+    world_memory(session).dry = (after, session.cur["mp"]) if outcome == "low_magicka" and _number(
+        after) and _number(session.cur.get("mp")) else None
     if outcome != "unsafe" or recovery.uses:  # else she was refused, and nothing is known about the spot
         session._healed_in_vain = (session.cur.get("cell_id"), list(session.cur["pos"])) if (
             outcome == "unsafe" and not recovery.drank and session.cur.get("pos")
