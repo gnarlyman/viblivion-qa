@@ -1474,7 +1474,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1219](issues/AI-1219/README.md)** | AI play | IN SOAK (#525, unverified live; followers in the passage still open) | Nornal: the chest does not say that its gate needs a key, and followers block the passage | #525 |
 | **[AI-1220](issues/AI-1220/README.md)** | AI play | IN SOAK (#523, unverified live) | Running over a corner of the path within one long step, and back, until the time is up | #523 |
 | **[AI-1221](issues/AI-1221/README.md)** | AI play | IN SOAK (#524, proven in a lab, unverified live) | Refused fast travel for one enemy beside them, a character walks 66,000 units instead of dealing with it | #524 |
-| **[AI-1222](issues/AI-1222/README.md)** | AI play | IN SOAK (#526, proven in a lab, unverified live) | Up on a broken wall, she runs to and fro for the exact spot and falls down again | #526 |
+| **[AI-1222](issues/AI-1222/README.md)** | AI play | IN SOAK (#526; the wall seen live in vanilla_new_good_063 step 1, the heal rule unverified live) | Up on a broken wall, she runs to and fro for the exact spot and falls down again | #526 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
