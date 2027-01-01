@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa import probe_saves
-from vibqa.play import apparel, belongings, chores, field_repair, market, preparation
+from vibqa.play import apparel, belongings, chores, field_repair, loot, market, preparation, skills, v3
 from vibqa.play.ui import holdings, menus
 
 CUIRASS, BOOTS = "0003635B", "00036359"
@@ -76,3 +76,32 @@ def test_only_the_worse_copies_are_for_sale(monkeypatch):
     shown = [{"i": i, "label": "Daedric Cuirass", "stats": {"condition": c}} for i, c in enumerate((100, 0))]
     assert row.stack.health == 0 and menus.which(
         shown, "sell", row.stack, replace(row.record, max_health=1000))["i"] == 1
+
+
+@pytest.mark.parametrize("refused, on, health", [(False, ["Daedric Cuirass"], 100), (True, [], 12)])
+def test_the_worn_copy_comes_off_before_the_better_one_goes_on(monkeypatch, refused, on, health):
+    """AI-1223: vanilla_new_evil_101 clicked the better Shrouded Armor 30 times with the old one on. The game
+    refused each time, yet it counted as changed, and she died in armor at 12 percent."""
+    s = wearer(120.0, None)
+    s.seq, s.opt = 1, SimpleNamespace(width=1280, height=720)
+    copies, clicks = [{"condition": 12, "equipped": True}, {"condition": 100, "equipped": False}], []
+
+    def menu_select(session, i):
+        clicks.append(i)
+        if copies[i]["equipped"]:
+            copies[i]["equipped"] = False
+        elif not any(c["equipped"] for c in copies) and not (refused and i == 1):
+            copies[i]["equipped"] = True
+        s.cur["possessions"]["items"][0]["equipped"] = any(c["equipped"] for c in copies)
+        return {"outcome": "clicked", "steps": 1, "frames": 1}
+
+    s.step = lambda turn, kind: s.cur.update(mode=2 if kind == "loot_wear" else 1) or {"frames_run": 1}
+    monkeypatch.setattr(skills, "menu_select", menu_select)
+    monkeypatch.setattr(v3, "menu_of", lambda obs, **kw: {"kind": "inventory", "options": [
+        dict(i=i, label="Daedric Cuirass", equipped=c["equipped"], stats={"condition": c["condition"]})
+        for i, c in enumerate(copies)]})
+    assert loot._Search(s).wear(["Daedric Cuirass"]) == on
+    assert clicks[:2] == [0, 1] and [c["condition"] for c in copies if c["equipped"]] == [health]
+    assert field_repair.worst(s) == health  # a refused change is not believed
+    if not refused:
+        assert len(clicks) == 2

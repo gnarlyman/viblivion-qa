@@ -666,9 +666,16 @@ class _Search(menus.Clicks):
             self.close()
             return put_on
         for name in names:
-            row = self.show(name, "Weapons tab" if _arm(self.s, name) else "Armor and clothing tab")
+            tab = "Weapons tab" if _arm(self.s, name) else "Armor and clothing tab"
+            row = self.show(name, tab)
             if row is None:
                 ui_memory(self.s).not_listed[name] = _hours(self.s)
+            elif not row.get("equipped") and (swap := menus.exchange(self, name, tab)) is not None:
+                if swap:
+                    put_on.append(name)
+                    field_repair.swapped(self.s, name)
+                else:
+                    ui_memory(self.s).not_listed[name] = _hours(self.s)
             else:
                 heard_at = len(self.notices)
                 picked = None
