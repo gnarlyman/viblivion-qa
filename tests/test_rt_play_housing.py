@@ -270,6 +270,50 @@ def test_mograsha_bravil_one_house_enough_guardrails(flying, monkeypatch):
     s._fake_stages = {0x00085480: 20}
     s.cur["possessions"]["items"] = [{"id": "0004ED80", "count": 1}, {"id": "0000000F", "count": 1200}]
     assert housing_cues.has_sufficient_home(s) is False
+    assert housing_cues.has_any_home(s) is True
     assert housing_cues.unneeded_furnishing_reason(s, "House Storage Area") is None
     assert "cosmetic" in (housing_cues.unneeded_furnishing_reason(s, "House Dining Area") or "")
+    # Any owned home suppresses new Houses leads and redundant "Buy a house in town" asks.
+    assert commitment.fresh_lead_cards(s, journal={}) == [
+        {"title": "The Arena", "area": "Imperial City", "start": "Ask Owyn"}
+    ]
+    buy_topic = pilot.Step({"type": "ask", "ref": "00001234", "topic": "Buy a house in town"}, "buy")
+    assert "one house is enough" in (p._in_vain(buy_topic, {}) or "")
+
+
+def test_is_there_meant_place_and_stage10_dlc_key_guard(flying, monkeypatch):
+    s, p = flying(life._Mind("plan_1"))
+    monkeypatch.setattr(quest_log, "stages_now", lambda s: getattr(s, "_fake_stages", {}))
+    monkeypatch.setattr(quest_log, "over", lambda s: set())
+    monkeypatch.setattr(housing, "status", lambda *_a, **_k: [])
+    monkeypatch.setattr(
+        housing,
+        "meant",
+        lambda _s, q: "My Bravil House" if q.casefold() in ("my house", "home") else q,
+    )
+    s._fake_stages = {0x00085480: 20}
+    s.cur["cell_id"] = "0002FF48"
+    s.cur["possessions"] = {"items_complete": True, "items": [{"id": "0004ED80", "count": 1}]}
+    assert p._is_there({"interior": True, "place": "My Bravil House"}, "my house") is True
+    assert p._is_there({"interior": True, "place": "My Bravil House"}, "home") is True
+    # Multi-floor cell match via home.cells even if display place name differs slightly.
+    assert p._is_there({"interior": True, "place": "Bravil House Upper Floor"}, "my house") is True
+    s.cur["cell_id"] = "0002FF54"
+    assert p._is_there({"interior": True, "place": "The Fair Deal"}, "my house") is False
+
+    # Mailed DLC teaser key at stage 10 must NOT mark Frostcrag or Deepscorn owned before stage 20.
+    _patch_fallback(monkeypatch)
+    plugins = ["Oblivion.esm", "DLCFrostcrag.esp", "DLCVileLair.esp"]
+    dlc_s = _saved_session(
+        stages={0x01000D53: 10, 0x020041C4: 10},
+        items=[{"id": "01000D50", "count": 1}, {"id": "020046AD", "count": 1}],
+        plugins=plugins,
+    )
+    assert housing_cues.evaluate(dlc_s, dlc_s.cur) == []
+    assert housing_cues.has_any_home(dlc_s) is False
+
+    dlc_s._fake_stages = {0x01000D53: 20, 0x020041C4: 10}
+    rows = housing_cues.evaluate(dlc_s, dlc_s.cur)
+    assert [r["home_id"] for r in rows] == ["frostcrag"]
+    assert housing_cues.has_any_home(dlc_s) is True
 

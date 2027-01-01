@@ -401,8 +401,7 @@ def _evaluate(session: Any, obs: Mapping[str, Any] | None = None) -> list[dict[s
         owned = (
             is_closed
             or (stage is not None and stage >= spec.owned_stage)
-            or has_key
-            or has_deed
+            or ((stage is None or stage >= spec.owned_stage) and (has_key or has_deed))
         )
         if not owned:
             continue
@@ -604,6 +603,32 @@ def unfurnished_stash_reason(session: Any) -> str | None:
 def has_sufficient_home(session: Any, obs: Mapping[str, Any] | None = None) -> bool:
     """True once the character owns at least one home with active safe storage."""
     return any(bool(row.get("has_storage")) for row in homes_brief(session, obs))
+
+
+def has_any_home(session: Any, obs: Mapping[str, Any] | None = None) -> bool:
+    """True once the character owns at least one player home."""
+    return bool(evaluate(session, obs))
+
+
+def meant_place(session: Any, query: Any) -> str:
+    """Resolve generic home queries ('my house', 'home') via `play.housing.meant` when available."""
+    text = str(query or "").strip()
+    if not text:
+        return ""
+    if (mod := _play_housing()) is not None and callable(fn := getattr(mod, "meant", None)):
+        out = fn(session, text)
+        if isinstance(out, str) and out.strip():
+            return out.strip()
+    return text
+
+
+def redundant_house_topic_reason(session: Any, topic: Any) -> str | None:
+    """Refuse asking to buy a house once the character already owns one."""
+    if " ".join(str(topic or "").casefold().split()) != "buy a house in town":
+        return None
+    if has_any_home(session):
+        return "one house is enough: she already owns a home"
+    return None
 
 
 _CITY_HOUSE_TITLES = {spec.quest_title.casefold(): spec for spec in _HOMES[:7]}
