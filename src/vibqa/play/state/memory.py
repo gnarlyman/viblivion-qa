@@ -60,6 +60,7 @@ class WorldMemory:
     cover_shown: tuple[Cell, list[Row]] | None = None
     wayside_tried: set[str] = field(default_factory=set)
     gathered_plants: set[str] = field(default_factory=set)
+    bare_plants: frozenset[int] = frozenset()  # picked by the last save. They grow back
     beds_taken: dict[str, float] = field(default_factory=dict)
 
     # Sightings and goals. A fresh save supersedes earlier sightings.

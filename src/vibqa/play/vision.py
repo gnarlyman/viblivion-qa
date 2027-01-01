@@ -74,7 +74,7 @@ def _live(session: Any, query: str) -> list[dict[str, Any]]:
         if not kind:
             continue
         actor = kind in ("NPC_", "CREA")
-        if actor and obj["dead"] not in (0, 1):
+        if actor and obj["dead"] not in (0, 1) or kind == "FLOR" and obj.get("destroyed"):  # picked bare
             continue
         name = session.name_of(obj["ref"], obj["base"]) or kind
         if kind == "DOOR" and not group:
@@ -1213,9 +1213,11 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
             town = path_query and hasattr(world, "known_town") and world.known_town(term)
             # nat_01_zh: the Chorrol hammer had already been taken in nat_01_g. Keep live reappearances.
             taken = _taken_refs(session)
+            bare = set() if re.fullmatch("[0-9a-f]{8}", term) else whereabouts.picked(session)
 
             def gone(hit: dict[str, Any]) -> bool:
-                return hit["type"] in _ITEM_TYPES and hit.get("ref") in taken
+                return (hit["type"] in _ITEM_TYPES and hit.get("ref") in taken
+                        or hit["type"] == "FLOR" and P.parse_hex_id(hit.get("ref")) in bare)
 
             people = {"where": where} if (where := whereabouts.of(session)) else {}
             aims = quest_spots.aimed_at(session)
@@ -1223,7 +1225,7 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
             hits = [_aimed(hit, aims, shut) for hit in hits]
             if aims:
                 people["quests"] = aims
-            if closed := {*shut, *getattr(world, "barred", ()), *(
+            if closed := {*shut, *bare, *getattr(world, "barred", ()), *(
                     ref for ref in map(P.parse_hex_id, emptied) if ref)}:
                 people["over"] = closed
             if near:

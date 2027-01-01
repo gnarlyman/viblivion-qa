@@ -469,6 +469,10 @@ def test_saturated_potions_skip_common_flora_in_zero_frames_and_never_eject_cave
     assert [r["ref"] for r in wayside.plants(s, s.cur)] == ["00000B02"]
     out2 = gather.gather(s)
     assert walked == ["00000B02"] and out2["outcome"] != gather.OUTSIDE
+    # None left around her: batch1_knight_216 was told to leave foraging alone, and lacked 25 of them.
+    s.cur["nearby"] = [wisp]
+    hint = gather.gather(s)["hint"]
+    assert 'the query "Nirnroot"' in hint and "plenty" not in hint
 
 
 def test_own_life_and_dungeon_gather_stay_local_and_cap_overland_trips(monkeypatch):

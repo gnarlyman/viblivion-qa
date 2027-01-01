@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from vibqa.compare.ess_diff import ChangeRecord
 from vibqa.play import onward, switches, vision, whereabouts, world
 from vibqa.play import protocol as P
+from vibqa.play.state.memory import WorldMemory
 
 HERO, LATE, GONE, UNSEEN, FALLEN, BROTHER = 0x30, 0x31, 0x32, 0x33, 0x34, 0x35
 
@@ -60,6 +61,42 @@ def test_the_save_tells_where_people_are() -> None:
 
 def _record(ref, flags, data=b"", kind=50):
     return ChangeRecord(ref, kind, flags, 0, len(data), data)
+
+
+def test_a_picked_plant_is_not_looked_for_again(monkeypatch, tmp_path) -> None:
+    """batch1_knight_216 went to and fro between two Nirnroots that were picked long ago (AI-1165)."""
+    cells = {1: world._Cell("Shore", 60, (0, 0))}
+    atlas = world.World(cells, {60: ""}, [
+        world._Record(ref, 1, kind, name, (10.0 * ref, 0.0, 5.0)) for ref, kind, name in (
+            (1, "FLOR", "Nirnroot Plant"), (2, "FLOR", "Nirnroot Plant"), (3, "FLOR", "Nirnroot Plant"),
+            (4, "FLOR", "Lady's Mantle"), (5, "ACTI", "Nirnroot Sign"))])
+    flags = struct.pack("<I", 0xC09)
+    kept = SimpleNamespace(form_ids=(), header_version=125, change_records=[
+        _record(1, 0x1, flags, 49), _record(4, 0x10000, kind=49), _record(5, 0x1, flags, 49),
+        _record(2, 0x1, struct.pack("<I", 0x409), 49)])
+    monkeypatch.setattr(whereabouts.ess_diff, "parse_ess", lambda path: kept)
+    (path := tmp_path / "save.ess").write_bytes(b"x")
+    memory = WorldMemory()
+    s = SimpleNamespace(
+        world=atlas, world_memory=memory, gathered_plants=memory.gathered_plants, nav=None, seq=1,
+        name_of=lambda *_: "Nirnroot Plant",
+        cur={"cell_id": "00000001", "pos": [0.0, 0.0, 0.0], "ang": [0.0, 0.0, 0.0], "nearby": []})
+    whereabouts.saved(s, path)
+    # Off for good counts as gathered, wherever that is asked. One picked bare grows back.
+    assert memory.gathered_plants == {"00000001"} and memory.bare_plants == {4}
+
+    def found(query):
+        return [hit["pos"][0] for hit in vision.survey(s, query) if hit["type"] == "FLOR"]
+
+    assert found("nirnroot plant") == [20.0, 30.0] and found("lady's mantle") == []
+    memory.gathered_plants.add("00000002")  # picked since
+    assert found("nirnroot plant") == [30.0]
+    # One that is loaded and still empty is none either.
+    s.cur["nearby"] = [{"ref": "00000003", "base": "0000F001", "ft": 31, "pos": [30.0, 0.0, 5.0],
+                        "destroyed": 1}]
+    assert found("nirnroot plant") == []
+    s.cur["nearby"][0]["destroyed"] = 0
+    assert found("nirnroot plant") == [30.0]
 
 
 def test_a_save_without_a_place_still_says_who_is_switched_off() -> None:

@@ -37,6 +37,8 @@ _OWN_FLAGS, _CREATED, _MOVED, _OTHER_CELL = 0x1, 0x2, 0xC, 0x80000000
 _OFF = 0x820  # switched off or deleted
 _HOME_WORLD = 0x11  # ExtraPersistentCell
 _DEAD = (1, 2)
+_THING = 49  # a placed thing in a save
+_BARE = 0x10000  # the change that a plant was picked and has yet to grow back
 _NOWHERE = (0.0, 0.0, 0.0)
 _GROUND = 2000.0  # to the nearest point of the path grid
 _AT_DOOR = 300.0  # units from a door at which one who vanishes has gone through it
@@ -67,6 +69,44 @@ class Place(NamedTuple):
 def _people(path: str, size: int, mtime_ns: int) -> tuple[Any, dict[int, Any]]:
     save = ess_diff.parse_ess(Path(path))
     return save, {rec.form_id: rec for rec in save.change_records if rec.form_type in _ACTORS}
+
+
+@lru_cache(maxsize=2)
+def _spent(path: str, size: int, mtime_ns: int) -> tuple[frozenset[int], frozenset[int]]:
+    """The things this save has switched off, and the plants in it that have been picked bare. A Nirnroot is
+    switched off when it is picked and never grows again."""
+    save, off, bare = _people(path, size, mtime_ns)[0], set(), set()
+    for rec in save.change_records:
+        if rec.form_type != _THING:
+            continue
+        if rec.flags & _BARE:
+            bare.add(rec.form_id)
+        if rec.flags & _OWN_FLAGS and not rec.flags & _CREATED and (
+                (ess_diff._parse_world_actor_or_refr(rec, save) or {}).get("form_flags") or 0) & _OFF:
+            off.add(rec.form_id)
+    return frozenset(off), frozenset(bare)
+
+
+def _plants(session: Any, path: Path) -> None:
+    """batch1_knight_216 walked between two Nirnroots, 421 m apart, that were picked long ago. The files have
+    them where they grew, and only the save knows better."""
+    plants = getattr(getattr(session, "world", None), "plants_of", None)
+    if plants is None:
+        return
+    try:
+        stat = path.stat()
+        off, bare = _spent(str(path), stat.st_size, stat.st_mtime_ns)
+    except (AttributeError, OSError, ValueError, IndexError, struct.error):
+        return
+    memory = world_memory(session)
+    memory.gathered_plants.update(map(P.fmt_id, plants(off)))
+    memory.bare_plants = plants(bare)
+
+
+def picked(session: Any) -> set[int]:
+    """Plants with nothing on them, by the last save and by what she has done since."""
+    memory = world_memory(session)
+    return {*memory.bare_plants, *filter(None, map(P.parse_hex_id, memory.gathered_plants))}
 
 
 def _place(save: Any, rec: Any) -> Place | None:
@@ -121,6 +161,7 @@ def saved(session: Any, path: Path) -> None:
     """The session has a new save, or begins from this one. It knows better than an older sight."""
     memory = world_memory(session)
     memory.last_save = (path, _hours(session))
+    _plants(session, path)
     memory.missed = {}
     if left := memory.left:
         ask = read(path)

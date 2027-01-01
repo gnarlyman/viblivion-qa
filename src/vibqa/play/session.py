@@ -5623,6 +5623,8 @@ class PlaySession:
                 last = P.last_summary(action, before, self.cur, movement=rec["result"].get("movement"))
                 if self.new_game and plant_attempt(rec):
                     last["result"] = belongings.plant_result(before, self.cur, self.magic, self.name_of)
+                    if last["result"]["ingredient"] in ("added", "nothing_found"):
+                        self.gathered_plants.add(gather._key(before["target"]["ref"]))
                 elif self.new_game and (income := greeting_gold(rec)):
                     last["result"] = {"inventory_change": {"items": [income]}, "during": "greeting"}
                 elif self.new_game and action["type"] == "press" and action["key"] == "cast":

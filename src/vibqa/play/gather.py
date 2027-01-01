@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from collections.abc import Iterable
 from typing import Any
 
 from vibqa.play import afoot, belongings, errands, hazards, preparation, readiness, skills, trip, world_map
@@ -64,6 +65,19 @@ def _forage_budget(session: Any, only: str | None) -> str:
     return "campaign_stock"
 
 
+def _for_the_quest(session: Any, wanted: Iterable[str]) -> str | None:
+    """Where the next plant grows that a quest asks for. batch1_knight_216 needed 25 more Nirnroots, asked to
+    gather, and was told to leave foraging alone."""
+    ingredients = getattr(getattr(session, "magic", None), "ingredients", None) or {}
+    grows = {name for name, _, plants in ingredients.values() if plants}
+    for name in sorted(grows & set(wanted)):
+        if ground := _next_ground(session, name):
+            place = ground.get("near") or "the wilderness"
+            return (f"No {name} within reach here. The next grows near {place}, {ground['dist']} units off: "
+                    f'gather with the query "{name}" walks there and picks it.')
+    return None
+
+
 def _in_dungeon(session: Any) -> bool:
     """Inside a non-city interior (cave, mine, ruin, gate tower): never walk outside just to pick herbs."""
     obs = getattr(session, "cur", None) or {}
@@ -102,7 +116,7 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
         res = _sweep(session, only, radius=OPP_RADIUS, limit=OPP_MAX, allowed_names=quest_flora,
                      skip_next_ground=True)
         if not res.get("plants_visited") and res.get("outcome") == "no_plants":
-            res["hint"] = SATURATED_HINT
+            res["hint"] = _for_the_quest(session, quest_flora) or SATURATED_HINT
         return res
 
     if mode == "opportunistic":
