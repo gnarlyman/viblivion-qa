@@ -1435,7 +1435,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1184](issues/AI-1184/README.md)** | AI play | IN SOAK (#488, unverified live) | A thing counts as out of reach after failed walks from another floor, although she stands before it | #488 |
 | **[AI-1185](issues/AI-1185/README.md)** | AI play | **OPEN** | A lunge in a fight wedges the character behind a leaning plank; no key gets out | - |
 | **[AI-1186](issues/AI-1186/README.md)** | AI play | IN SOAK (#489, unverified live) | The way over a plane leads to a broken bridge: doors on tower bridges stood on no floor, and the lava guard did not know bridges | PR #489 |
-| **[AI-1187](issues/AI-1187/README.md)** | AI play | **OPEN** | A trap door sunk in the floor does not come under the crosshair from 88 units | - |
+| **[AI-1187](issues/AI-1187/README.md)** | AI play | IN SOAK (#489, unverified live) | A trap door sunk in the floor does not come under the crosshair from 88 units | PR #489 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
