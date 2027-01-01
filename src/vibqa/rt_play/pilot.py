@@ -2626,7 +2626,14 @@ class RtPilot(SituationController):
             return result
         self.quarantine.fail(*key, reason=_label(result))
         self._publish()
-        if not images or self._diagnosing or not hasattr(self.minds, "diagnose_visually"):
+        local_walk = kind in ("move", "walk", "go_to", "travel")
+        if (
+            not local_walk
+            or result.status is ActionStatus.IMPOSSIBLE
+            or not images
+            or self._diagnosing
+            or not hasattr(self.minds, "diagnose_visually")
+        ):
             return result
         paths = tuple(dict.fromkeys(p for p in (old.path if old else None, path) if p))
         if not paths:
@@ -2831,6 +2838,60 @@ class RtPilot(SituationController):
             or ((obs.get("body") or {}).get("fall_time") or 0) > 0.5
             or (seen.get("hp") or 0) < WELL * (seen.get("max_hp") or 0))
 
+    def _mover_ahead(self, seen: Mapping[str, Any]) -> bool:
+        """Whether a moving lift, opening door, or living actor ahead could clear the path."""
+        obs = getattr(self.session, "cur", None) or {}
+        if self._lift_in_transit(obs):
+            return True
+        pos = obs.get("pos")
+        has_pos = (
+            isinstance(pos, list | tuple)
+            and len(pos) >= 2
+            and all(isinstance(v, int | float) for v in pos[:2])
+        )
+        yaw = P.yaw_deg_of(obs)
+        if yaw is None:
+            raw_yaw = seen.get("yaw_deg")
+            yaw = float(raw_yaw) if isinstance(raw_yaw, int | float) else None
+        rad = math.radians(yaw) if yaw is not None else None
+        fx, fy = (math.sin(rad), math.cos(rad)) if rad is not None else (0.0, 0.0)
+        target_ref = commitment.norm_cell((seen.get("target") or obs.get("target") or {}).get("ref"))
+        for row in (
+            seen.get("target"),
+            *(seen.get("nearby") or ()),
+            obs.get("target"),
+            *P.nearby_raw(obs),
+        ):
+            if not isinstance(row, Mapping):
+                continue
+            dist = row.get("dist")
+            d = float(dist) if isinstance(dist, int | float) else math.inf
+            door_state = str(row.get("door_state") or "").casefold()
+            if (door_state in ("opening", "closing") or row.get("open_state") in (2, 4)) and (
+                d <= 350.0 or commitment.norm_cell(row.get("ref")) == target_ref
+            ):
+                return True
+            rtype = row.get("type") or P.FORM_TYPES.get(row.get("form_type") or row.get("ft"))
+            if rtype in ("NPC_", "CREA") and not row.get("dead"):
+                if commitment.norm_cell(row.get("ref")) == target_ref and d <= 250.0:
+                    return True
+                if d <= 90.0:
+                    return True
+                rpos = row.get("pos")
+                if (
+                    d <= 250.0
+                    and has_pos
+                    and rad is not None
+                    and isinstance(rpos, list | tuple)
+                    and len(rpos) >= 2
+                    and all(isinstance(v, int | float) for v in rpos[:2])
+                ):
+                    if (float(rpos[0]) - float(pos[0])) * fx + (
+                        float(rpos[1]) - float(pos[1])
+                    ) * fy >= 0.0:
+                        return True
+        return False
+
     def _visual_move(self, seen: dict, rows: list[M.Move], allowed: M.Allowed) -> M.Move | None:
         if not self._detour and not self._diagnosing:
             return None
@@ -2841,9 +2902,12 @@ class RtPilot(SituationController):
         if not self._may_detour(seen):
             return None
         if self._diagnosing:
-            # Give a fast reply a chance before leaving the area. Each wait is a
-            # normal interruptible turn, and a slow provider never holds up play.
-            if time.monotonic() - self._diagnosing.began < 2.0:
+            blocked = self._vision.request.blocked
+            if (
+                (blocked is None or blocked.status is not ActionStatus.IMPOSSIBLE)
+                and self._mover_ahead(seen)
+                and time.monotonic() - self._diagnosing.began < 2.0
+            ):
                 return M.Move("observe", "Watch for changes at the obstacle",
                               {"type": "wait", "ms": 400.0}, "idle")
             return None
