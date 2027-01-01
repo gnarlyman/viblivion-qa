@@ -18,6 +18,10 @@ darts, every walk was broken off there, and it was led back down four times, 40 
 Nor is the area of a trap that `nav.traps` knows. The only way down through Fort Bulwark leads 1,700 units
 through one. batch1_neutral_183 was led back out of its middle three times, for 270 health each, when the way
 out ahead was the shorter one.
+
+How much one look may cost depends on how long it is. In the gas of Fort Farragut vanilla_new_evil_066 lost 46
+health a second, in looks of 68 and 213 frames. Both passed for blows, and it waited there for somebody, from
+229 health down to 3.
 """
 
 from __future__ import annotations
@@ -32,6 +36,7 @@ from vibqa.play.nav import traps
 LOOKS = 2  # in a row with a loss, before it is called the ground
 LOSS = 0.4  # health in one look: less is rounding
 BLOW = 0.12  # share of full health in one look: more is a blow, from a trap or a fall
+LOOK = 30  # frames that such a look has. A longer one may cost more in the same measure
 EVEN = 3.0  # times the smallest loss a second that the largest may be: two darts are not alike
 QUIET = 2500.0  # units without an enemy who could have done it
 CLEAR = 150.0  # units she goes back beyond the last place that did not hurt
@@ -73,9 +78,10 @@ def observe(session: Any, before: dict[str, Any] | None, after: dict[str, Any]) 
             or not isinstance(now, (int, float)) or not before.get("pos") or not after.get("pos")):
         return  # a menu: the game stands still
     loss, full = was - now, (after.get("possessions") or {}).get("max_hp") or was
-    frames = int(after.get("frames_run") or 0) + int(after.get("gap_frames") or 0)
+    frames = int(after.get("frames_run") or 0)  # those of the gap are among them
     pace = loss / max(1, frames) * P.SHIM_FPS
-    if (before.get("cell_id") != after.get("cell_id") or now <= 0 or not LOSS <= loss <= max(BLOW * full, 5.0)
+    blow = max(BLOW * full, 5.0) * max(1.0, frames / LOOK)
+    if (before.get("cell_id") != after.get("cell_id") or now <= 0 or not LOSS <= loss <= blow
             or _explained(before, after, pace) or traps.within(session)):
         if (burn := combat_memory(session).burn) and before.get("cell_id") == after.get("cell_id") and (
                 loss < LOSS and now > 0):
