@@ -513,7 +513,7 @@
 
 ---
 
-## Open AI Play Issues (365)
+## Open AI Play Issues (366)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1374,6 +1374,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1128](issues/AI-1128/README.md)** | AI play | IN SOAK (#431, unverified live) | Quests with free order: the journal told the highest stage, not the newest entry | #431 |
 | **[AI-1129](issues/AI-1129/README.md)** | AI play | IN SOAK (#432, seen in the game lab, unverified live) | Walls that a plate or switch moves by name were "without a switch" (Vahtacen Lorsel and 5 other places) | #432 |
 | **[AI-1130](issues/AI-1130/README.md)** | AI play | IN SOAK (#433, seen in the game lab, unverified live) | Things under a cage (Varla Stones, the helm of Vahtacen): "wrong floor", and nobody presses the block | #433 |
+| **[AI-1131](issues/AI-1131/README.md)** | AI play | **OPEN** | In a fight: one small heal after the other, a blow taken for each, with the enemy nearly dead (Daedroth, Veyrala 051) | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
