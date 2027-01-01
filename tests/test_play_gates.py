@@ -517,3 +517,70 @@ def test_somebody_right_behind_a_locked_door_is_spoken_to_over_it(monkeypatch, c
     out = trip.run(hall, leg, lambda: hall.cur["nearby"][0]["pos"], goal="00052229")
     assert (out["outcome"] == "arrived") is bool(walked)
     assert bool(walked) is speaks, out
+
+
+ONE_TIME = """scn FanacasTrigPressurePlate01SCRIPT
+short activated
+begin gamemode
+if activated == 0
+if getdistance player < 64
+fanacasgate01ref.activate myself 1
+set activated to 1
+endif
+endif
+end
+"""
+
+
+@pytest.mark.parametrize("script, once", [
+    (ONE_TIME, True),
+    (ONE_TIME + "begin onreset\nset activated to 0\nend\n", False),  # new again with its place
+    (ONE_TIME.replace("activated == 0", "getstage mq16 > 10"), False),
+    (ONE_TIME.replace("getdistance player < 64", "fighter.getdead == 1"), False),  # it waits for something
+    ("", False),
+])
+def test_a_script_tells_whether_a_plate_works_a_single_time(script, once):
+    assert levers._for_good(script) is once
+
+
+def test_a_gate_whose_only_plate_is_used_up_is_shut_for_good(monkeypatch):
+    """Fanacas on a second visit: its gates are shut again, and the plate knows that it was used. Veyra went
+    through the falling blades to it and back three times, and each time the gate counted as open."""
+    from vibqa.play import loot
+
+    gate = _shut(plates=[POINTS[2]], once=True, called=True, leaf=POINTS[4])
+    hall, _ = _hall(gate)
+    hall._stash = {}
+    hour = [10.0]
+    monkeypatch.setattr(loot, "_hours", lambda session: hour[0])
+    ref = int(gate.ref, 16)
+    hall.levers = hall.levers._replace(poses={ref: (0.0, 1.0)})
+    x, y, z = POINTS[4]
+    row = {"ref": f"0x{gate.ref}", "ft": 18, "pos": [x, y, z], "mid": [x, y, z]}
+    hall.cur["nearby"] = [row]
+
+    def look():
+        levers.observe_live(hall, hall.cur)
+        return levers.barred(hall, POINTS[6])
+
+    assert look() is None and levers._plates_here(hall, gate) == [POINTS[2]]  # nobody has stepped on it
+    before = dict(hall.cur)
+    hall.cur = {**hall.cur, "pos": list(POINTS[2])}
+    levers._tread(hall, before)
+    assert look() is None  # it takes a while to move
+    row["mid"] = [x, y, z - 190.0]
+    hour[0] += 1
+    assert look() is None and levers.is_open(hall, gate) is True
+    row["mid"] = [x, y, z]
+    hour[0] += 200
+    shut = look()
+    assert shut.ref == gate.ref and "a single time" in levers.shut_by(hall, shut)
+    assert levers.pull(hall, shut)["hint"].endswith("Leave it for good.")
+    levers.lies_behind(hall, shut, "00017378")
+    hour[0] += 1000
+    hall.cur["nearby"] = []
+    assert levers.is_open(hall, gate) is False  # also when nobody has looked for weeks
+    assert "lost to you" in levers.lost(hall, "00017378") and levers.lost(hall, "00017379") is None
+    row["mid"] = [x, y, z - 190.0]  # and if it does stand open, that counts
+    hall.cur["nearby"] = [row]
+    assert look() is None and levers.lost(hall, "00017378") is None

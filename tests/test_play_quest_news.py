@@ -143,5 +143,6 @@ def test_a_quest_with_an_unbeatable_foe_does_not_hold_her(monkeypatch):
     monkeypatch.setattr(pilot.quest_log, "current", lambda session, **_: {TITLE: TEXT})
     monkeypatch.setattr(pilot.quest_spots, "silent", lambda *_: False)
     for tears, holds in ((0, False), (3, True)):
-        p = NS(focus=focus.Focus(TITLE, TEXT), session=_knight(tears=tears), plan=None, _foes=lambda: [])
+        p = NS(focus=focus.Focus(TITLE, TEXT), session=_knight(tears=tears), plan=None, _foes=lambda: [],
+               _effective_silent=lambda title: False)
         assert pilot.RtPilot._on_quest(p) is holds

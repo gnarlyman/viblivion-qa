@@ -38,6 +38,9 @@ HOURS = 72.0  # a place is as it was after three days
 ALL_USED = "bridges have been extended"  # what a lever says once the other one was used too
 AGAIN = 3.0  # hours until a gate without a switch is worth another look, twice as many each time it is shut
 SWING = 2500  # ms for a gate to open
+USED_UP = ("the plate that opens it works a single time and was used on an earlier visit. Nothing opens it "
+           "again, and what lies behind it is lost to you")
+MOVES = 0.5  # hours of the game, one minute for her, after which a gate whose plate was stepped on has moved
 UNMOVED = ("You stood on the spot that opens the {} and it did not move. Something else has to happen first, "
            "such as the fight before it.")
 SLIDES = 45.0  # units that a gate goes up or down by, for its middle to tell
@@ -105,6 +108,7 @@ class Gate(NamedTuple):
     slow: int = 0  # ms until it begins to move
     over: cages.Box | None = None  # a cage, and the room under it (see nav/cages.py)
     span: cages.Box | None = None  # from one end of its leaf to the other, and from its foot to its top
+    once: bool = False  # its plates work once and for all, also when the place is new again
 
 
 class Drop(NamedTuple):
@@ -413,6 +417,17 @@ def _distance_plates(gates: set[int], rooms: dict[int, int], called: dict[str, i
 
 
 _ONCE = re.compile(r"\w+\s*==\s*0")  # a zone that asks its own variable whether it was entered before
+
+
+def _for_good(text: str) -> bool:
+    """Whether a plate by this script works a single time. After three days the place is as it was and its
+    gates are shut again, but the plate in Fanacas still knows that it was used: nothing opens them any more.
+    Veyra walked to it and back through the falling blades three times."""
+    used = [guards for cmd, guards in _guarded(_block(text, "gamemode")) if ".activate" in cmd]
+    own = {m[1] for guards in used for c in guards if (m := re.fullmatch(r"(\w+)\s*==\s*0", c))}
+    return bool(own) and all(
+        re.fullmatch(r"\w+\s*==\s*0|getdistance player\s*<\s*[\d.]+", c) for guards in used for c in guards
+    ) and any(f"set {name} to 1" in text and f"set {name} to 0" not in text for name in own)
 
 
 def _by_name(ref: int, rooms: dict[int, int], called: dict[str, int], script: Callable[[int], str]
@@ -809,7 +824,8 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
                     leaf=placed[ref][1], slow=max(
                         (mover.delay_ms for mover in motion.get(ref, {}).values()), default=0),
                     span=_span(files[0].parent, models[placed[ref][0]], *poised[ref])
-                    if points and ref in poised and placed[ref][0] in models else None)
+                    if points and ref in poised and placed[ref][0] in models else None,
+                    once=bool(pads) and all(_for_good(script(plate)) for plate in pads))
         cells.setdefault(cell, []).append(gate)
         for switch in gate.switches:
             works.setdefault(switch.ref, []).append(gate)
@@ -917,6 +933,8 @@ def _note(session: Any, ref: str, is_open: bool) -> None:
     if not is_open and before.get("open") is False and before.get("quests") == row["quests"]:
         row["again"] = min(HOURS, 2 * before.get("again", AGAIN))
     row.update({k: before[k] for k in ("lock", "pos", "cell", "name", "passage", "doors") if k in before})
+    if before.get("worn") and not is_open:
+        row.update(worn=True, behind=before.get("behind", []))
     _known(session)[ref] = row
 
 
@@ -1010,6 +1028,8 @@ def is_open(session: Any, gate: Gate) -> bool | None:
     from vibqa.play import loot
 
     row = _known(session).get(gate.ref)
+    if row is not None and row.get("worn"):
+        return False
     if row is not None and gate.locked and not row["open"]:
         may = _stale(session, gate.ref) or _unlocks(session, gate.ref, row.get("lock"))
         return None if may else False
@@ -1175,6 +1195,9 @@ def observe_live(session: Any, obs: dict[str, Any] | None) -> None:
                 if (known.get(ref_str) or {}).get("open") is not want:
                     _opened(session, gate, want)
                     changed = True
+                if not want and gate.once and not known[ref_str].get("worn") and _used_up(session, gate):
+                    known[ref_str].update(worn=True, behind=[])
+                    changed = True
         elif ft == 24 and interior:
             if row.get("locked") == 1 and wants.opens_by_use(session, ref_str):
                 row["opens_by_use"] = True
@@ -1339,6 +1362,7 @@ def shut_by(session: Any, gate: Gate) -> str:
     """What to say of a thing behind this gate."""
     if not gate.locked:
         return f"by the {gate.name}, and " + (
+            USED_UP if gate.once and not gate.plates else
             "what opens it is out of reach from here" if gate.switches or gate.plates else
             "no switch for it is known")
     world, by = getattr(session, "world", None), opened_by(session, gate.ref)
@@ -1350,6 +1374,22 @@ def shut_by(session: Any, gate: Gate) -> str:
     return f"by the locked {gate.name}{f' in {place}' if place else ''}, and " + (
         f"only the quest {' or '.join(by)} opens it" if by else "you have nothing that opens it") + (
         f". Its key is {key['name']}. {where}".removesuffix(".") if where else "")
+
+
+def lies_behind(session: Any, gate: Gate, ref: str | None) -> None:
+    """Keep in mind what such a gate has shut away for good, for when she is far from it."""
+    row = _known(session).get(gate.ref) or {}
+    if row.get("worn") and ref and ref not in row["behind"]:
+        row["behind"].append(ref)
+
+
+def lost(session: Any, ref: str | None) -> str | None:
+    """Why nobody gets at this thing any more, by what she has seen of its gate."""
+    levers = getattr(session, "levers", None)
+    if not ref or not isinstance(levers, Levers):
+        return None
+    return next((f"by the {gate.name} there, and {USED_UP}" for at, row in _known(session).items()
+                 if ref in row.get("behind", ()) and (gate := _by_ref(session, levers).get(at))), None)
 
 
 def _bars(session: Any, gate: Gate) -> bool:
@@ -1376,8 +1416,18 @@ def here(session: Any) -> tuple[Gate, ...]:
     own = levers.cells.get(cell) or levers.cells.get(plane(cell) if plane else None, ())
     if land := _in_the_open(session, levers, cell):
         own = (*own, *(gate for gate in land if gate not in own))
+    if any(gate.once for gate in own):
+        known = _known(session)
+        if worn := frozenset(gate.ref for gate in own if gate.once and known.get(gate.ref, {}).get("worn")):
+            own = _without(own, worn)
     locked = tuple(gate for gate in _locked(session).values() if gate.cell == cell)
     return (*own, *locked) if locked else own
+
+
+@lru_cache(maxsize=64)
+def _without(gates: tuple[Gate, ...], worn: frozenset[str]) -> tuple[Gate, ...]:
+    """The gates of a place, where a plate that is used up is none."""
+    return tuple(g._replace(plates=(), zones=()) if g.ref in worn else g for g in gates)
 
 
 def _in_the_open(session: Any, levers: Levers, cell: int | None) -> tuple[Gate, ...]:
@@ -1457,6 +1507,19 @@ def _next_plate(session: Any, gate: Gate) -> int:
     return 0
 
 
+def _plate_key(gate: Gate, plate: tuple[float, float, float]) -> str:
+    return f"{gate.ref} {plate[0]:.0f} {plate[1]:.0f}"
+
+
+def _used_up(session: Any, gate: Gate) -> bool:
+    """Whether she has set off every plate of this gate, and not just now: it takes its time to move."""
+    from vibqa.play import loot
+
+    done, now = _plate_state(session), loot._hours(session)
+    return bool(gate.plates) and all(
+        now - done.get(_plate_key(gate, plate), math.inf) > MOVES for plate in gate.plates)
+
+
 def _sequence(session: Any, gate: Gate, was: Any, now: Any) -> None:
     """Count distance triggers along this short stride, including reset plates, in crossing order."""
     from vibqa.play import loot
@@ -1507,7 +1570,7 @@ def _tread(session: Any, before: dict[str, Any]) -> None:
             from vibqa.play import loot
 
             hours = loot._hours(session) if hours is None else hours
-            key = f"{gate.ref} {plate[0]:.0f} {plate[1]:.0f}"  # it works once, until the place is new again
+            key = _plate_key(gate, plate)  # it works once, until the place is new again
             if key not in done or not 0 <= hours - done[key] < HOURS:
                 done[key] = hours
                 _opened(session, gate)
@@ -2005,6 +2068,14 @@ class _Floor:
         return min((g for g in need if self._workable_super(cond, g, now_s)), key=cost, default=None)
 
 
+    def gone(self, start: int, end: int, shut: set[Gate]) -> Gate | None:
+        """The gate that nothing opens any more and without which there is no way from `start` to `end`. What
+        else she can open leads no nearer: Veyra crossed the blades of Fanacas to do so, and back."""
+        end_s = self._condensation(True).super_of[end]
+        worn = sorted((gate for gate in shut if gate.once and not gate.plates), key=lambda gate: gate.ref)
+        return next((gate for gate in worn if end_s in self._opened_supers(start, shut - {gate})[0]), None)
+
+
 def _floor(session: Any, bare: bool = False) -> _Floor | None:
     """`bare`: also when no gate stands on a path here, or none at all and there is a cage to raise."""
     from vibqa.play import skills
@@ -2227,7 +2298,8 @@ def _reach(session: Any, floor: _Floor) -> tuple[Any, set[Gate]]:
     # Nobody can work these now, wherever their switches are.
     dead = {gate for gate in state if gate.switches and not gate.plates and all(
         _lacks(session.cur, s) for s in gate.switches)}
-    key = session.cur.get("cell_id"), start, len(floor.drops), tuple(state.values()), frozenset(dead)
+    worn = tuple(gate.ref for gate in state if gate.once and not gate.plates)
+    key = session.cur.get("cell_id"), start, len(floor.drops), tuple(state.values()), frozenset(dead), worn
     kept = world_memory(session).reached
     if kept and kept[0] == key:
         return kept[1]
@@ -2395,7 +2467,8 @@ def known_shut(session: Any, goal: Any, seen: tuple[_Floor, Any, frozenset[Gate]
             first = cond.first_gate(start, end, on_supers)
         if len(kept) > 500:
             kept.clear()
-        kept[key] = None if first is None else (floor.needed(start, end, set(bars)) or first)
+        kept[key] = None if first is None else (
+            floor.needed(start, end, set(bars)) or floor.gone(start, end, set(bars)) or first)
     return kept[key]
 
 
@@ -2817,6 +2890,8 @@ def _shut(gate: Gate, near: Switch | None = None, empty: Switch | None = None) -
                 "leave it.")
     text = (f"It is under a {gate.name}, which nobody raises by hand. " if gate.over else
             f"The {gate.name} is shut across the only way there. ")
+    if gate.once and not gate.plates:
+        return f"{text}For {USED_UP}. Leave it for good."
     if near:
         return text + (f"{near.name} {near.ref} opens it, on this side, but the walk to it ended early: "
                        "go_to that ref and activate it.")

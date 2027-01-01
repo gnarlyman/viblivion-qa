@@ -963,6 +963,7 @@ def test_a_thing_goes_into_the_chest_that_waits_for_it(awaited, monkeypatch):
     s, step = awaited, {"type": "stash", "direction": "deposit", "item": PROBE}
     away = {**s.cur, "target": {}}
     assert stash.next_step(s, away, {"nearby": [{"ref": REF}]}) == {"type": "go_to", "ref": REF}
+    assert stash.next_step(s, away, {}) == {"type": "travel", "query": REF}  # out of sight: not home with it
     assert stash.next_step(s, s.cur, {}) == step
     assert stash.brief(s) == {"first": [f"Apple goes into the Chest {REF} here, which waits for it"]}
     pack = apple()

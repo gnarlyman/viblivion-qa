@@ -708,11 +708,13 @@ def next_step(session, obs, visible) -> dict[str, Any] | None:
 
     aimed = _id((obs.get("target") or {}).get("ref")) if obs.get("crime_warning") is False else None
     near = v3.nearby_refs(visible)
-    for chest, form, _ in quest_uses.to_put_in(session):
-        if chest.ref == aimed:
-            return {"type": "stash", "direction": "deposit", "item": form}
-        if chest.ref in near:
-            return {"type": "go_to", "ref": chest.ref}
+    if waits := {chest.ref: form for chest, form, _ in quest_uses.to_put_in(session)}:
+        if aimed in waits:
+            return {"type": "stash", "direction": "deposit", "item": waits[aimed]}
+        if ref := next((ref for ref in waits if ref in near), None):
+            return {"type": "go_to", "ref": ref}
+        # It stands in this place, out of sight. Nothing goes home before it has what it waits for.
+        return {"type": "travel", "query": next(iter(waits))}
     if not (kept := own(session)) or not (market.to_store(session) or market.to_pack(session)):
         return None
     if aimed in kept:
