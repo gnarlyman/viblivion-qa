@@ -1439,7 +1439,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1188](issues/AI-1188/README.md)** | AI play | IN SOAK (#490, unverified live) | The steps of a walk count as decisions in a circle and end the session on the way out of it | PR #490 |
 | **[AI-1189](issues/AI-1189/README.md)** | AI play | IN SOAK (#491, unverified live) | After a death the old plan runs on until the new one is there, and leads straight back to the killer | #491 |
 | **[AI-1190](issues/AI-1190/README.md)** | AI play | IN SOAK (#492, unverified live) | On arrival by map the harness computes for up to six seconds while enemies strike | #492 |
-| **[AI-1191](issues/AI-1191/README.md)** | AI play | **OPEN** | A person's hours in the open land are left out, and nobody knows when a house is unlocked | - |
+| **[AI-1191](issues/AI-1191/README.md)** | AI play | IN SOAK (#493, unverified live) | A person's hours in the open land are left out, and nobody knows when a house is unlocked | #493 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 

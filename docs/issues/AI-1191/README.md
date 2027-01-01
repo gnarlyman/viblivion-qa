@@ -21,3 +21,7 @@ Mograsha had all six bear fangs for Thorley Aethelred ("Bear Season") and stood 
 
 - Thorley did not leave the house on those two days: the saves have him at the same spot from 9:01 on one day to 12:31 on the next, and with the sheep at 14:30. Of the people in visited houses, 13 of 141 were not where their day puts them, of all others about 4 %. Not proven to be a fault of the game.
 - When the planner has said "wait until 8" and the door turns out to be open, the plan still waits.
+
+## Merged (2027-01-01)
+
+#493: hours in the open land keep their spot, the door hours are told at a locked door, people outdoors are compared by cell, and the walk says when the door is locked. Correction to the above: it was four game days, not five.
