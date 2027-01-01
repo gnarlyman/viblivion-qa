@@ -85,6 +85,7 @@ MEETING = 3  # waits of five seconds among the people of a place that the journa
 SCENE_WAITS = 60  # of three seconds each, while the game itself holds the controls
 LISTENS = 4  # times she hears someone out by herself, after which something else is going on
 THERE = ("arrived", "at_door")
+STAY_OUT = "You stand outside before this door, as you meant to. Stay out here and do not go in."
 NOTICES = belongings.NOTICES
 OK = ("ok", "continue", "done")
 RESTS = ("Wait", "Rest", "Sleep")
@@ -114,6 +115,14 @@ MARKER_NEAR = 5000.0  # units from its map marker she is at a place, and the mar
 def open_ways(session: Any, cells: Iterable[str], target: str | None = None) -> dict[str, Any] | None:
     """What is left to try in the region of these cells (`afoot.open_ways`)."""
     return afoot.open_ways(session, cells, target)
+
+
+def _front_door(session: Any, plan: dict[str, Any]) -> bool:
+    """Whether the building she asked for begins behind this door. vanilla_new_knight_048 was to wait outside
+    the chapel of Skingrad for somebody who comes there at midnight. It went in and waited 17 hours, and he
+    stood in the wall of the chapel when it came out (AI-1177)."""
+    world = getattr(session, "world", None)
+    return hasattr(world, "leads_into") and world.leads_into(plan["door"], plan["to"].get("cell"))
 
 
 def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]:
@@ -797,8 +806,10 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return _look(plan) if plan["to"] else {"action": plan["asked"], "why": "on, from the other floor"}
     if plan["next"] == "walk":
         ref = plan["door"]
-        if plan["foot"].get("outside") and not plan["beyond"] and not P.is_interior(obs) and (
-                last.get("outcome") in THERE):
+        if plan["foot"].get("outside") and not P.is_interior(obs) and last.get("outcome") in THERE and (
+                not plan["beyond"] or _front_door(session, plan)):
+            if last.get("next"):
+                seen["last"] = {**seen["last"], "result": {**last, "next": STAY_OUT}}
             return None  # she wanted to stand before it. A gate on the way there is no such door
         if ref and last.get("outcome") in THERE and (other := vision.stand_in(session, obs, ref)):
             if skills._target_ref(obs) == other and _free(session, obs, other):
