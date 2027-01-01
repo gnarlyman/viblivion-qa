@@ -13,3 +13,11 @@ Both were on a long walk across the land that led past the open gate. In 082 the
 
 ## Direction
 One question, one owner: "what does this way cost her?" The way to an offer passes places where she died at this level, or an open gate â†’ say so in the offer, and lead the path round when it is cheap. `companion_attacked` should not end a walk for a companion that she neither needs nor can protect.
+
+## rt_play Side (In Soak)
+- **PR #496** (`da6d93c499b170cfbaf923a3b6ce016fddf6f388`, unverified live):
+  - `commitment.deaths_at` extended with `way_cells`, `origin_cell`, `origin_pos`, `dest_points`, and `way_reach` (`4096.0` u adjacent exterior cell + exterior segment-to-box corridor ignoring death cells behind the start); added `way_deaths` / `format_way_deaths`; wired `origin_cell` / `origin_pos` into `verify_leave` (`too_strong`).
+  - `pilot._moves` annotates survey offers with `way_deaths`; `moves._danger` surfaces `danger`, `on_the_way` / `way_danger`, and `way_deaths`.
+  - Survey row keys consumed automatically: `way_cells` / `path_cells` / `route_cells` and `on_the_way` / `way_danger`.
+  - Kept open for `@claude-lead`'s `play/` path & survey offer side.
+  - Verified: `ruff check src tests` (`All checks passed!`); 8 `tests/test_rt_play*.py` files (`501 passed, 1 warning in 9.50s`).
