@@ -700,6 +700,19 @@ def _lock(monkeypatch, level, *, security=25, picks=60, opens_at=3, used=0, ref=
     return loot.loot(s, ref), state["tries"]
 
 
+@pytest.mark.parametrize("carried", [True, False])
+def test_a_chest_opens_with_its_key(monkeypatch, carried):
+    """Veyrala had Arnora's Chest Key, crouched before the chest unseen, and left it three times (AI-1141)."""
+    s, _ = _world(monkeypatch, {"000000D1": [GOLD]}, kinds={"000000D1": "CONT"})
+    s.cur["hud"] = ["Needs a key"]
+    s.names_index = SimpleNamespace(lock_keys={"000000D1": "00093555"}, reciprocal_lock_keys={})
+    if carried:
+        s.cur["possessions"]["items"].append(dict(id="00093555", ft=39, count=1))
+    monkeypatch.setattr(loot, "can_hold", lambda session, row, pack: True)
+    out = loot.loot(s, "000000D1")
+    assert out["took"] == ({"Gold": 1} if carried else {}) and (out["outcome"] == "locked") is not carried
+
+
 @pytest.mark.parametrize("level,extra,took,tries", [
     ("Very Easy", {}, {"Gold": 1}, 3), ("Average", {}, {"Gold": 1}, 3),
     ("Average", dict(security=7), {}, 0), ("Average", dict(picks=5), {}, 0),  # too few picks

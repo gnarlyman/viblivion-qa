@@ -72,6 +72,29 @@ def test_one_choice_goes_on_until_it_opens(monkeypatch):
         "clicked", 12, True, 11, 360)
 
 
+@pytest.mark.parametrize("key, tries, opened", [(True, 9, True), (False, 1, False)])
+def test_a_miss_with_the_skeleton_key_changes_nothing_and_is_no_lost_click(monkeypatch, key, tries, opened):
+    s, state = _session(picks=56, security=66), {"n": 0}
+    s.cur["possessions"]["items"] += [{"id": "0x0000000B", "count": 1}] * key
+
+    def click(session, option):
+        state["n"] += 1
+        return {"outcome": "clicked" if state["n"] == 9 else "unconfirmed", "steps": 3, "frames": 205}
+
+    monkeypatch.setattr(skills, "menu_select", click)
+    out = locks.pick(s, 0, lambda: {} if state["n"] >= 9 else _menu("Very Hard", 66, 57))
+    assert (out["tries"], out["opened"], out["picks_broken"]) == (tries, opened, 0)
+
+
+def test_the_skeleton_key_does_for_any_lock_that_can_be_picked():
+    s = _session(picks=0, security=30)
+    s.cur["possessions"]["items"].append({"id": "0x0000000B", "count": 1})
+    door = {"ref": "000000D1", "type": "DOOR", "lock_prompt": "Hard", "crime_warning": False}
+    assert locks.refusal(s, _menu("Hard", 30, 1)) is None and "never breaks" in locks.note(s, door)
+    assert locks.worth_it("Hard", 30, locks.picks_carried(s), door=False)  # a chest costs her nothing
+    assert not locks.worth_it("Needs a key", 30, locks.picks_carried(s), door=True)
+
+
 def test_it_stops_when_the_picks_no_longer_do(monkeypatch):
     s = _session(picks=20)
 
