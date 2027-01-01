@@ -3726,15 +3726,17 @@ def pull_plan(session: Any, obs: dict[str, Any], ref: str) -> dict[str, Any] | N
             "crowd": [r["ref"] for r in near][:4], "target_dist": round(gap(target))}
 
 
-def escape_door(session: Any, obs: dict[str, Any]) -> str | None:
-    """The nearest load door within ESCAPE_DOOR that opens for us and that we can walk to on this floor."""
+def escape_door(session: Any, obs: dict[str, Any],
+                fits: Callable[[dict[str, Any]], bool] = lambda door: True) -> str | None:
+    """The nearest load door within ESCAPE_DOOR that opens for us, that we can walk to on this floor, and that
+    `fits` what the caller asks of it."""
     from vibqa.play import engagement, skills
 
     if engagement.enabled(session):
         return engagement.exit_door(session, obs)
     doors = sorted(
         (r for r in P.nearby_raw(obs) if r.get("type") == "DOOR" and r["dist"] < ESCAPE_DOOR
-         and not r.get("destroyed") and _refuge(session, r["ref"])
+         and not r.get("destroyed") and fits(r) and _refuge(session, r["ref"])
          and not skills.shut_to_her(session, obs, r["ref"]) and _same_floor(session, obs, r, escape=True)),
         key=lambda r: r["dist"],
     )

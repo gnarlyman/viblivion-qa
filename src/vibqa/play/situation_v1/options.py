@@ -639,7 +639,7 @@ def generate_options(
                 OptionForecast(
                     option_id="retreat_from_hostile",
                     kind="withdraw",
-                    summary=f"Retreat from {primary.name} to create spacing",
+                    summary=f"Get away from {primary.name}: out by a door or a run along the paths",
                     action={"type": "retreat", "ref": primary.ref_id},
                     horizon_s=1.5,
                     expected_hp_delta=-exchange.expected_hp_loss_3s * 0.4,
