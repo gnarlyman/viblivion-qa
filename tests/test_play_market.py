@@ -442,6 +442,30 @@ def test_a_refused_map_is_looked_at_again_on_the_way(monkeypatch, looks, walks, 
                      for i, how in enumerate(looks[:len(marks)])]
 
 
+@pytest.mark.parametrize("beats,many,far,stops", [
+    (True, False, 62.0, 2), (False, False, 62.0, 0), (True, True, 62.0, 0), (True, False, 2400.0, 0)])
+def test_an_enemy_she_can_beat_comes_before_a_long_way_on_foot(monkeypatch, beats, many, far, stops):
+    """vanilla_new_knight_055: a Minotaur came out of the cave behind her, and she walked 66,000 units."""
+    from types import SimpleNamespace
+
+    from vibqa.play import heels, preparation, prospects, world_map
+
+    minotaur = {"ref": "0xFF009D6B", "base": "0x00009D6E", "ft": 36, "pos": [far, 0.0, 0.0], "hostile": 1,
+                "dead": 0, "hp": 287.5}
+    s = SimpleNamespace(cur={"mode": 1, "hp": 300.0, "pos": [0.0, 0.0, 0.0], "nearby": [minotaur]},
+                        name_of=lambda ref, base: "Minotaur")
+    monkeypatch.setattr(heels, "beatable", lambda session, obs, row: beats)
+    monkeypatch.setattr(prospects, "too_much", lambda session: many)
+    monkeypatch.setattr(world_map, "travel", lambda session, query, to, saves: {
+        "outcome": "refused_by_game", "enemies_near": True, "steps": 3, "frames": 30})
+    ends = [preparation.ride(s, {"name": "Whitmond Farm"}, lambda: {"outcome": "arrived", "frames": 13908})
+            for _ in range(4)]
+    assert [e["outcome"] for e in ends] == ["hostile_near"] * stops + ["arrived"] * (4 - stops)
+    if stops:
+        assert ends[0]["hostile"] == "FF009D6B" and "Minotaur (FF009D6B)" in ends[0]["hint"]
+        assert ends[0]["frames"] == 30
+
+
 def test_food_is_bought_to_brew_when_the_level_waits_for_intelligence(monkeypatch):
     from types import SimpleNamespace
 
