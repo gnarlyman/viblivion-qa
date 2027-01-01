@@ -30,3 +30,7 @@ Fixed in PR #457 (`5043c1a5`) in `src/vibqa/rt_play/moves.py` and `src/vibqa/rt_
 - t50: `attack` with 194 health left: dead after 7 blows taken.
 
 Third death of this kind in two sessions. At full health against one faster enemy, running costs the health that the fight needs.
+
+### Follow-up (`vanilla_new_evil_061` t49)
+Fixed in PR #459 (`c4d599b6`) in `src/vibqa/rt_play/moves.py`: added `_unhurt_open_duel(cards, flees, seen)` in `_one_leave` (passed `seen` from `_world`) to avoid injecting unpriced `leave_*` when `cards` already prices an `attack` on the sole unflagged hostile in an open field at full health with no door nearby and no `retreat` card.
+- Test: `test_ai1155_full_health_open_field_1v1_does_not_inject_unpriced_leave`.
