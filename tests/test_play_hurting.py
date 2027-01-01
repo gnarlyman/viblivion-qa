@@ -145,6 +145,16 @@ def test_ground_that_she_has_crossed_is_no_barrier():
     assert hurting.turn_back(s) and not hurting.passing(s)  # a quarter of her health
 
 
+@pytest.mark.parametrize(("frames", "looks"), [(68, 2), (15, 0)])
+def test_a_long_look_into_it_may_cost_more(frames, looks):
+    """vanilla_new_evil_066, seq 9324 to 9326, in the gas of Fort Farragut. In a short look it is a blow."""
+    full = {"possessions": {"max_hp": 289.0}}
+    gas = [{**look(1081, 288.6), **full}, {**look(1141, 280.9, frames_run=13), **full},
+           {**look(1187, 228.8, frames_run=frames), **full}]
+    burn = hurting.turn_back(walk(*gas))
+    assert (burn["looks"] if burn else 0) == looks
+
+
 def test_who_turned_back_has_not_crossed_it():
     s = walk(*WARD, look(2000, 235.0), look(1850, 229.0), look(1700, 229.0))
     assert not s.__dict__.get("_hurting") and not hurting.passing(s)
