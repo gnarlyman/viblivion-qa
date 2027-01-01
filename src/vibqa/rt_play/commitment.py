@@ -276,6 +276,7 @@ def build_plan_state_row(
     plan_quest: str | None = None,
     plan_turn: int | None = None,
     last_event: str | None = None,
+    rested_quests: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a `plan_state.jsonl` v2 payload preserving legacy top-level keys."""
     exp_dict = (
@@ -285,7 +286,7 @@ def build_plan_state_row(
         if isinstance(expedition, Mapping)
         else None
     )
-    return {
+    row: dict[str, Any] = {
         "strategy": strategy,
         "goal": goal,
         "who": who,
@@ -297,6 +298,9 @@ def build_plan_state_row(
         "plan_turn": plan_turn,
         "last_event": last_event,
     }
+    if rested_quests:
+        row["rested_quests"] = dict(rested_quests)
+    return row
 
 
 def _valid_state_row(row: Any, max_t: int) -> bool:
@@ -1120,3 +1124,936 @@ def verify_leave(
         return False, "no moral compass or crime restriction blocks this objective"
 
     return False, "unverified leave reason"
+
+
+# --- Basis-gated quest resting and fresh-lead steering ---
+
+UNSTARTED_ENTRY = "__unstarted__"
+REST_KINDS = (
+    "needs_thing",
+    "needs_hour",
+    "disposition",
+    "too_strong",
+    "no_way_left",
+    "compass",
+    "standstill",
+    "unstarted_lead",
+)
+_ROUTINE_CONSUMABLES = frozenset({"0000000A", "0000000C", "0000000F"})
+_BRIBE_GOLD_CEILING = 2000
+_AFTER_PREREQ = re.compile(r"^\s*(?:after|follows)\s+([^,.(:;]+)[,:]", re.IGNORECASE)
+_HOUR_CLOCK = re.compile(r"\b([01]?\d|2[0-3]):([0-5]\d)\b")
+_HOUR_AMPM = re.compile(r"\b([1-9]|1[0-2])\s*(am|pm)\b", re.IGNORECASE)
+_HOUR_PREP = re.compile(r"\b(?:at|until|after|from)\s+([01]?\d|2[0-3])\b", re.IGNORECASE)
+_HOUR_WORDS = (
+    ("midnight", 0),
+    ("dawn", 6),
+    ("morning", 9),
+    ("noon", 12),
+    ("midday", 12),
+    ("dusk", 18),
+    ("evening", 19),
+    ("night", 21),
+)
+
+
+@dataclass(slots=True)
+class RestedQuest:
+    """A quest or lead put aside with the snapshot of facts that must change before revisiting."""
+
+    quest: str
+    kind: str
+    reason: str
+    about: str = ""
+    entry: str = ""
+    basis: dict[str, Any] = field(default_factory=dict)
+    rested_turn: int = 0
+
+    def __post_init__(self) -> None:
+        self.quest = str(self.quest or "").strip()
+        kind = str(self.kind or "standstill").strip()
+        self.kind = kind if kind in REST_KINDS else "standstill"
+        self.reason = " ".join(str(self.reason or "").split())[:200]
+        self.about = " ".join(str(self.about or "").split())[:160]
+        self.entry = str(self.entry or "")
+        self.basis = dict(self.basis) if isinstance(self.basis, Mapping) else {}
+        self.rested_turn = int(self.rested_turn or 0)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "quest": self.quest,
+            "kind": self.kind,
+            "reason": self.reason,
+            "about": self.about,
+            "entry": self.entry,
+            "basis": dict(self.basis),
+            "rested_turn": self.rested_turn,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any] | None) -> RestedQuest | None:
+        if not isinstance(data, Mapping):
+            return None
+        quest = str(data.get("quest") or "").strip()
+        if not quest:
+            return None
+        basis_raw = data.get("basis")
+        return cls(
+            quest=quest,
+            kind=str(data.get("kind") or "standstill"),
+            reason=str(data.get("reason") or ""),
+            about=str(data.get("about") or ""),
+            entry=str(data.get("entry") or ""),
+            basis=dict(basis_raw) if isinstance(basis_raw, Mapping) else {},
+            rested_turn=int(data.get("rested_turn") or 0),
+        )
+
+
+def _safe_int(value: Any, default: int = 0) -> int:
+    if isinstance(value, bool) or value is None:
+        return default
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    raw = str(value).strip()
+    return int(raw) if raw.isdigit() else default
+
+
+def _stat_ci(mapping: Any, key: str) -> int:
+    if not isinstance(mapping, Mapping):
+        return 0
+    low = key.casefold()
+    for k, v in mapping.items():
+        if str(k).casefold() == low:
+            return _safe_int(v)
+    return 0
+
+
+def _parse_target_hour(text: str) -> int | None:
+    raw = " ".join(str(text or "").split())
+    if not raw:
+        return None
+    if raw.isdigit():
+        num = int(raw)
+        return num if 0 <= num <= 23 else None
+    if m := _HOUR_CLOCK.search(raw):
+        return int(m.group(1))
+    if m := _HOUR_AMPM.search(raw):
+        h = int(m.group(1)) % 12
+        return h + (12 if m.group(2).casefold() == "pm" else 0)
+    if m := _HOUR_PREP.search(raw):
+        return int(m.group(1))
+    low = raw.casefold()
+    for word, hour in _HOUR_WORDS:
+        if re.search(rf"\b{word}\b", low):
+            return hour
+    return None
+
+
+def _item_counts_and_sets(
+    session: Any, poss: Mapping[str, Any]
+) -> tuple[dict[str, int], list[str], list[str], int, dict[str, int]]:
+    from vibqa.play import protocol as P
+
+    items: dict[str, int] = {}
+    keys: set[str] = set()
+    sig_items: set[str] = set()
+    by_name: dict[str, int] = {}
+    lockpicks = 0
+    qitems_raw = getattr(session, "quest_items", None) or () if session is not None else ()
+    qitems = {c for raw in qitems_raw if (c := norm_cell(raw))}
+    name_of = getattr(session, "name_of", None) if session is not None else None
+
+    for row in poss.get("items") or ():
+        if not isinstance(row, Mapping):
+            continue
+        fid = norm_cell(row.get("id"))
+        count = _safe_int(row.get("count"))
+        if count <= 0:
+            continue
+        ft_name = P.FORM_TYPES.get(row.get("ft"))
+        if fid and fid != "0000000F":
+            items[fid] = items.get(fid, 0) + count
+        if fid == "0000000A":
+            lockpicks += count
+        elif fid == "0000000B":
+            lockpicks += 1
+            keys.add(fid)
+        elif ft_name == "KEYM" and fid:
+            keys.add(fid)
+        if fid and fid not in _ROUTINE_CONSUMABLES:
+            if fid in qitems or ft_name not in ("AMMO", "ALCH"):
+                sig_items.add(fid)
+        label = str(row.get("name") or "").strip()
+        if not label and fid and callable(name_of):
+            try:
+                label = str(name_of(None, fid) or "").strip()
+            except Exception:
+                label = ""
+        if label:
+            low = label.casefold()
+            by_name[low] = by_name.get(low, 0) + count
+    return items, sorted(keys), sorted(sig_items), lockpicks, by_name
+
+
+def _gold_now(poss: Mapping[str, Any]) -> int:
+    try:
+        from vibqa.play import belongings
+
+        val = belongings.gold_count(dict(poss))
+        if val is not None:
+            return int(val)
+    except Exception:
+        pass
+    total = 0
+    for row in poss.get("items") or ():
+        if isinstance(row, Mapping) and norm_cell(row.get("id")) == "0000000F":
+            total += max(0, _safe_int(row.get("count")))
+    return total
+
+
+def _charm_magnitude(session: Any, poss: Mapping[str, Any]) -> int:
+    try:
+        from vibqa.play import care
+
+        spell = care._known_charm(
+            dict(poss),
+            getattr(session, "magic", None),
+            getattr(session, "saved_stats", None),
+        )
+        if isinstance(spell, Mapping):
+            return max(0, _safe_int(spell.get("magnitude")))
+    except Exception:
+        pass
+    return 0
+
+
+def _held_names_map(session: Any, by_name: Mapping[str, int]) -> dict[str, int]:
+    out = dict(by_name)
+    try:
+        from vibqa.play import errands
+
+        for name, count in (errands._held(session) or {}).items():
+            low = str(name).strip().casefold()
+            if low:
+                out[low] = max(out.get(low, 0), _safe_int(count))
+    except Exception:
+        pass
+    return out
+
+
+def _candidate_item_names(session: Any, entry: str, about: str) -> list[str]:
+    names: list[str] = []
+    seen: set[str] = set()
+    for part in str(about or "").split(","):
+        cleaned = " ".join(part.split()).strip()
+        if cleaned and cleaned.casefold() not in seen:
+            seen.add(cleaned.casefold())
+            names.append(cleaned)
+    if entry and entry != UNSTARTED_ENTRY and session is not None:
+        try:
+            from vibqa.play import errands
+
+            pack_check = errands.in_the_pack(session, entry)
+            for item in (pack_check or {}).get("not_in_your_pack") or ():
+                cleaned = " ".join(str(item).split()).strip()
+                if cleaned and cleaned.casefold() not in seen:
+                    seen.add(cleaned.casefold())
+                    names.append(cleaned)
+        except Exception:
+            pass
+    return names
+
+
+def capture_quest_basis(
+    session: Any,
+    obs: Mapping[str, Any] | None = None,
+    *,
+    quest: str = "",
+    entry: str = "",
+    about: str = "",
+) -> dict[str, Any]:
+    """Snapshot the compact game facts that govern when a rested quest may wake."""
+    cur_obs: Mapping[str, Any] = (
+        obs
+        if isinstance(obs, Mapping)
+        else (getattr(session, "cur", None) or {} if session is not None else {})
+    )
+    poss = cur_obs.get("possessions") if isinstance(cur_obs.get("possessions"), Mapping) else {}
+    items_complete = poss.get("items_complete") is True
+    items, keys, sig_items, lockpicks, by_name = _item_counts_and_sets(session, poss)
+    held_names = _held_names_map(session, by_name)
+    gold = _gold_now(poss)
+
+    sought_gold_needed = 0
+    if quest and session is not None and entry != UNSTARTED_ENTRY:
+        try:
+            from vibqa.play import sought
+
+            if pr := sought.price(session, quest):
+                sought_gold_needed = max(0, _safe_int(pr[1]))
+        except Exception:
+            sought_gold_needed = 0
+
+    candidates = _candidate_item_names(session, entry, about)
+    wanted_names: dict[str, int] = {}
+    wanted_lacks: dict[str, bool] = {}
+    for name in candidates:
+        low = name.casefold()
+        count = held_names.get(low, 0)
+        if session is not None:
+            try:
+                from vibqa.play import errands
+
+                canon = str(errands.the_name(session, name) or "").strip().casefold()
+                if canon:
+                    count = max(count, held_names.get(canon, 0))
+            except Exception:
+                pass
+        wanted_names[low] = count
+    if about and session is not None:
+        for part in str(about).split(","):
+            cleaned = " ".join(part.split()).strip()
+            if not cleaned:
+                continue
+            try:
+                from vibqa.play import belongings
+
+                wanted_lacks[cleaned.casefold()] = bool(belongings.lacks(session, cleaned))
+            except Exception:
+                pass
+
+    stats = getattr(session, "saved_stats", None) if session is not None else None
+    stats_map = stats if isinstance(stats, Mapping) else {}
+    skills = stats_map.get("skills")
+    attrs = stats_map.get("attributes")
+    level = _int_level(stats_map.get("level")) or 1
+    speechcraft = _stat_ci(skills, "Speechcraft")
+    security = _stat_ci(skills, "Security")
+    alteration = _stat_ci(skills, "Alteration")
+    illusion = _stat_ci(skills, "Illusion")
+    personality = _stat_ci(attrs, "Personality")
+    charm_mag = _charm_magnitude(session, poss) if session is not None else 0
+
+    refused_text = ""
+    locked_away = False
+    theft_blocked = False
+    barred_foes: list[str] = []
+    if quest and session is not None and entry != UNSTARTED_ENTRY:
+        try:
+            from vibqa.play import liking
+
+            refused_text = str(liking.refused(session, quest) or "")[:200]
+        except Exception:
+            refused_text = ""
+        try:
+            from vibqa.play import quest_things
+
+            locked_away = bool(quest_things.locked_away(session, quest))
+            theft_blocked = bool(quest_things.theft(session, quest))
+        except Exception:
+            locked_away = theft_blocked = False
+        try:
+            from vibqa.play import quest_news
+
+            barred_foes = sorted(str(f) for f in (quest_news.barred(session, quest, entry) or ()))
+        except Exception:
+            barred_foes = []
+
+    weapon_pace = 0.0
+    if session is not None:
+        try:
+            from vibqa.play import prospects
+
+            weapon_pace = round(float(prospects.pace(session)[0]), 1)
+        except Exception:
+            weapon_pace = 0.0
+
+    no_heal = False
+    if session is not None:
+        try:
+            from vibqa.play import care
+
+            no_heal = bool(care.no_heal_now(session))
+        except Exception:
+            no_heal = False
+
+    hours = 0.0
+    completed_count = 0
+    if session is not None:
+        try:
+            hours = float(ui_memory.ledger(session).get("hours") or 0.0)
+        except Exception:
+            hours = 0.0
+        done_titles = {str(x).casefold() for x in (getattr(session, "completed_quests", None) or ())}
+        over_count = 0
+        try:
+            from vibqa.play import quest_log
+
+            over_count = len(quest_log.over(session) or ())
+        except Exception:
+            over_count = 0
+        completed_count = len(done_titles) + over_count
+
+    gh = cur_obs.get("game_hour")
+    game_hour = float(gh) if isinstance(gh, int | float) and not isinstance(gh, bool) else None
+    return {
+        "items_complete": items_complete,
+        "items": items,
+        "keys": keys,
+        "sig_items": sig_items,
+        "lockpicks": lockpicks,
+        "gold": gold,
+        "sought_gold_needed": sought_gold_needed,
+        "wanted_names": wanted_names,
+        "wanted_lacks": wanted_lacks,
+        "level": level,
+        "speechcraft": speechcraft,
+        "security": security,
+        "alteration": alteration,
+        "illusion": illusion,
+        "personality": personality,
+        "charm_mag": charm_mag,
+        "refused_text": refused_text,
+        "locked_away": locked_away,
+        "theft_blocked": theft_blocked,
+        "barred_foes": barred_foes,
+        "weapon_pace": weapon_pace,
+        "no_heal": no_heal,
+        "hours": hours,
+        "game_hour": game_hour,
+        "completed_count": completed_count,
+    }
+
+
+def _safe_refused(session: Any, quest: str) -> str:
+    try:
+        from vibqa.play import liking
+
+        return str(liking.refused(session, quest) or "")
+    except Exception:
+        return ""
+
+
+def _safe_too_dear(session: Any, quest: str) -> bool:
+    try:
+        from vibqa.play import sought
+
+        return bool(sought.too_dear(session, quest))
+    except Exception:
+        return False
+
+
+def is_quest_blocked(session: Any, quest: str) -> bool:
+    """Whether `quest` currently shows a known game/readiness blocker before switching away."""
+    if not session or not quest:
+        return False
+    try:
+        from vibqa.play import quest_spots
+
+        if quest_spots.silent(session, quest):
+            return True
+    except Exception:
+        pass
+    try:
+        from vibqa.play import quest_news
+
+        if quest_news.stuck(session, quest):
+            return True
+    except Exception:
+        pass
+    try:
+        from vibqa.play import revisits
+
+        if revisits.holds_back(session, quest):
+            return True
+    except Exception:
+        pass
+    return bool(_safe_refused(session, quest) or _safe_too_dear(session, quest))
+
+
+def classify_quest_rest(
+    session: Any,
+    quest: str,
+    *,
+    entry: str,
+    leaves_spec: Any = None,
+    verdict_reason: str = "",
+    surrender: bool = False,
+    silent_reason: str = "",
+    evidence: Mapping[str, Any] | None = None,
+    obs: Mapping[str, Any] | None = None,
+) -> tuple[str, str, str]:
+    """Classify why `quest` is being rested as `(kind, reason, about)`."""
+    del obs
+    if entry == UNSTARTED_ENTRY:
+        return "unstarted_lead", verdict_reason or "lead did not start when tried", ""
+    refused = _safe_refused(session, quest)
+    if isinstance(leaves_spec, Mapping) and not surrender:
+        lr = str(leaves_spec.get("reason") or "").strip()
+        ab = " ".join(str(leaves_spec.get("about") or "").split())
+        if lr == "compass" and refused:
+            return "disposition", refused[:160], ab
+        if lr in ("needs_thing", "needs_hour", "too_strong", "no_way_left", "compass"):
+            return lr, verdict_reason or ab or lr, ab
+    if refused:
+        return "disposition", refused[:160], ""
+    if _safe_too_dear(session, quest):
+        terms = ""
+        try:
+            from vibqa.play import sought
+
+            terms = str(sought.terms(session, quest) or "")
+        except Exception:
+            terms = ""
+        return "needs_thing", terms[:160] or "short of required gold", "Gold"
+    try:
+        from vibqa.play import errands
+
+        pack = errands.in_the_pack(session, entry)
+        if miss := (pack or {}).get("not_in_your_pack"):
+            names = ", ".join(str(x) for x in miss[:3])
+            return "needs_thing", f"missing {names}", names
+    except Exception:
+        pass
+    barred_now = False
+    try:
+        from vibqa.play import quest_news
+
+        barred_now = bool(quest_news.barred(session, quest, entry))
+    except Exception:
+        barred_now = False
+    ev = evidence or {}
+    if barred_now or ev.get("combat_deficit"):
+        return "too_strong", verdict_reason or "foes too strong right now", ""
+    if ev.get("had_wait_later"):
+        return "needs_hour", verdict_reason or "waiting for required hour", ""
+    locked_now = False
+    theft_now = False
+    try:
+        from vibqa.play import quest_things
+
+        locked_now = bool(quest_things.locked_away(session, quest))
+        theft_now = bool(quest_things.theft(session, quest))
+    except Exception:
+        locked_now = theft_now = False
+    if locked_now or ev.get("had_shut"):
+        return "no_way_left", verdict_reason or "blocked by locked or shut access", ""
+    if ev.get("alignment_refused") or theft_now:
+        return "compass", verdict_reason or "blocked by moral compass", ""
+    return "standstill", silent_reason or verdict_reason or "left without progress", ""
+
+
+def quest_rest_waits_for(rested: RestedQuest) -> str:
+    """Short human-readable wake condition for planner prompts and refusal messages."""
+    if rested.kind == "needs_thing":
+        what = rested.about or "a missing required item"
+        return f"journal moves or you obtain {what}"
+    if rested.kind == "needs_hour":
+        target_h = _parse_target_hour(rested.about)
+        return (
+            f"journal moves or game clock reaches {target_h:02d}:00"
+            if target_h is not None
+            else "journal moves or 6+ game hours pass"
+        )
+    if rested.kind == "disposition":
+        return "journal moves or Speechcraft, Personality, Charm, Illusion tier, or gold improves"
+    if rested.kind == "too_strong":
+        return "journal moves, you level up, weapon improves, or healing/foe status clears"
+    if rested.kind == "no_way_left":
+        return (
+            "journal moves, you gain a key/lockpick, Security/Alteration improves, "
+            "or another quest finishes"
+        )
+    if rested.kind == "compass":
+        return "journal moves or access/speech/charm options change"
+    if rested.kind == "unstarted_lead":
+        return "you gain a level, key, significant item, or finish another quest"
+    return "journal moves, you gain a level, key, significant item, or finish another quest"
+
+
+def quest_rest_woke(
+    rested: RestedQuest,
+    session: Any,
+    obs: Mapping[str, Any] | None = None,
+    *,
+    journal: Mapping[str, str] | None = None,
+) -> tuple[bool, str]:
+    """Deterministically test whether the blocking basis for `rested` has changed."""
+    if journal is not None:
+        j = dict(journal)
+    else:
+        try:
+            from vibqa.play import quest_log
+
+            j = dict(quest_log.current(session) or {})
+        except Exception:
+            j = {}
+    j_ci = {k.casefold(): (k, v) for k, v in j.items()}
+    q_low = rested.quest.casefold()
+    if rested.entry == UNSTARTED_ENTRY:
+        if q_low in j_ci:
+            return True, "quest_started"
+    else:
+        if j and q_low not in j_ci:
+            return True, "quest_closed"
+        if q_low in j_ci and j_ci[q_low][1] != rested.entry:
+            return True, "journal_moved"
+
+    now = capture_quest_basis(
+        session,
+        obs,
+        quest=rested.quest,
+        entry=rested.entry,
+        about=rested.about,
+    )
+    old = rested.basis
+    kind = rested.kind
+
+    if kind == "needs_thing":
+        needed_gold = _safe_int(old.get("sought_gold_needed"))
+        if needed_gold > 0 and now["gold"] >= needed_gold:
+            return True, "gold_acquired"
+        old_lacks = old.get("wanted_lacks") or {}
+        now_lacks = now.get("wanted_lacks") or {}
+        if any(was is True and now_lacks.get(k) is False for k, was in old_lacks.items()):
+            return True, "item_acquired"
+        old_names = old.get("wanted_names") or {}
+        now_names = now.get("wanted_names") or {}
+        if any(now_names.get(k, 0) > _safe_int(old_n) for k, old_n in old_names.items()):
+            return True, "item_count_increased"
+        if (
+            not old_names
+            and not needed_gold
+            and old.get("items_complete")
+            and now.get("items_complete")
+        ):
+            old_items = old.get("items") or {}
+            if any(cnt > _safe_int(old_items.get(fid)) for fid, cnt in now["items"].items()):
+                return True, "inventory_gained"
+        return False, ""
+
+    if kind == "needs_hour":
+        target_h = _parse_target_hour(rested.about)
+        dt = float(now.get("hours") or 0.0) - float(old.get("hours") or 0.0)
+        old_gh, now_gh = old.get("game_hour"), now.get("game_hour")
+        if target_h is not None and isinstance(now_gh, int | float):
+            if (dt >= 0.5 and 0.0 <= (float(now_gh) - target_h) % 24.0 <= 3.5) or dt >= 12.0:
+                return True, "hour_reached"
+            return False, ""
+        if dt >= 6.0:
+            return True, "hours_elapsed"
+        if (
+            dt >= 1.5
+            and isinstance(old_gh, int | float)
+            and isinstance(now_gh, int | float)
+            and (6.0 <= float(old_gh) % 24.0 < 20.0) != (6.0 <= float(now_gh) % 24.0 < 20.0)
+        ):
+            return True, "day_phase_changed"
+        return False, ""
+
+    if kind == "disposition":
+        old_gold = _safe_int(old.get("gold"))
+        if (
+            (old.get("refused_text") and not now.get("refused_text"))
+            or now["speechcraft"] > _safe_int(old.get("speechcraft"))
+            or now["personality"] > _safe_int(old.get("personality"))
+            or now["charm_mag"] > _safe_int(old.get("charm_mag"))
+            or (now["illusion"] // 25) > (_safe_int(old.get("illusion")) // 25)
+            or (
+                old_gold < _BRIBE_GOLD_CEILING
+                and now["gold"] >= max(old_gold + 150, int(old_gold * 1.5))
+            )
+        ):
+            return True, "disposition_tools_improved"
+        return False, ""
+
+    if kind == "too_strong":
+        if (
+            now["level"] > _safe_int(old.get("level"), 1)
+            or now["weapon_pace"] > float(old.get("weapon_pace") or 0.0) + 1.5
+            or (bool(old.get("barred_foes")) and not now.get("barred_foes"))
+            or (bool(old.get("no_heal")) and not now.get("no_heal") and "died at" not in rested.reason)
+        ):
+            return True, "readiness_improved"
+        return False, ""
+
+    if kind == "no_way_left":
+        if (
+            bool(set(now.get("keys") or ()) - set(old.get("keys") or ()))
+            or (_safe_int(old.get("lockpicks")) == 0 and _safe_int(now.get("lockpicks")) > 0)
+            or now["security"] > _safe_int(old.get("security"))
+            or (now["alteration"] // 25) > (_safe_int(old.get("alteration")) // 25)
+            or (bool(old.get("locked_away")) and not now.get("locked_away"))
+            or now["completed_count"] > _safe_int(old.get("completed_count"))
+        ):
+            return True, "access_changed"
+        return False, ""
+
+    if kind == "compass":
+        if (
+            (bool(old.get("theft_blocked")) and not now.get("theft_blocked"))
+            or bool(set(now.get("keys") or ()) - set(old.get("keys") or ()))
+            or now["charm_mag"] > _safe_int(old.get("charm_mag"))
+            or now["speechcraft"] > _safe_int(old.get("speechcraft"))
+        ):
+            return True, "compass_options_changed"
+        return False, ""
+
+    old_names = old.get("wanted_names") or {}
+    now_names = now.get("wanted_names") or {}
+    if (
+        now["completed_count"] > _safe_int(old.get("completed_count"))
+        or now["level"] > _safe_int(old.get("level"), 1)
+        or bool(set(now.get("keys") or ()) - set(old.get("keys") or ()))
+        or (
+            old.get("items_complete")
+            and now.get("items_complete")
+            and bool(set(now.get("sig_items") or ()) - set(old.get("sig_items") or ()))
+        )
+        or any(now_names.get(k, 0) > _safe_int(old_n) for k, old_n in old_names.items())
+    ):
+        return True, "state_progressed"
+    return False, ""
+
+
+def has_rested_quests(session: Any) -> bool:
+    raw = ui_memory.ledger(session).get("rested_quests")
+    return isinstance(raw, Mapping) and bool(raw)
+
+
+def serialize_rested_quests(session: Any) -> dict[str, dict[str, Any]]:
+    raw = ui_memory.ledger(session).get("rested_quests")
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for k, val in raw.items():
+        if rq := RestedQuest.from_dict(val if isinstance(val, Mapping) else None):
+            out[str(k or rq.quest).casefold()] = rq.to_dict()
+    return out
+
+
+def store_rested_quests(session: Any, data: Mapping[str, Any] | None) -> None:
+    store = ui_memory.ledger(session)
+    if not isinstance(data, Mapping) or not data:
+        store.pop("rested_quests", None)
+        return
+    cleaned: dict[str, dict[str, Any]] = {}
+    for val in data.values():
+        if rq := RestedQuest.from_dict(val if isinstance(val, Mapping) else None):
+            cleaned[rq.quest.casefold()] = rq.to_dict()
+    if cleaned:
+        store["rested_quests"] = cleaned
+    else:
+        store.pop("rested_quests", None)
+
+
+def rest_quest(
+    session: Any,
+    quest: str,
+    *,
+    entry: str,
+    leaves_spec: Any = None,
+    verdict_reason: str = "",
+    surrender: bool = False,
+    silent_reason: str = "",
+    evidence: Mapping[str, Any] | None = None,
+    turn: int = 0,
+    obs: Mapping[str, Any] | None = None,
+) -> RestedQuest | None:
+    """Persist `quest` in `ledger(session)['rested_quests']` with its current blocking basis."""
+    q_name = str(quest or "").strip()
+    if not q_name or session is None:
+        return None
+    kind, reason, about = classify_quest_rest(
+        session,
+        q_name,
+        entry=entry,
+        leaves_spec=leaves_spec,
+        verdict_reason=verdict_reason,
+        surrender=surrender,
+        silent_reason=silent_reason,
+        evidence=evidence,
+        obs=obs,
+    )
+    basis = capture_quest_basis(session, obs, quest=q_name, entry=entry, about=about)
+    rq = RestedQuest(
+        quest=q_name,
+        kind=kind,
+        reason=reason,
+        about=about,
+        entry=entry,
+        basis=basis,
+        rested_turn=turn,
+    )
+    bucket = ui_memory.ledger(session).setdefault("rested_quests", {})
+    if isinstance(bucket, dict):
+        bucket[q_name.casefold()] = rq.to_dict()
+    return rq
+
+
+def _prereq_unmet(
+    start_text: str,
+    journal: Mapping[str, str],
+    session: Any,
+) -> bool:
+    m = _AFTER_PREREQ.match(str(start_text or ""))
+    if not m:
+        return False
+    prereq = " ".join(m.group(1).split()).casefold()
+    if not prereq:
+        return False
+    if any(k.casefold() == prereq for k in journal):
+        return True
+    done_titles = {str(x).casefold() for x in (getattr(session, "completed_quests", None) or ())}
+    catalog = getattr(session, "quest_catalog", None) or {}
+    closed: set[Any] = set()
+    try:
+        from vibqa.play import quest_log
+
+        closed = set(quest_log.over(session) or ())
+    except Exception:
+        closed = set()
+    if prereq == "the main quest":
+        has_mq_done = "light the dragonfires" in done_titles or any(
+            fid in closed and str(getattr(q_obj, "title", "") or "").casefold() == "light the dragonfires"
+            for fid, q_obj in catalog.items()
+        )
+        return bool(catalog) and not has_mq_done
+    for fid, q_obj in catalog.items():
+        title = str(getattr(q_obj, "title", "") or "").strip().casefold()
+        if title == prereq:
+            return title not in done_titles and fid not in closed
+    return False
+
+
+def fresh_lead_cards(
+    session: Any,
+    *,
+    rested: Mapping[str, Any] | None = None,
+    journal: Mapping[str, str] | None = None,
+    limit: int = 6,
+) -> list[dict[str, str]]:
+    """Return unstarted quest leads not rested and not blocked by an unfinished prerequisite."""
+    if session is None or limit <= 0:
+        return []
+    try:
+        from vibqa.play import talk
+
+        raw_leads = list(talk.leads(session) or ())
+    except Exception:
+        return []
+    j = dict(journal) if journal is not None else {}
+    rested_ci = {str(k).casefold() for k in (rested or ())}
+    buckets: dict[str, list[dict[str, str]]] = {}
+    for card in raw_leads:
+        if not isinstance(card, Mapping):
+            continue
+        title = str(card.get("title") or "").strip()
+        if not title or title.casefold() in rested_ci:
+            continue
+        start = str(card.get("start") or "").strip()
+        if _prereq_unmet(start, j, session):
+            continue
+        area = str(card.get("area") or "").strip()
+        line = str(card.get("line") or "Jobs")
+        buckets.setdefault(line, []).append({
+            "title": title,
+            "area": area,
+            "start": start.split(". ")[0].rstrip(".")[:160],
+        })
+    out: list[dict[str, str]] = []
+    while len(out) < limit and any(buckets.values()):
+        for key in list(buckets):
+            if buckets[key]:
+                out.append(buckets[key].pop(0))
+                if len(out) >= limit:
+                    break
+            else:
+                del buckets[key]
+    return out
+
+
+def _open_unblocked_exists(
+    session: Any,
+    journal: Mapping[str, str],
+    active: Mapping[str, RestedQuest],
+) -> bool:
+    for q in journal:
+        if q.casefold() in active:
+            continue
+        blocked = False
+        for mod_name, fn_name in (
+            ("quest_spots", "silent"),
+            ("quest_news", "stuck"),
+            ("alignment", "refuses"),
+            ("quest_things", "theft"),
+        ):
+            try:
+                mod = __import__(f"vibqa.play.{mod_name}", fromlist=[fn_name])
+                if getattr(mod, fn_name)(session, q):
+                    blocked = True
+                    break
+            except Exception:
+                continue
+        if not blocked:
+            return True
+    return False
+
+
+def active_rested_quests(
+    session: Any,
+    obs: Mapping[str, Any] | None = None,
+    *,
+    journal: Mapping[str, str] | None = None,
+) -> dict[str, RestedQuest]:
+    """Return currently resting quests after waking changed ones and avoiding total deadlocks."""
+    raw = ui_memory.ledger(session).get("rested_quests")
+    if not isinstance(raw, Mapping) or not raw:
+        return {}
+    if journal is not None:
+        j = dict(journal)
+    else:
+        try:
+            from vibqa.play import quest_log
+
+            j = dict(quest_log.current(session) or {})
+        except Exception:
+            j = {}
+    active: dict[str, RestedQuest] = {}
+    changed = False
+    for key, val in list(raw.items()):
+        rq = RestedQuest.from_dict(val if isinstance(val, Mapping) else None)
+        if rq is None:
+            changed = True
+            continue
+        woke, _ = quest_rest_woke(rq, session, obs, journal=j)
+        if woke:
+            changed = True
+            continue
+        active[rq.quest.casefold()] = rq
+        if str(key) != rq.quest.casefold():
+            changed = True
+
+    if active and not _open_unblocked_exists(session, j, active) and not fresh_lead_cards(
+        session, rested=active, journal=j, limit=1
+    ):
+        non_silent: list[RestedQuest] = []
+        for rq in active.values():
+            try:
+                from vibqa.play import quest_spots
+
+                is_silent = bool(quest_spots.silent(session, rq.quest))
+            except Exception:
+                is_silent = False
+            if not is_silent:
+                non_silent.append(rq)
+        candidates = non_silent or list(active.values())
+        release = min(candidates, key=lambda r: (r.rested_turn, r.quest.casefold()))
+        active.pop(release.quest.casefold(), None)
+        changed = True
+
+    if changed:
+        store_rested_quests(session, {k: v.to_dict() for k, v in active.items()})
+    return active

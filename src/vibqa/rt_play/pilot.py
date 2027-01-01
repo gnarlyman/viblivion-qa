@@ -535,8 +535,30 @@ class RtPilot(SituationController):
         self._death_noted = False
         self._no_getaway: tuple[str, frozenset[str]] | None = None
         self._idle_wait = False
+        self._rested_cache: tuple[Any, frozenset[str]] = (None, frozenset())
+        self._lead_attempt: tuple[str, int, bool] | None = None
         self._kept: dict[str, Any] | None = None  # the last row of STATE
         self.errors = 0
+
+    def _rested_titles_fast(self) -> frozenset[str]:
+        if not commitment.has_rested_quests(self.session):
+            self._rested_cache = (None, frozenset())
+            return frozenset()
+        obs = self.session.cur or {}
+        poss = obs.get("possessions") or {}
+        gh = obs.get("game_hour")
+        key = (
+            self._stage(),
+            obs.get("cell_id"),
+            len(poss.get("items") or ()),
+            belongings.gold_count(poss),
+            int(float(gh) * 2) if isinstance(gh, int | float) and not isinstance(gh, bool) else None,
+            self._player_level(),
+        )
+        if self._rested_cache[0] != key:
+            active = frozenset(commitment.active_rested_quests(self.session, obs))
+            self._rested_cache = (key, active)
+        return self._rested_cache[1]
 
     def _player_level(self) -> int:
         stats = getattr(self.session, "saved_stats", None)
@@ -781,10 +803,19 @@ class RtPilot(SituationController):
                 self._keep_state()
                 exp = None
             elif exp.kind != "oblivion" and (silent_why := quest_spots.silent(s, exp.quest)):
-                old_id, old_q, old_cell = exp.id, exp.quest, exp.root_cell
+                old_id, old_q, old_cell, old_entry = exp.id, exp.quest, exp.root_cell, exp.entry
                 self.expedition = None
                 commitment.store_session_expedition(s, None)
                 errands.protect_expedition(s, active=False)
+                commitment.rest_quest(
+                    s,
+                    old_q,
+                    entry=journal_now.get(old_q, old_entry),
+                    silent_reason=str(silent_why) if isinstance(silent_why, str) else "",
+                    turn=turn,
+                    obs=obs,
+                )
+                self._rested_cache = (None, frozenset())
                 why_stop = (
                     f"standstill:{silent_why}"
                     if isinstance(silent_why, str) and silent_why
@@ -1021,6 +1052,8 @@ class RtPilot(SituationController):
             self._plan_failed = False
             self._no_getaway = None
             self._idle_wait = False
+            self._rested_cache = (None, frozenset())
+            self._lead_attempt = None
             self.lately.clear()
             onward_state(self.session).plan = None
         if not self._plan_failed:
@@ -1162,8 +1195,9 @@ class RtPilot(SituationController):
 
     def _keep_state(self, *, last_event: str | None = None) -> None:
         """How the plan and expedition commitment stand, for a session starting from a save of this one."""
+        rested = commitment.serialize_rested_quests(self.session)
         if (
-            self.plan is None and self.expedition is None and self.focus is None
+            self.plan is None and self.expedition is None and self.focus is None and not rested
             or getattr(self.session, "turn_index", None) is None
         ):
             return
@@ -1185,6 +1219,7 @@ class RtPilot(SituationController):
             ),
             plan_turn=self.plan.turn if self.plan else None,
             last_event=last_event if last_event is not None else self._last_commitment_event,
+            rested_quests=rested or None,
         )
         if row != self._kept:
             self._kept = row
@@ -1217,6 +1252,8 @@ class RtPilot(SituationController):
                 self.focus = focus.Focus(restored_exp.quest, restored_exp.entry)
         if isinstance(snap, dict):
             self._who = self._who or str(snap.get("who") or "")
+            commitment.store_rested_quests(s, snap.get("rested_quests"))
+            self._rested_cache = (None, frozenset())
         if self.plan is not None or not isinstance(snap, dict):
             return
         open_steps = [
@@ -1971,8 +2008,12 @@ class RtPilot(SituationController):
                 not row.get("no_way") for row in (
                     *quest_spots.rows(s, title), *quest_uses.rows(s, title), *hearsay.rows(s, title),
                     *quest_spots.rows(s, title, quest_spots.aiming)))]
+        rested = self._rested_titles_fast()
         return [title for title in self._led[1] if not (
-            quest_spots.silent(s, title) or quest_things.locked_away(s, title))]
+            title.casefold() in rested
+            or quest_spots.silent(s, title)
+            or quest_news.stuck(s, title)
+            or quest_things.locked_away(s, title))]
 
     def _waits(self) -> bool:
         """A plan is on its way, and of the old one nothing is left, or only what rests on a step that has
@@ -3147,6 +3188,8 @@ class RtPilot(SituationController):
             step.state = "done"
             self.plan.went_on = turn
             self._doubts, self._last_doubt_sig = 0, None
+            if self._lead_attempt is not None:
+                self._lead_attempt = (self._lead_attempt[0], self._lead_attempt[1], True)
             if self._wish in (NOT_FIT, NO_MOVE):
                 self._wish = None  # that was about the way to this step, and here she is
             follows = next(iter(self.plan.open), None) if self.plan else None
@@ -3179,6 +3222,8 @@ class RtPilot(SituationController):
             else:
                 step.state, step.until = "failed", self._only_waits(receipt)
                 self._wish = f"{FAILED}{said(step.action)} ({end})"
+                if self._lead_attempt is not None:
+                    self._lead_attempt = (self._lead_attempt[0], self._lead_attempt[1], True)
 
     def _only_waits(self, receipt: ActionResult) -> Until | None:
         """What would make this step work, when that is known: the hour at which they open or come, the thing
@@ -3268,6 +3313,21 @@ class RtPilot(SituationController):
             about["your_stash"] = storage
         if places := revisits.told(s):
             about["been_there_for_nothing"] = places
+        journal_now = quest_log.current(s)
+        rested_map = commitment.active_rested_quests(s, s.cur, journal=journal_now)
+        self._rested_cache = (None, frozenset(rested_map))
+        if rested_map:
+            about["quests_on_hold"] = {
+                rq.quest: {
+                    "left_because": rq.reason,
+                    "wait_until": commitment.quest_rest_waits_for(rq),
+                }
+                for rq in rested_map.values()
+            }
+            if fresh_leads := commitment.fresh_lead_cards(
+                s, rested=rested_map, journal=journal_now, limit=6
+            ):
+                about["fresh_leads_first"] = fresh_leads
         if guide := quest_guide.brief(s, json.dumps(about["plan_so_far"]) + (
                 self.plan.strategy if self.plan else "")):
             about["guide"] = guide
@@ -3464,12 +3524,19 @@ class RtPilot(SituationController):
         """Verify whether `reply` leaves the active quest/expedition without a game-verified reason."""
         journal = quest_log.current(self.session)
         exp = getattr(self, "expedition", None)
+        prev_focus = self.focus
+        evidence = self._leave_evidence()
         raw_quest = reply.get("quest") if isinstance(reply, dict) else None
         quest = (
             focus.serves(reply, journal)
             if isinstance(raw_quest, str) and raw_quest.strip()
             else None
         )
+        reply_goal = str(reply.get("goal") or "").strip().casefold() if isinstance(reply, dict) else ""
+        leaves_obj = reply.get("leaves") if isinstance(reply, dict) else None
+        explicit_block_leave = isinstance(leaves_obj, Mapping) and str(
+            leaves_obj.get("reason") or ""
+        ).strip() in ("needs_thing", "needs_hour", "too_strong", "no_way_left", "compass")
         waits = next((x.until for x in (self.plan.steps if self.plan else ()) if x.until), None)
         journal_moved = why == MOVED_ON or (self.focus is not None and not self.focus.holds(journal))
         guard_applies = not journal_moved and self._on_quest() and (
@@ -3492,7 +3559,7 @@ class RtPilot(SituationController):
                 )
                 waits_text = FOR.get(waits, str(waits)) if waits else ""
                 verdict = self.focus.admit_leave(
-                    leaves_spec=reply.get("leaves") if isinstance(reply, dict) else None,
+                    leaves_spec=leaves_obj,
                     expedition=exp,
                     journal=journal,
                     journal_moved=journal_moved,
@@ -3504,7 +3571,7 @@ class RtPilot(SituationController):
                     waits_text=waits_text,
                     depart_why=depart_why,
                     player_level=self._player_level(),
-                    **self._leave_evidence(),
+                    **evidence,
                 )
                 if not verdict.allowed:
                     self._wish, self._plan_after = verdict.message, 0.0
@@ -3530,6 +3597,37 @@ class RtPilot(SituationController):
                     errands.protect_expedition(self.session, active=False)
                 if quest is None or quest.casefold() != departed_quest.casefold():
                     self.focus = None
+                resolved_after = focus.serves(reply, journal)
+                if (
+                    departed_quest
+                    and quest is None
+                    and resolved_after
+                    and resolved_after.casefold() == departed_quest.casefold()
+                ):
+                    resolved_after = None
+                is_chore_detour = (
+                    resolved_after is None
+                    and not (isinstance(raw_quest, str) and raw_quest.strip())
+                    and reply_goal in (commitment.CHORE_GOALS - {"quests"})
+                    and not verdict.surrender
+                    and not explicit_block_leave
+                )
+                if (
+                    (resolved_after is None or resolved_after.casefold() != departed_quest.casefold())
+                    and not is_chore_detour
+                ):
+                    commitment.rest_quest(
+                        self.session,
+                        departed_quest,
+                        entry=journal.get(departed_quest, ""),
+                        leaves_spec=leaves_obj,
+                        verdict_reason=verdict.reason,
+                        surrender=verdict.surrender,
+                        evidence=evidence,
+                        turn=turn,
+                        obs=self.session.cur,
+                    )
+                    self._rested_cache = (None, frozenset())
                 self._emit_commitment(
                     event,
                     turn,
@@ -3543,9 +3641,36 @@ class RtPilot(SituationController):
         resolved = focus.serves(reply, journal)
         if departed_quest and quest is None and resolved and resolved.casefold() == departed_quest.casefold():
             resolved = None
+        if not guard_applies and prev_focus is not None and prev_focus.holds(journal):
+            if resolved is None or resolved.casefold() != prev_focus.quest.casefold():
+                has_raw_q = bool(isinstance(raw_quest, str) and raw_quest.strip())
+                is_chore_detour = (
+                    resolved is None
+                    and not has_raw_q
+                    and reply_goal in (commitment.CHORE_GOALS - {"quests"})
+                    and not why.startswith(FAILED)
+                )
+                if not is_chore_detour and (
+                    commitment.is_quest_blocked(self.session, prev_focus.quest)
+                    or why.startswith(FAILED)
+                    or has_raw_q
+                ):
+                    silent_why = str(quest_spots.silent(self.session, prev_focus.quest) or "")
+                    commitment.rest_quest(
+                        self.session,
+                        prev_focus.quest,
+                        entry=prev_focus.entry,
+                        leaves_spec=leaves_obj,
+                        verdict_reason=why,
+                        silent_reason=silent_why,
+                        evidence=evidence,
+                        turn=turn,
+                        obs=self.session.cur,
+                    )
+                    self._rested_cache = (None, frozenset())
         if resolved and (self.focus is None or self.focus.quest != resolved or not self.focus.holds(journal)):
             self.focus = focus.Focus(resolved, journal[resolved])
-        elif not resolved and self.focus is not None and not self.focus.holds(journal):
+        elif not resolved:
             self.focus = None
         return False
 
@@ -3658,15 +3783,58 @@ class RtPilot(SituationController):
             self._keep_state()
             return
         raw_quest = str(d.reply.get("quest") or "").strip() if isinstance(d.reply, dict) else ""
-        if raw_quest:
-            journal_now = quest_log.current(s)
-            matched_quest = next((t for t in journal_now if t.casefold() == raw_quest.casefold()), None)
-            if matched_quest and (silent_why := quest_spots.silent(s, matched_quest)):
-                if self.focus is not None and self.focus.quest == matched_quest:
+        journal_now = quest_log.current(s)
+        matched_quest = (
+            next((t for t in journal_now if t.casefold() == raw_quest.casefold()), None)
+            if raw_quest
+            else None
+        )
+        if matched_quest and (silent_why := quest_spots.silent(s, matched_quest)):
+            if self.focus is not None and self.focus.quest == matched_quest:
+                self.focus = None
+            commitment.rest_quest(
+                s,
+                matched_quest,
+                entry=journal_now[matched_quest],
+                silent_reason=str(silent_why),
+                turn=turn,
+                obs=s.cur,
+            )
+            self._rested_cache = (None, frozenset())
+            self._wish = (
+                f'quest "{matched_quest}" is at a standstill ({silent_why}): '
+                'set "quest" to another open quest or omit "quest" to look for new work'
+            )
+            self._plan_after = 0.0
+            self._log("plans.jsonl", {
+                "epoch": self.planner.epoch,
+                "turn": asked,
+                "taken_over": turn,
+                "why": why,
+                "event": "silent_quest_refused",
+                "quest": matched_quest,
+                "reason": silent_why,
+            })
+            self._keep_state()
+            return
+        rested_map = commitment.active_rested_quests(s, s.cur, journal=journal_now)
+        if rested_map and raw_quest:
+            held_rq = rested_map.get(raw_quest.casefold()) or (
+                rested_map.get(matched_quest.casefold()) if matched_quest else None
+            )
+            in_gate_same = (
+                held_rq is not None
+                and self.expedition is not None
+                and self.expedition.kind == "oblivion"
+                and self.expedition.quest.casefold() == held_rq.quest.casefold()
+            )
+            if held_rq is not None and not in_gate_same:
+                if self.focus is not None and self.focus.quest.casefold() == held_rq.quest.casefold():
                     self.focus = None
+                waits_for = commitment.quest_rest_waits_for(held_rq)
                 self._wish = (
-                    f'quest "{matched_quest}" is at a standstill ({silent_why}): '
-                    'set "quest" to another open quest or omit "quest" to look for new work'
+                    f'quest "{held_rq.quest}" is on hold ({held_rq.reason}; wait until {waits_for}): '
+                    'choose an unblocked quest or start one from fresh_leads_first'
                 )
                 self._plan_after = 0.0
                 self._log("plans.jsonl", {
@@ -3674,9 +3842,10 @@ class RtPilot(SituationController):
                     "turn": asked,
                     "taken_over": turn,
                     "why": why,
-                    "event": "silent_quest_refused",
-                    "quest": matched_quest,
-                    "reason": silent_why,
+                    "event": "rested_quest_refused",
+                    "quest": held_rq.quest,
+                    "reason": held_rq.reason,
+                    "wait_until": waits_for,
                 })
                 self._keep_state()
                 return
@@ -3685,11 +3854,45 @@ class RtPilot(SituationController):
         self._doubts, self._last_doubt_sig = 0, None
         plan.clock = self._asked_at
         asked_journal = dict(journal or ())
-        plan.quest = (
-            focus.serves(d.reply, asked_journal)
-            or focus.serves(d.reply, quest_log.current(s))
-            or plan.quest
+        if raw_quest and not any(t.casefold() == raw_quest.casefold() for t in journal_now):
+            plan.quest = raw_quest
+        else:
+            plan.quest = (
+                focus.serves(d.reply, asked_journal)
+                or focus.serves(d.reply, journal_now)
+                or plan.quest
+            )
+        prev_lead = self._lead_attempt
+        new_lead = (
+            plan.quest
+            if plan.quest and not any(t.casefold() == plan.quest.casefold() for t in journal_now)
+            else None
         )
+        if prev_lead is not None:
+            old_title, old_count, old_ran = prev_lead
+            done_ci = {str(c).casefold() for c in (getattr(s, "completed_quests", None) or ())}
+            still_unstarted = (
+                not any(t.casefold() == old_title.casefold() for t in journal_now)
+                and old_title.casefold() not in done_ci
+            )
+            if still_unstarted and (new_lead is None or new_lead.casefold() != old_title.casefold()):
+                if old_ran or old_count >= 2:
+                    commitment.rest_quest(
+                        s,
+                        old_title,
+                        entry=commitment.UNSTARTED_ENTRY,
+                        verdict_reason="tried lead without quest starting",
+                        turn=turn,
+                        obs=s.cur,
+                    )
+                    self._rested_cache = (None, frozenset())
+        if new_lead is not None:
+            if prev_lead and prev_lead[0].casefold() == new_lead.casefold():
+                self._lead_attempt = (new_lead, prev_lead[1] + 1, prev_lead[2])
+            else:
+                self._lead_attempt = (new_lead, 1, False)
+        else:
+            self._lead_attempt = None
         plan.turn, plan.journal, self._patience = turn, journal, min(
             max(PATIENCE[0], SLOWER * median(self._took)), PATIENCE[1])
         self._who = " ".join(str(d.reply.get("who") or "").split()[:60]) or self._who if isinstance(
