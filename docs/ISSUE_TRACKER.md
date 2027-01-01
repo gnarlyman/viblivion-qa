@@ -132,7 +132,7 @@
 | **[G-221](issues/G-221/README.md)** | Game Issue (viblivion) / Havok / Memory Leak | **SOAKING (qa-live-rc13 / Build #415)** | hkNiTriStripsShape::operator new leaves m_memSizeAndFlags uninitialized, leaking ~410 MiB of NiTriStripsData over 30h | gnarlyman/viblivion#122, 18e739ec, e260a941, V#15541, V#15542 |
 | **[G-222](issues/G-222/README.md)** | Game Issue (viblivion) / Audio / Memory Leak | **SOAKING (qa-live-rc13 / Build #415)** | AudioManager::UpdateAudio leaks orphaned FADE_OUT/FADE_IN SoundMessage* nodes when sound is already deleted | gnarlyman/viblivion#121, 35158dc1, e260a941, V#15538, V#15539, V#15543 |
 | **[G-223](issues/G-223/README.md)** | Game Issue (viblivion) / ModelLoader / Refcount | **OPEN** | Model::iRefCount underflow on invisibility.nif prevents TryAndRemoveModel eviction | - |
-| **[G-224](issues/G-224/README.md)** | Original Oblivion bug / AI | **OPEN** | Crash in Actor::DoTrap: a trap hits an actor that has no 3D (Everscamp in Fort Farragut) | - |
+| **[G-224](issues/G-224/README.md)** | Original Oblivion bug / AI | SOAKING (qa-live-rc14 / Build #417) | Crash in Actor::DoTrap: a trap hits an actor that has no 3D (Everscamp in Fort Farragut) | gnarlyman/viblivion#123, 77823d61, b77785ea, V#15547, V#15549, V#15550, V#15551 |
 
 ---
 
