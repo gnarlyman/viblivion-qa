@@ -184,6 +184,11 @@ AT_HAND = ("loot_", "ask_", "fight_", "take_", "carry_", "use_", "heal", "lighte
 WHILE_WAITING = (*AT_HAND, "open_", "prepare_", "activate_target")  # and what fills the time without a plan
 WELL = 0.6  # share of full health with which she goes on without a thought
 MOVED_ON = "the journal has moved on"
+AFTER_A_LOSS = "she goes on from an earlier save. "
+
+
+def _urgent_plan_reason(why: str | None) -> bool:
+    return bool(why) and (why == MOVED_ON or why.startswith(AFTER_A_LOSS))
 FLIGHTS = ("survey_road_escape", "escape_via_travel", "way_back", "withdraw_via_")  # out of here, wherever to
 CARRY_ON = 2  # times a step broken off by something else is taken up again without a question
 RENEWS = {"attack": "repair", "spar": "repair", "gather": "brew", "loot": "brew"}  # there is work again
@@ -1254,9 +1259,10 @@ class RtPilot(SituationController):
 
         generic = {"", "the wilds", "cyrodiil wilderness", "cyrodiil", "tamriel"}
         p_norm = _norm(dead_place)
+        p_base = p_norm.removeprefix("near ").strip()
         place_names = [
             x
-            for x in dict.fromkeys((p_norm, p_norm.split(",", 1)[0].strip()))
+            for x in dict.fromkeys((p_base, p_base.split(",", 1)[0].strip(), p_norm))
             if x not in generic and len(x) >= 3
         ]
 
@@ -1949,8 +1955,12 @@ class RtPilot(SituationController):
         return bool(row.get("hostile") or row.get("enemy") or alignment.may_attack_person(self.session, ref))
 
     def _news_to_come(self, seen: dict[str, Any] | None = None) -> bool:
-        """Whether the quest has just moved on and the plan for that is still being written."""
-        return not (seen or {}).get("menu") and self.planning is not None and self._asked[1] == MOVED_ON
+        """Whether the journal moved on or she resumed after a loss, and that plan is in flight."""
+        return (
+            not (seen or {}).get("menu")
+            and self.planning is not None
+            and _urgent_plan_reason(self._asked[1])
+        )
 
     def _await_news(self, seen: dict[str, Any], turn: int, allowed: M.Allowed) -> bool:
         """Hold the game still and wait for a `MOVED_ON` plan before choosing on the old one."""
@@ -1972,7 +1982,7 @@ class RtPilot(SituationController):
         before = self.plan
         self._advance_planner()
         while time.monotonic() < until:
-            if self.planning is None and self._wish == MOVED_ON and not self._plan_failed:
+            if self.planning is None and _urgent_plan_reason(self._wish) and not self._plan_failed:
                 self._plan_after = 0.0
                 self._wake_planner(seen, turn)
             job = self.planning
@@ -1998,7 +2008,7 @@ class RtPilot(SituationController):
             self._take_plan(turn, seen)
             if self._plan_failed:
                 return False
-            if self.plan is not before or (self.planning is None and self._wish != MOVED_ON):
+            if self.plan is not before or (self.planning is None and not _urgent_plan_reason(self._wish)):
                 break
         if self.plan is before:
             return False
