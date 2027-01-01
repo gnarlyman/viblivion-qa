@@ -22,3 +22,11 @@ Fixed in PR #457 (`5043c1a5`) in `src/vibqa/rt_play/moves.py` and `src/vibqa/rt_
 - When `retreat_pointless(seen)` holds in `moves.listed()`, suppress non-plan `past_enemies` rows unless `_through_door(r, seen)` is true (before `_no_lost_cause`).
 - In `pilot._getaway_spent`, preserve `_no_getaway` across exterior grid-cell seams when `P.is_interior(obs) is False` and `world.same_space(bad_cell, here)` while `bad_foes <= now_foes`.
 - Tests: `test_ai1155_pointless_retreat_drops_overland_past_enemies_but_keeps_doors_and_plan`, `test_ai1155_no_getaway_persists_across_outdoor_grid_seams_only`.
+
+### Seen again: `vanilla_new_evil_061`, t48–50 (23:39 MST)
+
+- t48: full health (289), one Mountain Lion 1,077 units ahead, nobody else near.
+- t49: `retreat` "Get away from Mountain Lion: out by a door or a run along the paths". 490 frames later the lion was 100 units behind and had taken 95 health. Not one blow was struck.
+- t50: `attack` with 194 health left: dead after 7 blows taken.
+
+Third death of this kind in two sessions. At full health against one faster enemy, running costs the health that the fight needs.
