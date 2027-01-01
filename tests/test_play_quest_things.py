@@ -49,7 +49,8 @@ def _says(form, script, *conditions):
     return _rec(b"INFO", form, *rows, _text(b"SCTX", script))
 
 
-def _master(path, talk="setstage Other 5", conditions=(), flags=0, stages="", hall=(), script=""):
+def _master(path, talk="setstage Other 5", conditions=(), flags=0, stages="", hall=(), script="",
+            misc=(), marks=()):
     path.write_bytes(
         _rec(b"TES4", 0)
         + _group(b"SCPT", 0, _rec(b"SCPT", 0x10, _text(b"SCTX", ALTER)),
@@ -57,7 +58,7 @@ def _master(path, talk="setstage Other 5", conditions=(), flags=0, stages="", ha
         + _group(b"SLGM", 0, _rec(b"SLGM", GEM, _text(b"EDID", "BlackSoulGem"),
                                   _text(b"FULL", "Black Soul Gem")))
         + _group(b"MISC", 0, _rec(b"MISC", ORE, _text(b"EDID", "Ore"), _text(b"FULL", "Madness Ore"),
-                                  _sub(b"SCRI", _id(0x11))))
+                                  _sub(b"SCRI", _id(0x11))), *misc)
         + _group(b"CONT", 0, _rec(b"CONT", 0x100, _text(b"FULL", "Drawers"),
                                   _sub(b"CNTO", _id(GEM) + _id(1))),
                  _rec(b"CONT", 0x102, _text(b"FULL", "Desk")))
@@ -69,7 +70,7 @@ def _master(path, talk="setstage Other 5", conditions=(), flags=0, stages="", ha
             _sub(b"LVLO", struct.pack("<IIHH", 1, kind, 1, 0)) for kind in kinds))
             for form, kinds in ((0x105, (0x101, 0x103)), (0x106, (0x101, 0x104)))))
         + _group(b"QUST", 0, _rec(b"QUST", QUEST, _text(b"EDID", "MG02"), _sub(b"SCRI", _id(0x10)),
-                                  _text(b"FULL", TITLE), _text(b"SCTX", stages)),
+                                  _text(b"FULL", TITLE), _text(b"SCTX", stages), *marks),
                  _rec(b"QUST", FIRST, _text(b"EDID", "MG01"), _text(b"FULL", "Fingers of the Mountain")))
         + _group(b"DIAL", 0, _rec(b"DIAL", 0x200),
                  _group(_id(0x200), 7, _says(0x201, talk, *conditions)))
@@ -101,6 +102,28 @@ def test_the_scripts_say_which_thing_and_the_data_where_it_is(tmp_path):
     assert gem.places == (quest_things.Place(f"{DRAWERS:08X}", "Drawers", (10.0, 20.0, 30.0), HALL),)
     assert (ore.name, ore.stage) == ("Madness Ore", 60) and ore.places[0].person
     assert [w for w in needs.ways if w.waits(80)] == [quest_things.Way(90, (("==", 80),), f"{GEM:08X}")]
+
+
+def test_a_thing_that_only_the_map_marks_is_known_by_its_own_name(tmp_path):
+    """The journal wants the Totem Head, and no script says that this is a Goblin Totem Staff (AI-1176)."""
+    def mark(ref, *stages):
+        return (_sub(b"QSTA", _id(ref) + bytes(4)), *(_sub(b"CTDA", bytes(4) + struct.pack(
+            "<fHHIII", n, 58, 0, QUEST, 0, 0)) for n in stages))
+
+    staff, other = 0x6000, 0x6001
+    needs = quest_things.load(_master(
+        tmp_path / "a.esm", misc=[_rec(b"MISC", form, _text(b"EDID", name), _text(b"FULL", name))
+                                  for form, name in ((staff, "Goblin Totem Staff"), (other, "Clue"))],
+        hall=[_placed(b"REFR", ref, base, (float(ref), 0.0, 0.0))
+              for ref, base in ((0x900, staff), (0x901, staff), (0x902, other), (0x903, other))],
+        marks=[*mark(0x901, 70), *mark(0x902, 80), *mark(0x903)]))
+    thing, = (t for t in needs[QUEST].things if t.name not in ("Black Soul Gem", "Madness Ore"))
+    # Not the clue: at stage 80 a script asks for the gem. Nor what is marked at no stage in particular.
+    assert (thing.name, thing.stage, thing.asks) == ("Goblin Totem Staff", 71, (("==", 70),))
+    assert [p.ref for p in thing.places] == ["00000901"]  # that one, and no other of its kind
+    s = _session(needs, stage=70)
+    assert "Goblin Totem Staff" in quest_things.how(s, TITLE)
+    assert vision.where_it_goes_on(s, TITLE.casefold())[0]["take"] == "Goblin Totem Staff"
 
 
 def test_what_she_can_get_to_is_looked_up_once_for_each_floor(tmp_path, monkeypatch):
