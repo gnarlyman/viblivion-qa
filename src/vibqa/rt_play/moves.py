@@ -149,11 +149,226 @@ def listed(
             for r in out
             if r.source == "plan"
             or (
-                r.action["type"] != "retreat"
+                r.action["type"] not in ("retreat", "evade")
+                and r.key != "survey_road_escape"
                 and (not r.action.get("past_enemies") or _through_door(r, seen))
             )
         ] or out
+    vitals = _player_hp(seen) if not seen.get("menu") else None
+    if (
+        vitals is not None
+        and vitals[0] >= HALF_HEALTH * vitals[1]
+        and _sole_fast_duel(seen) is not None
+        and any(r.action["type"] == "attack" for r in out)
+    ):
+        out = [
+            r
+            for r in out
+            if r.source == "plan"
+            or not (
+                r.action["type"] in ("evade", "retreat")
+                or r.key == "survey_road_escape"
+                or bool(r.action.get("past_enemies"))
+                or (_through_door(r, seen) and r.action["type"] != "activate")
+            )
+        ] or out
+    if vitals is not None and (pursuers := _fast_melee_pursuers(seen)[1]):
+        has_fight_or_mend = any(
+            x.source == "plan" or x.action["type"] in ("attack", "heal", "drink") for x in out
+        )
+        priced: list[Move] = []
+        for r in out:
+            if (
+                r.source != "plan"
+                and _through_door(r, seen)
+                and (d_dist := _door_dist(r, seen)) is not None
+                and d_dist > 0
+            ):
+                cost = _door_chase_cost(d_dist, pursuers)
+                if cost >= vitals[0] and has_fight_or_mend:
+                    continue
+                if cost >= 5.0 and "costs about " not in r.text:
+                    r = Move(
+                        r.key,
+                        f"{r.text} (costs about {cost:.0f} health on the run)",
+                        r.action,
+                        r.source,
+                    )
+            priced.append(r)
+        out = priced or out
     return _no_lost_cause(seen, out)[:most]
+
+
+PLAYER_RUN_UPS = 220.0
+HALF_HEALTH = 0.5
+_ARCHETYPE_SPEED: dict[str, float] = {
+    "fast_charger": 290.0,
+    "scamp_skirmisher": 240.0,
+    "creature_melee": 235.0,
+    "dremora_melee": 235.0,
+    "humanoid_melee": 225.0,
+    "generic_melee": 220.0,
+    "ranged_caster": 210.0,
+}
+_RANGED_WORDS = (
+    "archer", "mage", "imp", "necromancer", "conjurer",
+    "shaman", "spriggan", "wisp", "lich", "scamp",
+)
+_CHARGER_WORDS = ("wolf", "boar", "lion", "clannfear", "bear", "rat", "hound")
+
+
+def _player_hp(seen: Mapping[str, Any]) -> tuple[float, float] | None:
+    hp, full = seen.get("hp"), seen.get("max_hp")
+    if isinstance(hp, bool) or isinstance(full, bool):
+        return None
+    if isinstance(hp, (int, float)) and isinstance(full, (int, float)):
+        if math.isfinite(hp) and math.isfinite(full) and full > 0:
+            return float(hp), float(full)
+    return None
+
+
+def _fast_melee_pursuers(seen: Mapping[str, Any]) -> tuple[int, list[dict[str, Any]]]:
+    """Return (total_live_hostiles, fast_melee_pursuers) merged from nearby, situation, and foe_speeds."""
+    sit = seen.get("situation") if isinstance(seen.get("situation"), Mapping) else {}
+    fight = sit.get("fight") if isinstance(sit.get("fight"), Mapping) else {}
+    fight_by_ref = {
+        str(r.get("ref") or "").upper(): r
+        for r in fight.get("foes") or ()
+        if isinstance(r, Mapping) and r.get("ref")
+    }
+    nb_by_ref: dict[str, Mapping[str, Any]] = {}
+    for r in seen.get("nearby") or ():
+        if isinstance(r, Mapping) and r.get("ref") and not r.get("dead"):
+            if r.get("hostile") or r.get("enemy") or r.get("attacks"):
+                nb_by_ref[str(r["ref"]).upper()] = r
+    sh_by_ref: dict[str, Mapping[str, Any]] = {}
+    for r in sit.get("hostiles") or ():
+        if isinstance(r, Mapping) and r.get("ref") and not r.get("dead"):
+            sh_by_ref[str(r["ref"]).upper()] = r
+    raw_speeds = seen.get("foe_speeds") if isinstance(seen.get("foe_speeds"), Mapping) else {}
+    speeds = {str(k).upper(): float(v) for k, v in raw_speeds.items() if isinstance(v, (int, float))}
+    all_refs = list(dict.fromkeys((*sh_by_ref, *nb_by_ref)))
+    has_vitals = _player_hp(seen) is not None
+    pursuers: list[dict[str, Any]] = []
+    for ref in all_refs:
+        nb = nb_by_ref.get(ref) or {}
+        sh = sh_by_ref.get(ref) or {}
+        ff = fight_by_ref.get(ref) or {}
+        threat = sh.get("threat") if isinstance(sh.get("threat"), Mapping) else {}
+        name = str(sh.get("name") or nb.get("name") or "")
+        low_name = name.casefold()
+        kind = str(sh.get("type") or nb.get("type") or "")
+        arch = str(threat.get("archetype") or ff.get("archetype") or "")
+        if "ranged" in threat:
+            ranged = bool(threat.get("ranged"))
+        else:
+            ranged = arch in ("ranged_caster", "scamp_skirmisher") or any(
+                w in low_name for w in _RANGED_WORDS
+            )
+        if ranged:
+            continue
+        if ref in speeds:
+            speed = speeds[ref]
+        elif isinstance(threat.get("move_speed"), (int, float)):
+            speed = float(threat["move_speed"])
+        elif arch in _ARCHETYPE_SPEED:
+            speed = _ARCHETYPE_SPEED[arch]
+        elif has_vitals and (name or kind):
+            if any(w in low_name for w in _CHARGER_WORDS):
+                speed = 290.0
+            elif "dremora" in low_name or kind == "CREA":
+                speed = 235.0
+            elif kind == "NPC_":
+                speed = 225.0
+            else:
+                speed = 0.0
+        else:
+            speed = 0.0
+        if "mudcrab" in low_name:
+            speed = min(speed, 110.0)
+        if speed < PLAYER_RUN_UPS:
+            continue
+        dist_raw = sh.get("dist", nb.get("dist"))
+        dist = float(dist_raw) if isinstance(dist_raw, (int, float)) else 200.0
+        reach_raw = threat.get("reach")
+        reach = float(reach_raw) if isinstance(reach_raw, (int, float)) and reach_raw > 0 else 145.0
+        dps_raw = threat.get("expected_dps")
+        dps = float(dps_raw) if isinstance(dps_raw, (int, float)) and dps_raw > 0 else 8.0
+        unwinnable = bool(
+            nb.get("killable") is False
+            or nb.get("outlook")
+            or ff.get("immune") is True
+            or ff.get("killable") == "no"
+        )
+        pursuers.append({
+            "ref": ref,
+            "speed": speed,
+            "dist": dist,
+            "reach": reach,
+            "dps": dps,
+            "unwinnable": unwinnable,
+        })
+    return len(all_refs), pursuers
+
+
+def _sole_fast_duel(seen: Mapping[str, Any]) -> dict[str, Any] | None:
+    if _player_hp(seen) is None or (seen.get("behind_the_door") or ()):
+        return None
+    total_live, pursuers = _fast_melee_pursuers(seen)
+    if total_live != 1 or len(pursuers) != 1 or pursuers[0]["unwinnable"]:
+        return None
+    return pursuers[0]
+
+
+def _door_dist(row: Move, seen: Mapping[str, Any]) -> float | None:
+    act = row.action
+    if act["type"] == "activate":
+        return 0.0
+    if act["type"] == "go_to":
+        ref = str(act.get("ref") or "").upper()
+        if ref:
+            for r in seen.get("nearby") or ():
+                if isinstance(r, Mapping) and str(r.get("ref") or "").upper() == ref:
+                    val = r.get("estimated_walk") or r.get("dist")
+                    if isinstance(val, (int, float)) and val >= 0:
+                        return float(val)
+        sit = seen.get("situation") if isinstance(seen.get("situation"), Mapping) else {}
+        spot_id = row.key.removeprefix("withdraw_via_") if row.key.startswith("withdraw_via_") else ""
+        for sp in sit.get("tactical_spots") or ():
+            if isinstance(sp, Mapping) and (
+                (spot_id and sp.get("id") == spot_id)
+                or (ref and str(sp.get("ref") or "").upper() == ref)
+            ):
+                val = sp.get("dist")
+                if isinstance(val, (int, float)) and val >= 0:
+                    return float(val)
+        return None
+    if act["type"] == "travel" and "option" in act:
+        opt = act.get("option")
+        for r in seen.get("survey") or ():
+            if isinstance(r, Mapping) and r.get("i") == opt:
+                val = r.get("estimated_walk") or r.get("dist")
+                if isinstance(val, (int, float)) and val >= 0:
+                    return float(val)
+    return None
+
+
+def _door_chase_cost(door_dist: float, pursuers: list[dict[str, Any]]) -> float:
+    t_door = door_dist / PLAYER_RUN_UPS
+    if t_door <= 0.25:
+        return 0.0
+    cost = 0.0
+    for f in pursuers:
+        gap = max(0.0, f["dist"] - f["reach"])
+        if gap <= 40.0:
+            t_catch = 0.0
+        elif f["speed"] > PLAYER_RUN_UPS:
+            t_catch = gap / (f["speed"] - PLAYER_RUN_UPS)
+        else:
+            t_catch = math.inf
+        exposed = max(0.0, t_door - t_catch)
+        cost += exposed * f["dps"] * 1.25
+    return cost
 
 
 def _through_door(row: Move, seen: Mapping[str, Any]) -> bool:
@@ -496,28 +711,17 @@ def _far(row: dict[str, Any]) -> str:
 def _unhurt_open_duel(
     cards: list[Move], flees: list[Move], seen: Mapping[str, Any] | None
 ) -> bool:
-    """Whether cards already price an attack on the sole foe in an open field while unhurt."""
+    """Whether cards already price an attack on the sole fast melee foe above half health."""
     if len(flees) != 1 or not seen:
+        return False
+    vitals = _player_hp(seen)
+    if vitals is None or vitals[0] < HALF_HEALTH * vitals[1]:
         return False
     ref = flees[0].action.get("ref")
     if not any(c.action["type"] == "attack" and c.action.get("ref") == ref for c in cards):
         return False
-    if (seen.get("injury") or {}).get("missing_hp"):
-        return False
-    hp, full = seen.get("hp"), seen.get("max_hp")
-    if isinstance(hp, (int, float)) and isinstance(full, (int, float)) and hp < full:
-        return False
-    if len((seen.get("situation") or {}).get("hostiles") or ()) >= 2:
-        return False
-    nearby = seen.get("nearby") or ()
-    if any(isinstance(r, Mapping) and (r.get("type") == "DOOR" or r.get("leads_to")) for r in nearby):
-        return False
-    return not any(
-        isinstance(r, Mapping)
-        and r.get("ref") == ref
-        and (r.get("outlook") or r.get("killable") is False or r.get("tougher_than_beaten"))
-        for r in nearby
-    )
+    duel = _sole_fast_duel(seen)
+    return duel is not None and duel["ref"] == str(ref or "").upper()
 
 
 def _one_leave(
