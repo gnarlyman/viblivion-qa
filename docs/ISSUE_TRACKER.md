@@ -1421,7 +1421,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1171](issues/AI-1171/README.md)** | AI play | IN SOAK (#476, unverified live) | A gate that opens by itself is called 'no switch known', and a path leads through the bars of a wide gate | #476 |
 | **[AI-1172](issues/AI-1172/README.md)** | AI play | IN SOAK (#477, unverified live) | A key in a chest is never named, and a way out of the ruin is given instead | #477 |
 | **[AI-1173](issues/AI-1173/README.md)** | AI play | IN SOAK (#478, unverified live) | With dead namesakes near by, a search does not name the living ones, and sunken gates lie in the lava | #478 |
-| **[AI-1174](issues/AI-1174/README.md)** | AI play | **OPEN** | A pile is weighed as one piece, and a Charm is not cast because one stands too far off | - |
+| **[AI-1174](issues/AI-1174/README.md)** | AI play | IN SOAK (#479, unverified live) | A pile is weighed as one piece, and a Charm is not cast because one stands too far off | #479 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
