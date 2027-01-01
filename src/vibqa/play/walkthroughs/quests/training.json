@@ -658,7 +658,7 @@
   {
    "title": "Restoration Training",
    "form": "18BA38",
-   "start": "With Restoration at 70 or more, ask Marz or Ohtesse about Training; they name Oleta.",
+   "start": "With Restoration at 70 or more, ask Marz (Bravil) or Ohtesse (Cheydinhal) about Training; they name Oleta. Nobody else can. Marz dies when the chapel of Bravil is attacked. Are both gone, this training is lost.",
    "steps": [
     {
      "at": [

@@ -130,6 +130,23 @@ def test_told_to_leave_she_goes_once(brienne, monkeypatch):
     assert onward._sent_away(brienne, {"mode": "game"}) is None
 
 
+def test_where_her_quest_wants_her_caught_she_tries_the_lock_before_everybody(brienne, monkeypatch):
+    """Urzara stood at the gate of the dungeon of Bruma three times to be arrested, and was told to look for
+    its key: to pick it is a crime."""
+    monkeypatch.setattr(locks, "security", lambda session: 39)
+    monkeypatch.setattr(locks, "picks_carried", lambda session: 3)
+    monkeypatch.setattr(alignment, "_behind", lambda session, ref: None)
+    monkeypatch.setattr(alignment, "watcher", lambda session: "Bruma Jailor")
+    monkeypatch.setattr(alignment.quest_guide, "to_be_caught", lambda session, ref: ref == FRONT)
+    look(brienne)
+    at = {"type": "DOOR", "lock_prompt": "Hard", "crime_warning": True}
+    said = locks.note(brienne, {"ref": FRONT, **at})
+    assert said.startswith(f"{locks.IN_SIGHT}: your quest wants you caught")
+    assert locks.door_worth(brienne, FRONT, "Hard", 39, 3)  # too few to open it: the try is what counts
+    assert "Look for its key" in locks.note(brienne, {"ref": DOWN, **at})
+    assert not locks.door_worth(brienne, DOWN, "Hard", 39, 3)
+
+
 def test_locked_in_and_told_to_leave_every_pick_is_worth_it(brienne, monkeypatch):
     monkeypatch.setattr(locks, "security", lambda session: 5)
     monkeypatch.setattr(locks, "picks_carried", lambda session: 38)
@@ -140,7 +157,8 @@ def test_locked_in_and_told_to_leave_every_pick_is_worth_it(brienne, monkeypatch
     assert "Look for its key" in locks.note(brienne, at)
     assert not locks.door_worth(brienne, FRONT, "Hard", 5, 38)
     look(brienne, hud=[WORD])
-    assert locks.note(brienne, at).startswith(welcome.WHY) and locks.door_worth(brienne, FRONT, "Hard", 5, 38)
+    assert locks.note(brienne, at).startswith(f"{locks.IN_SIGHT}: {welcome.WHY}")
+    assert locks.door_worth(brienne, FRONT, "Hard", 5, 38)
     assert not locks.door_worth(brienne, FRONT, "Needs a key", 5, 38)
     assert not locks.door_worth(brienne, FRONT, "Hard", 5, 0)
     assert not locks.door_worth(brienne, DOWN, "Hard", 5, 38)  # to the cellar: no way out

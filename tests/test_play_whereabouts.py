@@ -5,7 +5,7 @@ from functools import partial
 from types import SimpleNamespace
 
 from vibqa.compare.ess_diff import ChangeRecord
-from vibqa.play import onward, vision, whereabouts, world
+from vibqa.play import onward, switches, vision, whereabouts, world
 from vibqa.play import protocol as P
 
 HERO, LATE, GONE, UNSEEN, FALLEN, BROTHER = 0x30, 0x31, 0x32, 0x33, 0x34, 0x35
@@ -56,6 +56,42 @@ def test_the_save_tells_where_people_are() -> None:
     assert atlas.search("Captain Renault", *here, where=PLACES.get)[0]["dead"] is True
     martin = atlas.search("Brother Martin", *here, where=PLACES.get)[0]
     assert martin["cell_name"] == "Chapel" and "at_save" not in martin
+
+
+def _record(ref, flags, data=b"", kind=50):
+    return ChangeRecord(ref, kind, flags, 0, len(data), data)
+
+
+def test_a_save_without_a_place_still_says_who_is_switched_off() -> None:
+    """The body of Marz in the chapel of Bravil: off in the save, which says no more about it."""
+    save = SimpleNamespace(form_ids=())
+    place = whereabouts._place(save, _record(GONE, 0x68000001, struct.pack("<I", 0xC2AFF)))
+    assert place.gone and place.cell == 0
+    on = whereabouts._place(save, _record(LATE, 0x1, struct.pack("<I", 0x409)))
+    assert on.brought_on and whereabouts._place(save, _record(HERO, 0x8000000)) is None
+    atlas, here = _atlas(), ("1", [0, 0, 0])
+    where = {GONE: place, LATE: on, HERO: on}.get
+    assert atlas.search("Valen Dreth", *here, where=where) == []
+    # Brought on, and never moved: where the files have them.
+    assert _names(atlas.search("Antus Odiil", *here, where=where)) == [
+        ("Antus Odiil", "00000001", [10.0, 0.0, 5.0])]
+    assert "at_save" not in atlas.search("Savlian Matius", *here, where=where)[0]
+
+
+def test_where_the_save_is_silent_the_switch_says_who_is_there() -> None:
+    """Jak Silver is on the list of people from the start, and comes only when his lair is furnished."""
+    marker, above = 0x70, 0x71
+    hang = switches.Switches({GONE: (marker, False), HERO: (marker, True), BROTHER: (0x72, False),
+                              marker: (above, False)}, frozenset({above}))
+    s = SimpleNamespace(world=_atlas(), cur={}, switches=hang, saved_journal=None)
+    assert [switches.keeps_out(s, ref) for ref in (GONE, HERO, BROTHER, LATE)] == [True, False, False, False]
+    assert whereabouts.of(s)(GONE).gone and whereabouts.lost(s, GONE) and whereabouts.of(s)(HERO) is None
+    s.saved_journal = SimpleNamespace(there=frozenset({marker}), off=frozenset())
+    assert [switches.keeps_out(s, ref) for ref in (GONE, HERO)] == [False, True]
+    s.saved_journal = SimpleNamespace(there=frozenset(), off=frozenset({marker}))
+    assert [switches.keeps_out(s, ref) for ref in (GONE, HERO)] == [True, False]
+    whereabouts.world_memory(s).met[GONE] = (1.0, whereabouts.Place(2, (1.0, 1.0, 1.0), 0, False))
+    assert whereabouts.of(s)(GONE).gone  # a switch that is off now
 
 
 def test_one_of_two_with_the_same_name_is_found_by_the_reference(monkeypatch) -> None:

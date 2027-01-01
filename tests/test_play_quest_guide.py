@@ -467,6 +467,14 @@ def test_the_notebook_alone_is_not_enough_for_ranarr_jo(monkeypatch, done, now, 
     assert now in text and gone not in text
 
 
+def test_the_jail_step_names_the_locks_to_be_caught_at():
+    entry, cell = entry_of("Two Sides of the Coin"), "000937E8"
+    assert quest_guide.to_be_caught(session(entry, 30), cell)
+    assert not any(quest_guide.to_be_caught(session(entry, at), cell) for at in (20, 35, None))
+    assert not quest_guide.to_be_caught(session(entry, 30), "00000F00")
+    assert not quest_guide.to_be_caught(session(entry, 30), None)
+
+
 def test_how_to_get_into_the_jail_of_bruma_and_what_to_do_there():
     """Veyra stood before guards and shut doors for 130 decisions, and nobody minds that. Trying the lock of a
     cell before the jailor did it. Asleep before the talk, they would have served the sentence for nothing."""

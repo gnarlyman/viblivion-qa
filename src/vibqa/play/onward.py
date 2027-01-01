@@ -1008,7 +1008,7 @@ def _forbidden(session: Any, obs: dict[str, Any], ref: str) -> bool:
         return False
     kind = P.FORM_TYPES.get((obs.get("target") or {}).get("form_type"))
     return (kind != "DOOR" or not alignment.may_enter_or_pick(session, ref)
-            or not welcome.lets_out(session, ref) and bool(
+            or not alignment.in_sight(session, ref) and bool(
                 vision.shop_shut(session, ref) or alignment.watcher(session)))
 
 

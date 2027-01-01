@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from vibqa.play import alignment, leveling, onlookers, skills, welcome
+from vibqa.play import alignment, leveling, onlookers, skills
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play.nav.memory import door_memory
@@ -33,6 +33,7 @@ LIKELY = 0.5  # the chance to get through with what she carries, below which it 
 MOST_TRIES = 40  # in one go. The lock is judged anew after each, with the picks and the skill she has then
 DOOR = 24
 UNSEEN = "It is a crime, and nobody would see it"  # so begins the note on a lock she may still pick
+IN_SIGHT = "It is a crime, and you may do it in plain sight"  # or so, see `alignment.in_sight`
 
 
 def chance(level: Any, skill: Any) -> float | None:
@@ -63,9 +64,10 @@ def any_chance(level: Any, skill: Any, picks: Any) -> bool:
 
 
 def _by_picks(session: Any, ref: str | None, level: Any, skill: Any, picks: Any) -> bool:
-    """Whoever is told to leave and locked in has nothing better to spend their picks on."""
+    """Whoever is told to leave and locked in has nothing better to spend their picks on. And at a door where
+    she is to be caught, the try is what counts."""
     return worth_it(level, skill, picks, door=True) or (
-        welcome.lets_out(session, ref) and any_chance(level, skill, picks))
+        alignment.in_sight(session, ref) is not None and any_chance(level, skill, picks))
 
 
 def door_worth(session: Any, ref: str | None, level: Any, skill: Any, picks: Any) -> bool:
@@ -133,7 +135,7 @@ def cast(session: Any, what: str) -> dict[str, Any]:
         if not alignment.may_enter_or_pick(session, ref):
             return {**none, "outcome": "refused", "hint": (
                 "To open this lock is a crime. Look for its key, or for another way.")}
-        if who := alignment.watcher(session):
+        if not alignment.in_sight(session, ref) and (who := alignment.watcher(session)):
             return {**none, "outcome": "refused", "hint": (
                 f"To open this lock is a crime, and {who} would see it.")}
     return _open_with(session, ref, it)
@@ -413,9 +415,10 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
     if door and level and target.get("crime_warning"):
         if not (reason := alignment.may_enter_or_pick(session, target.get("ref"))):
             return "To pick this lock is a crime. Look for its key, or for another way."
-        if welcome.lets_out(session, target.get("ref")):
-            return (f"{reason}. {says(level, skill, picks)}: try with all of them."
-                    if any_chance(level, skill, picks) else f"{reason}. {_with(it)}" if it else None)
+        if alignment.in_sight(session, target.get("ref")):
+            how = f"{says(level, skill, picks)}: try with all of them." if any_chance(
+                level, skill, picks) else _with(it) if it else None
+            return how and f"{IN_SIGHT}: {reason}. {how}"
         if not it and (n := enough(level, skill)) and not worth_it(level, skill, picks, door=True):
             # Elara was told to travel there and pick it, came back six times, and had too few picks for it.
             return (f"{says(level, skill, picks)}. That is too few to try. Come back with {n} or more, "
