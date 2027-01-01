@@ -292,3 +292,54 @@ def test_a_charm_walks_up_to_them_first(monkeypatch, s):
     monkeypatch.setattr(skills, "go_to", go_to)
     assert liking.cast_or_say_why(s, REF)["outcome"] == "stuck"
     assert liking.cast_or_say_why(s, REF) == {"outcome": "observed_cast", "steps": 3, "frames": 25}
+
+
+@pytest.fixture
+def cold(monkeypatch, quest):
+    """Somebody with nothing on the list, who greets a friend with more."""
+    s = _session(monkeypatch, {"Persuasion": ("", None, "list")}, mode=1)
+    s.dialogue_gates = dialogue_gates.Gates({WHO: {"GREETING": 70}}, {"greeting": (
+        dialogue_gates.Reply(WHO, needs=70, known=False, quest=QUEST, choices=("who leads them?",)),
+        dialogue_gates.Reply(WHO, known=False, quest=QUEST))})
+    s.dispositions_seen = {WHO: 56}
+    monkeypatch.setattr(belongings, "gold_count", lambda source: 2533)
+    monkeypatch.setattr(liking, "teachers", lambda session: "")
+    return s
+
+
+@pytest.mark.parametrize("topic", [None, "Who is your leader?"])
+def test_who_has_nothing_to_say_to_a_stranger_is_won_over(cold, topic):
+    out = talk.ask(cold, REF, topic)
+    assert out["outcome"] == "done" and out["held_back"][0]["needs_disposition"] == 70
+    assert cold.cur["mode"] == 2 and "Persuasion" in out["hint"]
+    seen = {"mode": "menu", "last": {"result": out}, "menu": _menu("Persuasion", "Goodbye")}
+    assert onward._win_over(seen)["action"] == {"type": "menu_select", "option": 0}
+
+
+def test_then_she_speaks_to_them_anew(cold):
+    talk.ask(cold, REF)
+    cold.progress.curiosity._speaker, menu = REF, _menu("Persuasion", "Goodbye")
+    assert not talk.warmer(cold, menu, REF)
+    cold.dispositions_seen[WHO] = 96
+    assert talk.warmer(cold, menu, REF)
+    cold._onward_told = {}
+    assert onward._trusted(cold, {"menu": menu})["action"] == {"type": "ask"}
+    cold.clicked.clear()
+    out = talk.ask(cold)
+    assert cold.clicked == ["Goodbye", "Goodbye"] and out["speaker"]["ref"] == REF  # once, and not for ever
+    assert not out.get("held_back") and not talk.warmer(cold, menu, REF)
+
+
+def test_who_cannot_be_won_over_is_named_with_the_reason(cold, monkeypatch):
+    cold.progress.curiosity.contacts[REF] = {"person": "Sabine Laul", "previous_persuasion": dict(
+        disposition=56, free_round=False, bribe_gold=900, offered_bonus=4)}
+    monkeypatch.setattr(liking, "charm", lambda session, ref: None)
+    out = talk.ask(cold, REF, "Who is your leader?")
+    assert not out.get("held_back") and "talk only from a disposition of 70" in out["hint"]
+
+
+@pytest.mark.parametrize("moves", [True, False])
+def test_a_list_with_something_on_it_hides_only_what_moves_no_quest(cold, moves):
+    cold.dialogue_gates = dialogue_gates.Gates({WHO: {"GREETING": 70}}, {"greeting": (
+        dialogue_gates.Reply(WHO, needs=70, known=False, quest=QUEST, moves=moves, choices=("mice",)),)})
+    assert bool(talk.coldly(cold, _menu("Mice", "Persuasion", "Goodbye"))) is moves

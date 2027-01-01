@@ -53,6 +53,9 @@ _SET_STAGE = re.compile(r"\bsetstage\b", re.I)
 _PAYS = re.compile(r"\bremoveitem\s+(?:gold001|0*f)\b[\s,]+(\d+)", re.I)
 _SETS = re.compile(r"\bsetstage\s+(\w+)[\s,]+(\d+)", re.I)
 _SETS_ANY = re.compile(r"\bsetstage\s+\"?(\w+)\"?[\s,]+(\d+)", re.I)
+_LIKED = re.compile(r"\bgetdisposition\s+player\s*(>=?)\s*(\d+)")  # in a script, all in small letters
+_AT = re.compile(r"\bgetstage\s+(\w+)\s*(==|!=|>=|<=|>|<)\s*(\d+)")
+_SIGNS = ("==", "!=", ">", ">=", "<", "<=")  # as in _COMPARE
 _STARTS = re.compile(r"\bstartquest\s+\"?(\w+)\"?", re.I)
 
 
@@ -100,6 +103,9 @@ class Reply:
         return True if sure else None
 
 
+GREETING = "GREETING"  # the title it has in the game's data. Nobody can ask for it: they say it first
+
+
 @dataclass(frozen=True)
 class Gates:
     # {speaker (casefolded): {topic: lowest disposition that opens a response}}
@@ -134,7 +140,8 @@ class Gates:
         for topic, needs in self.opens.get(speaker.casefold(), {}).items():
             rows, found, onward = self._said(speaker, topic), [], []
             for reply in rows:
-                if reply.needs is not None and reply.fits(stages, 100) is not False:
+                if reply.needs is not None and (topic != GREETING or reply.choices or reply.moves) and (
+                        reply.fits(stages, 100) is not False):
                     found.append(reply.needs)
                     to = reply.to if reply.moves else reply.way
                     if (reply.moves or reply.way) and not reply.loss and reply.quest in stages and (
@@ -166,7 +173,7 @@ class Gates:
         out, stages, who = {}, stages or {}, speaker.casefold()
         gated = {t.casefold(): (needs, t) for t, needs in self.gated(speaker, stages).items()}
         for topic, rows in self.replies.items():
-            for reply in rows if gated else ():
+            for reply in rows if gated and topic != GREETING.casefold() else ():
                 if reply.who not in ("", who) or not reply.choices or reply.fits(stages, None) is False:
                     continue
                 found = [gated[c] for c in reply.choices if c in gated and any(
@@ -199,7 +206,7 @@ class Gates:
         """By quest: (topic, what it takes, the answer). A few hundred answers of twenty thousand."""
         out: dict[int, list[tuple[str, tuple[tuple[int, int], ...], Reply]]] = {}
         for topic, rows in self.replies.items():
-            for r in rows:
+            for r in rows if topic != GREETING.casefold() else ():
                 if r.who and not r.gold and (wanted := r.lacks({})):
                     out.setdefault(r.quest, []).append((topic, wanted, r))
         return out
@@ -274,6 +281,23 @@ class Gates:
         return (max(r.loss for r in found), any(r.moves for r in found)) if found else None
 
 
+def _once_liked(script: str, quests: dict[str, int]) -> list[Reply]:
+    """What a person's own script waits for: Ajum-Kajin gives in at 70, and at 90 once more. Nothing that he
+    says tells of it. The stage it sets lets him greet her in another way."""
+    from vibqa.play import levers
+
+    out, text = [], re.sub(r";[^\r\n]*", "", script).casefold()
+    for line, guards in levers._guarded(levers._block(text, "gamemode")) if "getdisposition" in text else ():
+        asks = " && ".join(guards)
+        liked, sets, at = _LIKED.search(asks), _SETS.match(line), _AT.findall(asks)
+        if liked and sets and "||" not in asks and all(name in quests for name, _, _ in at) and (
+                sets[1] in quests):
+            out.append(Reply(
+                at=tuple((quests[name], _SIGNS.index(op), float(n)) for name, op, n in at), known=False,
+                needs=int(liked[2]) + (liked[1] == ">"), moves=True, quest=quests[sets[1]], to=int(sets[2])))
+    return out
+
+
 def catalog(esm_path: Path, plugins: E.Plugins = None) -> Gates:
     """Only direct conditions count: a GetIsID speaker, GetDisposition > or >= a literal, no OR.
 
@@ -295,8 +319,15 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
     starters: list[
         tuple[int | None, int, dict[int, list[tuple[int, float]]], list[tuple[str, str]], list[str]]
     ] = []
-    for kind, form, record in E.records(paths, {b"NPC_", b"QUST"}):
+    scripts: dict[int, str] = {}
+    scripted: dict[int, int] = {}  # which of them a person has
+    for kind, form, record in E.records(paths, {b"NPC_", b"QUST", b"SCPT"}):
         row = dict(E._subrecords(record))
+        if kind == b"SCPT":
+            scripts[form] = E._zstr(row.get(b"SCTX", b""))
+            continue
+        if kind == b"NPC_" and len(link := row.get(b"SCRI", b"")) == 4:
+            scripted[form] = struct.unpack("<I", link)[0]
         if name := E._zstr(row.get(b"FULL" if kind == b"NPC_" else b"EDID", b"")):
             if kind == b"NPC_":
                 # Who has no health is a body from the start. Volanaro and three more of the mages in Bruma
@@ -398,7 +429,16 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
     for topic, rows in replies.items():
         title = topics.get(topic, "").casefold()
         choices = [tuple(topics.get(form, "").casefold() for form in back) for back in said_back[topic]]
-        if not title or title == "greeting" or not any(
+        if title == GREETING.casefold():
+            # Ajum-Kajin greets a friend with all he knows, and anybody else with a curse and an empty list.
+            # Only such people's greetings count, with what each of them opens (AI-1214).
+            friends = {who for who, at in gates if at == topic}
+            kept = [n for n, (who, _, _) in enumerate(rows) if who in friends]
+            choices = [(*choices[n], *(topics.get(form, "").casefold() for form in opened[topic][n]))
+                       for n in kept]
+        else:
+            kept = range(len(rows))
+        if not title or not kept or title != GREETING.casefold() and not any(
                 r.loss or r.gold or r.needs is not None or r.lacks({}) for _, r, _ in rows) and not any(
                 form in held for back in said_back[topic] for form in back):
             continue
@@ -406,9 +446,14 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
         named = [(speaker_key(speaker), replace(
             reply, choices=back, to=sets_own(reply, sets),
             way=way(topic, n) if reply.needs is not None else None))
-            for n, ((speaker, reply, sets), back) in enumerate(zip(rows, choices, strict=True))]
+            for n, back in zip(kept, choices, strict=True) for speaker, reply, sets in (rows[n],)]
         said[title] = (*said.get(title, ()),
                        *(replace(reply, who=who) for who, reply in named if who is not None))
+    for form, script in scripted.items():
+        if (who := speaker_key(form)) and (rows := _once_liked(scripts.get(script, ""), quests)):
+            title = GREETING.casefold()
+            said[title] = (*(replace(reply, who=who) for reply in rows), *said.get(title, ()))
+            opens.setdefault(who, {})[GREETING] = min(reply.needs for reply in rows)
     moves: dict[tuple[str, str], list] = {}
     stirs: dict[tuple[str, str], set[int]] = {}
     starts: dict[tuple[str, str], set[int]] = {}
@@ -547,20 +592,23 @@ def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None
             purse = left + bribe["gold"] if due and type(left) is int else 0
             # Olav's answer took two bribes of 45 gold. "Raise disposition another way first" sent
             # shara_after_048 to him seven times, with 2,783 gold in her pocket (AI-442).
+            ask = (f"choose {topic} itself, not the topic that was refused" if topic != GREETING else
+                   "take leave and speak to them again")
             bribe["likely_worth_it"] = (
                 f"One payment reaches {paid}, and {topic} needs {needs}: about {due[0]} payments, {due[1]} "
-                f"gold of your {purse}." + (" That is little. Pay it if you need the answer, then choose "
-                                       f"{topic}." if due[1] <= SMALL_CHANGE * purse else "")
+                f"gold of your {purse}." + (f" That is little. Pay it if you need the answer, then {ask}."
+                                       if due[1] <= SMALL_CHANGE * purse else "")
                 if paid < needs and due and due[1] <= purse else
                 f"Paying reaches {paid}, enough for {topic} (needs {needs}). If you need it and can spare "
-                f"the gold, pay, then choose {topic} itself, not the topic that was refused."
+                f"the gold, pay, then {ask}."
                 if paid >= needs else
                 f"Paying reaches only {paid}; {topic} needs {needs}. Raise disposition another way first."
             )
         offer["opens_at_higher_disposition"] = {
             "topics": rows,
             "source": "Game dialogue conditions for this person. Ask that exact topic once disposition is "
-                      "high enough; a topic may also need a quest stage, so check the reply.",
+                      "high enough; a topic may also need a quest stage, so check the reply. GREETING is "
+                      "what they say first: take leave and speak to them again.",
         }
         return
     last = (seen or {}).get(speaker.casefold())

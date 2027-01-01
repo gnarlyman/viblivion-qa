@@ -165,6 +165,27 @@ def put_off(session: Any, menu: dict[str, Any]) -> list[dict[str, Any]]:
             for label in labels if label.casefold() in needs]
 
 
+def coldly(session: Any, menu: dict[str, Any]) -> list[dict[str, Any]]:
+    """They greet whoever they like with more: with all they know when they have nothing to say, or because
+    they give in to her, which moves a quest. Mograsha asked Ajum-Kajin for "Who is your leader?" and three
+    more that were not on his list, and nobody told her why (AI-1214)."""
+    gates, what = getattr(session, "dialogue_gates", None), dialogue_gates.GREETING
+    if not getattr(gates, "replies", None) or not _is_list(menu):
+        return []
+    at = _standing(session, who := dialogue_gates._speaker(menu, gates) or "")
+    needs = gates.gated(who, at["stages"], at["score"]).get(what)
+    if needs is None or (at["score"] or 0) >= needs or any(
+            not is_service(str(o.get("label") or "")) for o in menu["options"]) and not any(
+            r.needs == needs and r.moves for r in gates._said(who, what)):
+        return []
+    return [{"topic": what, "needs_disposition": needs, "answer": what}]
+
+
+def warmer(session: Any, menu: dict[str, Any], ref: str | None) -> bool:
+    """Whether they like her well enough by now to greet her like that. She has to speak to them anew."""
+    return _is_list(menu) and dialogue_gates.GREETING.casefold() in opened(session, menu, ref)
+
+
 def win_first(session: Any, menu: dict[str, Any], ref: str | None) -> list[dict[str, Any]]:
     """Topics that end in a question of theirs, and the answer to it that moves the quest is wasted on
     somebody who does not like her well enough. She wins them over first, as far as she can, and asks anyway
@@ -423,7 +444,8 @@ def _held_back(session: Any, menu: dict[str, Any], ref: str | None,
                asked: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The same, as far as she can change it."""
     held = _kept_back(session, menu, asked)
-    return _winnable(session, menu, ref, [*put_off(session, menu), *held]) or win_first(session, menu, ref)
+    return _winnable(session, menu, ref, [*put_off(session, menu), *held, *coldly(session, menu)]) or (
+        win_first(session, menu, ref))
 
 
 def _wanted(row: dict[str, Any]) -> str:
@@ -499,13 +521,17 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
     cut, session._asking = getattr(session, "_asking", None), None
     to_charm, session._charm_next = getattr(session, "_charm_next", None), None
     charmed: dict[str, Any] = {}
-    if to_charm:  # nobody casts in the middle of a talk
-        quest_memory(session).charmed[to_charm] = loot._hours(session)
+    speaker, key = getattr(_memory(session), "_speaker", None), dialogue_gates.GREETING.casefold()
+    anew = session.cur.get("mode") != 1 and not topic and warmer(session, loot._menu(session), speaker)
+    if to_charm or anew:  # nobody casts in the middle of a talk, and they greet her only as it begins
+        if to_charm:
+            quest_memory(session).charmed[to_charm] = loot._hours(session)
+        quest_memory(session).put_off.discard((speaker, key))
         bye = next((o for o in loot._menu(session).get("options") or () if o.get("label") == "Goodbye"), None)
         if bye is not None:
             run.pick(bye["i"])
             _settle(run)
-            ref = to_charm
+            ref = to_charm or speaker
     start = session.cur
 
     missed: dict[str, Any] = {}
@@ -668,7 +694,7 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
             menu = loot._menu(session)
         held = _held_back(session, menu, ref, asked)
         shy = put_off(session, menu)
-        cold = [] if held else _kept_back(session, menu, asked)
+        cold = [] if held else [*_kept_back(session, menu, asked), *coldly(session, menu)]
         liking.note(session, ref, str(name), asked, cold)
         quest_memory(session).put_off.update(
             (ref, what.casefold()) for row in (*shy, *held) if row in shy or "answer" in row
@@ -715,7 +741,9 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
                     f"A Charm to buy: {sold}." if (sold := liking.teachers(session)) else
                     "More gold or Speechcraft would help."))
     elif cold:
-        hint = (f"They tell of {cold[0]['topic']!r} only from a disposition of "
+        what = cold[0]["topic"]
+        tell = "talk" if what == dialogue_gates.GREETING else f"tell of {what!r}"
+        hint = (f"They {tell} only from a disposition of "
                 f"{cold[0]['needs_disposition']} on. The free rounds, a Charm and your gold do not get "
                 "there. Do not ask again before you have a stronger Charm, more Speechcraft or much more "
                 "gold: find another way.")
@@ -730,7 +758,7 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
         hint = 'Nothing new. To ask for one of these again, name it: ask with "topic".'
     if "Bed" in offers and not hint:
         hint = 'To rent a bed here: ask with "topic": "Bed".'
-    if missed.get("not_offered") and outcome == "done":
+    if missed.get("not_offered") and outcome == "done" and not held and not cold:
         outcome, hint = "no_topics", f"{topic!r} is not in their list now."
     return end(outcome, speaker={"ref": ref, "name": name}, asked=asked,
                **({"greeting": lines} if lines else {}), **({"quest_news": news} if news else {}),

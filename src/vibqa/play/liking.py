@@ -63,7 +63,7 @@ def note(session: Any, ref: str | None, who: str, asked: list[dict[str, Any]],
          cold: list[dict[str, Any]]) -> None:
     """Remember what this person was asked and keeps to themself, whatever she does about it."""
     rows, gates = _withheld(session), getattr(session, "dialogue_gates", None)
-    for topic in {row["topic"].casefold() for row in asked}:
+    for topic in {*(row["topic"].casefold() for row in asked), dialogue_gates.GREETING.casefold()}:
         rows.pop(f"{ref} {topic}", None)
     for row in cold:
         quest = next((r.quest for r in gates._said(who, row["topic"]) if r.needs is not None), 0)
@@ -84,7 +84,8 @@ def refused(session: Any, title: str) -> str:
         if row["quest"] == form and form is not None and row["topic"].casefold() in {
                 t.casefold() for t in gates.gated(row["who"], stages)}:
             now = "" if row["now"] is None else f", and it is {row['now']}"
-            out.append(f"{row['who']} tells of {row['topic']!r} only from a disposition of {row['needs']} "
+            tells = "talks" if row["topic"] == dialogue_gates.GREETING else f"tells of {row['topic']!r}"
+            out.append(f"{row['who']} {tells} only from a disposition of {row['needs']} "
                        f"on{now}. Free rounds, a Charm and your gold do not get there. Do not go back for "
                        "it before you have a stronger Charm, more Speechcraft or much more gold: find "
                        "another way.")
