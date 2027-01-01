@@ -296,6 +296,18 @@ def test_a_painting_behind_crates_is_looked_at_from_the_other_side():
     assert w.pos[1] > at(0, 540)[1]
 
 
+def test_a_block_above_the_eye_is_looked_at_from_where_no_pillar_hides_it():
+    """A Push Block in Nornal is 113 above the floor, so the path point nearest to it was the spot to press it
+    from. A pillar hid the block from there and from the way there, and that one look was the last."""
+    grid = network([(114, 327), (115, 199), (107, 39), (105, -125), (110, -275)])
+    w = World(walls=[((20, 5), (40, 90))], grid=grid, refs=[dict(ref="00053283", ft=18, pos=at(0, 0, 113.5))])
+    w.pos = at(114, 327)
+    w.cur = w.obs(0)
+    assert skills.interaction_approach(w, "00053283", "ACTI", at(0, 0, 113.5)) == at(107, 39)
+    assert skills.go_to(w, "00053283")["outcome"] == "arrived"
+    assert w.pos[1] < at(0, 0)[1]
+
+
 @pytest.mark.parametrize("low", [True, False])
 def test_a_rim_before_a_thing_out_of_reach_is_stepped_over(low):
     """batch1_neutral_025 stood 207 from the Sigil Stone, before a low rim, and looked at it four times over

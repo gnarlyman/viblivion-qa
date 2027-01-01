@@ -2123,7 +2123,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 # life_01_015 stood in the foot of a staircase, where every look ends at the stairs. A
                 # guild member in the way had already cost it the one detour of this walk.
                 result["outcome"] != "arrived_no_target" or w.looked_round or not w.indoors
-                or not getattr(session, "new_game", False) or approach
+                or not getattr(session, "new_game", False) or approach and ent["type"] == "DOOR"
                 or not (side := _other_side(grid, session.cur["pos"], ent, w.avoid,
                                             _someone_before(session.cur, ref)))
             ):
@@ -2145,7 +2145,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                         continue
                 return result
             trip.because(session, "could not see it from there: goes round to its other side", ref)
-            w.looked_round = w.tried_offset = w.strict = True
+            # A pillar hid a Push Block in Nornal from the spot set to press it from, too (AI-1207).
+            w.looked_round = w.tried_offset = w.strict = approach_cleared = True
             obs = session.cur
             w.frames, w.steps = result["frames"], result["steps"]
             w.lay(obs, side, ent["pos"])
