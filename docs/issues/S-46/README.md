@@ -22,3 +22,18 @@
 - Make `NiRefObject::m_uiRefCount` atomic, retain a live sentinel refcount on `g_kRtParked` items until `RenderThreadSync()`, use atomic increment-if-not-zero (plus `pIOManager->Pause()`) in `Main::ReloadFileTextures`, and call `RenderThreadTouch` in `Script::ToggleSkyFunction`.
 
 - **Audit Unit / Packet:** `AU-0-3-1` / `PKT-au031-01` (`origin/main` @ `81c0ecd`, Tier-0 direct `Gemini Carbon (High)`, Playbook `v1.3`)
+
+## Stage-4 Live Correlation & Fix (`gnarlyman/viblivion#125`)
+
+- **Live crash correlation:** `G-226` (`vanilla_new_good_059`, Build `#417`, `Oblivion64.exe.33824.dmp`) proved an exact `-1`/`+1` refcount transfer between `gateVortex001.dds` (`ref=0`, free LFH `0x80` in `pEntryHash[986]`) and `gateVortex030.dds` (`ref=2`, 1 live owner in `pEntryHash[441]`).
+- **Branch / Commit / PR:** `fix/g226-texture-palette-refcount-race` @ `6b43531f9c8d81214706ef8bcfe11d568c2a6bb8` -> [gnarlyman/viblivion#125](https://github.com/gnarlyman/viblivion/pull/125) (`stack:threading-render`, `11 of 11`, base `#112`).
+- **Changes implemented (all `#ifdef VIBLIVION`):**
+  - Added atomic CAS `NiRefObject::TryIncRefCount()` (`> 0` only).
+  - Updated `NiPointer<T>::operator=`, all 4 explicit `NiPointer<QueuedReference>::operator=` specializations (`DistantLODLoader.cpp`, `IOManager.cpp`, `BSTreeManager.cpp`, `ProcessLists.cpp`), and `MapShader.cpp` `AssignTextureRef` to increment `pNew`, swap via `InterlockedExchangePointer`, and decrement `pOld` last.
+  - Added `IsRenderThread()`, sentinel `+1` `IncRefCount()` in `ParkDelete` drained via `DecRefCount()` in `RenderThreadSync()`, full `g_kRtParked`/`g_kRtFirstPersonHeld` flush in `RenderThreadTouch` even when `!g_bRtBusy`, `RenderThreadTouch` + `IOManager::PauseIfNotInIOManagerThread` + `TryIncRefCount()` in `Main::ReloadFileTextures()`, `RenderThreadTouch` in `Interface::SetFirstChanceTextureRelease` and `Script::ToggleSkyFunction`, and `!IsRenderThread()` guard on `Tile::UpdateAll` texture purge.
+  - Also fixed `BSTexturePalette::GetTexturePtr()` / `RemoveTexture` locking and `BackgroundClone` `Load3DBackground()` (see `G-226`).
+- **Verification (Build `#419` `g226-verify`, `pe-audit ok: true`):**
+  - `V#15559` (`s_look_around`, `--shim --weather-sync`): `exit_code=0`, `clean_quit=true`, `11/11` shots, `0` errors.
+  - `V#15560` (`s_repro_idle_long` + `repro_s46_togglesky.txt`, `--shim --guard-heap 1`): `PASS`, `1,622` frames, `exit_code=0`, `0` errors.
+  - `V#15561` (`s_repro_idle_long` + `repro_g226_s46_palette_race.txt`, `--shim --guard-heap 1`): `PASS`, `2,822` frames, `exit_code=0`, `0` errors.
+  - Before runs `V#15557`/`V#15558` on Build `#417` exited `0` (timing-dependent race).
