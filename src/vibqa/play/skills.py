@@ -1808,7 +1808,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 return done(hazard, **({"hint": FELL_HINT} if hazard == "fell" else {}))
             fetching = getattr(session, "_fetching", False)  # a weapon for bare hands (loot._walk_to)
             if w.steps and (risk := hazards.approaching(session, previous, obs)) and not (
-                    fetching and not hazards.no_way_past(risk)) and not trip.past(session, obs, risk):
+                    fetching or trip.past(session, obs, risk)):
                 if w.points and w.indoors and obs.get("cell_id") == start_cell:
                     session.paused_route = {
                         "ref": ref, "seq": session.seq, "cell": start_cell, "pos": list(obs["pos"]),

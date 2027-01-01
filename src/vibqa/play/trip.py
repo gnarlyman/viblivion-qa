@@ -254,7 +254,7 @@ class _Trip:
             return False  # the same again without a step
         if why == "timeout":  # she may have set out wounded, but not go on while she is losing health
             return self.fit(obs, 0.0) and not self.stalled(obs)
-        if not self.fit(obs) or why == "hazard_near" and hazards.no_way_past(leg.get("hazard")):
+        if not self.fit(obs):
             return False
         # Hurt by something unknown: better look first.
         return why != "hp_drop" or rushing(session) or bool(
@@ -446,10 +446,9 @@ def past(session: Any, obs: dict[str, Any], risk: dict[str, Any]) -> bool:
     times for the darts of the same corridor, and died there. Nor does it in the area of a trap that fires at
     her already: each stop there costs more, and whether she can pay for the walk is asked at each step."""
     if getattr(session, "_running_from", None) or traps.within(session):
-        return not hazards.no_way_past(risk)
+        return True
     trip = getattr(session, "_trip", None)
-    if not trip or trip.busy and not trip.must or hazards.no_way_past(risk) or not trip.fit(obs) or coming(
-            session, obs, walking=True):
+    if not trip or trip.busy and not trip.must or not trip.fit(obs) or coming(session, obs, walking=True):
         return False
     trip.passed.append("hazard_near")
     return True

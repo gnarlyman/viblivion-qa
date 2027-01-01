@@ -17,8 +17,11 @@ BOXES = {
     "trigzone02.nif": ((205.5, 20.5, 146.0), 49.0),
     "triggerareacylinder01.nif": ((100.0, 95.1, 32.0), 32.0),
     "triggerareafirecolumn.nif": ((279.3, 273.1, 1017.9), 0.0),
+    "artrapspikepit01.nif": ((240.0, 240.0, 273.5), -246.5),
 }
 ROUND = {"triggerareacylinder01.nif", "triggerareafirecolumn.nif"}
+# No area but the trap itself: a floor that sinks under whoever treads on it, and comes up again.
+LIDS = {"artrapspikepit01.nif"}
 
 
 class Zone(NamedTuple):
@@ -67,6 +70,10 @@ def read(row: list) -> Zone:
 
 def known(model: str) -> bool:
     return _mesh(model) in BOXES
+
+
+def lid(model: str) -> bool:
+    return _mesh(model) in LIDS
 
 
 def _mesh(model: str) -> str:

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import hurting, navguide, onward, skills, trip
+from vibqa.play import hazards, hurting, navguide, onward, skills, trip
 from vibqa.play import protocol as P
 from vibqa.play.nav import traps
 
@@ -177,3 +177,82 @@ def test_the_way_out_does_not_lead_over_a_raised_drawbridge(paths, monkeypatch):
     walls.clear()
     coming.append(bridge)  # its handle has been used, and it needs six seconds
     assert traps._way(s, [traps.zones.read(ZONE)])[-1] == round_it
+
+
+# The spike pit 0004D476 of Vahtacen Lorsel: its cover fills the crossing but for a rim of 16 units.
+PIT, COVER = "0004D476", "0004BC72"
+RIM = -1255.0
+
+
+def over(pos, hp=396.0):
+    cover = dict(ref=f"0x{PIT}", base=f"0x{COVER}", ft=18, pos=[1024.0, -64.0, -1280.0])
+    return look(hp, pos, nearby=[cover])
+
+
+@pytest.fixture
+def pit(monkeypatch):
+    placed = SimpleNamespace(base=int(COVER, 16), pos=(1024.0, -64.0, -1280.0), cell=0x4B77B)
+    mesh = r"Dungeons\AyleidRuins\Interior\Traps\ARTrapSpikePit01.NIF"
+    rows = hazards.catalog({int(PIT, 16): placed}, {}, {int(COVER, 16): ("ARTrapSpikePit01", "ACTI", 5)},
+                           {5: {"effect": "impact"}},
+                           {int(PIT, 16): (mesh, 1.0, 0.0)})
+    pts = [(1030.0, -368.0, RIM), (1024.0, -64.0, RIM), (1020.0, 250.0, RIM)]  # before it, on it, behind it
+    grid = SimpleNamespace(pts=pts, adj=[[1], [0, 2], [1]], near=lambda x, y, r: sorted(
+        (((p[0] - x) ** 2 + (p[1] - y) ** 2) ** 0.5, i) for i, p in enumerate(pts)))
+    monkeypatch.setattr(skills, "nav_for", lambda session, obs: grid)
+    s = SimpleNamespace(cur=over([1030.0, -247.0, RIM]), seq=0, new_game=True, trap_areas=frozenset(),
+                        world=SimpleNamespace(hazards=rows), walked=[], waits=0)
+
+    def walk(session, grid, points, *, through=False):
+        session.walked.append(points[-1])
+        return {"outcome": "arrived", "steps": 1, "frames": 15}
+
+    def step(turn, kind):  # the cover comes up by 1.5 units a frame
+        s.waits += 1
+        x, y, z = s.cur["pos"]
+        s.fell([x, y, min(z + 1.5 * turn.frames, RIM)])
+        return s.cur
+
+    def fell(pos, hp=337.0):
+        before, s.cur = s.cur, over(pos, hp)
+        traps.observe(s, before, s.cur)
+
+    monkeypatch.setattr(navguide, "_walk_points", walk)
+    s.step, s.fell = step, fell
+    return s
+
+
+def test_a_cover_that_sinks_is_known_as_the_area_it_has(pit):
+    area = traps.zones.read(pit.world.hazards[PIT]["zone"])
+    assert area.crossed((1019.0, 121.0, RIM), (1023.0, 10.0, RIM))  # both ways that she fell
+    assert area.crossed((801.0, 111.0, RIM), (935.0, 119.0, RIM))
+    assert not area.crossed((1030.0, -368.0, RIM), (700.0, -368.0, RIM))  # the passage before it
+    assert not area.crossed((1024.0, -64.0, RIM + 400.0), (1024.0, 0.0, RIM + 400.0))  # the floor above
+
+
+def test_she_waits_for_the_cover_to_rise_and_walks_off_it_on_the_far_side(pit):
+    assert not traps.firing(pit)
+    pit.fell([1028.0, -191.0, RIM - 55.0], 396.0)
+    assert not traps.firing(pit)  # she may still run across
+    pit.fell([1027.0, -135.0, -1430.0], 396.0)
+    pit.fell([1027.0, -135.0, -1787.0])
+    assert traps.firing(pit)  # before she heals, or stands about on it
+    out = traps.leave(pit)
+    assert out["outcome"] == "arrived" and pit.cur["pos"][2] == RIM and pit.waits > 5
+    assert pit.walked == [[1020.0, 250.0, RIM]] and out["steps"] == pit.waits + 1
+
+
+def test_a_cover_that_she_stands_on_is_left_when_it_has_sunk_once(pit):
+    pit.fell([1027.0, -135.0, -1787.0])
+    pit.fell([1027.0, -135.0, RIM])
+    assert traps.firing(pit)  # ten seconds later it sinks again
+    pit.fell([1020.0, 250.0, RIM])
+    assert not traps.firing(pit)
+
+
+def test_a_pit_that_never_rises_does_not_hold_her(pit, monkeypatch):
+    pit.fell([1027.0, -135.0, -1787.0])
+    pit.step = lambda turn, kind: pit.cur
+    for _ in range(traps.TRIES):
+        assert traps.leave(pit)["steps"] == traps.RISES + 1
+    assert not traps.firing(pit)

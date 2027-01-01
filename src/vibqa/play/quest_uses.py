@@ -549,6 +549,9 @@ def to_herself(session: Any, what: str) -> tuple[str, str] | None:
     return None
 
 
+CASTS = 2  # what her body does while a spell leaves her hand
+
+
 def _read_out(session: Any, form: str, name: str, *, scroll: bool = True) -> dict[str, Any]:
     """Cast a scroll or a spell of hers on herself, and take the one she had in hand again: healing and
     fighting count on it."""
@@ -567,12 +570,15 @@ def _read_out(session: Any, form: str, name: str, *, scroll: bool = True) -> dic
     chosen, steps, frames = combat_magic.select(session, name, scroll=scroll, power=kind in POWERS)
     if not chosen or session.cur.get("mode") != 1:
         return {"outcome": "unconfirmed_spell", "steps": steps, "frames": frames}
+    threw = False
     for turn in (P.compile_action({"type": "press", "key": "cast"}, session.seq), None):
         obs = session.step(turn or P.TurnFile(session.seq, SETTLES, False), "quest_cast")
         steps, frames = steps + 1, frames + int(obs.get("frames_run") or 0)
+        threw = threw or kind == "spell" and (obs.get("body") or {}).get("act") == CASTS
         if obs.get("mode") != 1:
             break  # the journal says what came of it
-    spent = stock() < had or any(
+    # A cheap heal of somebody unhurt leaves no effect, and its magicka is back before the next look.
+    spent = threw or stock() < had or any(
         e.get("active") and P.fmt_id(P.parse_hex_id(e.get("spell_id"))) == form
         for e in (session.cur.get("possessions") or {}).get("effects") or () if isinstance(e, dict))
     if spent and kind == "power":
