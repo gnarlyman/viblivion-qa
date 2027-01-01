@@ -522,7 +522,7 @@
 
 ---
 
-## Open AI Play Issues (458)
+## Open AI Play Issues (459)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1476,6 +1476,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1221](issues/AI-1221/README.md)** | AI play | IN SOAK (#524, proven in a lab, unverified live) | Refused fast travel for one enemy beside them, a character walks 66,000 units instead of dealing with it | #524 |
 | **[AI-1222](issues/AI-1222/README.md)** | AI play | IN SOAK (#526; the wall seen live in vanilla_new_good_063 step 1, the heal rule unverified live) | Up on a broken wall, she runs to and fro for the exact spot and falls down again | #526 |
 | **[AI-1223](issues/AI-1223/README.md)** | AI play | IN SOAK (#528, unverified live) | A better copy of worn enchanted armor never goes on, and the broken one counts as whole | #528 |
+| **[AI-1224](issues/AI-1224/README.md)** | AI play | **OPEN** | Flees from an enemy to a door that is locked, though the game tells that it is | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
