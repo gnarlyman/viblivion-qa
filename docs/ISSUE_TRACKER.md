@@ -1372,7 +1372,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-1126](issues/AI-1126/README.md)**~~ | AI play | FIXED (PR #430, efc17129) | An expedition keeps the doors of a finished place while the quest goes on elsewhere | PR #430, efc17129 |
 | **[AI-1127](issues/AI-1127/README.md)** | AI play | IN SOAK (#429, unverified live) | Waits at a locked house at guessed hours: the day of the person inside is not told | #429 · PR #430, efc17129 |
 | **[AI-1128](issues/AI-1128/README.md)** | AI play | IN SOAK (#431, unverified live) | Quests with free order: the journal told the highest stage, not the newest entry | #431 |
-| **[AI-1129](issues/AI-1129/README.md)** | AI play | **OPEN** | Walls that a plate or switch moves by name were "without a switch" (Vahtacen Lorsel and 5 other places) | - |
+| **[AI-1129](issues/AI-1129/README.md)** | AI play | IN SOAK (#432, seen in the game lab, unverified live) | Walls that a plate or switch moves by name were "without a switch" (Vahtacen Lorsel and 5 other places) | #432 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 

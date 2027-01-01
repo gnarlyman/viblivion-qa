@@ -22,3 +22,5 @@
 - Three gates of Nornal: its four levers move them forth and back in turns. That is a puzzle and is left out.
 - "Watch for changes at the obstacle" is chosen several times in a row without an obstacle.
 - The route in the first room leads past the spike pit, and the character fell in 6 times.
+
+- **Corrected counts:** 11 gates in 6 places (not 10), and the character fell into the pit 7 times (not 6).
