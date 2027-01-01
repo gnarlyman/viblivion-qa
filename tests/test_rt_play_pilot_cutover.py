@@ -219,3 +219,79 @@ def test_a_detour_she_may_not_walk_now_does_not_hold_up_the_planner(pilot_factor
     assert woken == [3] and p._detour
     p.consult({"nearby": [DOOR]}, 4, "", nearby_refs={DOOR["ref"]})
     assert woken == [3]  # free to walk it: first the way round, then a plan
+
+
+@pytest.mark.parametrize(
+    "action,result",
+    [
+        ({"type": "travel", "option": 0}, {"outcome": "no_route"}),
+        ({"type": "travel", "query": "Cindanwe"}, {"outcome": "locked_door"}),
+        ({"type": "travel", "option": 0}, {"outcome": "target_given_up"}),
+        ({"type": "go_to", "ref": DOOR["ref"]}, {"outcome": "same_blocked_route"}),
+        ({"type": "attack", "ref": "FF00461F", "style": "tactical"}, {"outcome": "refused"}),
+    ],
+)
+def test_ai1150_refusals_quarantine_without_vision_or_obstacle_wait(
+    pilot_factory, monkeypatch, action, result
+):
+    s, p, calls = setup_vision(pilot_factory, monkeypatch)
+    sentinel = object()
+    p.planning = sentinel
+    attempt(p, result, action, turn=1)
+    attempt(p, result, action, turn=2)
+    assert p._diagnosing is None
+    assert calls == []
+    assert p.planning is sentinel
+    assert p.quarantine.snapshot()["cooldowns"]
+    assert p._visual_move({"nearby": [DOOR]}, [], lambda a: a) is None
+
+
+def test_ai1150_obstacle_wait_only_offered_when_mover_is_ahead(pilot_factory, monkeypatch):
+    s, p, calls = setup_vision(pilot_factory, monkeypatch)
+    release = threading.Event()
+    original = s.driver.planner._write
+
+    def slow(*args, **kw):
+        assert release.wait(3)
+        return original(*args, **kw)
+
+    s.driver.planner._write = slow
+    try:
+        attempt(p, STUCK, WALK, turn=1)
+        attempt(p, STUCK, WALK, turn=2)
+        assert p._diagnosing is not None and not p._diagnosing.done.is_set()
+
+        # No mover ahead (and NPC behind her at yaw=0) -> no obstacle wait.
+        behind = {
+            "ref": "0000AAA9",
+            "type": "NPC_",
+            "name": "Bystander",
+            "dist": 180.0,
+            "pos": [0.0, -180.0, 0.0],
+        }
+        assert p._visual_move({"nearby": [DOOR, behind], "yaw_deg": 0.0}, [], lambda a: a) is None
+
+        # Living NPC ahead in path -> obstacle wait offered.
+        ahead = {
+            "ref": "0000AAA8",
+            "type": "NPC_",
+            "name": "Traveler",
+            "dist": 140.0,
+            "pos": [0.0, 140.0, 0.0],
+        }
+        mv_npc = p._visual_move({"nearby": [DOOR, ahead], "yaw_deg": 0.0}, [], lambda a: a)
+        assert mv_npc is not None and mv_npc.key == "observe"
+        assert mv_npc.text == "Watch for changes at the obstacle"
+
+        # Opening door nearby -> obstacle wait offered.
+        opening = {**DOOR, "door_state": "opening"}
+        mv_door = p._visual_move({"nearby": [opening], "yaw_deg": 0.0}, [], lambda a: a)
+        assert mv_door is not None and mv_door.key == "observe"
+
+        # Moving lift in transit -> obstacle wait offered.
+        monkeypatch.setattr(p, "_lift_in_transit", lambda obs=None: {"lift": "0001", "dir": "up", "z": 10.0})
+        mv_lift = p._visual_move({"nearby": [DOOR], "yaw_deg": 0.0}, [], lambda a: a)
+        assert mv_lift is not None and mv_lift.key == "observe"
+    finally:
+        release.set()
+    assert p._diagnosing.done.wait(3)
