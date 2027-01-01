@@ -58,6 +58,10 @@ class Zone(NamedTuple):
                 return False
         return True
 
+    def reaches(self, floor: float) -> bool:
+        """Whether it touches somebody who stands on a floor at this height."""
+        return -self.half[2] - TALL <= floor - self.pos[2] <= self.half[2]
+
     def within(self) -> float:
         """So near to its middle she surely touches it."""
         return min(self.half[:2]) + BODY

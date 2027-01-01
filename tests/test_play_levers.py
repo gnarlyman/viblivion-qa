@@ -7,7 +7,19 @@ from types import SimpleNamespace
 import pytest
 from test_play_world import _cell, _group, _placed, _rec, _sub
 
-from vibqa.play import floorroute, foes, levers, navgrid, navguide, plates, quest_log, skills, tracker, trip
+from vibqa.play import (
+    floorroute,
+    foes,
+    levers,
+    navgrid,
+    navguide,
+    plates,
+    quest_log,
+    skills,
+    tracker,
+    trip,
+    zones,
+)
 from vibqa.play import protocol as P
 from vibqa.play import world as W
 from vibqa.play.nav import ask, moved, near, pathside
@@ -935,6 +947,52 @@ def test_the_ruin_of_an_add_on_has_its_walls_too(tmp_path):
     assert gates["01000F00"].hidden and gates["01000F00"].plates == ((1200.0, 0.0, 0.0),)
     assert gates["01000F02"].marked and gates["01000F02"].points == (POINTS[1],)
     assert not levers.load(tmp_path / "Oblivion.esm", []).cells
+
+
+def _zone(x, y=0.0):
+    """A sheet across the passage that hangs 180 above the floor by its middle and reaches down to it."""
+    return zones.Zone((x, y, 284.0), (436.0, 43.0, 310.0), 1.57)
+
+
+def test_a_zone_placed_high_above_the_floor_opens_its_gate():
+    """Veyra heard in the Tournament of Ten Bloods that no switch for the gate to the next fight was known."""
+    hall = _Hall()
+    gate = _gate()._replace(first=True, plates=((400.0, 0.0, 181.0),), zones=(_zone(400.0),))
+    hall.levers = levers.Levers({1: (gate,)}, {})
+    assert levers.known_shut(hall, GOAL) is gate and levers.barred(hall, GOAL) is None
+    assert "walks up to it" in levers.at_gate(hall, GATE)
+    floor = levers._floor(hall)
+    assert floor.tread(gate, gate.plates[0]) == (400.0, 0.0, 0.0)
+    assert floor.tread(gate._replace(zones=()), gate.plates[0]) == gate.plates[0]  # nobody knows how far down
+    hall.cur["pos"] = [1400.0, 0.0, 0.0]  # behind it
+    assert levers.barred(hall, [0.0, 0.0, 0.0]) is gate
+    assert levers.at_gate(hall, GATE) == (
+        "A gate is not opened by hand: what opens it is out of reach from here. If the way is free, go on to "
+        "what lies behind it.")
+    assert levers.shut_by(hall, gate) == "by the Iron Gate, and what opens it is out of reach from here"
+
+
+@pytest.mark.parametrize("wide, height, way", [
+    (600.0, 0.0, False), (100.0, 0.0, True), (600.0, 900.0, True)])
+def test_no_path_leads_round_the_points_of_a_wide_gate_through_its_bars(wide, height, way):
+    """Its leaf is as wide as the passage, and the path grid closes only the point in the middle. Veyra ran
+    into the bars of the last gate of the ring for minutes, sent round that point."""
+    hall = _Hall()
+    grid = hall.nav.for_cell(1)
+    grid.pts.extend([(700.0, 200.0, height), (900.0, 200.0, height)])
+    for a, b in ((3, 9), (9, 10), (10, 5)):
+        for i, j in ((a, b), (b, a)):
+            while len(grid.adj) <= i:
+                grid.adj.append([])
+            grid.adj[i].append(j)
+    grid = navgrid.NavGrid(pts=grid.pts, adj=grid.adj, z_tol=navgrid.START_Z_TOL)
+    hall.nav = SimpleNamespace(for_cell=lambda cell: grid)
+    gate = _gate()._replace(first=True, plates=((400.0, 0.0, 181.0),), zones=(_zone(400.0),),
+                            span=((800.0, -wide, -10.0), (800.0, wide, 300.0)))
+    hall.levers = levers.Levers({1: (gate,)}, {})
+    assert (levers.known_shut(hall, GOAL) is None) == way
+    levers._opened(hall, gate)
+    assert levers.known_shut(hall, GOAL) is None
 
 
 def test_a_wall_the_path_data_forgot_and_the_plate_that_opens_it(tmp_path):
