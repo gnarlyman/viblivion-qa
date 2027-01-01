@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from collections.abc import Iterable, Mapping, MutableMapping, Sequence
@@ -698,6 +699,100 @@ def record_death(
     return row
 
 
+_CELL_UNITS = 4096.0
+
+
+def _xy(pos: Sequence[float] | None) -> tuple[float, float] | None:
+    if not isinstance(pos, Sequence) or isinstance(pos, str | bytes) or len(pos) < 2:
+        return None
+    x, y = pos[0], pos[1]
+    if isinstance(x, bool) or isinstance(y, bool):
+        return None
+    if not (isinstance(x, int | float) and isinstance(y, int | float)):
+        return None
+    fx, fy = float(x), float(y)
+    return (fx, fy) if math.isfinite(fx) and math.isfinite(fy) else None
+
+
+def _point_box_dist(px: float, py: float, x0: float, y0: float, x1: float, y1: float) -> float:
+    dx = max(x0 - px, 0.0, px - x1)
+    dy = max(y0 - py, 0.0, py - y1)
+    return math.hypot(dx, dy)
+
+
+def _point_seg_dist(
+    px: float, py: float, ax: float, ay: float, bx: float, by: float
+) -> float:
+    vx, vy = bx - ax, by - ay
+    denom = vx * vx + vy * vy
+    if denom <= 0.0:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * vx + (py - ay) * vy) / denom))
+    return math.hypot(px - (ax + t * vx), py - (ay + t * vy))
+
+
+def _seg_hits_box(
+    ax: float, ay: float, bx: float, by: float, x0: float, y0: float, x1: float, y1: float
+) -> bool:
+    dx, dy = bx - ax, by - ay
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, ax - x0), (dx, x1 - ax), (-dy, ay - y0), (dy, y1 - ay)):
+        if p == 0.0:
+            if q < 0.0:
+                return False
+        else:
+            r = q / p
+            if p < 0.0:
+                if r > t1:
+                    return False
+                if r > t0:
+                    t0 = r
+            else:
+                if r < t0:
+                    return False
+                if r < t1:
+                    t1 = r
+    return t0 <= t1
+
+
+def _exterior_grid_on_way(
+    grid: tuple[int, int],
+    start_xy: Sequence[float] | None,
+    end_xy: Sequence[float] | None,
+    reach: float = _CELL_UNITS,
+) -> bool:
+    """Whether walking from `start_xy` to `end_xy` passes within `reach` of exterior cell `grid`."""
+    a, b = _xy(start_xy), _xy(end_xy)
+    if a is None or b is None or reach < 0.0:
+        return False
+    ax, ay = a
+    bx, by = b
+    x0, y0 = grid[0] * _CELL_UNITS, grid[1] * _CELL_UNITS
+    x1, y1 = x0 + _CELL_UNITS, y0 + _CELL_UNITS
+    cx, cy = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+    if (
+        _point_box_dist(ax, ay, x0, y0, x1, y1) <= reach
+        and (bx - ax) * (cx - ax) + (by - ay) * (cy - ay) <= 0.0
+        and math.hypot(bx - cx, by - cy) > math.hypot(ax - cx, ay - cy)
+    ):
+        return False
+    if _seg_hits_box(ax, ay, bx, by, x0, y0, x1, y1):
+        return True
+    dist = min(
+        _point_box_dist(ax, ay, x0, y0, x1, y1),
+        _point_box_dist(bx, by, x0, y0, x1, y1),
+        _point_seg_dist(x0, y0, ax, ay, bx, by),
+        _point_seg_dist(x1, y0, ax, ay, bx, by),
+        _point_seg_dist(x0, y1, ax, ay, bx, by),
+        _point_seg_dist(x1, y1, ax, ay, bx, by),
+    )
+    return dist <= reach
+
+
+def _grid_box_gap(g1: tuple[int, int], g2: tuple[int, int]) -> float:
+    return math.hypot(max(0, abs(g1[0] - g2[0]) - 1), max(0, abs(g1[1] - g2[1]) - 1)) * _CELL_UNITS
+
+
 def deaths_at(
     session: Any = None,
     *,
@@ -709,8 +804,13 @@ def deaths_at(
     max_above: int = 1,
     same_region: bool = False,
     losses: Iterable[Mapping[str, Any]] | None = None,
+    way_cells: Iterable[Any] = (),
+    origin_cell: Any = None,
+    origin_pos: Sequence[float] | None = None,
+    dest_points: Iterable[tuple[Any, Sequence[float] | None]] = (),
+    way_reach: float = _CELL_UNITS,
 ) -> list[dict[str, Any]]:
-    """Career death rows matching `cells` (or where `quest` points) not outgrown by `max_above` levels."""
+    """Career death rows matching `cells`, where `quest` points, or along the way (AI-1194)."""
     rows = (
         [dict(r) for r in losses if isinstance(r, Mapping)]
         if losses is not None
@@ -730,6 +830,12 @@ def deaths_at(
             cur_lvl = None
 
     target_cells = {c for raw in (cells or ()) if (c := norm_cell(raw))}
+    route_cells = {c for raw in (way_cells or ()) if (c := norm_cell(raw))}
+    walk_dests: list[tuple[str, Sequence[float] | None]] = [
+        (nc, dpos)
+        for dc, dpos in (dest_points or ())
+        if (nc := norm_cell(dc))
+    ]
     q_title = str(quest or "").strip()
     q_entry = str(entry or "").strip()
     if q_title:
@@ -761,10 +867,29 @@ def deaths_at(
                 for spot in vision.where_it_goes_on(session, q_title.casefold()) or ():
                     if isinstance(spot, Mapping) and (cid := norm_cell(spot.get("cell"))):
                         target_cells.add(cid)
+                        for key in ("way_cells", "path_cells", "route_cells"):
+                            raw_way = spot.get(key)
+                            if isinstance(raw_way, list | tuple | set):
+                                route_cells.update(
+                                    wc for raw in raw_way if (wc := norm_cell(raw))
+                                )
+                        if origin_cell and origin_pos is not None and not route_cells:
+                            walk_dests.append((cid, spot.get("pos")))
             except Exception:
                 pass
 
     world = getattr(session, "world", None) if session is not None else None
+    raw_cells = getattr(world, "_cells", None)
+    cell_map = raw_cells if isinstance(raw_cells, Mapping) else None
+
+    def _cell_info(cid: str) -> Any:
+        if not cell_map or len(cid) != 8:
+            return None
+        try:
+            return cell_map.get(int(cid, 16))
+        except ValueError:
+            return None
+
     target_spaces: set[Any] = set()
     if hasattr(world, "site") and hasattr(world, "space_of"):
         for cid in target_cells:
@@ -774,6 +899,19 @@ def deaths_at(
         target_regions = {
             reg for cid in target_cells if (reg := str(world.region(cid) or "").strip())
         }
+    route_ext: list[tuple[Any, tuple[int, int]]] = []
+    if route_cells and cell_map and way_reach >= 0.0:
+        for cid in route_cells | target_cells:
+            info = _cell_info(cid)
+            if info is not None and getattr(info, "grid", None) is not None:
+                route_ext.append((getattr(info, "world", None), tuple(info.grid)))
+    orig_cid = norm_cell(origin_cell)
+    orig_info = _cell_info(orig_cid) if (orig_cid and origin_pos is not None and not route_cells) else None
+    orig_world = (
+        getattr(orig_info, "world", None)
+        if orig_info is not None and getattr(orig_info, "grid", None) is not None
+        else None
+    )
     entry_low = q_entry.casefold()
 
     out: list[dict[str, Any]] = []
@@ -784,11 +922,33 @@ def deaths_at(
         if cur_lvl is not None and loss_lvl is not None and cur_lvl > loss_lvl + max_above:
             continue
         rc = norm_cell(row.get("cell"))
-        matched = bool(rc and rc in target_cells)
+        matched = bool(rc and (rc in target_cells or rc in route_cells))
         if not matched and rc and target_spaces and hasattr(world, "space_of"):
             matched = world.space_of(rc) in target_spaces
         if not matched and rc and target_regions and hasattr(world, "region"):
             matched = str(world.region(rc) or "").strip() in target_regions
+        if not matched and rc and (route_ext or (orig_world is not None and walk_dests)):
+            rc_info = _cell_info(rc)
+            rc_grid = getattr(rc_info, "grid", None) if rc_info is not None else None
+            rc_world = getattr(rc_info, "world", None) if rc_info is not None else None
+            if rc_grid is not None:
+                grid_pair = tuple(rc_grid)
+                if route_ext:
+                    matched = any(
+                        w == rc_world and _grid_box_gap(grid_pair, rg) <= way_reach
+                        for w, rg in route_ext
+                    )
+                elif orig_world is not None and rc_world == orig_world:
+                    for dc, dpos in walk_dests:
+                        d_info = _cell_info(dc)
+                        if (
+                            d_info is not None
+                            and getattr(d_info, "world", None) == orig_world
+                            and getattr(d_info, "grid", None) is not None
+                            and _exterior_grid_on_way(grid_pair, origin_pos, dpos, way_reach)
+                        ):
+                            matched = True
+                            break
         if not matched and entry_low:
             p_low = str(row.get("place") or "").strip().casefold()
             if (
@@ -800,6 +960,60 @@ def deaths_at(
         if matched:
             out.append(row)
     return out
+
+
+def way_deaths(
+    session: Any,
+    offer: Mapping[str, Any],
+    *,
+    origin_cell: Any = None,
+    origin_pos: Sequence[float] | None = None,
+    level: int | str | None = None,
+    max_above: int = 1,
+    way_reach: float = _CELL_UNITS,
+    losses: Iterable[Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Career deaths along the way to a survey offer (using `way_cells` or foot corridor)."""
+    raw_way: list[Any] = []
+    for key in ("way_cells", "path_cells", "route_cells"):
+        val = offer.get(key)
+        if isinstance(val, list | tuple | set):
+            raw_way.extend(val)
+    bm = offer.get("by_map_from") if isinstance(offer.get("by_map_from"), Mapping) else None
+    start_cell = (bm.get("cell") or offer.get("cell")) if bm and bm.get("pos") is not None else origin_cell
+    start_pos = bm.get("pos") if bm and bm.get("pos") is not None else origin_pos
+    dest_cell = offer.get("cell")
+    dest_pos = offer.get("pos")
+    return deaths_at(
+        session,
+        cells=(dest_cell,) if dest_cell and raw_way else (),
+        level=level,
+        max_above=max_above,
+        losses=losses,
+        way_cells=raw_way,
+        origin_cell=start_cell,
+        origin_pos=start_pos,
+        dest_points=((dest_cell, dest_pos),) if dest_cell and dest_pos is not None else (),
+        way_reach=way_reach,
+    )
+
+
+def format_way_deaths(hits: Sequence[Mapping[str, Any]]) -> str:
+    """Short warning text for career deaths encountered along a travel offer's path."""
+    if not hits:
+        return ""
+    count = len(hits)
+    places = [str(r.get("place") or r.get("cell") or "").strip() for r in hits]
+    where = next((p for p in reversed(places) if p), "there")
+    foes: list[str] = []
+    for r in hits:
+        for name in (r.get("foes") or {}):
+            text = str(name).strip()
+            if text and text not in foes:
+                foes.append(text)
+    detail = f"{where}: {', '.join(foes[:3])}" if foes else where
+    times = "once" if count == 1 else f"{count} times"
+    return f"died {times} on this way ({detail})"
 
 
 def sanitize_expedition_region(expedition: Expedition, world: Any) -> bool:
@@ -1082,6 +1296,8 @@ def verify_leave(
             level=lvl,
             max_above=1,
             losses=losses,
+            origin_cell=cur_obs.get("cell_id"),
+            origin_pos=cur_obs.get("pos"),
         ):
             last = hits[-1]
             where = str(last.get("place") or last.get("cell") or "this site")

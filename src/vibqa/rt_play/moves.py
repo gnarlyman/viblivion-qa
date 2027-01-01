@@ -113,6 +113,7 @@ def listed(
     victims: Mapping[str, str] = MappingProxyType({}),
     in_vain: dict[str, Any] | None = None,
     most: int = MOST,
+    blocked: Callable[[Move], bool] = lambda _move: False,
 ) -> list[Move]:
     """Each action once, the plan's first. `plan` holds (key, text, action), `quests` the titles that `travel`
     finds the way for, `unasked` the people she has not asked everything yet, `wanted` the words of the plan.
@@ -159,7 +160,7 @@ def listed(
         vitals is not None
         and vitals[0] >= HALF_HEALTH * vitals[1]
         and _sole_fast_duel(seen) is not None
-        and any(r.action["type"] == "attack" for r in out)
+        and any(r.action["type"] == "attack" and not blocked(r) for r in out)
     ):
         out = [
             r
@@ -174,7 +175,8 @@ def listed(
         ] or out
     if vitals is not None and (pursuers := _fast_melee_pursuers(seen)[1]):
         has_fight_or_mend = any(
-            x.source == "plan" or x.action["type"] in ("attack", "heal", "drink") for x in out
+            not blocked(x) and (x.source == "plan" or x.action["type"] in ("attack", "heal", "drink"))
+            for x in out
         )
         priced: list[Move] = []
         for r in out:
@@ -582,8 +584,17 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
 
 
 def _danger(row: dict[str, Any]) -> str:
-    """Who beat her there. The list named the place and kept that to itself (AI-879)."""
-    return f" [DANGER: {row['danger']}]" if row.get("danger") else ""
+    """Who beat her there, or dangers along the way (AI-879, AI-1194)."""
+    notes = [
+        str(val).strip()
+        for val in (
+            row.get("danger"),
+            row.get("on_the_way") or row.get("way_danger"),
+            row.get("way_deaths"),
+        )
+        if val and str(val).strip()
+    ]
+    return f" [DANGER: {'; '.join(dict.fromkeys(notes))}]" if notes else ""
 
 
 def found(seen: dict[str, Any]) -> list[dict[str, Any]]:

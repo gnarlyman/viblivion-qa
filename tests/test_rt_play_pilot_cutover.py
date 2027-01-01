@@ -1,6 +1,7 @@
 import io
 import json
 import threading
+import time
 
 import pytest
 from PIL import Image
@@ -295,3 +296,111 @@ def test_ai1150_obstacle_wait_only_offered_when_mover_is_ahead(pilot_factory, mo
     finally:
         release.set()
     assert p._diagnosing.done.wait(3)
+
+
+def test_quarantined_attack_in_sole_fast_duel_keeps_retreat_and_doors_instead_of_wait_500ms(pilot_factory):
+    """batch1_knight_222 t=96: quarantined attack must not suppress retreat/doors or leave wait 500 ms."""
+    s, p = pilot_factory(_Mind())
+    now = 100.0
+    p.quarantine = QuarantineLedger(clock=lambda: now)
+    s.cur.update(cell_id="0009AB85", active_quests=[{"id": "DA02", "stage": 10}], hp=428.0, max_hp=428.0)
+    chosen = {
+        "ref": "00025644",
+        "type": "NPC_",
+        "name": "Boethia's Chosen",
+        "dist": 204.0,
+        "hostile": True,
+    }
+    portal = {
+        "ref": "000A381A",
+        "type": "DOOR",
+        "name": "Portal",
+        "leads_to": "Cyrodiil",
+        "dist": 300.0,
+    }
+    attack = {"type": "attack", "ref": "00025644", "style": "tactical"}
+    p.plan = pilot.Plan("Finish duel.", [pilot.Step(attack, "strike foe")], journal=p._journal())
+    p.quarantine.fail("attack", "00025644", p._stage(), reason="stuck")
+    seen = {
+        "hp": 428.0,
+        "max_hp": 428.0,
+        "nearby": [chosen, portal],
+        "situation": {"hostiles": [chosen], "options": []},
+    }
+    rows = p._moves(seen, lambda a: a)
+    keys = [r.key for r in rows]
+    assert "wait" not in keys
+    assert any(r.action["type"] == "retreat" for r in rows)
+    assert any(r.action["type"] == "go_to" and r.action.get("ref") == "000A381A" for r in rows)
+    assert not any(r.action["type"] == "attack" for r in rows)
+    assert p._wish is not None and "unreachable" in p._wish
+
+
+def test_all_moves_quarantined_wakes_planner_immediately_and_stands_by_instead_of_wait_loop(
+    pilot_factory, monkeypatch
+):
+    from vibqa.play import protocol as P
+
+    gate = threading.Event()
+    planner = life._Planner({"strategy": "Escape.", "steps": []})
+    orig_plan = planner.plan
+
+    def slow_plan(*args):
+        assert gate.wait(3)
+        return orig_plan(*args)
+
+    planner.plan = slow_plan
+    s, p = pilot_factory(_Mind("wait"), planner)
+    now = 100.0
+    p.quarantine = QuarantineLedger(clock=lambda: now)
+    chosen = {
+        "ref": "00025644",
+        "type": "NPC_",
+        "name": "Boethia's Chosen",
+        "dist": 204.0,
+        "hostile": True,
+    }
+    s.cur.update(
+        cell_id="0009AB85",
+        active_quests=[{"id": "DA02", "stage": 10}],
+        hp=428.0,
+        max_hp=428.0,
+        nearby=[chosen],
+    )
+    p.plan = pilot.Plan(
+        "Old plan.",
+        [pilot.Step({"type": "attack", "ref": "00025644", "style": "tactical"}, "fight")],
+        turn=10,
+        journal=p._journal(),
+    )
+    p._plan_after = time.monotonic() + 60.0  # simulate PLAN_REST_S cooldown still active
+    p._plan_failed = False
+    p.quarantine.fail("attack", "00025644", p._stage(), reason="stuck")
+    p.quarantine.fail("retreat", "00025644", p._stage(), reason="blocked")
+    stood = []
+
+    def fake_stand_by(*, until_unblocked=False):
+        stood.append(until_unblocked)
+        raise P.Overtaken("standing by for plan")
+
+    monkeypatch.setattr(p, "_stand_by", fake_stand_by)
+    monkeypatch.setattr(pilot.quest_spots, "waiting", lambda _s: [])
+    seen = {
+        "hp": 428.0,
+        "max_hp": 428.0,
+        "nearby": [chosen],
+        "situation": {"hostiles": [chosen], "options": []},
+    }
+    try:
+        reply1, _ = p.consult(seen, 11, "", nearby_refs={"00025644"})
+        assert p.planning is not None
+        assert reply1["action"] == {"type": "wait", "ms": 500.0}
+        assert stood == []
+        with pytest.raises(P.Overtaken, match="standing by"):
+            p.consult(seen, 12, "", nearby_refs={"00025644"})
+    finally:
+        gate.set()
+        if p.planning is not None and p.planning.done is not None:
+            p.planning.done.wait(3)
+    assert p.planning is not None
+    assert stood == [True]

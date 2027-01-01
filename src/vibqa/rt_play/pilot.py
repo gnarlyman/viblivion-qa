@@ -1458,10 +1458,26 @@ class RtPilot(SituationController):
         if len(rows) == 1 and rows[0].key == "wait":
             self._wish = self._wish or NO_MOVE
             self._idle_wait = True
-            if not self._diagnosing and self.planning is None and (
-                not woke or (not had_idle_wait and self.plan is not None and bool(self.plan.open))
+            was_planning = self.planning is not None
+            quarantined_all = rows[0].action.get("ms") == 500.0
+            if not self._diagnosing and not was_planning and (
+                not woke
+                or (
+                    not had_idle_wait
+                    and self.plan is not None
+                    and (bool(self.plan.open) or quarantined_all)
+                )
             ):
+                if not self._plan_failed:
+                    self._plan_after = 0.0
                 self._wake_planner(seen, turn)
+            if (
+                was_planning
+                and not seen.get("menu")
+                and self._patience > 0
+                and getattr(self.planning, "done", None) is not None
+            ):
+                self._stand_by(until_unblocked=True)
         if not self._diagnosing:
             self._look(seen, turn)
         if move := self._obvious(seen, rows):
@@ -1677,13 +1693,16 @@ class RtPilot(SituationController):
                           {"type": "surface"}, "here")
         return M.Move("stand_by", GUARD, {"type": "wait", "ms": 1000.0}, "idle")
 
-    def _stand_by(self) -> None:
+    def _stand_by(self, *, until_unblocked: bool = False) -> None:
         """Wait in one go until the plan is there, and then look again. rt_shara_06 chose, waited a second and
         chose again, six times in a row on its arrival in Skingrad (AI-547)."""
         began = time.monotonic()
         until = began + max(self._patience, 1.0)
+        active_q = len(self.quarantine.snapshot()["cooldowns"]) if until_unblocked else 0
 
         def over(seconds: float) -> bool:
+            if until_unblocked and len(self.quarantine.snapshot()["cooldowns"]) < active_q:
+                return True
             if self.planning is not None:
                 self._poll_planner()
                 there = self._pending_reply is not None or self.planning.done.wait(seconds)
@@ -1794,6 +1813,12 @@ class RtPilot(SituationController):
         } if self.plan else None
         waiting = self._waits()
         first = next(iter(self.plan.open), None) if self.plan else None
+
+        def blocked(move: M.Move) -> bool:
+            key = self._move_key(move, seen, stage)
+            strike = self._strikes.get(key)
+            return bool(self.quarantine.remaining(*key) and (not strike or strike.local(s.cur)))
+
         for x in self.plan.open if self.plan and not (in_world and waiting) else ():
             action, how = self._in_world_step(x, seen, allowed, dealer) if in_world else (x.action, "")
             if in_world and x is urged and action["type"] in RUNS and self._foes() and not heels.no_run(s):
@@ -1802,6 +1827,12 @@ class RtPilot(SituationController):
                     action, seen["menu"], allowed, market.the_spell(s, x.action.get("item")))) and (
                     action["type"] != "repair" or preparation.mending(s, sound=100)[0]):
                 action, how = {"type": "menu_select", "option": row["i"]}, f": choose \"{row['label']}\""
+            if in_world and blocked(M.Move("", "", action, "plan")):
+                if x is first and action["type"] == "attack" and self.planning is None and not self._wish:
+                    self._wish = f"{FAILED}{said(x.action)} (unreachable)"
+                if action["type"] in RESTS_ON:
+                    break
+                continue
             if in_world and dealer and dealer["for"] == "buy" == x.action["type"]:
                 self._trades.add(M.same(action))  # however often they were asked about other things (AI-744)
             elif in_world and action["type"] not in ALWAYS:
@@ -1876,11 +1907,33 @@ class RtPilot(SituationController):
             }
             if foe_speeds:
                 extra_seen["foe_speeds"] = foe_speeds
+        if in_world and seen.get("survey") and commitment.career_losses(s):
+            updated_survey = []
+            changed_survey = False
+            for r in seen["survey"]:
+                if (
+                    isinstance(r, Mapping)
+                    and not r.get("danger")
+                    and (
+                        hits := commitment.way_deaths(
+                            s,
+                            r,
+                            origin_cell=s.cur.get("cell_id"),
+                            origin_pos=s.cur.get("pos"),
+                        )
+                    )
+                ):
+                    updated_survey.append({**r, "way_deaths": commitment.format_way_deaths(hits)})
+                    changed_survey = True
+                else:
+                    updated_survey.append(r)
+            if changed_survey:
+                extra_seen["survey"] = updated_survey
         listed_seen = {**seen, **extra_seen} if extra_seen else seen
         rows = M.listed(
             listed_seen, plan=steps, quests=quests, unasked=unasked, allowed=allowed, wanted=wanted,
             lost=self._pages > PAGES, emptied=loot.emptied(s), victims=self._victims(seen),
-            in_vain=self.last_action if face and face == before else None,
+            in_vain=self.last_action if face and face == before else None, blocked=blocked,
         )
         if kind == "dialogue" and seen["menu"].get("options") and not talk.more(
                 s, seen["menu"], getattr(talk._memory(s), "_speaker", None)):
@@ -1935,12 +1988,6 @@ class RtPilot(SituationController):
         elif not rows:
             rows.append(M.Move("wait", "Wait a second: there is nothing you can do right now",
                                {"type": "wait", "ms": 1000.0}, "idle"))
-
-        def blocked(move: M.Move) -> bool:
-            key = self._move_key(move, seen, stage)
-            strike = self._strikes.get(key)
-            return bool(self.quarantine.remaining(*key) and (not strike or strike.local(s.cur)))
-
         return M.available(rows, blocked)
 
     def _victims(self, seen: dict[str, Any]) -> dict[str, str]:
