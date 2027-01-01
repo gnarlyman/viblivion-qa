@@ -78,3 +78,13 @@ def test_a_dump_no_record_names_is_listed_too(tmp_path):
     assert loose["Oblivion64.exe.7.dmp"]["at"] == "Oblivion64.exe+0x390b42"
     assert loose["Oblivion64.exe.8.dmp"]["code"] == "cut off"
     assert "started from" in crashes.report(rows, 20)
+
+
+def test_a_place_in_windows_names_no_issue_but_the_dump_does():
+    # Two heap failures end at the same place of ntdll, and the second was listed as the first.
+    known = {"ntdll.dll+0x117eb5": "G-208", r"f:\kept\a\oblivion64.exe.1.dmp": "G-226",
+             "oblivion64.exe+0x390b42": "G-198"}
+    heap = {"at": "ntdll.dll+0x117eb5", "dump": r"F:\kept\b\Oblivion64.exe.2.dmp"}
+    assert crashes._issue(heap, known) == ""
+    assert crashes._issue({**heap, "dump": r"F:\kept\a\Oblivion64.exe.1.dmp"}, known) == "G-226"
+    assert crashes._issue({"at": "Oblivion64.exe+0x390b42", "dump": None}, known) == "G-198"

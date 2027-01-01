@@ -139,7 +139,7 @@ def of_nobody(
 
 
 def issues(docs: Path) -> dict[str, str]:
-    """{module+offset (casefolded): the issue whose page names it}."""
+    """{module+offset, or the path of a dump (casefolded): the issue whose page names it}."""
     out: dict[str, str] = {}
     for page in sorted((docs / "issues").glob("G-*/README.md")):
         try:
@@ -150,7 +150,17 @@ def issues(docs: Path) -> dict[str, str]:
             out.setdefault(f"{mod.casefold()}+0x{offset.casefold()}", page.parent.name)
         for offset in re.findall(r"\+0x([0-9a-fA-F]{4,})\b", text):
             out.setdefault(f"{EXE.casefold()}0x{offset.casefold()}", page.parent.name)
+        for dump in re.findall(r"\b[A-Za-z]:\\[^`|\n]+?\.dmp\b", text):
+            out.setdefault(dump.casefold(), page.parent.name)
     return out
+
+
+def _issue(row: dict[str, Any], known: dict[str, str]) -> str:
+    """By its dump, or else by its place in the game. A place in a file of Windows says only how it ended:
+    every broken heap ends at the same one, and G-226 passed for G-208."""
+    at = str(row["at"]).casefold()
+    here = known.get(at, "") if at.startswith(EXE.casefold()) else ""
+    return known.get(str(row["dump"]).casefold()) or here
 
 
 def listing(cfg: AppConfig, docs: Path, dumps: Path | None = None) -> list[dict[str, Any]]:
@@ -170,7 +180,7 @@ def listing(cfg: AppConfig, docs: Path, dumps: Path | None = None) -> list[dict[
         sessions_root=cfg.artifacts_root / "ai_sessions",
     )
     return [
-        {**row, "issue": known.get(str(row["at"]).casefold(), "")}
+        {**row, "issue": _issue(row, known)}
         for row in sorted(rows, key=lambda r: -r["when"])
     ]
 
