@@ -55,6 +55,7 @@ from vibqa.play import (
     agenda,
     alignment,
     apparel,
+    archery,
     attackers,
     belongings,
     bestiary,
@@ -6337,9 +6338,12 @@ class PlaySession:
                         alignment.of(self).moral != "evil"):
                     return lambda: truce.offer(self, action["ref"])  # a friend whom her blow hit (AI-614)
                 combat_memory(self).companions.strikes_at = action["ref"]
-                if refusal := (care.no_fight(self, action["ref"])
-                               or reach.refusal(self.cur, action["ref"])
-                               or immunity.refusal(self, action["ref"])
+                if refusal := care.no_fight(self, action["ref"]) or reach.refusal(self.cur, action["ref"]):
+                    return lambda: refusal
+                if at_once := archery.plan(self, action["ref"], lambda: care.attack(
+                        self, action["ref"], action.get("style", "auto"))):
+                    return at_once
+                if refusal := (immunity.refusal(self, action["ref"])
                                or self._known_too_strong(action["ref"])):
                     return lambda: refusal
                 def fight() -> dict[str, Any]:
