@@ -1482,7 +1482,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1225](issues/AI-1225/README.md)** | AI play | IN SOAK (#537, unverified live; shim field pending) | DialogMenu bTopicIsNew missing from shim; talk/curiosity choice sorting & onward._goodbye hide unread topics | PR #537 |
 | **[AI-1226](issues/AI-1226/README.md)** | AI play | IN SOAK (#530, unit-verified; unverified live) | Uncast cast steps marked done in _settle; reachable door plan_1 stripped by ambient revisits.in_vain | AI-1219 · #530, AI-1219 |
 | **[AI-1227](issues/AI-1227/README.md)** | AI play | IN SOAK (#534, unverified live) | To a quest question with three answers the first was taken, and the peaceful end was shut for good (Eridor) | #534, H-539 |
-| **[AI-1228](issues/AI-1228/README.md)** | AI Play Issue (viblivion-qa) | In progress (PR #539 merged: play.housing, play.stash, rt_play cues; world/onward + replay/UI next) | Player housing and multi-city home storage system across all 8 cities and DLC homes | PR #539 (85ee6423) |
+| **[AI-1228](issues/AI-1228/README.md)** | AI Play Issue (viblivion-qa) | In progress (PRs #539, #540, #541 merged; play/{world,onward,vision,quest_guide} + houses.json/opportunities/talk next) | Player housing and multi-city home storage system across all 8 cities and DLC homes | PR #539 (85ee6423) · PR #541 (dfb815bc) |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
