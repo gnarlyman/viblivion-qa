@@ -1,10 +1,11 @@
 """Carry the remembered history of careers over to a newer code of the checks.
 
-    python tools/carry_history_cache.py <src of the old code> <node>...
+    python tools/carry_history_cache.py <src of the old code> [--before <session>] <node>...
 
 `checkpoints.clean_progress` remembers its results under a key that holds the code of the checks, so a change
 there makes each career read all of its history again. Run this with the new code on the path, and only when
-the change cannot alter a result: it copies the results of the old key to the new one.
+the change cannot alter a result: it copies the results of the old key to the new one. `--before`: it alters
+those of this session and all later ones, and they are read again.
 """
 
 import json
@@ -35,10 +36,17 @@ def main() -> None:
         print(json.dumps({nid: [str(home), found] for nid in sys.argv[2:] for home, found in [keys(nid)]}))
         return
     old_src, *nodes = sys.argv[1:]
+    before = nodes[1] if nodes[0] == "--before" else None
+    nodes = nodes[2:] if before else nodes
     told = subprocess.run([sys.executable, __file__, "--keys", *nodes], check=True, capture_output=True,
                           text=True, env={**os.environ, "PYTHONPATH": old_src}).stdout
     for nid, (old_home, old) in json.loads(told).items():
         home, new = keys(nid)
+        if before:
+            first = next((n for n, saved in enumerate(old) if saved.startswith(f"{before}_t")), None)
+            if first is None:
+                sys.exit(f"{before} is no session of {nid}")
+            old = dict(list(old.items())[:first])
         home.mkdir(parents=True, exist_ok=True)
         done = []
         for saved, key in list(old.items())[-C.REMEMBERED:]:  # in their order: the newest are kept

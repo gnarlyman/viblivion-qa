@@ -2298,6 +2298,17 @@ def _parse_player_active_effect_list(
     return chosen[1], False
 
 
+def _topics_before(d: bytes, end: int, form_ids: tuple[int, ...]) -> tuple[int, int] | None:
+    """(where it begins, how many) of listTopics, a u16 count + count * u32 iref, that ends here."""
+    for count in range(min(2048, (end - 98) // 4), -1, -1):
+        off = end - 2 - count * 4
+        if off < 96 or struct.unpack_from("<H", d, off)[0] != count or d[off - 5] not in (0, 1):
+            continue
+        if all(ir == 0 or resolve_iref(ir, form_ids) for ir in struct.unpack_from(f"<{count}I", d, off + 2)):
+            return off, count
+    return None
+
+
 def _parse_player_achr_tail(rec: ChangeRecord, ess: EssSaveData) -> dict[str, Any] | None:
     """Decode the deterministic tail of PlayerCharacter::SaveGame (0x00000014).
 
@@ -2330,54 +2341,24 @@ def _parse_player_achr_tail(rec: ChangeRecord, ess: EssSaveData) -> dict[str, An
         return None
     ke_off, eff_tags = known_eff
 
-    # Immediately before SaveKnownEffects is listQuestLog: u16 count + count * (u32 iref, u8 stage, u8 item)
-    qlog: tuple[int, tuple[tuple[int, int, int], ...]] | None = None
-    # A long career fills more than 511 lines, and then the whole journal read as nothing (AI-912).
-    for qcnt in range(0x10000):
+    # Immediately before SaveKnownEffects is listQuestLog: u16 count + count * (u32 iref, u8 stage, u8 item).
+    # A long career fills more than 511 lines, and then the whole journal read as nothing (AI-912). The two
+    # bytes of an old line can read as the number of the lines behind it, and then all newer ones were cut
+    # off: of several counts that fit, the true one has the list of topics in front of it (H-539).
+    log = topics = None
+    for qcnt in range(min(0x10000, (ke_off - 2) // 6 + 1)):
         qoff = ke_off - 2 - qcnt * 6
-        if qoff < 0:
-            break
-        if struct.unpack_from("<H", d, qoff)[0] == qcnt:
-            entries: list[tuple[int, int, int]] = []
-            ok = True
-            for i in range(qcnt):
-                ir, st, it = struct.unpack_from("<IBB", d, qoff + 2 + i * 6)
-                fid = resolve_iref(ir, ess.form_ids)
-                if fid == 0 and ir != 0:
-                    ok = False
-                    break
-                entries.append((fid, int(st), int(it)))
-            if ok:
-                qlog = (qoff, tuple(entries))
-                break
-    if qlog is None:
+        if struct.unpack_from("<H", d, qoff)[0] != qcnt:
+            continue
+        lines = list(struct.iter_unpack("<IBB", d[qoff + 2:ke_off]))
+        if not all(ir == 0 or resolve_iref(ir, ess.form_ids) for ir, _, _ in lines):
+            continue
+        before = _topics_before(d, qoff, ess.form_ids)
+        if before is not None and (topics is None or before[1] > topics[1]):
+            log, topics = tuple((resolve_iref(ir, ess.form_ids), st, it) for ir, st, it in lines), before
+    if log is None or topics is None:
         return None
-    qoff, qentries = qlog
-
-    # Immediately before listQuestLog is listTopics: u16 count + count * u32 iref.
-    topics: tuple[int, int] | None = None
-    max_tcnt = min(2048, (qoff - 98) // 4)
-    for tcnt in range(max_tcnt, -1, -1):
-        toff = qoff - 2 - tcnt * 4
-        if toff < 96:
-            continue
-        if struct.unpack_from("<H", d, toff)[0] != tcnt:
-            continue
-        ready_lvl = d[toff - 5]
-        if ready_lvl not in (0, 1):
-            continue
-        ok = True
-        for i in range(tcnt):
-            ir = struct.unpack_from("<I", d, toff + 2 + i * 4)[0]
-            if ir != 0 and resolve_iref(ir, ess.form_ids) == 0:
-                ok = False
-                break
-        if ok:
-            topics = (toff, tcnt)
-            break
-    if topics is None:
-        return None
-    toff, tcnt = topics
+    qentries, (toff, tcnt) = log, topics
 
     active_q_iref = struct.unpack_from("<I", d, toff - 4)[0]
     active_q = resolve_iref(active_q_iref, ess.form_ids)
