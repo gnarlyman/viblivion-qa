@@ -48,6 +48,7 @@ from vibqa.play import (
     care,
     chores,
     companions,
+    duel,
     errands,
     field_repair,
     hearsay,
@@ -1952,6 +1953,15 @@ class RtPilot(SituationController):
                 revisits.in_vain(s, at, seen.get("survey_query")))]
         off = levers.doors_off(s) if in_world else ()
         rows = [row for row in rows if row.action.get("ref") not in off]
+        if in_world:
+            rows = [
+                row
+                for row in rows
+                if not (
+                    (wdoor := self._withdraw_door(row, seen))
+                    and duel._back_to_them(s, s.cur, wdoor)
+                )
+            ]
         rows = M.on_the_way(rows, (seen.get("floor_route") or {}).get("doors") if in_world else None)
         if in_world and M.surrounded(seen):
             if (back := self._way_back(off)) and not any(row.same == back.same for row in rows):
@@ -2070,6 +2080,40 @@ class RtPilot(SituationController):
         if not seen.get("menu"):
             self._settle(seen, allowed)
         return True
+
+    def _withdraw_door(self, row: M.Move, seen: Mapping[str, Any]) -> str | None:
+        """The door behind a `withdraw_via_*` move, including when it is under the crosshair (`activate`)."""
+        if not row.key.startswith("withdraw_via_"):
+            return None
+        if ref := row.action.get("ref"):
+            return str(ref)
+        sit = seen.get("situation") if isinstance(seen.get("situation"), Mapping) else {}
+        spot_id = row.key.removeprefix("withdraw_via_")
+        for opt in sit.get("options") or ():
+            if not isinstance(opt, Mapping):
+                continue
+            meta = opt.get("meta") if isinstance(opt.get("meta"), Mapping) else {}
+            if opt.get("id") == row.key or (spot_id and meta.get("spot_id") == spot_id):
+                act = opt.get("action")
+                if isinstance(act, Mapping) and (oref := act.get("ref")):
+                    return str(oref)
+                skey = str(meta.get("spot_key") or "")
+                if skey.startswith("door:") and len(skey) > 5:
+                    return skey[5:]
+        for opt in getattr(self, "last_options", None) or ():
+            meta = getattr(opt, "metadata", None)
+            if isinstance(meta, Mapping) and (
+                getattr(opt, "option_id", None) == row.key
+                or (spot_id and meta.get("spot_id") == spot_id)
+            ):
+                skey = str(meta.get("spot_key") or "")
+                if skey.startswith("door:") and len(skey) > 5:
+                    return skey[5:]
+        if row.action.get("type") == "activate":
+            target = seen.get("target") if isinstance(seen.get("target"), Mapping) else {}
+            if target.get("type") in (None, "DOOR") and (tref := target.get("ref")):
+                return str(tref)
+        return None
 
     def _way_back(self, off: Container[str]) -> M.Move | None:
         """The run to the door she came in by. The list of what is near ends with the twelfth thing, so in a

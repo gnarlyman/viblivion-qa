@@ -404,3 +404,116 @@ def test_all_moves_quarantined_wakes_planner_immediately_and_stands_by_instead_o
             p.planning.done.wait(3)
     assert p.planning is not None
     assert stood == [True]
+
+
+def test_ai1202_withdraw_via_skips_door_leading_back_to_enemies_just_left(pilot_factory):
+    from types import SimpleNamespace
+
+    from vibqa.play import duel, reach
+
+    s, p = pilot_factory(_Mind())
+    s.names_index = SimpleNamespace(load_doors={"000000D1", "000000D2"})
+    s.world = SimpleNamespace(
+        door_destination=lambda ref: "00000001" if "D1" in str(ref).upper() else "00000003",
+        space_of=lambda cell: (0, int(str(cell), 16)),
+    )
+
+    def raw_foe(ref, x):
+        return {
+            "ref": ref,
+            "base": "0x00000111",
+            "ft": 36,
+            "pos": [x, 0.0, 0.0],
+            "hostile": 1,
+            "dead": 0,
+            "hp": 100.0,
+        }
+
+    # Leave 0x000000A2 behind in room 1 while 0x000000A1 follows into room 2.
+    s.cur = {
+        "mode": 1,
+        "cell_id": "0x1",
+        "cflags": 1,
+        "pos": [0.0, 0.0, 0.0],
+        "rot": [0.0, 0.0],
+        "hp": 80.0,
+        "possessions": {"max_hp": 300.0},
+        "world_frame": 1000,
+        "nearby": [raw_foe("0x000000A1", 300.0), raw_foe("0x000000A2", 600.0)],
+    }
+    reach.observe(s, s.cur)
+    s.cur = {
+        "mode": 1,
+        "cell_id": "0x2",
+        "cflags": 1,
+        "pos": [0.0, 0.0, 0.0],
+        "rot": [0.0, 0.0],
+        "hp": 80.0,
+        "possessions": {"max_hp": 300.0},
+        "world_frame": 1100,
+        "nearby": [raw_foe("0x000000A1", 200.0)],
+    }
+    reach.observe(s, s.cur)
+    s.cur["world_frame"] = 1200
+
+    foe_view = {"ref": "000000A1", "type": "CREA", "name": "Dread Zombie", "dist": 200.0, "hostile": True}
+    door1 = {"ref": "000000D1", "type": "DOOR", "name": "Wood Door", "leads_to": "Vanua", "dist": 300.0}
+    door2 = {"ref": "000000D2", "type": "DOOR", "name": "Stone Door", "leads_to": "Crypt", "dist": 400.0}
+    opt_p2 = {
+        "id": "withdraw_via_P2",
+        "summary": "Leave through Crypt door",
+        "action": {"type": "go_to", "ref": "000000D2", "past_enemies": True},
+        "meta": {"spot_id": "P2", "spot_key": "door:000000D2"},
+    }
+
+    # 1. go_to withdraw_via_P1 back to room 1 is dropped without resurrecting door_000000D1.
+    seen_go = {
+        "hp": 80.0,
+        "max_hp": 300.0,
+        "nearby": [foe_view, door1, door2],
+        "situation": {
+            "hostiles": [foe_view],
+            "options": [
+                {
+                    "id": "withdraw_via_P1",
+                    "summary": "Leave through Vanua door",
+                    "action": {"type": "go_to", "ref": "000000D1", "past_enemies": True},
+                    "meta": {"spot_id": "P1", "spot_key": "door:000000D1"},
+                },
+                opt_p2,
+            ],
+        },
+    }
+    keys_go = [r.key for r in p._moves(seen_go, lambda a: a)]
+    assert "withdraw_via_P1" not in keys_go
+    assert not any(k.startswith("door_") and "000000D1" in k for k in keys_go)
+    assert "withdraw_via_P2" in keys_go
+
+    # 2. Crosshair activate withdraw_via_P1 (no ref in action) is also dropped.
+    seen_act = {
+        "hp": 80.0,
+        "max_hp": 300.0,
+        "target": {"ref": "000000D1", "type": "DOOR"},
+        "nearby": [foe_view, door1, door2],
+        "situation": {
+            "hostiles": [foe_view],
+            "options": [
+                {
+                    "id": "withdraw_via_P1",
+                    "summary": "Leave through Vanua door under crosshair",
+                    "action": {"type": "activate"},
+                    "meta": {"spot_id": "P1", "spot_key": "door:000000D1"},
+                },
+                opt_p2,
+            ],
+        },
+    }
+    keys_act = [r.key for r in p._moves(seen_act, lambda a: a)]
+    assert "withdraw_via_P1" not in keys_act
+    assert "withdraw_via_P2" in keys_act
+
+    # 3. After LEFT_THERE frames elapse, withdraw_via_P1 is offered again.
+    s.cur["world_frame"] = 1100 + duel.LEFT_THERE
+    keys_later = [r.key for r in p._moves(seen_go, lambda a: a)]
+    assert "withdraw_via_P1" in keys_later
+    assert "withdraw_via_P2" in keys_later
