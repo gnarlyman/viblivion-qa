@@ -1461,7 +1461,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1207](issues/AI-1207/README.md)** | AI play | IN SOAK (#512, unverified live) | A switch above eye height is looked at once, from the way to it, and given up | #512 |
 | **[AI-1208](issues/AI-1208/README.md)** | AI play | IN SOAK (#513, proven in a lab, unverified live) | A quest's spell for use on others is refused (Stark Reality) | #513 · gnarlyman/viblivion-qa#514 |
 | **[AI-1209](issues/AI-1209/README.md)** | AI play | **OPEN** | Reading several different letters in a row counts as the same step and ends the session | - |
-| **[AI-1210](issues/AI-1210/README.md)** | AI play | **OPEN** | A lawful character locked in by a friendly host never leaves the house | - |
+| **[AI-1210](issues/AI-1210/README.md)** | AI play | IN SOAK (#515, proven in a lab, unverified live) | A lawful character locked in by a friendly host never leaves the house | #515 · vanilla_new_knight_053 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
