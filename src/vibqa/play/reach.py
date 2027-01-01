@@ -51,6 +51,12 @@ An enemy that paces its room comes nearer with every second turn. A Dread Zombie
 counted as on its way each time and ended the walks of batch1_neutral_097 for 14 decisions. So what tells is
 whether it gets nearer than it has been: of 463 such in 157 sessions 191 were beside her within 20 seconds, of
 398 that walked where they had walked before 40 (AI-877).
+
+The flag of the game flickers. A Vampire Sorcerer behind a gate in Fanacas had a way 46 times within a quarter
+of an hour by it, for up to 25 seconds, and came to her not once. Each time ended the walk past that gate, and
+the blow after it found no way. So once it is settled that there is none, the flag alone is not believed for
+KEPT. An enemy that really comes breaks new ground, or our map shows its way. In ten sessions the flag came
+back to 11 such enemies. Four of them came, and were noticed 194 to 1,007 units before they were beside her.
 """
 
 from __future__ import annotations
@@ -318,10 +324,15 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
             continue
         if pos and spot and math.dist(pos[:3], spot[:3]) <= CLOSE and abs(pos[2] - spot[2]) <= LEVEL:
             beside[ref] = now
-        if actor["can_reach"] or isinstance(now, int) and 0 <= now - beside.get(ref, -PROVEN) < PROVEN:
+        if isinstance(now, int) and 0 <= now - beside.get(ref, -PROVEN) < PROVEN or actor["can_reach"] and (
+                not _flickers(session, obs, since.get(ref), spot)):
             since.pop(ref, None)
+        elif actor["can_reach"]:
+            pass  # as it was settled
         elif isinstance(now, int):
             began = since.get(ref)
+            if began:
+                began.pop("flag", None)
             if began is None or not 0 <= now - began["at"] <= KEPT:
                 began = since[ref] = {"at": now, "pos": spot, "no_way": _shut_off(session, obs, spot),
                                       "track": [], "been": []}
@@ -357,6 +368,20 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
         since.pop(ref)
     for ref in [r for r in paths if r not in seen]:
         paths.pop(ref)
+
+
+def _flickers(session: Any, obs: dict[str, Any], row: dict[str, Any] | None, spot: Any) -> bool:
+    """Whether the game says that an enemy has a way, and nothing else speaks against what was settled."""
+    now, pos = obs.get("world_frame"), obs.get("pos")
+    if not row or not row["no_way"] or not isinstance(now, int) or not pos or not spot or not (
+            0 <= now - row["at"] <= KEPT) or math.dist(pos[:3], spot[:3]) <= CLOSE:
+        return False
+    flag = row.setdefault("flag", {"from": now, "looked": -SETTLE})
+    if _new_ground(row["been"], flag["from"], spot, pos):
+        return False
+    if not 0 <= now - flag["looked"] < SETTLE:
+        flag.update(looked=now, way=not _shut_off(session, obs, spot) and _mapped(session, obs, spot))
+    return not flag["way"]
 
 
 def closing(session: Any, obs: dict[str, Any], ref: str) -> bool:

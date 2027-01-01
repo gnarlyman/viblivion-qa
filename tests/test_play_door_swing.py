@@ -124,6 +124,21 @@ def test_failures_against_a_person_count_only_where_they_failed():
     assert skills.given_up(s, "00000777", "BOOK", None) == 4  # an object stays put
 
 
+def test_walks_that_failed_farther_away_prove_nothing_for_who_stands_before_it():
+    # vanilla_new_evil_071: four walks ended on the deck of Old Bridge, 290 above the Rotten Box. Then she was
+    # below the bridge, 57 units from it.
+    box, at = "000191F4", [17101.0, 27019.0, 29.0]
+    s = _session()
+    s.stuck_targets = {box: 4}
+    s.stuck_where = {box: [[*at, None, [17146.0, 27010.0, 324.0]]] * 4}
+    there = {"ref": "0x" + box, "base": "0x000191F5", "ft": 23, "pos": at}
+    for pos, counted in (([17061.0, 26978.0, 27.0], 0), ([17244.0, 26988.0, 301.0], 4)):
+        s.cur = {**_obs(), "pos": pos, "nearby": [there]}
+        assert skills.given_up(s, box, "CONT", at) == counted
+    s.cur = {**_obs(), "pos": [17061.0, 26978.0, 27.0], "nearby": []}  # in another place: no distance
+    assert skills.given_up(s, box, "CONT", at) == 4
+
+
 def test_failures_at_a_locked_door_count_while_it_bars_the_way(monkeypatch):
     # shara_after_014: Orok gro-Ghoth unlocked his door and walked past her, and could "not be reached".
     s = _session()

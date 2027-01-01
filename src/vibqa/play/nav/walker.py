@@ -265,6 +265,8 @@ class Walker:
                 paced = walk_step(self.session.seq, turn, pitch, run=False, frames=step_frames)
             except TypeError:
                 paced = walk_step(self.session.seq, turn, pitch)
+        elif (short := swings.stride(self.session, obs, [aim, *self.points], STEP_FRAMES)) < STEP_FRAMES:
+            paced = walk_step(self.session.seq, turn, pitch, frames=short)
         else:
             paced = walk_step(self.session.seq, turn, pitch)
         after = self.step(leaps.along(self.session, obs, paced, [aim, *self.points]), WORD)

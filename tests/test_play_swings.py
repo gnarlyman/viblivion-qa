@@ -92,9 +92,12 @@ def _height(frame, starts):
     return 264.0 * (1 - t / 40) if t < 40 else 0.0 if t < 360 else 264.0 * min(1.0, (t - 360) / 206)
 
 
+BIG = {"swings": True, "name": "ARTrapBridgeBlade01", "size": 1.63}
+
+
 def _cross(come, starts):
     """She runs along the walkway from 600 before it. (whether it was in her way, frames it took)"""
-    s = SimpleNamespace(world=SimpleNamespace(hazards={BAR: {"swings": True, "name": "ARTrapBridgeBlade01"}}))
+    s = SimpleNamespace(world=SimpleNamespace(hazards={BAR: BIG}))
     frame, x = come, BRIDGE[0] - 600.0
     while x < BRIDGE[0] + 200.0:
         up = _height(frame, starts)
@@ -122,8 +125,58 @@ def test_one_that_does_not_run_yet_does_not_keep_her_long():
     assert not hit and took < 250
 
 
+# The two in the corridor of Fanacas, as batch1_good_216 met them: where each one hangs, and when it falls.
+PAIR = {"0004F3BF": (-448.0, 60), "0004F3BE": (-576.0, 177)}
+TURN = 601
+
+
+def _middle(frame, falls):
+    """As recorded: how far the middle is above its point. 381 at the top, 219 when it is down."""
+    t = (frame - falls) % TURN
+    return 381 - 162 * t / 40 if t < 40 else 219.0 if t < 370 else min(381.0, 219 + 162 * (t - 370) / 190)
+
+
+def _walk_the_corridor(come, south, gap=128.0):
+    """(how often she was hit, frames it took, where she waited)"""
+    at = {ref: (y if ref != "0004F3BE" else -448.0 - gap, falls) for ref, (y, falls) in PAIR.items()}
+    s = SimpleNamespace(world=SimpleNamespace(hazards={ref: {
+        "swings": True, "name": "ARTrapBridgeBlade01", "turn": math.pi / 2} for ref in at}))
+    (y, end), frame, hits, waits = (-150.0, -900.0) if south else (-900.0, -150.0), come, 0, set()
+    while (y > end if south else y < end) and frame - come < 6000:
+        obs = {"mode": 1, "world_frame": frame, "pos": [3123.0, y, -105.0], "nearby": [
+            {"ref": "0x" + ref, "pos": [3136.0, spot, 0.0], "mid": [3136.0, spot, _middle(frame, falls)]}
+            for ref, (spot, falls) in at.items()]}
+        way = [[3123.0, end - 300.0 if south else end + 300.0, -105.0]]
+        hold = swings.pause(s, obs, way)
+        if hold:
+            waits.add(round(y))
+        for _ in range(hold or swings.stride(s, obs, way, 10)):
+            frame += 1
+            y += 0.0 if hold else -6.3 if south else 6.3
+            hits += any(abs(y - spot) < 36 and _middle(frame, falls) < 353 for spot, falls in at.values())
+    return hits, frame - come, waits
+
+
+@pytest.mark.parametrize("gap", [128.0, 96.0])
+@pytest.mark.parametrize("south", [True, False])
+def test_she_waits_between_two_blades_and_below_none(south, gap):
+    runs = {come: _walk_the_corridor(come, south, gap) for come in range(0, TURN, 29)}
+    assert not {come: hits for come, (hits, _, _) in runs.items() if hits}
+    assert max(took for _, took, _ in runs.values()) < 3 * TURN
+    assert all(min(abs(y + 448), abs(y + 448 + gap)) >= 45 for _, _, waits in runs.values() for y in waits)
+
+
+def test_who_stands_below_a_blade_stands_in_its_area():
+    hit = {"swings": True, "name": "ARTrapBridgeBlade01", "turn": math.pi / 2}
+    spot = swings.area(hit, [3136.0, -448.0, 0.0])
+    inside = {y: spot.crossed([3123.0, y, -105.0], [3123.0, y, -105.0])
+              for y in (-418.0, -479.0, -512.0, -380.0)}
+    assert inside == {-418.0: True, -479.0: True, -512.0: False, -380.0: False}
+    assert swings.area({"swings": True, "name": "XPTrapPendulum"}, [0.0, 0.0, 0.0]) is None
+
+
 def test_a_blade_over_another_walkway_is_none_of_her_business():
-    s = SimpleNamespace(world=SimpleNamespace(hazards={BAR: {"swings": True, "name": "ARTrapBridgeBlade01"}}))
+    s = SimpleNamespace(world=SimpleNamespace(hazards={BAR: BIG}))
     obs = {"mode": 1, "world_frame": 50, "pos": [BRIDGE[0] - 100, BRIDGE[1] + 300, FLOOR], "nearby": [
         {"ref": "0x" + BAR, "pos": BRIDGE, "mid": [*BRIDGE[:2], BRIDGE[2] + 358.0], "rad": 150.0}]}
     assert swings.pause(s, obs, [[BRIDGE[0] + 900.0, BRIDGE[1] + 300, FLOOR]]) == 0

@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from vibqa.play.nav.outside import Island
     from vibqa.play.nav.plan import Atlas, Reach
 
-_VERSION = 48
+_VERSION = 49
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -2022,6 +2022,7 @@ def _index(
     worlds: dict[int, str] = {}
     placements: dict[int, _Placement] = {}
     parents, scripted, scripts = {}, {}, {}
+    sizes = {}  # scale and turn of the things with a script
     vague, boxes, boxed = set(), {}, {}  # cells without coordinates; models and places of what may kill
     services, providers = {}, {}
     packages, routines, plans = {}, {}, {}
@@ -2125,11 +2126,12 @@ def _index(
                 if flags & _DISABLED and ref not in later:
                     placed = placed._replace(kind="MAP_STOP" if kind == b"REFR" else _ABSENT)
                 placements[ref] = placed
-                if placed.base in boxes and len(subs[b"DATA"]) >= 24:
+                if (placed.base in boxes or placed.base in scripted) and len(subs[b"DATA"]) >= 24:
                     grown = subs.get(b"XSCL", b"")
-                    boxed[ref] = (
-                        boxes[placed.base], struct.unpack("<f", grown)[0] if len(grown) == 4 else 1.0,
-                        struct.unpack_from("<f", subs[b"DATA"], 20)[0])
+                    sizes[ref] = (struct.unpack("<f", grown)[0] if len(grown) == 4 else 1.0,
+                                  struct.unpack_from("<f", subs[b"DATA"], 20)[0])
+                    if placed.base in boxes:
+                        boxed[ref] = (boxes[placed.base], *sizes[ref])
                 if kind == b"REFR" and _lock_hint(subs.get(b"XLOC", b"")):
                     locks.add(ref)
                 if placed.link is not None:
@@ -2276,7 +2278,7 @@ def _index(
         if info.name:
             # An interior has no global origin. Report an actual doorway when one is recorded.
             records.append(_Record(cell, cell, "CELL", info.name, door_positions.get(cell)))
-    risks = {**hazards.catalog(placements, parents, scripted, scripts, boxed),
+    risks = {**hazards.catalog(placements, parents, scripted, scripts, boxed, sizes),
              **plates.catalog(placements, parents, scripted, scripts),
              **pits.catalog(placements, boxed, scripted, scripts)}
     schedules: dict[str, list] = defaultdict(list)

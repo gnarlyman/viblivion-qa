@@ -1303,6 +1303,7 @@ def follow(session: Any, ref: str) -> dict[str, Any]:
 
 TARGET_GIVE_UP = 4
 MOVER_FAIL_RADIUS = 400.0  # a person's failed approach counts only while they stand about where it failed
+FARTHER_FAIL = 60.0  # units nearer to it than where a walk failed: that walk proves nothing for her here
 
 
 SENT_ROUND = 2  # times she is told to come to the same thing through a door
@@ -1327,7 +1328,10 @@ def given_up(session: Any, ref: str, kind: str | None, pos: list[float] | None) 
     with them somewhere else (or replayed from a parent session, where no position is kept) is no
     evidence that they cannot be reached now (bb60 v15y: refused Chanel with a mapped 2,037 route).
     A failure at a locked door counts while the door is shut and still in the way: Orok gro-Ghoth unlocked his
-    and walked past shara_after_014, who was told that he could not be reached."""
+    and walked past shara_after_014, who was told that he could not be reached.
+    A walk that ended farther away than she stands now proves nothing for her here. Four failed on the deck of
+    Old Bridge. Then Veyrala stood below it, 57 units from the box, and was told that it could not be reached.
+    """
     stuck = getattr(session, "stuck_targets", None)
     n = stuck.get(ref, 0) if isinstance(stuck, dict) else 0
     if not n:
@@ -1337,8 +1341,18 @@ def given_up(session: Any, ref: str, kind: str | None, pos: list[float] | None) 
     if mover and not pos:
         return 0
     here = [p for p in where if not mover or math.dist(p[:2], pos[:2]) <= MOVER_FAIL_RADIUS]
-    past = {door for door in {p[3] for p in here if len(p) > 3} if _lets_by(session, door, pos)}
-    return (len(here) if mover else n) - sum(1 for p in here if len(p) > 3 and p[3] in past)
+    past = {door for door in {p[3] for p in here if len(p) > 3 and p[3]} if _lets_by(session, door, pos)}
+    now = (getattr(session, "cur", None) or {}).get("pos") if _in_sight(session, ref) else None
+    return (len(here) if mover else n) - sum(
+        1 for p in here if len(p) > 3 and p[3] in past or now and pos and len(p) > 4 and (
+            math.dist(now[:3], pos[:3]) + FARTHER_FAIL < math.dist(p[4][:3], p[:3])))
+
+
+def _in_sight(session: Any, ref: str) -> bool:
+    """Whether the game tells of this thing here, so that the distance to it means something."""
+    want = P.parse_hex_id(ref)
+    return any(P.parse_hex_id(row.get("ref")) == want
+               for row in (getattr(session, "cur", None) or {}).get("nearby") or ())
 
 
 def reached(session: Any, ref: str) -> None:
@@ -1749,7 +1763,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                         P.parse_hex_id(last.get("cell_id")))
                 if ent.get("pos") and isinstance(where := getattr(session, "stuck_where", None), dict):
                     door = extra.get("blocked_by") if outcome == "locked_door" else None
-                    where.setdefault(ref, []).append([*ent["pos"][:3], *([door] if door else [])])
+                    where.setdefault(ref, []).append([
+                        *ent["pos"][:3], door, *([list(last["pos"][:3])] if last.get("pos") else [])])
                 if (count := given_up(session, ref, ent.get("type"), ent.get("pos"))) >= 3:
                     out["repeated_stuck"] = {
                         "count": count,
