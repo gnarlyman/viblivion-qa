@@ -105,6 +105,7 @@ from vibqa.play import (
     housing,
     hurting,
     immunity,
+    inert,
     journal,
     keeper,
     lands,
@@ -4560,8 +4561,6 @@ class PlaySession:
                     "Go nearer on foot at night, or wait indoors until evening and travel then.",
         }
 
-    INERT_TRIES = 3
-
     LOCKED_HOME_TEXT = "no one seems to be home"
     LOCKED_HOME_RETRY_HOURS = 2.0
 
@@ -4688,103 +4687,6 @@ class PlaySession:
                 hit["destroyed"] = True
                 seen.add(ref)
         return any("altar" in known[ref].casefold() for ref in seen)
-
-    def _inert_activation(self, action: dict[str, Any]) -> dict | None:
-        """Refuse activating a target that already opened nothing, changed nothing, and stayed put.
-
-        AI-284: Haiku v17bf (`20261219_014722_fd11` t2578-t2597) activated Brenus Astis' Journal in
-        Fallen Rock Cave twelve times. No book menu opened, the journal stayed on the table, and the
-        driver only saw `{"action": "activate", "frames": 1}`, so it kept trying until the run stalled.
-        """
-        if action.get("type") != "activate" or not getattr(self, "new_game", False):
-            return None
-
-        def key(ref: Any) -> str:
-            return str(ref or "").upper().replace("0X", "")
-
-        cur = self.cur or {}
-        ref = key((cur.get("target") or {}).get("ref"))
-        if not ref:
-            return None
-
-        def quest_map(obs: dict[str, Any]) -> dict[str, tuple[Any, ...]] | None:
-            aq = obs.get("active_quests")
-            if aq is None:
-                return None
-            return {
-                qid: (q.get("stage"), q.get("completed"), tuple(q.get("done_stages") or ()))
-                for q in aq if isinstance(q, dict) and (qid := key(q.get("id")))
-            }
-
-        def hud_quest_moved(obs: dict[str, Any]) -> bool:
-            return (
-                any(isinstance(ln, str) and V3.quest_notice(ln) for ln in obs.get("hud_since") or ())
-                or bool(V3.quest_popup(obs))
-            )
-
-        cur_quests = quest_map(cur)
-        tries = 0
-        for row in getattr(self, "turns", None) or []:
-            before, after = row.get("before") or {}, row.get("after") or {}
-            if tries and cur_quests is None and (hud_quest_moved(before) or hud_quest_moved(after)):
-                tries = 0
-            if (row.get("action") or {}).get("type") != "activate":
-                continue
-            if key((before.get("target") or {}).get("ref")) != ref:
-                continue
-            if (
-                after.get("mode") == 1 and not after.get("top_menu")
-                and key((after.get("target") or {}).get("ref")) == ref
-                and after.get("cell_id") == before.get("cell_id")
-            ):
-                if cur_quests is not None:
-                    obs_q = after if after.get("active_quests") is not None else before
-                    row_quests = quest_map(obs_q)
-                    if row_quests is not None:
-                        if any(cur_quests[q] != row_quests[q] for q in cur_quests.keys() & row_quests.keys()):
-                            continue  # a quest moved on since this try: allow trying again
-                        if obs_q.get("active_quests_complete") and (cur_quests.keys() - row_quests.keys()):
-                            continue  # a new quest started since this try
-                tries += 1
-            else:
-                tries = 0  # it worked at least once since: count only the failures after that
-        if tries and cur_quests is None and hud_quest_moved(cur):
-            tries = 0
-        target = cur.get("target") or {}
-        name = (
-            self.name_of(target.get("ref"), target.get("base"))
-            or self.name_of(key(target.get("ref")) or None, key(target.get("base")) or None)
-            or target.get("name") or "the target"
-        )
-        body = (self.cur or {}).get("body") or {}
-        swimming = body.get("swimming") == 1 or body.get("underwater") == 1
-        if tries and swimming and target.get("form_type") != 24:
-            # Only real swimming: AI-284's cave floor is shallow water (in_water 1, swimming 0), and
-            # telling a wading agent to leave the water sent Haiku v17bh into a wall.
-            return {
-                "outcome": "refused", "frames": 0, "steps": 0,
-                "hint": f"You are swimming, and {name} did not respond from the water. Get out first: go to "
-                        "dry ground next to it (survey for a shore, ledge or path), or jump at a low edge, "
-                        "then stand by it and activate.",
-            }
-        if tries < PlaySession.INERT_TRIES:
-            return None
-        if tries >= 2 * PlaySession.INERT_TRIES:
-            # AI-284: Haiku v17bn went on edging toward the Fallen Rock Cave journal for 20 more turns.
-            return {
-                "outcome": "refused", "frames": 0, "steps": 0,
-                "hint": f"{name} has failed {tries} times. It cannot be used from here, and walking closer "
-                        "will not change that. Stop now: set this task aside in a plan and do other paid "
-                        "work, or ask the quest giver about it.",
-            }
-        return {
-            "outcome": "refused", "frames": 0, "steps": 0,
-            "hint": f"You activated {name} {tries} times and nothing happened: no menu opened, it is still "
-                    "there and you did not move. Trying again will not help. A harvested plant stays empty "
-                    "until it regrows. Otherwise something blocks it: a quest step that must come first, a "
-                    "script, or a companion who must be with you. Check the "
-                    "journal, talk to the quest giver or companion, or leave it and do something else.",
-        }
 
     def _blind_activation(self, action: dict[str, Any]) -> dict | None:
         """AI-332: refuse activate with nothing, or a foe, under the crosshair.
@@ -6120,7 +6022,7 @@ class PlaySession:
         if typ == "activate" and (
             refusal := PlaySession._blind_activation(self, action)
             or PlaySession._bed_blocked_by_foes(self, action)
-            or self._unusable_bed(action) or self._inert_activation(action) or told.refusal(self)
+            or self._unusable_bed(action) or inert.refusal(self, action) or told.refusal(self)
             or self._locked_home(action)
         ):
             return lambda: refusal

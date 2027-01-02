@@ -67,11 +67,13 @@ class Overheard:
         self.told, self.small = told, small
         self.lines: deque[tuple[int, str]] = deque(maxlen=KEPT)
 
+    def speech(self, lines: Iterable[Any]) -> list[str]:
+        """Those of these lines that somebody speaks, without small talk."""
+        return [line for line in lines if isinstance(line, str) and self.told is not None
+                and _plain(line) in self.told and meant((line,), self.small)]
+
     def hear(self, now_ms: int, lines: Iterable[Any]) -> None:
-        for line in lines:
-            if not isinstance(line, str) or self.told is None or _plain(line) not in self.told or not (
-                    meant((line,), self.small)):
-                continue
+        for line in self.speech(lines):
             text = line.strip()[:LONGEST]
             if not any(text == said and now_ms - at < AGAIN_MS for at, said in self.lines):
                 self.lines.append((now_ms, text))
