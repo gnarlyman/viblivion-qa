@@ -14,3 +14,8 @@ The collision data of the rooms tells it. 303 recorded looks that found a thing 
 ## Fix (planned)
 - The way round leads to a place on the paths from which the thing shows (`play/nav/sight.py`), with the old rule as the fallback.
 - The text at the gate no longer sends her to a switch that is given up.
+
+## Fixed by #602 (`b746eda7`), merged 2027-01-02
+Lab `lab_xav5` from `batch1_knight_241_t28708` (build 407): from (4508,652), where the old code ended `arrived_no_target` (`lab_xav4`), the new one goes round by 37 units and has the button under the crosshair. Pressed, the Hidden door opens, and the walk to the way out of Xavara arrives.
+
+Not yet seen in a live career.
