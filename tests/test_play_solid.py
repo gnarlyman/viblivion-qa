@@ -459,11 +459,16 @@ def test_off_the_edge_she_looks_for_the_path_that_is_down_there(known):
 
 def test_a_place_is_not_tried_for_ever(known):
     world = _walk(known(_block(88.0)), _path((8, 8, 0), (8, 700, 0)), THERE)
-    world._footings = [(world.cur["cell_id"], HERE, ())] * footing.SERIES
+    cell, there, back = world.cur["cell_id"], [0, 1], [0, -1]
+    world._footings = [(world.seq, cell, HERE, there, ())] * footing.SERIES
     assert footing.past(world, world.nav, [THERE], THERE) is None
-    # Except that somebody stood there then who has gone on since.
-    world._footings[:] = [(world.cur["cell_id"], HERE, ((0, 3),))] * footing.SERIES
-    assert footing.past(world, world.nav, [THERE], THERE)["outcome"] == "past"
+    # Except that somebody stood there then who has gone on since, that she came the other way, as down a
+    # slope she climbs now, or that it is long ago.
+    for other in ((world.seq, cell, HERE, there, ((0, 3),)), (world.seq, cell, HERE, back, ()),
+                  (world.seq - footing.WITHIN - 1, cell, HERE, there, ())):
+        again = _walk(known(_block(88.0)), _path((8, 8, 0), (8, 700, 0)), THERE)
+        again._footings = [other] * footing.SERIES
+        assert footing.past(again, again.nav, [THERE], THERE)["outcome"] == "past", other
 
 
 def test_the_path_is_joined_where_she_can_walk_to_it(known, monkeypatch):
@@ -610,6 +615,15 @@ def test_a_face_that_no_column_meets_is_no_error(face):
     solid.Surfaces(np.array([face], np.float32), 0.0, 0.0, 64.0)
 
 
+@pytest.mark.parametrize("wide, through", [(32, False), (64, True)])
+def test_a_gap_as_narrow_as_she_is_comes_after_the_way_round(known, wide, through):
+    """Half the walks through a passage one column wide ended in it. batch1_good_227 pushed up between two
+    rocks in the Realm of Peryite until the session was given up, with a way round beside them."""
+    ground = known(_ground(_box(-170, 180, 0, 220, -10, 300), _box(wide, 180, wide + 170, 220, -10, 300)))
+    _, way, _ = ground.way([wide / 2, 20, 0], [([wide / 2, 380, 0], 0.0)])
+    assert (max(abs(x) for x, _, _ in way) <= wide) is through
+
+
 @pytest.mark.parametrize("seed", range(6))
 def test_the_steps_worked_out_at_once_are_those_of_the_rules_one_by_one(seed):
     """batch1_knight_070 stood still for 4 seconds among enemies, for a search spot by spot (AI-862)."""
@@ -625,6 +639,11 @@ def test_the_steps_worked_out_at_once_are_those_of_the_rules_one_by_one(seed):
         np.array(faces, np.float32), 0.0, 0.0, 256.0, land=(hill, np.full((n, n), 0.7)),
         deadly=[zones.Zone((100.0, 0.0, 0.0), (40.0, 40.0, 90.0), 0.0, True)])
     net, tight, hard = ground._net, 0, 0
+
+    def pinched(i, j, z):
+        return any(ground._blocked(i + a, j + b, z) and ground._blocked(i - a, j - b, z)
+                   for a, b in ((1, 0), (0, 1)))
+
     assert net.spots == sorted((*divmod(c, n), h) for c, hs in ground.floors.items() for h in hs)
     for k, (i, j, z) in enumerate(net.spots):
         want = []
@@ -644,6 +663,8 @@ def test_the_steps_worked_out_at_once_are_those_of_the_rules_one_by_one(seed):
                     if a and b or ground._blocked(i + a, j + b, h):
                         continue
                     price += 40.0
+                if pinched(i + a, j + b, h) and not pinched(i, j, z):
+                    price += solid._HELD_PRICE
                 want.append(((i + a, j + b, h), price))
         got = [(net.spots[to], price) for to, price in net.walks(k)]
         assert [to for to, _ in got] == [to for to, _ in want]
