@@ -488,6 +488,20 @@ def test_the_path_is_joined_where_she_can_walk_to_it(known, monkeypatch):
     assert seen and seen[0][0] == "footings.jsonl" and seen[0][1]["by"] and "held" not in seen[0][1]
 
 
+@pytest.mark.parametrize("roof, comes", [(0, "arrived"), (1, "wrong_floor")])
+def test_what_grows_below_the_end_of_the_path_is_gone_down_to(known, monkeypatch, roof, comes):
+    """The path ends on a bridge, and the Nirnroot stands on the bank under it. Veyra and Elara ran there
+    four times, and turned round above it each time."""
+    plant = [8.0, 440.0, 0.0]
+    world = _walk(known(_ground(_box(-200, -100, 200, 360, -10, 180))), _path((8, 8, 180), (8, 330, 180)),
+                  plant, (8, 8, 180))
+    world.cur["cflags"] = roof
+    monkeypatch.setattr(footing, "ahead", lambda *a: [])
+    out = skills.travel(world, plant)
+    assert out["outcome"] == comes, (out, world.pos)
+    assert (math.dist(world.pos, plant) < 120) == (not roof)
+
+
 def test_open_ground_to_the_path_is_simply_walked(known):
     grid = _path((8, 500, 0), (8, 800, 0))
     world = _walk(known(_ground()), grid, (8, 800, 0), (8, 100, 0))
