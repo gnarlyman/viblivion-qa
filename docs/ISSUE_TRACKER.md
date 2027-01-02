@@ -1558,7 +1558,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-1295](issues/AI-1295/README.md)**~~ | AI play | FIXED (#601, verified live in batch1_knight_245) | A worn quiver keeps a career from starting | #601 |
 | ~~**[AI-1296](issues/AI-1296/README.md)**~~ | AI play | FIXED (#602, verified live in batch1_knight_245) | A switch that shows from one side only is given up, and with it the only way out | #602 |
 | **[AI-1297](issues/AI-1297/README.md)** | AI play | IN SOAK (#603, unverified live) | The brake for a quest that does not move forgets what it counted | #603 |
-| **[AI-1298](issues/AI-1298/README.md)** | AI play | **OPEN** | The floor map leaps through walls that run aslant | - |
+| **[AI-1298](issues/AI-1298/README.md)** | AI play | IN SOAK (#606, unverified live) | The floor map leaps through walls that run aslant | #606 |
 | **[AI-1299](issues/AI-1299/README.md)** | AI play | IN SOAK (#605, unverified live) | At exactly the carry limit nobody can move, and nothing says why | #605 |
 | ~~**[AI-1300](issues/AI-1300/README.md)**~~ | AI play | Fixed (PR #604) | Step-bound wait_hour resumes waited-for step when lock opens or person arrives, dropping pre-wait plans/detours/lock-strikes (#604). | gnarlyman/viblivion-qa#604 |
 | **[AI-1301](issues/AI-1301/README.md)** | AI play | IN SOAK (#605, unverified live) | Standing in a village and told to go there, a character leaves for a thing named after it | #605 |
