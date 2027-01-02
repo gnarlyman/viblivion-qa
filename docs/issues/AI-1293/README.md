@@ -19,3 +19,5 @@ Merged as . Checked on the real save: the spare copies of vanilla_new_evil_126_t
 Correction: the note above is wrong, nothing is merged yet. The merge was held back because two tests failed under load (both pass alone). The suite is running again.
 
 Now merged as #600, after a clean suite (9,319 passed, 2 known worktree-only failures). The caches of all six careers were carried over. Not seen in a live career yet.
+
+Session 128 began before the merge, looped the same way (11 times) and stalled. **Verified live** in vanilla_new_evil_129, the first session with #600: worn Shrouded Armor 0, three spare ones 0 in one entry (the old code reads 'whole', the new one 0), no hammers. Eleven steps and two saves without a single 'repair'.

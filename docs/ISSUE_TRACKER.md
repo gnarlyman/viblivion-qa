@@ -1551,7 +1551,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1290](issues/AI-1290/README.md)** | AI play | IN SOAK (#598, unverified live) | Refused at an open door: early tries count against it although the scene has moved on | #598 |
 | **[AI-1291](issues/AI-1291/README.md)** | AI play | **OPEN** | A flight runs into a dead end whose only way out is past the enemy | - |
 | **[AI-1292](issues/AI-1292/README.md)** | AI play | IN SOAK (#599, lab proven, unverified live) | Heal is refused in calm water when another spell is selected | #599 |
-| **[AI-1293](issues/AI-1293/README.md)** | AI play | IN SOAK (#600, unverified live) | Broken copies in the pack are taken for whole ones, and repair repeats for ever | #600 |
+| **[AI-1293](issues/AI-1293/README.md)** | AI play | FIXED (#600, verified live) | Broken copies in the pack are taken for whole ones, and repair repeats for ever | #600 |
 | **[AI-1294](issues/AI-1294/README.md)** | AI play | **OPEN** | A plan step that named the exit sends the character back in after coming out by it | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
