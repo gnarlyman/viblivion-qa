@@ -700,6 +700,8 @@ def _caster(stage=37, scrolls=0, hits=()):
                 s.cur["mp"] -= 5
             else:
                 s.cur["possessions"]["items"][0]["count"] -= 1
+            if s.cast == ["Flare", "Sever"]:
+                s.cur["active_quest_stage"] = 40
         return s.cur
 
     s.step = step
@@ -757,6 +759,34 @@ def test_she_casts_them_one_after_the_other(at_it):
     out = quest_uses.cast(s, struck.NAMELESS)
     assert out["outcome"] == "cast" and s.cast == ["Flare", "Sever"]
     assert s.hand == "Own"  # healing counts on that one
+    assert quest_uses.waiting(s) == []
+
+
+def test_a_spell_whose_magicka_is_back_at_once_has_still_been_cast(at_it):
+    """batch1_neutral_230: a Flare cost so little that the look after it found all of her magicka."""
+    s = _caster(scrolls=1)
+    step = s.step
+
+    def and_it_is_back(turn, kind):
+        casts = len(s.cast)
+        step(turn, kind)
+        s.cur["mp"], s.cur["body"] = 50.0, {"act": 2 if len(s.cast) > casts else -1}
+        return s.cur
+
+    s.step = and_it_is_back
+    assert quest_uses.cast(s, struck.NAMELESS)["outcome"] == "cast" and s.cast == ["Flare", "Sever"]
+
+
+def test_it_is_not_done_while_the_game_shows_that_the_quest_still_waits(at_it):
+    """She had struck twice with the first one, which sets the pillar back, and believed that it was open."""
+    s = _caster(scrolls=2)
+    s.cast.append("Flare")  # one that nobody has counted
+    out = quest_uses.cast(s, struck.NAMELESS)
+    assert out["outcome"] == "cast_unconfirmed" and "from the first one" in out["hint"]
+    assert quest_uses.waiting(s)
+    s._stash["quest_things_used"] = {COLUMN.ref: 40}  # as an earlier session has left it
+    assert quest_uses.waiting(s)
+    s.cur["active_quest"] = None  # nothing on the screen speaks against it
     assert quest_uses.waiting(s) == []
 
 

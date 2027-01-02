@@ -419,13 +419,27 @@ def _mark(use: Use) -> int:
     return -1 if use.stage == math.inf else int(use.stage)
 
 
+def _shown(session: Any, form: int) -> bool:
+    """Whether the game shows now where this quest stands. Then that counts, and not what she remembers."""
+    obs = getattr(session, "cur", None) or {}
+    return form in (getattr(getattr(session, "quest_updates", None), "quests", None) or ()) or (
+        P.parse_hex_id(obs.get("active_quest")) == form and isinstance(obs.get("active_quest_stage"), int))
+
+
+def _unmoved(session: Any, use: Use) -> bool:
+    """Whether the game shows that the quest still waits for this one."""
+    return any(use in _known(session).by_quest.get(form, ()) and _shown(session, form)
+               and quest_spots.holds(use.asks, use.stage, stage)
+               for form, _, stage in quest_spots.open_stages(session))
+
+
 def to_strike(session: Any) -> list[tuple[str, Use]]:
     """(title, thing) of the quests in her log that go on once spells have struck it, with or without them."""
     known, been = _known(session), _been(session)
     return [(title, use) for form, title, stage in (quest_spots.open_stages(session) if known else ())
             for use in known.by_quest.get(form, ())
             if use.blows and quest_spots.holds(use.asks, use.stage, stage)
-            and been.get(use.ref) != _mark(use)]
+            and (_shown(session, form) or been.get(use.ref) != _mark(use))]
 
 
 def _struck_with(session: Any, use: Use) -> bool:
@@ -575,6 +589,11 @@ def to_herself(session: Any, what: str) -> tuple[str, str] | None:
 CASTS = 2  # what her body does while a spell leaves her hand
 
 
+def _casts(obs: dict[str, Any]) -> bool:
+    """Whether a spell leaves her hand now. The magicka of a cheap one is back before the next look."""
+    return (obs.get("body") or {}).get("act") == CASTS
+
+
 def _read_out(session: Any, form: str, name: str, *, scroll: bool = True) -> dict[str, Any]:
     """Cast a scroll or a spell of hers on herself, and take the one she had in hand again: healing and
     fighting count on it."""
@@ -597,10 +616,10 @@ def _read_out(session: Any, form: str, name: str, *, scroll: bool = True) -> dic
     for turn in (P.compile_action({"type": "press", "key": "cast"}, session.seq), None):
         obs = session.step(turn or P.TurnFile(session.seq, SETTLES, False), "quest_cast")
         steps, frames = steps + 1, frames + int(obs.get("frames_run") or 0)
-        threw = threw or kind == "spell" and (obs.get("body") or {}).get("act") == CASTS
+        threw = threw or kind == "spell" and _casts(obs)
         if obs.get("mode") != 1:
             break  # the journal says what came of it
-    # A cheap heal of somebody unhurt leaves no effect, and its magicka is back before the next look.
+    # A cheap heal of somebody unhurt leaves no effect.
     spent = threw or stock() < had or any(
         e.get("active") and P.fmt_id(P.parse_hex_id(e.get("spell_id"))) == form
         for e in (session.cur.get("possessions") or {}).get("effects") or () if isinstance(e, dict))
@@ -693,8 +712,9 @@ def _over_heads(session: Any, gift: Gift, who: str | None, marker: int | None) -
         step(P.TurnFile(session.seq, took + 2, False, lines))
     had = session.cur.get("mp") or 0.0
     step(P.compile_action({"type": "press", "key": "cast"}, session.seq))
+    threw = _casts(session.cur)
     step(P.TurnFile(session.seq, SETTLES, False))
-    spent = session.cur.get("mode") != 1 or (session.cur.get("mp") or 0.0) < had
+    spent = threw or session.cur.get("mode") != 1 or (session.cur.get("mp") or 0.0) < had
     return end("cast" if spent else "cast_unconfirmed")
 
 
@@ -771,7 +791,7 @@ def throw(session: Any, ref: str, with_it: struck.Spell) -> dict[str, Any]:
             return end(walk["outcome"], **{k: walk[k] for k in ("hint",) if k in walk})
     if (it := skills._find(session.cur, ref)) is None:
         return end("gone")
-    had = left()
+    had, threw = left(), False
     turns = [P.compile_action({"type": "press", "key": "cast"}, session.seq),
              P.TurnFile(session.seq, SETTLES, False)]
     if skills._target_ref(session.cur) != ref:
@@ -781,8 +801,9 @@ def throw(session: Any, ref: str, with_it: struck.Spell) -> dict[str, Any]:
         turn.seq = session.seq
         frames += int(session.step(turn, "quest_cast").get("frames_run") or 0)
         steps += 1
+        threw = threw or not with_it.scroll and _casts(session.cur)  # batch1_neutral_230 struck with a Flare
     # A page of the journal says what came of it.
-    return end("cast" if session.cur.get("mode") != 1 or left() < had else "cast_unconfirmed")
+    return end("cast" if threw or session.cur.get("mode") != 1 or left() < had else "cast_unconfirmed")
 
 
 def _strike(session: Any, use: Use) -> dict[str, Any]:
@@ -814,9 +835,12 @@ def _strike(session: Any, use: Use) -> dict[str, Any]:
         if isinstance(hp, (int, float)) and (session.cur.get("hp") or 0) < hp - STRUCK_BACK:
             return end("hp_drop", hint="It struck back: that was the wrong one, or it did not reach it. It "
                                        "waits for the first one again.")
-    _been(session)[use.ref] = _mark(use)
     more, ran = _in_hand_again(session, before)
     steps, frames = steps + more, frames + ran
+    if _unmoved(session, use):
+        return end("cast_unconfirmed", hint="The quest has not moved on: one of them missed, or came out of "
+                                            "turn. All of them have to strike it again, from the first one.")
+    _been(session)[use.ref] = _mark(use)
     return end("cast")
 
 
