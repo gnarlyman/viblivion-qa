@@ -15,3 +15,7 @@ Elsewhere it swims up as before, and the spot is forgotten once her head is in t
 
 ## Open
 `RtPilot._idle` still offers `surface` there (up to its own limit). With this it costs no air.
+
+## State
+Merged as [#564](https://github.com/gnarlyman/viblivion-qa/pull/564), not yet seen in a live career.
+The place was the cell `0005B2AA`, reached by the trap door from "Veyond Sea of Darkness", not "Veyond Cave".

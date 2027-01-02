@@ -1509,7 +1509,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1251](issues/AI-1251/README.md)** | AI play | IN SOAK (#561, unverified live) | Heals for health that a worn piece drains, and gains nothing | #561 |
 | **[AI-1252](issues/AI-1252/README.md)** | AI play | IN SOAK (#562, unverified live) | Whoever ends the talk with a greeting is not asked again | - |
 | **[AI-1253](issues/AI-1253/README.md)** | AI play | IN SOAK (#563, unverified live) | No blow at Shivering Isles creatures from where it already reaches them | - |
-| **[AI-1254](issues/AI-1254/README.md)** | AI play | **OPEN** | Under water the same ceiling is pushed against twice | - |
+| **[AI-1254](issues/AI-1254/README.md)** | AI play | IN SOAK (#564, unverified live) | Under water the same ceiling is pushed against twice | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
