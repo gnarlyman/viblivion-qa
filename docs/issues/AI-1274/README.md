@@ -1,0 +1,8 @@
+**AI Play Issue (harness).** A quest thing that comes as a list of versions, one for each range of levels, has no place in the quest data, and its chest is not found when it is switched off until the quest turns it on.
+
+- **Seen:** `batch1_neutral_232` steps 229-251, "Secrets of the Ayleids" at stage 20. Each search for "Ayleid Crown of Nenalata" gave one row, in "Armor Warehouse", a test room without doors, and `travel` ended "no_route" four times. The quest's own title gave no place. She then took the map to Sideways Cave for some other "Ayleid Cask".
+- **Where it is:** Ayleid Cask `000A656F` (`MS27HerminiaCinnaCaskRef`), Herminia Cinna's Private Quarters. It holds the list `MS27NenalataCrown` of six crowns. It is switched off at the start of the game.
+- **Causes:** (1) `quest_things._load` took from a chest only what lies in it by itself, not what a list surely gives. AI-1243 had taught that to the world search only. (2) `world.py` leaves switched-off chests out.
+- **Fix:** (1) a list that always gives one named thing counts as that thing (`world.always`, one owner for both). (2) A switched-off chest is known when it holds a thing that only a quest wants, and only that thing is promised ("only once its quest has got that far").
+- **Counted on the real data:** of 119 switched-off chests three are of this kind: Herminia's cask, the Waterlogged Chest (Mundane Amulet), the Charred Remains (Fingers of the Mountain). In the quest data four things gain their true place and nothing is lost: both crowns, the Ring of Happiness (Jewelry Box `000708AF`), Rockshatter (Bjalfi the Contemptible).
+- Related: AI-1243.
