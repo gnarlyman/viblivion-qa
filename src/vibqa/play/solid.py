@@ -154,6 +154,19 @@ def refs(esm_path: Path, cache_dir: Path, plugins: Iterable[str | Path] | None =
     return np.load(file)
 
 
+def body(placed: Placed, row: int) -> np.ndarray:
+    """(n, 3, 3) the corners of every solid face of the thing in this row, where it stands."""
+    for rest in (False, True):
+        mesh = nif.of(placed.folder, placed.models[int(placed.model[row])], rest)
+        if mesh is not None and len(mesh.faces):
+            return _posed(mesh, placed.pose[row])[mesh.faces]
+    return np.zeros((0, 3, 3), np.float32)
+
+
+def _posed(mesh: nif.Mesh, pose: np.ndarray) -> np.ndarray:
+    return mesh.corners @ (_turn(*pose[3:6]).T * pose[6]).astype(np.float32) + pose[:3]
+
+
 def without(placed: Placed, rows: np.ndarray) -> Placed:
     """The same place, but these rows of it are gone."""
     return placed._replace(**{name: np.delete(getattr(placed, name), rows, 0)
@@ -257,8 +270,7 @@ def around(placed: Placed, space: int | None, cell: int, x: float, y: float, rea
         wide = base_ext * float(pose[6])
         if np.any(pose[:3] + wide < lower) or np.any(pose[:3] - wide > upper):
             continue
-        spots = mesh.corners @ (_turn(*pose[3:6]).T * pose[6]).astype(np.float32) + pose[:3]
-        faces = spots[mesh.faces]
+        faces = _posed(mesh, pose)[mesh.faces]
         keep = np.all(faces.max(1) >= lower, 1) & np.all(faces.min(1) <= upper, 1)
         if keep.any():
             out.append(faces[keep])
