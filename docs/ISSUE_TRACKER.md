@@ -527,7 +527,7 @@
 
 ---
 
-## Open AI Play Issues (521)
+## Open AI Play Issues (522)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1544,6 +1544,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1284](issues/AI-1284/README.md)** | AI play | **OPEN** | The paths round Doomed Mine and Boethia's Shrine are joined to no others | - |
 | **[AI-1285](issues/AI-1285/README.md)** | AI play | **OPEN** | An enemy that waits behind a wall ends every walk past it | - |
 | **[AI-1286](issues/AI-1286/README.md)** | AI play | **OPEN** | Supposed path lines run through walls (Lindai) | - |
+| **[AI-1287](issues/AI-1287/README.md)** | AI play | **OPEN** | Nobody arrests a character who wants to go to jail | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
