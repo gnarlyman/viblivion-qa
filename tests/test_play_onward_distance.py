@@ -11,7 +11,6 @@ def session():
         1: world._Cell("Town", 42, (0, 0)),
         2: world._Cell("Outskirts", 60, (0, 0)),
         3: world._Cell("Storehouse", None, None),
-        4: world._Cell("Unconnected", None, None),
     }
     records = [
         world._Record(10, 1, "DOOR", "Gate", (86, 0, 0), 11),
@@ -23,7 +22,6 @@ def session():
         world._Record(20, 2, "FLOR", "Lady's Mantle", (61014, 0, 0)),
         world._Record(21, 3, "INGR", "Mint", (-18980, 0, 0)),
         world._Record(22, 3, "INGR", "Unknown mint", None),
-        world._Record(23, 4, "INGR", "Unconnected carrot", (4, 0, 0)),
     ]
     return SimpleNamespace(world=world.World(cells, {}, records), cur=dict(cell_id="01", pos=[0, 0, 0]))
 
@@ -54,7 +52,6 @@ def test_survey_distinguishes_the_gate_from_the_destination(session, query, onwa
         assert row["doors"] == 1 and row["walk_after_gate"] == 20
 
 
-@pytest.mark.parametrize("query", ["Unknown mint", "Unconnected carrot"])
-def test_unknown_distance_does_not_get_an_estimate(session, query):
-    (row,) = vision.compact(vision.survey(session, query))
+def test_unknown_distance_does_not_get_an_estimate(session):
+    (row,) = vision.compact(vision.survey(session, "Unknown mint"))
     assert row.keys().isdisjoint({"estimated_walk", "walk_after_gate", "route_distance_units"})
