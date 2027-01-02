@@ -1498,7 +1498,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1240](issues/AI-1240/README.md)** | AI play | IN SOAK (#550, unverified live) | In a fight she runs against a shut door for 45 seconds while the enemy paces behind it | #550 |
 | **[AI-1241](issues/AI-1241/README.md)** | AI play | **OPEN** | Nobody says that a quest's peaceful end is shut for good by an earlier answer (quest variables are not read) | - |
 | **[AI-1242](issues/AI-1242/README.md)** | AI play | IN SOAK (#551, unverified live) | A long journey is walked to the end when enemies blocked the map in its first minute | #551 |
-| **[AI-1243](issues/AI-1243/README.md)** | AI play | **OPEN** | A quest thing with a version for each level range is not found in its chest (Ayleid Crown of Lindai) | - |
+| **[AI-1243](issues/AI-1243/README.md)** | AI play | IN SOAK (#552, unverified live) | A quest thing with a version for each level range is not found in its chest (Ayleid Crown of Lindai) | #552 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
