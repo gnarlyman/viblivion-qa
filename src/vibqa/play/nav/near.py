@@ -21,6 +21,9 @@ LAND_GOAL_NODE = 300.0  # a goal this close to a path is on land among paths: pr
 OFF_GRID_LAND = 6.0
 FLOATS = 60.0  # what lies this far above the water at most is afloat, or on its floor
 GOAL_NODE = 260.0  # path points this near a goal are where its route can end
+TO_PATHS = 3500.0  # how far over open land she looks to rejoin a road network
+TO_PATHS_APART = 250.0
+TO_PATHS_TRIES = 3
 BLIND_DROP_MAX = 300.0  # without a path, a goal this far below...
 BLIND_DROP_SLOPE = 0.5  # ...and steeper than this drop per unit of ground distance is not walked
 BESIDE_GATE = 150.0  # who wants something this near a gate wants the gate
@@ -79,8 +82,35 @@ def in_a_lake(session: Any, obs: dict[str, Any], goal: Sequence[float]) -> bool:
     the land she needs a shore. Elara swam at the rock below the door of Infested Mine."""
     if P.is_interior(obs) or can_walk_path(obs):
         return False
-    level = getattr(getattr(session, "world", None), "water", lambda cell: None)(obs.get("cell_id"))
-    return level is None or goal[2] <= level + FLOATS
+    world = getattr(session, "world", None)
+    level = getattr(world, "water", lambda cell: None)(obs.get("cell_id"))
+    if level is None:
+        return True
+    goal_level = level
+    space = (
+        P.parse_hex_id(world.worldspace(P.fmt_id(P.parse_hex_id(obs.get("cell_id")))))
+        if hasattr(world, "worldspace")
+        else None
+    )
+    if space is not None and hasattr(world, "water_at"):
+        goal_square = (math.floor(goal[0] / ground.CELL), math.floor(goal[1] / ground.CELL))
+        goal_level = world.water_at(space, goal_square)
+        if goal_level is None or abs(goal_level - level) > 1.0:
+            return False
+    if goal[2] > goal_level + FLOATS:
+        return False
+    land = getattr(session, "ground", None)
+    pos = obs.get("pos")
+    if space is not None and isinstance(land, ground.Ground) and pos:
+        far = dist_xy(pos, goal)
+        steps = max(1, min(256, math.ceil(far / ground.STEP)))
+        for k in range(1, steps):
+            x = pos[0] + (goal[0] - pos[0]) * k / steps
+            y = pos[1] + (goal[1] - pos[1]) * k / steps
+            h = land.height(space, x, y)
+            if h is not None and h > goal_level + FLOATS:
+                return False
+    return True
 
 
 def route(grid: Any, start: Sequence[float], goal: Sequence[float], avoid: list[list[float]] | tuple = (),
@@ -213,17 +243,27 @@ def _over_land(session: Any, grid: Any, obs: dict[str, Any], way: list[list[floa
         return way, False
     space = P.parse_hex_id(world.worldspace(P.fmt_id(P.parse_hex_id(obs.get("cell_id")))))
     dry = hasattr(world, "lava") and world.lava(obs["cell_id"]) is not None
-    if space != ground.WORLD and not dry:
+    if space not in ground.WORLDS and not dry:
         return way, False
     if goal[2] < ground.AFLOAT and (land.height(space, *goal[:2]) or 0.0) < ground.DEEP and not dry:
         goal = [*goal[:2], ground.AFLOAT]  # one swims there, and dives. The land's way ends on the water
+    joined_road = False
+    ramp: list[list[float]] = []
+    if not way and grid is not None and not land.clear(space, list(pos[:3]), goal, dry):
+        if joined := _to_paths(session, grid, obs, space, goal, avoid, dry):
+            ramp, way = joined
+            joined_road = True
     points = [list(pos[:3]), *way, goal]
-    if (_high(land, space, points[-2]) or _on_a_ledge(session, obs, space, points[-2], goal, dry)) and (
+    if not joined_road and (
+            _high(land, space, points[-2]) or _on_a_ledge(session, obs, space, points[-2], goal, dry)) and (
             down := _from_below(session, grid, obs, space, goal, avoid, dry)):
         return down, True
     legs = [(points[0], points[1])] if len(points) == 2 else [points[:2], points[-2:]]
     rows, sure = [], True
-    for a, b in legs:
+    for idx, (a, b) in enumerate(legs):
+        if idx == 0 and joined_road:
+            rows.append(ramp)
+            continue
         floors = [land.height(space, *p[:2]) for p in (a, b)]
         on_it = all(_on_land(session, obs, p, h) for p, h in zip((a, b), floors, strict=True))
         if not on_it or land.clear(space, a, b, dry):
@@ -244,6 +284,39 @@ def _over_land(session: Any, grid: Any, obs: dict[str, Any], way: list[list[floa
             sure = False
             rows.append([])
     return [*rows[0], *way, *(rows[1] if len(rows) > 1 else [])], sure
+
+
+def _to_paths(session: Any, grid: Any, obs: dict[str, Any], space: int, goal: list[float],
+              avoid: list[list[float]], dry: bool) -> tuple[list[list[float]], list[list[float]]] | None:
+    """When off the path network over open land, rejoin a nearby connected road over the heightfield."""
+    land, pos = session.ground, list(obs["pos"][:3])
+    if not hasattr(grid, "near") or dist_xy(pos, goal) <= TO_PATHS:
+        return None
+    if not _on_land(session, obs, pos, land.height(space, *pos[:2])):
+        return None
+    candidates: list[list[float]] = []
+    for _, i in grid.near(pos[0], pos[1], TO_PATHS):
+        pt = list(grid.pts[i][:3])
+        if any(dist_xy(pt, a) <= ground.AVOID for a in avoid):
+            continue
+        if any(dist_xy(pt, c) < TO_PATHS_APART for c in candidates):
+            continue
+        if not _on_land(session, obs, pt, land.height(space, *pt[:2])):
+            continue
+        candidates.append(pt)
+        if len(candidates) >= TO_PATHS_TRIES:
+            break
+    kw = {"off_factor": OFF_GRID_LAND} if grid.near(goal[0], goal[1], LAND_GOAL_NODE) else {}
+    for pt in candidates:
+        road = route(grid, pt, goal, avoid, **kw)
+        if not road or dist_xy(road[-1], goal) >= dist_xy(pt, goal):
+            continue
+        joined_way = road if dist_xy(road[0], pt) <= 1.0 else [pt, *road]
+        if land.clear(space, pos, pt, dry):
+            return [], joined_way
+        if ramp := land.way(space, [(pos, 0.0)], pt, avoid, dry):
+            return ramp[1][:-1], joined_way
+    return None
 
 
 def _high(land: ground.Ground, space: int, p: Sequence[float]) -> bool:

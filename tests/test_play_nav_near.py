@@ -120,3 +120,44 @@ def test_where_the_paths_end_in_a_pool_she_swims_on(here, goal, points):
     assert way and [[round(v) for v in p] for p in way.points] == points
     dry = SimpleNamespace(world=SimpleNamespace(water=lambda cell: None))
     assert goal is not CHEST or here is not DOOR or near.path(dry, grid, _at(here), goal) is None
+
+
+def test_upland_pond_does_not_discard_route_to_lowland_goal():
+    """Mograsha swam in a mountain pond (water=3000) heading to Xedilian (water=0, z=680)."""
+    route_pts = [[0, 400, 2900], [0, 5000, 680]]
+    grid = SimpleNamespace(route=lambda here, goal, **_: route_pts)
+    session = SimpleNamespace(
+        world=SimpleNamespace(
+            water=lambda cell: 3000.0,
+            worldspace=lambda cell: "00009F18",
+            water_at=lambda space, sq: 0.0,
+        )
+    )
+    pond = _at((0, 0, 2897.5), inside=False, body={"swimming": 1, "in_water": 1, "underwater": 0})
+    goal = [0.0, 5000.0, 680.0]
+    assert near.in_a_lake(session, pond, goal) is False
+    assert near.path(session, grid, pond, goal).points == [[0, 400, 2900]]
+
+
+def test_swimming_across_dry_land_ridge_is_not_in_a_lake():
+    import numpy as np
+
+    from vibqa.play import ground as G
+
+    n = G.SIDE
+    rows = [
+        [[round((200.0 if 300.0 <= j * G.STEP <= 600.0 else -200.0) / G.HEIGHT) for _ in range(n)]
+         for j in range(n)]
+    ]
+    land = G.Ground(np.array([(G.WORLD, 0, 0)]), np.array(rows, np.int16))
+    session = SimpleNamespace(
+        ground=land,
+        world=SimpleNamespace(
+            water=lambda cell: 0.0,
+            worldspace=lambda cell: "0000003C",
+            water_at=lambda space, sq: 0.0,
+        ),
+    )
+    obs = _at((200.0, 100.0, -100.0), inside=False, body={"swimming": 1, "in_water": 1, "underwater": 0})
+    assert near.in_a_lake(session, obs, [200.0, 900.0, -100.0]) is False
+    assert near.in_a_lake(session, obs, [600.0, 100.0, -100.0]) is True

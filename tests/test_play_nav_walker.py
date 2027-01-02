@@ -261,3 +261,32 @@ def test_only_her_own_step_tells_what_she_ran_over():
     w.exact, w.points, w._stride = True, [at(136, 21), at(170, 103), at(181, 206)], [before, after]
     w.advance({**world.cur, "pos": after})
     assert len(w.points) == 3  # round something in the way: she has to meet it
+
+
+def test_advance_runs_footing_ahead_when_points_are_empty(monkeypatch):
+    seen = []
+
+    def fake_ahead(session, obs, wps):
+        seen.append(list(wps))
+        return [[100.0, 50.0, 0.0]] if wps else []
+
+    monkeypatch.setattr(footing, "ahead", fake_ahead)
+    world = World(interior=False)
+    origin = at(0, 0)
+    obs = {**world.cur, "pos": list(origin)}
+
+    w = Walker(world, None, _NoGates())
+    w.goal = [origin[0] + 1000.0, origin[1], origin[2]]
+    w.advance(obs)
+    assert seen[-1] == [w.goal] and w.points == [[100.0, 50.0, 0.0]]
+
+    w.points = []
+    w.goal = [origin[0] + 400.0, origin[1], origin[2]]
+    w.advance(obs)
+    assert seen[-1] == [[pytest.approx(origin[0] + 310.0), origin[1], origin[2]]]
+    assert w.points == [[100.0, 50.0, 0.0]]
+
+    w.points = []
+    w.goal = [origin[0] + 200.0, origin[1], origin[2]]
+    w.advance(obs)
+    assert seen[-1] == [] and w.points == []
