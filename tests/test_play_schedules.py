@@ -324,3 +324,12 @@ def test_a_locked_shop_door_says_when_it_opens():
     assert vision.shop_shut(s, "0002C3D4") is None
     s.cur["game_hour"] = 12.0
     assert vision.shop_shut(s, "0002C3D3") is None
+
+
+def test_a_house_whose_people_unlock_it_by_day_is_known():
+    cells = {1: world._Cell("Shop", None, None), 2: world._Cell("Street", 0x3C, (0, 0)),
+             3: world._Cell("Cellar", None, None)}
+    atlas = world.World(cells, {}, [], schedules={
+        "00000063": [(8, 12, 1, False, []), (20, 2, 2, False, [])], "00000064": [(0, 24, 3, False, [])]},
+        unlocked={"00000063": [[8, 12]]})
+    assert atlas.opened_daily == {1}
