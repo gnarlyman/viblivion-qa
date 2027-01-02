@@ -194,7 +194,9 @@ def _above_her(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any
 
 
 def _live_door_between(session: Any, obs: dict[str, Any], spot: Any) -> bool:
-    """Whether a live closed locked door (or any known keyed door) lies between player and `spot`."""
+    """Whether a live closed locked door (or any known keyed door) lies between player and `spot`. One that
+    leads to another place never does. The exit of the Arena is locked during a match, and sits in the wall.
+    Brienne fought along that wall, with the door "between", and broke off six times while they struck her."""
     pos = obs.get("pos")
     if not pos or not spot:
         return False
@@ -204,11 +206,12 @@ def _live_door_between(session: Any, obs: dict[str, Any], spot: Any) -> bool:
         return False
     mid_z = 0.5 * (pos[2] + spot[2])
     keyed = combat_memory(session).keyed_doors
+    elsewhere = getattr(getattr(session, "names_index", None), "load_doors", None) or ()
     for d in obs.get("nearby") or ():
         if d.get("ft") != 24 or d.get("open_state") != 3:
             continue
         d_ref = P.fmt_id(P.parse_hex_id(d.get("ref")))
-        if d.get("locked") != 1 and d_ref not in keyed:
+        if d.get("locked") != 1 and d_ref not in keyed or d_ref in elsewhere:
             continue
         dp = d.get("mid") or d.get("pos")
         if not dp or abs(dp[2] - mid_z) > STOREY:

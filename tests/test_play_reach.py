@@ -396,6 +396,21 @@ def test_an_archer_on_the_wall_is_let_go_though_it_shoots_at_a_friend(monkeypatc
     assert (reach.refusal(obs, "FF00186E") is None) is counts
 
 
+def test_the_locked_exit_beside_a_fight_is_not_between_the_two():
+    """The places are those of the Arena: the exit in the wall, Brienne on one side of it, and the Yellow Team
+    Champion 122 units off on the other."""
+    exit_door = {"ref": "0x00091B75", "ft": 24, "pos": [2054.0, -611.0, 5381.0], "open_state": 3, "locked": 1}
+    foe = {"ref": "0x0018AE59", "ft": 35, "pos": [2050.0, -576.0, 5305.0], "hp": 127.8, "hostile": 1,
+           "dead": 0, "can_reach": 1, "after": "0x00000014"}
+    obs = {"mode": 1, "cell_id": "0x1", "cflags": 1, "pos": [2169.0, -611.0, 5296.0], "hp": 280.0,
+           "world_frame": 100, "nearby": [exit_door, foe]}
+    for doors, away in ((set(), reach.BEHIND), ({"00091B75"}, None)):
+        s = SimpleNamespace(cur=obs, _stash={"hours": 1.0}, names_index=SimpleNamespace(load_doors=doors))
+        seen = {**obs, "nearby": [exit_door, dict(foe)]}
+        reach.observe(s, seen)
+        assert seen["nearby"][1].get("away") == away
+
+
 def test_live_locked_door_bars_close_foe_without_beside_stamp_or_third_party_clear():
     """Enemy standing 100u behind a closed lock_level=100 door is behind_a_gate immediately, never stamps
     was_beside, and player HP loss caused by a separate hostile does not clear behind_bars."""
