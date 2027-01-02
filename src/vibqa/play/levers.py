@@ -2877,7 +2877,7 @@ def pull(session: Any, gate: Gate) -> dict[str, Any]:
             level = (_known(session).get(gate.ref) or {}).get("lock")
             return {"outcome": SHUT, "steps": 0, "frames": 0, "blocked_by": gate.ref, "hint": (
                 f"The {gate.name} {gate.ref} on the only way there is locked, and she has no key for it. "
-                f"{locks.short_of(session, level)}")}
+                f"{locks.short_of(session, level, gate.ref)}")}
         walk = skills._go_to(session, gate.ref)
         return walk if walk["outcome"] != "arrived" else {
             **walk, "outcome": "locked_door", "blocked_by": gate.ref,

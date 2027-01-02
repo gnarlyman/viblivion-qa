@@ -161,6 +161,20 @@ def test_a_lock_she_gave_up_on_is_left_until_something_changes(monkeypatch):
     assert locks.still_shut(s, CHEST_REF) is None  # or the key
 
 
+def test_nobody_is_sent_for_a_key_that_does_not_exist(monkeypatch):
+    """The closet with the second bezoar has none. Mograsha went around it for 25 minutes, to look for it
+    (AI-1275)."""
+    s, closet = _drawers(monkeypatch, picks=1), "040019EB"
+    assert locks.keyless(s, closet) and not locks.keyless(s, CHEST_REF)
+    assert "No key for it exists. Look for more lockpicks" in locks.short_of(s, "average", closet)
+    assert all("for its key" in locks.short_of(s, "average", ref) for ref in (CHEST_REF, None))
+    s.names_index = None  # nothing is known then
+    assert not locks.keyless(s, closet)
+    # Nobody needs more lockpicks who has the one that never breaks.
+    s.cur["possessions"]["items"] = [{"id": f"0x{locks.SKELETON_KEY}", "count": 1}]
+    assert locks.leave(s, closet, "hard").endswith("Try again, or come back with more Security.")
+
+
 def test_a_lock_without_a_key_or_a_chance(monkeypatch):
     s = _session(CHEST)
     assert locks.leave(s, "00000001", "needs a key") == "It is locked and stays shut."
