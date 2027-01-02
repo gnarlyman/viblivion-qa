@@ -245,6 +245,40 @@ def _quests_at(session: Any) -> int:
     return zlib.crc32(repr(sorted(quest_log.stages_now(session).items())).encode())
 
 
+def _answer(session: Any, ref: str | None, label: str) -> int | None:
+    """Which of their answers to this an open quest brings now. None when no quest has a say in it."""
+    gates = getattr(session, "dialogue_gates", None)
+    who = session.name_of(ref, None) if ref and getattr(gates, "staged", None) else None
+    if not who or (who.casefold(), label.casefold()) not in gates.staged:
+        return None
+    stages = quest_log.stages_now(session)
+    return gates.answer(who, label, stages, set(stages) - quest_log.over(session))
+
+
+def says_else(session: Any, ref: str | None, label: str) -> bool:
+    """Whether they have another answer to this than the one she has had. Roland's tale moved the quest on,
+    and only then "Vampire" had Roland ask whether she would kill them. Brienne had heard "Vampire" a minute
+    before, and left."""
+    now = _answer(session, ref, label)
+    return now is not None and _branches(session).had(ref, label) != now
+
+
+def _had(session: Any, ref: str | None, label: str) -> None:
+    if (now := _answer(session, ref, label)) is not None:
+        _branches(session).note(ref, label, now)
+
+
+def _worth_it(session: Any, ref: str) -> bool:
+    """Whether somebody who only ever asked her the same has another answer now. One look at the list for each
+    state of her quests: it may not be in there."""
+    branches, state = _branches(session), _quests_at(session)
+    if branches.had(ref, dialogue_gates.GREETING) == state or not any(
+            says_else(session, ref, topic) for topic in _heard(session, ref) | branches.topics_had(ref)):
+        return False
+    branches.note(ref, dialogue_gates.GREETING, state)
+    return True
+
+
 def follow(session: Any, before: dict[str, Any], menu: dict[str, Any], last: dict[str, Any]) -> None:
     """With each look at a talk: what she has answered so far, and what of it is left to try."""
     if menu.get("kind") == "dialogue" and not menu.get("options"):
@@ -261,12 +295,19 @@ def follow(session: Any, before: dict[str, Any], menu: dict[str, Any], last: dic
         topic = dialogue_gates.GREETING
     elif _is_list(before):
         topic, given = given, None
+        _had(session, ref, topic or "")
     branches = _branches(session)
     branches.turn(ref, given, question, topic, hours=loot._hours(session), state=_quests_at(session))
     if listed and not has_news(session, ref):
         for row in menu["options"]:
             if not is_service(label := str(row.get("label"))) and branches.heard(ref, label):
                 row.update(already_heard=True, all_answers_given="You have given every answer it leads to.")
+    for row in menu["options"] if listed else ():
+        if row.get("already_heard") and says_else(session, ref, str(row.get("label"))):
+            for key in ("already_heard", "heard_before", "heard_from", "heard_from_this_npc",
+                        "all_answers_given"):
+                row.pop(key, None)
+            row["new_answer"] = "Your quest has moved on, and they have another answer to this now. Ask it."
     tried = branches.tried(ref, question) if question else ()
     for row in menu["options"] if len(question) > 1 else ():
         if str(row.get("label")).casefold() in tried:
@@ -327,7 +368,8 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
     about the "Recommendation" once Falcar was gone, and onward_try_003 had to ask her by hand. So is what
     can move an open quest, when anything has moved on since (AI-663)."""
     own, at, now = _heard(session, ref), quest_memory(session).asked_at, loot._hours(session)
-    free = opened(session, menu, ref)
+    labels = {" ".join(str(row.get("label") or "").split()).casefold() for row in menu.get("options") or ()}
+    free = opened(session, menu, ref) | {topic for topic in labels if says_else(session, ref, topic)}
     own -= free
     moved = has_news(session, ref)
     choices = {t.casefold() for who, t in getattr(_memory(session), "choices", None) or () if who == ref}
@@ -598,7 +640,8 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None,
             return end("hostile_near", whom=session.name_of(ref, None),
                        hint="No talk with an enemy this near. Fight it or lose it first, then ask.")
         if not to_charm and not has_news(session, ref) and (often := _branches(session).tired(
-                ref, dialogue_gates.GREETING, loot._hours(session), _quests_at(session))):
+                ref, dialogue_gates.GREETING, loot._hours(session), _quests_at(session))
+        ) and not _worth_it(session, ref):
             return end("nothing_new", hint=(
                 f"{session.name_of(ref, None) or 'They'} only ever asks you the same. You have given every "
                 f"answer, {often} times over, and nothing came of it. Talking leads no further here: do "
@@ -720,7 +763,7 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None,
                 break
             continue
         quest_memory(session).put_off.discard((ref, label.casefold()))
-        had = _pending(session)
+        had, which = _pending(session), _answer(session, ref, label)
         if run.pick(rows[0]["i"]) != "clicked":
             # The list may have moved, and its numbers with it: "Rumors" had become the barter button.
             _guard(run)
@@ -729,6 +772,8 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None,
                 break
             continue
         quest_memory(session).asked_at[ref, label.casefold()] = loot._hours(session)
+        if which is not None:
+            _branches(session).note(ref, label, which)
         if label in SERVICES and _counter(run):
             return end("opened", speaker={"ref": ref, "name": name}, asked=[], services=[label],
                        hint=f"{label} is open before you: do there what you came for, or leave with Exit.")

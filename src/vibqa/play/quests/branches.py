@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Iterable, MutableMapping
 from typing import Any
 
+GREETING = "GREETING"  # as in `dialogue_gates`: what they say first
 KEEPS = 200  # topics of one life, the latest
 TIRED = 3  # talks that went through all of it and brought nothing
 REST = 24.0  # game hours until such a talk is worth another try
@@ -25,10 +26,11 @@ def _key(ref: str, topic: str) -> str:
 class Branches:
     def __init__(self, book: MutableMapping[str, Any]) -> None:
         self.book = book
+        book.pop("branches", None)  # of 1 January 2027: most questions stood under the greeting there
 
     @property
     def _topics(self) -> dict[str, dict[str, Any]]:
-        return self.book.setdefault("branches", {})
+        return self.book.setdefault("talks", {})
 
     def turn(self, ref: str | None, given: str | None, question: Iterable[str], topic: str | None = None, *,
              hours: float = 0.0, state: int = 0) -> None:
@@ -36,6 +38,9 @@ class Branches:
         ask now, or nothing when they do not. `topic` is what this question came of, when that is new.
         `state` stands for where her quests are."""
         at, asked = self.book.get("branch_at"), "\n".join(sorted(a.casefold() for a in question))
+        if at and topic and asked == at["asked"] and (at["key"] == _key(ref or "", topic) or (
+                topic == GREETING and at["key"].startswith(f"{ref}|"))):
+            return  # the same question, looked at once more
         row = self._topics.get(at["key"]) if at else None
         if row and given and given.casefold() in at["asked"].split("\n"):
             tried = row["asked"].setdefault(at["asked"], [])
@@ -58,6 +63,20 @@ class Branches:
     @staticmethod
     def _through(row: dict[str, Any]) -> bool:
         return all(set(face.split("\n")) <= set(tried) for face, tried in row["asked"].items())
+
+    def note(self, ref: str | None, topic: str, answer: int) -> None:
+        """Which of their answers to this topic she has now had."""
+        had = self.book.setdefault("answers_had", {})
+        had.pop(key := _key(ref or "", topic), None)
+        had[key] = answer
+        while len(had) > KEEPS:
+            del had[next(iter(had))]
+
+    def had(self, ref: str | None, topic: str) -> int | None:
+        return self.book.get("answers_had", {}).get(_key(ref or "", topic))
+
+    def topics_had(self, ref: str) -> set[str]:
+        return {key[len(ref) + 1:] for key in self.book.get("answers_had", {}) if key.startswith(f"{ref}|")}
 
     def heard(self, ref: str | None, topic: str) -> bool:
         """Whether she has given every answer to all that this topic leads to."""

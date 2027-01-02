@@ -127,6 +127,10 @@ class Gates:
     starts: dict[tuple[str, str], frozenset[int]] = field(default_factory=dict)
     # {speaker (casefolded): one {answer, casefolded: {quest: (the stage it leads to, title)}} per question}
     asks: dict[str, tuple[dict[str, dict[int, tuple[int, str]]], ...]] = field(default_factory=dict)
+    # {(speaker, topic), both casefolded: for each answer of their own, in the game's order, the stages that
+    # it asks for}, of topics where one asks for any
+    staged: dict[tuple[str, str], tuple[tuple[tuple[int, int, float], ...], ...]] = field(
+        default_factory=dict)
 
     def __bool__(self) -> bool:
         return bool(self.opens or self.replies or self.moves or self.stirs or self.starts or self.asks)
@@ -144,6 +148,15 @@ class Gates:
 
     def _said(self, speaker: str, topic: str) -> list[Reply]:
         return [r for r in self.replies.get(topic.casefold(), ()) if r.who in ("", speaker.casefold())]
+
+    def answer(self, speaker: str, topic: str, stages: dict[int, int],
+               still: set[int] | frozenset[int]) -> int | None:
+        """Which of their answers to this her quests bring now, if it is one for a quest that is `still` open.
+        What else an answer may ask for is left out: that does not change with the quest."""
+        for n, at in enumerate(self.staged.get((speaker.casefold(), topic.casefold()), ())):
+            if all(_COMPARE[op](stages.get(quest, 0), value) for quest, op, value in at):
+                return n if any(quest in still for quest, _, _ in at) else None
+        return None
 
     def gated(self, speaker: str, stages: dict[int, int] | None = None,
               score: int | None = None) -> dict[str, int]:
@@ -474,6 +487,13 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
             title = GREETING.casefold()
             said[title] = (*(replace(reply, who=who) for reply in rows), *said.get(title, ()))
             opens.setdefault(who, {})[GREETING] = min(reply.needs for reply in rows)
+    staged: dict[tuple[str, str], tuple[tuple[tuple[int, int, float], ...], ...]] = {}
+    for topic, rows in replies.items():
+        title, own = topics.get(topic, "").casefold(), {}
+        for speaker, reply, _ in rows if title and title != GREETING.casefold() else ():
+            if who := speaker_key(speaker):
+                own.setdefault(who, []).append(reply.at)
+        staged.update({(who, title): tuple(ats) for who, ats in own.items() if any(ats)})
     moves: dict[tuple[str, str], list] = {}
     stirs: dict[tuple[str, str], set[int]] = {}
     starts: dict[tuple[str, str], set[int]] = {}
@@ -513,7 +533,8 @@ def _catalog(paths: E.Files, signature: str) -> Gates:
             asks[who].append(question)
     return Gates(opens, said, {k: tuple(v) for k, v in moves.items()},
                  {k: frozenset(v) for k, v in stirs.items()},
-                 {k: frozenset(v) for k, v in starts.items()}, {k: tuple(v) for k, v in asks.items() if v})
+                 {k: frozenset(v) for k, v in starts.items()}, {k: tuple(v) for k, v in asks.items() if v},
+                 staged)
 
 
 def _ahead(lines: list[tuple[int, int, tuple[int, ...], dict[int, int]]]) -> dict[
