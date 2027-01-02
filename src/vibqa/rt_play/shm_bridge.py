@@ -13,6 +13,7 @@ import json
 import os
 import struct
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -512,6 +513,7 @@ class LiveVideoTap:
         self._last_seq = 0
         self._last_high_qpc = 0
         self._own_until = 0
+        self._miss_since: float | None = None
         self.qpc_freq = host_qpf()
         if _k32 is not None and self.pid > 0:
             self._try_open()
@@ -544,6 +546,22 @@ class LiveVideoTap:
         if not self._try_open():
             return -1
         return int(ctypes.c_int64.from_address(self._ctl + PUBLISHED).value)
+
+    def failed(self) -> bool:
+        """Whether `live_video.inl` marked shared-memory capture as failed (offset 112)."""
+        if not self._try_open():
+            return False
+        return bool(ctypes.c_int32.from_address(self._ctl + 112).value)
+
+    def miss_age_s(self) -> float:
+        """Seconds since the current streak of missed frames began."""
+        if self._miss_since is None:
+            return 0.0
+        return max(0.0, time.monotonic() - self._miss_since)
+
+    def _note_miss(self) -> None:
+        if self._miss_since is None:
+            self._miss_since = time.monotonic()
 
     def keep_alive(self, *, active_sessions: int = 1, seconds: float = 1.5) -> None:
         """Request frames softly without overriding higher settings from an active WebUI viewer."""
@@ -586,22 +604,26 @@ class LiveVideoTap:
     ) -> CapturedVideoFrame | None:
         """Grab the newest GPU-blitted frame if unseen and compress to JPEG in RAM (~1.2 ms)."""
         if not self._try_open():
+            self._note_miss()
             return None
         self.keep_alive(active_sessions=active_sessions)
         gen = ctypes.c_int32.from_address(self._ctl + DATA_GEN).value
         if gen <= 0:
+            self._note_miss()
             return None
         if gen != self._gen:
             slots = ctypes.c_int32.from_address(self._ctl + SLOT_COUNT).value
             stride = ctypes.c_int64.from_address(self._ctl + SLOT_STRIDE).value
             h = _k32.OpenFileMappingW(_FILE_MAP_READ, False, f"Local\\vibqa_live_{self.pid}_{gen}")
             if not h:
+                self._note_miss()
                 return None
             try:
                 data = _k32.MapViewOfFile(h, _FILE_MAP_READ, 0, 0, 0)
             finally:
                 _k32.CloseHandle(h)
             if not data:
+                self._note_miss()
                 return None
             if self._data:
                 _k32.UnmapViewOfFile(self._data)
@@ -612,16 +634,20 @@ class LiveVideoTap:
 
         seq = ctypes.c_int64.from_address(self._ctl + PUBLISHED).value
         if seq <= self._last_seq:
+            self._note_miss()
             return None
         slot = self._data + ((seq - 1) % self._slots) * self._stride
         got, stamp, game_frame, w, h, row_stride, fmt = struct.unpack("<3q4I", ctypes.string_at(slot, 40))
         if got != seq or w == 0 or h == 0 or (h * row_stride + PIXEL_OFFSET > self._stride):
+            self._note_miss()
             return None
         raw = ctypes.string_at(slot + PIXEL_OFFSET, h * row_stride)
         # Verify slot wasn't overwritten mid-copy
         if ctypes.c_int64.from_address(slot).value != seq:
+            self._note_miss()
             return None
         self._last_seq = seq
+        self._miss_since = None
 
         raw_mode = "RGBX" if fmt in RGBA_FORMATS else "BGRX"
         im = Image.frombuffer("RGB", (w, h), raw, "raw", raw_mode, row_stride, 1)

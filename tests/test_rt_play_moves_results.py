@@ -123,3 +123,27 @@ def test_inert_activator_excluded_from_moves_and_lock_hint():
     assert M._thing(inert, None) == []
     seen = {"target": {**inert, "lock_prompt": "Hard"}}
     assert M._lock(seen) == ""
+
+
+def test_unlootable_corpse_refs_respects_foe_forbids(monkeypatch):
+    from types import SimpleNamespace
+
+    from vibqa.rt_play import moves as M
+
+    session = SimpleNamespace(cur={"nearby": []})
+    rows = [
+        {"ref": "00012345", "dead": True},
+        {"ref": "00067890", "dead": True},
+    ]
+    monkeypatch.setattr(M, "ui_memory", lambda _s: SimpleNamespace(unsaved={}))
+    monkeypatch.setattr(M.loot, "corpse_unlootable", None, raising=False)
+    monkeypatch.setattr(M.loot, "foe_forbids", None, raising=False)
+    assert M.unlootable_corpse_refs(session, rows) == set()
+
+    monkeypatch.setattr(
+        M.loot,
+        "foe_forbids",
+        lambda s, ref: s is session and ref == "00012345",
+        raising=False,
+    )
+    assert M.unlootable_corpse_refs(session, rows) == {"00012345"}
