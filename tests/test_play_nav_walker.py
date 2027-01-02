@@ -134,6 +134,19 @@ def test_where_nothing_helps_it_tries_each_remedy_once_and_says_so():
     assert end == "stuck" and w.rung == 3 and w.frames < 1200
 
 
+def test_two_places_where_nothing_helps_do_not_give_each_other_new_tries():
+    """Veyra ran from one end of a flooded pit to the other for ten minutes: each time she got stuck the new
+    path began at the other end, and on the way there she had all her tries again."""
+    class ToTheOtherEnd:
+        def route(self, start, goal, avoid=(), **_):
+            side = -900 if start[0] > at(0, 0)[0] else 900
+            return [list(start), at(side, 0), at(side, 600), list(goal)]
+
+    world = World(walls=[((-3000, 300), (3000, 300))])
+    w, end = _walk(world, ToTheOtherEnd(), at(0, 900), most=1500)
+    assert end == "stuck" and len(w._tried) <= 6
+
+
 def test_the_remedies_are_back_once_she_is_well_past_the_place():
     rocks = [((-50, 900 + 1200 * i), (150, 900 + 1200 * i)) for i in range(6)]
     world = World(walls=rocks, interior=False)

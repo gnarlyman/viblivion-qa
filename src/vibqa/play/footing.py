@@ -345,6 +345,12 @@ def _in_air(ground: solid.Surfaces, at: list[float]) -> bool:
     return all(abs(h - at[2]) > ON_GROUND for h in ground.heights(at[0], at[1]))
 
 
+def stands(session: Any, obs: dict[str, Any]) -> bool:
+    """Her feet are on a floor. Chest-deep in a flooded pit they are, though the game says that she swims."""
+    ground = _surfaces(session, obs, REACH[0])
+    return ground is not None and not _in_air(ground, obs["pos"])
+
+
 def _over(session: Any, obs: dict[str, Any], begin: dict[str, Any]) -> bool:
     from vibqa.play import skills
 

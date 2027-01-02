@@ -101,6 +101,7 @@ class Walker:
         self.gains: list[float] = []  # how much nearer the last steps brought her
         self.depth: float | None = None  # how high her feet have to be under water to get through
         self._freed: list[list[float]] = []
+        self._tried: list[list[float]] = []  # where she was before each blind try of this walk
         self._turned: set[tuple[float, ...]] = set()
         self._bounce = Bounce()
         self._swam_round = self._left_it = False
@@ -436,7 +437,8 @@ class Walker:
 
     def _on_the_floor(self, obs: dict[str, Any], goal: list[float], held: bool) -> bool:
         """What the paths do not tell: a rock too steep to walk up, a block across the way, a fall from it."""
-        if self.indoors and body_of(obs).get("swimming") == 1:
+        if self.indoors and body_of(obs).get("swimming") == 1 and not (held and footing.stands(
+                self.session, obs)):
             return False  # her feet are on no floor
         lost = self.points and not self.indoors and footing.off(self.session, obs, self.points[0])
         if not (held or lost or footing.astray(self.session, self.grid, obs, self.points, goal)):
@@ -482,6 +484,8 @@ class Walker:
         # point it left from. A link has its price already.
         if link != "through":
             self._leave_out(goal)
+        # Between two such places each run to the other one gave her all the tries again, and it never ended.
+        self.rung = max(self.rung, sum(math.dist(p, obs["pos"][:3]) <= LADDER_RESET for p in self._tried))
         if self.rung >= len(UNSTUCK) and not self.light and (hop := climb.up(self.session)) is not None:
             self.spent(hop)
             self.gains.clear()
@@ -499,6 +503,7 @@ class Walker:
         self.goal = None
         trip.because(self.session, "stuck: jumps and steps aside, then plans the way again", self.ref)
         self._freed[-1:] = [list(obs["pos"])]
+        self._tried.append(list(obs["pos"][:3]))
         self.gains.clear()
         after = self.step(unstuck_step(self.session.seq, self.rung), f"unstuck{self.rung + 1}")
         self.rung += 1
@@ -553,6 +558,7 @@ class Walker:
         self.avoid[:] = [p for p in self.avoid if p not in self._left_out]
         self._left_out.clear()
         self._freed.clear()
+        self._tried.clear()
         self.rung = 0
         self.again()
 
