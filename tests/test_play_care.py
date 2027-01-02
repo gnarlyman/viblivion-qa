@@ -760,7 +760,7 @@ def test_a_diver_comes_up_to_heal(monkeypatch, up):
 
 
 @pytest.mark.parametrize("case", [
-    "partial", "restored", "no_gain", "no_air", "unknown", "wrong_selection", "hostile",
+    "partial", "restored", "no_gain", "no_air", "unknown", "hostile",
     "incomplete", "hurt", "submerge", "menu", "timed", "legacy", "not_healing", "low_mp",
 ])
 def test_surface_heal_only_taps_a_verified_selected_spell(monkeypatch, case):
@@ -769,7 +769,7 @@ def test_surface_heal_only_taps_a_verified_selected_spell(monkeypatch, case):
     _learned_heal(s, complete=case != "incomplete",
                   effects=[_effect("Restore Fatigue")] if case == "not_healing" else None)
     s.cur["body"] = dict(swimming=1, underwater=0, breath=20.2, breath_max=20.2)
-    s.cur["possessions"]["selected_spell"] = "00000008" if case == "wrong_selection" else "00000136"
+    s.cur["possessions"]["selected_spell"] = "00000136"
     s.selected = True
     s.new_game = case != "legacy"
     s.turns = []
@@ -811,6 +811,44 @@ def test_surface_heal_only_taps_a_verified_selected_spell(monkeypatch, case):
         assert result["outcome"] in {"unsafe", "interrupted"} and s.log == ["heal_cast"]
     else:  # without air she tries to come up, and here she cannot
         assert set(s.log) == ({"surface"} if case == "no_air" else set()) and not result["uses"]
+
+
+@pytest.mark.parametrize("case", ["calm", "a foe", "no heal known", "a foe comes meanwhile"])
+def test_in_calm_water_the_healing_spell_is_looked_up_if_another_one_is_selected(monkeypatch, case):
+    """batch1_neutral_234 stood in the shallows with Protect selected, full air and nobody near. Eight heals
+    were refused with "come up for air", and the session ended as stalled (AI-1292)."""
+    s = _session(monkeypatch, hp=72, gain=8)
+    _learned_heal(s, known=case != "no heal known")
+    s.cur["possessions"]["spells"].append({"id": "00000008"})
+    s.cur["possessions"]["selected_spell"], s.turns = "00000008", []
+    s.cur["body"] = dict(swimming=1, underwater=0, breath=20.2, breath_max=20.2)
+    foe = [{"ref": "10", "ft": 36, "dead": 0, "hostile": 1, "pos": [300, 0, 0]}]
+    if case == "a foe":
+        s.cur["nearby"] = foe
+    raw_step = s.step
+
+    def step(tf, kind):
+        obs = raw_step(tf, kind)
+        if kind == "heal_tab":
+            obs["fade_lock"] = 1
+            if s.selected:
+                obs["possessions"] = {**obs["possessions"], "selected_spell": "00000136"}
+            if case == "a foe comes meanwhile":
+                obs["nearby"] = foe
+        elif kind == "heal_menu_fade":
+            obs["fade_lock"] = 0
+        return obs
+
+    s.step = step
+    result = care.heal(s)
+    assert s.log.count("heal_cast") == (case == "calm")
+    if case == "calm":
+        assert result["outcome"] == "restored" and s.log.count("heal_magic") == 1 and not result.get("hint")
+        assert result["uses"][0]["name"] == "Heal"
+    elif case == "no heal known":
+        assert result["outcome"] == "no_confirmed_spell" and not s.log and not result.get("hint")
+    else:
+        assert result["outcome"] == "unsafe" and ("heal_magic" in s.log) is (case != "a foe")
 
 
 @pytest.mark.parametrize("hp, foe, casts", [(10, 50, 1), (24, 50, 0), (24, 300, 1), (56, 300, 0)])

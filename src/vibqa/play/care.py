@@ -804,16 +804,16 @@ class _Recovery(menus.Clicks):
             return "interrupted"
         return risk(obs, self.radius) if after_heal else self.stop()
 
-    def settle_controls(self) -> str | None:
+    def settle_controls(self, *, afloat: bool = False) -> str | None:
         """A menu may leave gameplay visible for a few frames before it accepts keys."""
         for _ in range(10):
             before = self.s.cur
             if not before.get("fade_lock"):
                 return None
-            if reason := self.stop():
+            if not afloat and (reason := self.stop()):
                 return reason
             self.step("menu_fade", P.SHIM_FPS // 10)
-            if reason := self.stop():
+            if not afloat and (reason := self.stop()):
                 return reason
             if self.s.cur.get("cell_id") != before.get("cell_id"):
                 return "interrupted"
@@ -931,6 +931,16 @@ class _Recovery(menus.Clicks):
             if known.get("kind") == "spell" and name and restores_health(known.get("effects")):
                 names.add(name.casefold())
         return names
+
+    def selected_heal(self) -> str | None:
+        """The name of the spell that the cast key would send now, if it heals."""
+        book = self.s.cur.get("possessions") or {}
+        fid = book.get("selected_spell")
+        if not fid or all(row.get("id") != fid for row in book.get("spells") or ()):
+            return None
+        spell = self.s.magic.describe(fid)
+        return spell.get("name") if spell.get("kind") == "spell" and restores_health(
+            spell.get("effects")) else None
 
     def mute(self) -> bool:
         """No spell works, and no potion is due. In Henantier's dream batch1_good_069 heard from `heal`
@@ -1101,12 +1111,12 @@ class _Recovery(menus.Clicks):
             not skills._hostiles(obs, EMERGENCY_RADIUS))
 
     def surface_cast(self) -> str:
-        """One confirmed self spell at full breath. Never browse, spend a potion or wait for MP."""
+        """One confirmed self spell at full breath. Never spend a potion or wait for MP. If another spell is
+        selected, the heal is looked up in the menu, where the game stands still. batch1_neutral_234 had its
+        head out of the water, was told eight times to come up for air, and the session ended over it."""
         if not self.arm_free(afloat=True):
             return "unsafe"
         before = self.s.cur
-        book = before.get("possessions") or {}
-        fid = book.get("selected_spell")
 
         def clear(obs: dict) -> bool:
             body = obs.get("body") or {}
@@ -1121,14 +1131,19 @@ class _Recovery(menus.Clicks):
 
         if not clear(before):
             return "unsafe"
-        if not (
-            _number(before.get("mp")) and before["mp"] > 0 and fid and book.get("spells_complete") is True
-            and any(row.get("id") == fid for row in book.get("spells") or ())
-        ):
-            return "unsafe"
-        spell = self.s.magic.describe(fid)
-        if spell.get("kind") != "spell" or not spell.get("name") or not restores_health(spell.get("effects")):
-            return "unsafe"
+        if (before.get("possessions") or {}).get("spells_complete") is not True or not (
+                known := self.known_heals()):
+            return "no_confirmed_spell"
+        if not _number(before.get("mp")) or before["mp"] <= 0:
+            return "low_magicka"
+        if (name := self.selected_heal()) is None:
+            if self.choose(False, learned=known) is None:
+                return "no_confirmed_spell"
+            if (reason := self.settle_controls(afloat=True)) or not clear(self.s.cur):
+                return reason or "unsafe"
+            if (name := self.selected_heal()) is None:
+                return "no_confirmed_spell"
+            before = self.s.cur
         self.step("cast")
         for _ in range(4):
             if not clear(self.s.cur) or self.s.cur["hp"] > self.hp:
@@ -1136,7 +1151,7 @@ class _Recovery(menus.Clicks):
             self.step("settle", P.SHIM_FPS // 4)
         after = self.s.cur
         self.uses.append({
-            "name": spell["name"], "hp": [self.hp, after.get("hp")], "mp": [before["mp"], after.get("mp")],
+            "name": name, "hp": [self.hp, after.get("hp")], "mp": [before["mp"], after.get("mp")],
         })
         if not clear(after):
             return "unsafe"
