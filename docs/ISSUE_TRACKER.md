@@ -527,7 +527,7 @@
 
 ---
 
-## Open AI Play Issues (504)
+## Open AI Play Issues (505)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1527,6 +1527,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1267](issues/AI-1267/README.md)** | AI play | IN SOAK (#575, lab up to the lock, unverified live) | A quest item behind an average lock: two lockpicks in hand, and the closet is left again and again | #575 |
 | **[AI-1268](issues/AI-1268/README.md)** | AI play | **OPEN** | Hanging in the air by a hair's breadth is still called falling: she waits until the session stalls | - |
 | **[AI-1269](issues/AI-1269/README.md)** | AI play | **OPEN** | A spell of hers opens the door, she has no pick left, and she activates it instead of casting | - |
+| **[AI-1270](issues/AI-1270/README.md)** | AI play | **OPEN** | Lab starts push a career's own entry out of the history cache: its next start re-reads everything | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
