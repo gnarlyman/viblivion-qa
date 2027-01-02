@@ -527,7 +527,7 @@
 
 ---
 
-## Open AI Play Issues (519)
+## Open AI Play Issues (520)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1542,6 +1542,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1282](issues/AI-1282/README.md)** | AI play | IN SOAK (#589, unverified live) | Surveys lead to things in test rooms that nobody can enter | #589 |
 | **[AI-1283](issues/AI-1283/README.md)** | AI play | IN SOAK (#590, unverified live) | The locked exit beside a fight counts as a shut gate between the two | #590 |
 | **[AI-1284](issues/AI-1284/README.md)** | AI play | **OPEN** | The paths round Doomed Mine and Boethia's Shrine are joined to no others | - |
+| **[AI-1285](issues/AI-1285/README.md)** | AI play | **OPEN** | An enemy that waits behind a wall ends every walk past it | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
