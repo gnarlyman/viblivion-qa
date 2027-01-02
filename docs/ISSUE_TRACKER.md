@@ -1523,7 +1523,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1263](issues/AI-1263/README.md)** | AI play | IN SOAK (#572, seen in a lab, unverified live) | She runs under swinging blades: an old look takes a moving blade for a still one | - |
 | **[AI-1264](issues/AI-1264/README.md)** | AI play | IN SOAK (#573, unverified live) | The search calls somebody dead who only comes later in a quest | #573 |
 | **[AI-1265](issues/AI-1265/README.md)** | AI play | IN SOAK (#573, seen in a lab, unverified live) | She runs hundreds of metres to a Nirnroot and turns round right above it | #573 |
-| **[AI-1266](issues/AI-1266/README.md)** | AI play | **OPEN** | Between two blocked ends a walk never stops: 18 minutes in a flooded pit | - |
+| **[AI-1266](issues/AI-1266/README.md)** | AI play | IN SOAK (#574, seen in a lab, unverified live) | Between two blocked ends a walk never stops: 18 minutes in a flooded pit | #574 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
