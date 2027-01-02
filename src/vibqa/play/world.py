@@ -45,6 +45,7 @@ _DELETED, _DISABLED = 0x20, 0x800
 _FORM_TYPES = E.NAMED_TYPES | {b"LVLC"}
 _PLACED_TYPES = {b"REFR", b"ACHR", b"ACRE"}
 _ACTOR_TYPES = {"NPC_", "CREA", "LVLC"}
+_THINGS = {"WEAP", "ARMO", "CLOT", "MISC", "BOOK", "KEYM", "ALCH", "INGR", "SGST", "SLGM"}  # to pick up
 _ABSENT = "ABSENT"  # a person or a creature that is switched off when the game begins
 _STRUCTURES = {b"CELL", b"WRLD"}
 _REFILLS = 0x02  # a container of which the game puts everything back after three days
@@ -530,6 +531,11 @@ class World:
         """(name, town) of somebody the master file has placed."""
         record = self._person_record(ref)
         return (self._name(record), self._region(record.cell)) if record and record.name else None
+
+    def stood(self, ref: int) -> tuple[int, Point]:
+        """(cell, position) that the files give somebody or something. Cell 0 when they place nothing so."""
+        record = self._person_record(ref) or self._placed.get(ref)
+        return (record.cell, record.pos) if record and record.pos else (0, (0.0, 0.0, 0.0))
 
     def _person_record(self, ref: int) -> _Record | None:
         return self._persons.get(ref)
@@ -1544,7 +1550,8 @@ class World:
         elif re.fullmatch("[0-9a-f]{8}", term) and (one := self._person_record(int(term, 16))):
             matches = self._where_now([one], where, seen) if where else [one]  # (AI-839)
         elif re.fullmatch("[0-9a-f]{8}", term) and (thing := self._placed.get(int(term, 16))):
-            matches = [thing]  # there are hundreds of "Drawers", and eight Turn Handles in one hall
+            # There are hundreds of "Drawers", and eight Turn Handles in one hall.
+            matches = self._where_now([thing], where, seen) if where else [thing]
         elif type_query not in _TYPE_QUERIES:
             matches = [
                 record for name, records in self._by_name.items() if term in name for record in records
@@ -1722,10 +1729,12 @@ class World:
 
     def _where_now(self, matches: list[_Record], where: Callable[[int], Any],
                    seen: dict[int, dict[str, Any]]) -> list[_Record]:
-        """The same matches, with all who live where the save has them, without those it has taken out."""
+        """The same matches, with all who live and all that can be picked up where the save has them, without
+        those it has taken out."""
         out = []
         for record in matches:
-            now = where(record.ref) if record.kind in _ACTOR_TYPES or record.kind == _ABSENT else None
+            now = where(record.ref) if (
+                record.kind in _ACTOR_TYPES or record.kind in _THINGS or record.kind == _ABSENT) else None
             if now is None or record.kind == _ABSENT and not now.brought_on:
                 if record.kind != _ABSENT:
                     out.append(record)
@@ -1741,6 +1750,7 @@ class World:
             if cell in self._cells:
                 seen[record.ref] = {"at_save": fmt_id(record.ref), **({"dead": True} if now.dead else {}),
                                     **({"left_by": now.door} if now.door else {}),
+                                    **({"held_by": fmt_id(now.holder)} if now.holder else {}),
                                     **({"news": now.news} if now.news else {})}
                 kind = "NPC_" if record.kind == _ABSENT else record.kind
                 out.append(record._replace(kind=kind, cell=cell, pos=now.pos))

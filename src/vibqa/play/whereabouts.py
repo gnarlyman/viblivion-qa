@@ -39,6 +39,8 @@ _HOME_WORLD = 0x11  # ExtraPersistentCell
 _DEAD = (1, 2)
 _MADE = 0xFF000000  # from here on things made while she plays: no file places them
 _THING = 49  # a placed thing in a save
+_TAKEN = 0x20  # deleted: for a thing with an owner, out of the world and in somebody's pack
+_HELD_BY = 0x22  # ExtraReferencePointer: who has the thing, and on theirs the thing itself
 _BARE = 0x10000  # the change that a plant was picked and has yet to grow back
 _NOWHERE = (0.0, 0.0, 0.0)
 _GROUND = 2000.0  # to the nearest point of the path grid
@@ -56,6 +58,8 @@ class Place(NamedTuple):
     dead: bool
     door: str = ""  # she saw them go through this one
     news: str = ""  # why there, when neither the save nor a door says so
+    holder: int = 0  # of a thing: who has it. It is where they are
+    kept: bool = False  # ...and that is a chest, nobody who walks about
 
     @property
     def gone(self) -> bool:
@@ -156,6 +160,53 @@ def read(path: Path | None) -> Callable[[int], Place | None] | None:
         return _place(save, rec) if rec is not None else None
 
     return ask
+
+
+@lru_cache(maxsize=2)
+def _things(path: str, size: int, mtime_ns: int) -> dict[int, Any]:
+    """The placed things that have been moved, taken or switched since the game began."""
+    return {rec.form_id: rec for rec in _people(path, size, mtime_ns)[0].change_records
+            if rec.form_type == _THING and not rec.flags & _CREATED}
+
+
+def _thing(session: Any) -> Callable[[int], Place | None]:
+    """Asks the last save where a placed thing is now: with whoever has picked it up, or nowhere when nobody
+    has it any more. None: as the files have it.
+
+    A goblin chief took the staff that "Goblin Trouble" is about as Mograsha came in. He was killed and not
+    searched, and for three sessions they looked where it had stood."""
+    last = world_memory(session).last_save
+    try:
+        stat = last[0].stat()
+        key = (str(last[0]), stat.st_size, stat.st_mtime_ns)
+        (save, people), things = _people(*key), _things(*key)
+    except (TypeError, AttributeError, OSError, ValueError, IndexError, struct.error):
+        return lambda ref: None
+
+    def tell(ref: int) -> Place | None:
+        if (rec := things.get(ref)) is None:
+            return None
+        if not rec.flags & (_OWN_FLAGS | _MOVED):
+            return None
+        more = ess_diff._parse_world_actor_or_refr(rec, save) or {}
+        if not (more.get("form_flags") or 0) & _TAKEN:
+            place = _place(save, rec)
+            return place if place and place.cell and not place.gone else None
+        who = next((row[1] for row in more.get("extras") or () if row[0] == _HELD_BY), None)
+        theirs = people.get(who) or things.get(who)
+        mark = struct.pack("<BI", _HELD_BY, save.form_ids.index(ref))
+        if who == P.PLAYER_REF or theirs is None or mark not in bytes(theirs.data):
+            return Place(0, _NOWHERE, _OFF, False)
+        place = _place(save, theirs)
+        cell, pos = (place.cell, place.pos) if place and place.cell else session.world.stood(who)
+        return Place(cell, pos, None, False, holder=who, kept=who not in people) if cell else None
+
+    return tell
+
+
+def thing(session: Any, ref: int | None) -> Place | None:
+    """Where this placed thing is by the last save, if not where the files have it."""
+    return _thing(session)(ref) if ref else None
 
 
 def saved(session: Any, path: Path) -> None:
@@ -304,10 +355,10 @@ def _hours(session: Any) -> float:
 def of(session: Any) -> Callable[[int], Place | None] | None:
     memory = world_memory(session)
     last, seen, met, book = memory.last_save, memory.left, memory.met, memory.missed
-    ask, bodies = _news(session), _bodies(session)
+    ask, bodies, thing = _news(session), _bodies(session), _thing(session)
 
     def tell(ref: int) -> Place | None:
-        place = seen.get(P.fmt_id(ref)) or ask(ref)
+        place = seen.get(P.fmt_id(ref)) or ask(ref) or thing(ref)
         if place and ref in bodies:
             return place._replace(dead=True)
         if place and (place.dead or place.gone):
@@ -366,6 +417,9 @@ def label(session: Any, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
             hit["seen"] = f"you saw them leave through {session.name_of(door, None) or 'a door'}"
             continue
         if not hit.get("at_save") or not last:
+            continue
+        if who := hit.pop("held_by", None):
+            hit["seen"] = f"{session.name_of(who, None) or 'somebody'} ({who}) has it by the last save"
             continue
         ago = _hours(session) - last[1]
         hit["seen"] = f"{'dead ' if hit.get('dead') else ''}here at the last save, " + (

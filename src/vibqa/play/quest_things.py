@@ -26,7 +26,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple
 
-from vibqa.play import alignment, commerce, quest_spots, sunken
+from vibqa.play import alignment, commerce, quest_spots, sunken, whereabouts
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play.combat.memory import combat_memory
@@ -647,12 +647,27 @@ def _places_now(session: Any, thing: Thing) -> tuple[Place, ...]:
     locks Fingers of the Mountain away in his room, and vanilla_new_evil_026 was sent for it to Cloud Top, to
     the burnt body it had come from. Of two such chests it is the one of the later stage: who got the book."""
     if not any(place.put for place in thing.places):
-        return thing.places
+        return tuple(now for place in thing.places if (now := _since_moved(session, place)))
     stages = quest_spots._stages(session)
     put = [place for place in thing.places if place.put and stages.get(place.put[0], -1) >= place.put[1]]
     last = max((place.put[1] for place in put), default=None)
     return tuple(place for place in put if place.put[1] == last) or tuple(
         place for place in thing.places if not place.put)
+
+
+def _since_moved(session: Any, place: Place) -> Place | None:
+    """The same for a thing that lay there by itself, once somebody has moved it or picked it up: there, or
+    with them. None when nobody has it any more: who rises again has lost it."""
+    at = None if place.holder else whereabouts.thing(session, P.parse_hex_id(place.ref))
+    if at is None:
+        return place
+    if at.gone:
+        return None
+    if not at.holder:
+        return place._replace(pos=tuple(at.pos), cell=at.cell, later=False)
+    who = P.fmt_id(at.holder)
+    return Place(who, session.name_of(who, None) or "somebody", tuple(at.pos), at.cell,
+                 person=not at.kept)
 
 
 def _sooner(stands: tuple[Needs, int], thing: Thing) -> bool:
@@ -787,7 +802,8 @@ def _on_the_dead(session: Any) -> list[tuple[str, str, dict[str, Any]]]:
     dead = [r for r in P.nearby_raw(session.cur) if r["dead"] and r["type"] in ("NPC_", "CREA")
             and r["ref"] not in opened and not sunken.gone(session, r["ref"])]
     return [(title, thing.name, r) for _, title, _ in (quest_spots.open_stages(session) if dead else ())
-            for thing in waiting(session, title) for r in dead if r["base"] in thing.carriers]
+            for thing in waiting(session, title) for r in dead if r["base"] in thing.carriers
+            or any(place.person and place.ref == r["ref"] for place in _places_now(session, thing))]
 
 
 def bodies(session: Any, name: str) -> list[dict[str, Any]]:
@@ -821,8 +837,21 @@ def _shut(session: Any, row: dict[str, Any]) -> str | None:
     return locks.still_shut(session, row["ref"])
 
 
+def _gone(session: Any, title: str) -> str | None:
+    """What it says when the one thing that this quest waits for was picked up, and nobody has it any more."""
+    gone = [t for t in waiting(session, title) if t.places and not _places_now(session, t)] if _ready(
+        session) else []
+    if not gone:
+        return None
+    return (f"It waits for the {gone[0].name}, and nobody has that one any more: it is gone for good. "
+            + ("Take another way that its journal names." if _other_way(session, title) else
+               "No other way on is known: leave this quest in the log, and do another."))
+
+
 def lost(session: Any, title: str) -> str | None:
     """What it says when all that is known to have what this quest waits for are bodies nobody gets at."""
+    if (why := _gone(session, title)) and not _other_way(session, title):
+        return why
     known = _known(session, title) if _ready(session) else []
     if not known or not all(place.person and sunken.gone(session, place.ref) for _, place in known):
         return None
@@ -888,7 +917,7 @@ def named(session: Any, name: str) -> str:
 
 def how(session: Any, title: str) -> str | None:
     """What this quest waits for, and where that is, or None."""
-    if no := theft(session, title) or lost(session, title):
+    if no := theft(session, title) or lost(session, title) or _gone(session, title):
         return no
     if hits := rows(session, title):
         hits.sort(key=lambda row: bool(_shut(session, row)))
@@ -903,8 +932,14 @@ def how(session: Any, title: str) -> str | None:
         names = ", ".join(t.name + (f" ({t.count})" if t.count > 1 else "") for t in lacks)
         return (f"It ends once you have got all it counts. Not in your pack: {names}. {lacks[0].seller} "
                 "sells that: `buy` it by this name. What is no more for sale there you have had before.")
-    if who := [(thing.name, place.holder) for thing, place in known if place.person and place.holder]:
-        return f"It goes on once you have the {who[0][0]}. By the game data {who[0][1]} has it."
+    if who := [(thing, place) for thing, place in known if place.person and place.holder]:
+        thing, place = who[0]
+        if all(place.ref != first.ref for first in thing.places):  # picked up since the game began
+            where = session.world.location_label(P.fmt_id(place.cell), list(place.pos))
+            return (f"It goes on once you have the {thing.name}. By the last save {place.holder} "
+                    f"({place.ref}) has it ({where}): survey that reference, "
+                    "and search the body once it is dead.")
+        return f"It goes on once you have the {thing.name}. By the game data {place.holder} has it."
     if known and not known[0][1].person:
         return (f"One way on is {_what(session, *known[0])}, but taking it there is theft. Find another: ask "
                 "the people it is about.")

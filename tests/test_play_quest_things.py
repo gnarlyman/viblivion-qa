@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from test_play_quest_spots import _group, _rec, _sub
 
-from vibqa.play import alignment, locks, quest_log, quest_things, tracker, vision
+from vibqa.play import alignment, locks, quest_log, quest_things, tracker, vision, whereabouts
 from vibqa.play import world as W
 from vibqa.play.combat.memory import combat_memory
 from vibqa.rt_play import moves
@@ -305,6 +305,35 @@ def test_what_somebody_carries_is_named_and_is_no_place(tmp_path):
 DESK = 0x8850
 PUT = {"stages": "; at the start\nJeanneDesk.additem BlackSoulGem 1",
        "hall": [_placed(b"REFR", DESK, 0x102, (50.0, 0.0, 0.0), 0, _text(b"EDID", "JeanneDesk"))]}
+
+
+def test_what_somebody_has_picked_up_is_looked_for_with_them(tmp_path, monkeypatch):
+    """Mograsha killed the chief who had the staff, did not search him, and went back to where it had stood
+    in three sessions (vanilla_new_knight_052 to 057)."""
+    loose = _placed(b"REFR", 0xB0, GEM, (5.0, 5.0, 5.0))
+    session = _session(quest_things.load(_master(tmp_path / "a.esm", hall=(loose,))), rank=1)
+    session.name_of = lambda ref, base: "War Chief"
+    thing = next(t for t in quest_things.waiting(session, TITLE))
+    only = thing._replace(places=tuple(p for p in thing.places if not p.holder))
+    assert [p.ref for p in only.places] == ["000000B0"]
+    monkeypatch.setattr(quest_things, "waiting", lambda s, title: [only])
+
+    def by_the_save(place):
+        monkeypatch.setattr(whereabouts, "thing", lambda s, ref: place if ref == 0xB0 else None)
+
+    by_the_save(whereabouts.Place(HALL, (9.0, 9.0, 9.0), None, False, holder=BOSS))
+    assert "By the last save War Chief (" in quest_things.how(session, TITLE)
+    assert not quest_things.rows(session, TITLE)  # people walk about
+    session.cur["nearby"] = [dict(ref=f"0x{BOSS:08X}", base="0x00000104", ft=36, pos=[9.0, 9.0, 9.0], dead=1)]
+    body, = quest_things.bodies(session, TITLE)
+    assert (body["ref"], body["take"]) == (f"{BOSS:08X}", "Black Soul Gem")
+    by_the_save(whereabouts.Place(HALL, (9.0, 9.0, 9.0), None, False))  # moved
+    assert quest_things.rows(session, TITLE)[0]["pos"] == [9.0, 9.0, 9.0]
+    by_the_save(whereabouts.Place(0, (0.0, 0.0, 0.0), 0x820, False))
+    for other, lost in ((True, False), (False, True)):
+        monkeypatch.setattr(quest_things, "_other_way", lambda s, title, other=other: other)
+        assert "gone for good" in quest_things.how(session, TITLE) and not quest_things.rows(session, TITLE)
+        assert bool(quest_things.locked_away(session, TITLE)) is lost
 
 
 def test_what_its_quest_puts_into_a_chest_is_found_there(tmp_path):
