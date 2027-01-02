@@ -97,16 +97,24 @@ def test_what_a_container_surely_holds(tmp_path):
         body = _full("Wooden Chest") + _sub(b"DATA", struct.pack("<Bf", flags, 0.0))
         return _rec(b"CONT", ref, body + b"".join(_sub(b"CNTO", struct.pack("<Ii", *row)) for row in holds))
 
+    def lot(ref, *gives, nothing=0):
+        return _rec(b"LVLI", ref, _sub(b"LVLD", bytes([nothing])) + b"".join(
+            _sub(b"LVLO", struct.pack("<h2xIh2x", level, thing, 1)) for level, thing in gives))
+
     master = tmp_path / "Oblivion.esm"
     master.write_bytes(
         header()
         + _group(0, b"ALCH", _rec(b"ALCH", 24, _full("Shadowbanish Wine")), _rec(b"ALCH", 21, _full("Ale")))
-        + _group(0, b"LVLI", _rec(b"LVLI", 22, _sub(b"LVLO", struct.pack("<h2xIh2x", 1, 21, 1))))
+        + _group(0, b"ARMO", _rec(b"ARMO", 25, _full("Crown of Lindai")), _rec(
+            b"ARMO", 26, _full("Crown of Lindai")))
+        + _group(0, b"LVLI", lot(22, (1, 21), nothing=50), lot(27, (1, 25), (5, 26)), lot(28, (5, 24)),
+                 lot(29, (1, 21), (5, 24)))
         + _group(0, b"NPC_", _rec(b"NPC_", 23, _full("Nerussa")))
-        + _group(0, b"CONT", chest(30, (24, 2), (22, 1), flags=2), chest(31, (21, 5)))
+        + _group(0, b"CONT", chest(30, (24, 2), (22, 1), flags=2), chest(31, (21, 5)),
+                 chest(32, (27, 1), (28, 1), (29, 1)))
         + _group(0, b"CELL", _cell(
             100, "Fort Irony", _placed(40, 30, (100, 0, 0)), _placed(41, 31, (0, 0, 0)),
-            _placed(42, 30, (0, 0, 0), flags=0x800),
+            _placed(42, 30, (0, 0, 0), flags=0x800), _placed(45, 32, (0, 0, 0)),
             _placed(43, 23, (0, 0, 0), kind=b"ACHR", extra=_sub(b"XMRC", struct.pack("<I", 41)))),
             _cell(101, "Test Cell", _placed(44, 30, (0, 0, 0)))))
     plugin = tmp_path / "Castle.esp"
@@ -124,6 +132,8 @@ def test_what_a_container_surely_holds(tmp_path):
         ("01000040", 1, "Shadowbanish Wine"), ("00000028", 2, "Shadowbanish Wine")]
     assert wine[1]["cell_name"] == "Fort Irony" and atlas.holding("ale", *here) == []
     assert [r["how_many"] for r in atlas.holding("Castle Brandy", *here)] == [3]
+    # Another crown for each range of levels, and always one of them.
+    assert [(r["ref"], r["how_many"]) for r in atlas.holding("Crown of Lindai", *here)] == [("0000002D", 1)]
     asked = []
     atlas.holding("shadowbanish wine", *here, lambda *about: asked.append(about))
     assert ("00000028", "00000064", True) in asked and ("01000040", "00000064", False) in asked
