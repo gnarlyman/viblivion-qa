@@ -525,7 +525,7 @@
 
 ---
 
-## Open AI Play Issues (486)
+## Open AI Play Issues (487)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1507,6 +1507,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1249](issues/AI-1249/README.md)** | AI play | IN SOAK (#559, f110d47c, unverified live) | A way offered 'on the run' is sent as an ordinary walk and stops at the enemy | PR #559 |
 | **[AI-1250](issues/AI-1250/README.md)** | AI play | IN SOAK (#560, unverified live) | After a refused map she looks again too rarely, and walks the whole way | #560 |
 | **[AI-1251](issues/AI-1251/README.md)** | AI play | IN SOAK (#561, unverified live) | Heals for health that a worn piece drains, and gains nothing | #561 |
+| **[AI-1252](issues/AI-1252/README.md)** | AI play | **OPEN** | Whoever ends the talk with a greeting is not asked again | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 

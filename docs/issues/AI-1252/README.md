@@ -1,0 +1,23 @@
+# Whoever ends the talk with a greeting is not asked again
+
+**AI Play Issue.** Raw incident #708 (`batch1_neutral_229`, steps 458-507).
+
+## What happened
+Veyra had won an Arena match and asked Owyn for the next one (`ask`, topic "Ready for a Match"). Owyn paid out in
+the greeting, and that greeting ends the talk, so the step ended `greeting_only` with nothing asked. Veyra took it
+for "no new match", ran against the Red Room Gate (three walks `gate_refused`, two uses `says_the_same`), left for the
+Dark Brotherhood Sanctuary in Cheydinhal, came back, and got the match at step 524, 279 s later.
+
+## How often
+Six careers, sessions of the last five days: 75 `ask` steps with a topic ended `greeting_only`. 13 of them were
+winners in front of Owyn who got on with a later `ask`, after 37 to 279 s. When Elara asked again within 10 s
+(`batch1_good_223`, steps 625 and 627) the next match was there at once.
+
+## Fix
+`talk._ask`: when the greeting alone has ended the talk, and a topic was asked for or the greeting brought gold,
+they are spoken to once more, and only once.
+
+## Seen beside it, not changed
+- The black door of the Sanctuary asks for a password Veyra cannot have without a murder. Its only answer is to
+  walk away. A refusing door is forgotten as soon as she leaves its place (`told._refusal_active`, same cell only), so
+  she went to it twice in a row (steps 490 and 507). Seven uses in four sessions.
