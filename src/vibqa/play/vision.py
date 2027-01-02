@@ -284,6 +284,7 @@ def _lay_way(session: Any, obs: dict[str, Any], hit: dict[str, Any], *, remember
             hit["no_way"] = NO_WAY_BACK if home else NO_WAY
         elif gate := ask.locked_out(session, obs, cell, at or None):
             hit["shut_off"] = levers.shut_by(session, gate)
+            levers.lies_behind(session, gate, hit.get("ref"))
         return
     for old in ("getting_there", "door_chain", "_by_doors"):
         hit.pop(old, None)
