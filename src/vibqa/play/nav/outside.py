@@ -8,6 +8,9 @@ gets there through its doors.
 The path data also leave pieces of the land unjoined that one can walk between, like the bridge at the Arcane
 University and the hill below it. Such a piece with a door on it gets the way that the floors show.
 
+And a door may stand in a yard, with the nearest points of the paths behind its walls. It gets the way that
+leads to it, and the search takes no other.
+
 Looked for once for each master file, and kept.
 """
 
@@ -17,7 +20,7 @@ import json
 import math
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor
 from functools import cache
 from pathlib import Path
@@ -25,13 +28,16 @@ from typing import Any, NamedTuple
 
 from vibqa.play import crossings, esm_names, floorroute, solid
 
-VERSION = 2
+VERSION = 3
 NEAR, REACH = 400.0, 1400.0  # of the floor map round a door: most are on the ground at the first look
 TILE = 64.0
 WORKERS = 8
 PIECE = 3000.0  # the farthest map for the way from one piece of the paths to the rest
 ROUND = 800.0  # so much wider than straight there, for the way round
 TRIES = 4  # starts looked at in each piece
+LONG = 300.0  # a way this much longer than twice the straight leg goes round a wall
+MOST = 4000.0  # what the way to a door may cost
+NODES = 40  # points of the paths looked at for it, the nearest first
 
 Point = tuple[float, float, float]
 Tiles = dict[tuple[int, int], tuple[float, ...]]
@@ -57,6 +63,7 @@ class Island(NamedTuple):
 class Outside(NamedTuple):
     islands: tuple[Island, ...] = ()
     ways: dict[int, list[crossings.Row]] = {}  # by worldspace, between pieces of its paths
+    doors: dict[int, list[crossings.Row]] = {}  # and the only ways to the spots before doors, from there
 
 
 def _tiles(spots: Iterable[Any]) -> Tiles:
@@ -151,6 +158,25 @@ def join(ground: Any, pts: list[Any], piece: list[int], rest: Any) -> crossings.
     return None
 
 
+def only_way(ground: solid.Surfaces, front: Any, pts: list[Any], main: Callable[[int], bool]
+             ) -> list[crossings.Row]:
+    """The way from the spot before a door to the paths, and the one back where a leap makes them differ. None
+    where the straight leg to the nearest point (the first of `pts`) will do, or no way leads back. `main`:
+    whether that point is on the paths that lead everywhere."""
+    found = ground.ways(list(front), pts, MOST)
+    if not found or 0 in found and found[0][0] <= 2 * math.dist(front, pts[0]) + LONG:
+        return []
+    for fall, leaps in ((0.0, False), (solid.FALL, True)):
+        found = ground.ways(list(front), pts, MOST, fall, leaps)
+        for k in sorted(found, key=lambda k: (not main(k), found[k][0])):
+            row = [list(front), list(pts[k]), *found[k]]
+            if not any(hop for _, hop in found[k][1]):
+                return [row]
+            if back := ground.ways(list(pts[k]), [list(front)], MOST).get(0):
+                return [row, [row[1], row[0], *back]]
+    return []
+
+
 _KNOWN: dict[str, Any] = {}  # of one worker
 
 
@@ -176,6 +202,27 @@ def _door(job: tuple[int, int, int, Point]) -> tuple[Tiles, bool] | None:
         if end and not _at_end(ground, end):
             return None
     return island(ground, at, land)
+
+
+def _yard(job: tuple[int, int, int, Point]) -> list[crossings.Row]:
+    """The only way to a door, if it needs one."""
+    _, space, cell, at = job
+    grid = _land(space).grid
+    near = [] if grid is None else sorted(
+        (math.dist(grid.pts[i], at), i) for _, i in grid.near(at[0], at[1], REACH - TILE)
+        if abs(grid.pts[i][2] - at[2]) < REACH)[:NODES]
+    if not near:
+        return []
+
+    def ground(reach: float) -> solid.Surfaces:
+        return solid.surfaces(_KNOWN["placed"], _KNOWN["land"], space, cell, list(at), reach)
+
+    pts = [list(grid.pts[i]) for _, i in near]
+    if near[0][0] < NEAR - TILE and ground(NEAR).clear(list(at), pts[0]):
+        return []
+    part = floorroute._whole(grid)
+    most = Counter(part).most_common(1)[0][0]
+    return only_way(ground(REACH), at, pts, lambda k: part[near[k][1]] == most)
 
 
 def _piece(job: tuple[int, int, list[int]]) -> crossings.Row | None:
@@ -249,7 +296,10 @@ def _bake(nav: Any, world: Any, *files: Any) -> Outside:
         for (space, _, _), row in zip(pieces, pool.map(_piece, pieces), strict=True):
             if row:
                 ways[space].append(row)
-    return Outside(tuple(islands), dict(ways))
+        yards: dict[int, list[crossings.Row]] = defaultdict(list)
+        for (_, space, _, _), rows in zip(ground, pool.map(_yard, ground, chunksize=4), strict=True):
+            yards[space] += rows
+    return Outside(tuple(islands), dict(ways), {space: rows for space, rows in yards.items() if rows})
 
 
 def load(nav: Any, world: Any, master: Path, cache_dir: Path,
@@ -264,13 +314,14 @@ def load(nav: Any, world: Any, master: Path, cache_dir: Path,
         new.write_text(json.dumps({
             "islands": [[i.space, sorted(i.doors), [[*at, *z] for at, z in sorted(i.tiles.items())], i.down]
                         for i in found.islands],
-            "ways": [[space, rows] for space, rows in found.ways.items()]}, default=float), encoding="utf-8")
+            "ways": list(found.ways.items()), "doors": list(found.doors.items())}, default=float),
+            encoding="utf-8")
         new.replace(cache)
     data = json.loads(cache.read_text(encoding="utf-8"))
     return Outside(
         tuple(Island(space, frozenset(doors), {(i, j): tuple(z) for i, j, *z in tiles}, down)
               for space, doors, tiles, down in data["islands"]),
-        {space: rows for space, rows in data["ways"]})
+        *({space: rows for space, rows in data[kind]} for kind in ("ways", "doors")))
 
 
 def add(nav: Any, world: Any, found: Outside) -> None:
@@ -279,3 +330,6 @@ def add(nav: Any, world: Any, found: Outside) -> None:
     for space, rows in found.ways.items():
         if (grid := nav.for_world(space)) is not None:
             floorroute.lay(grid, rows)
+    for space, rows in found.doors.items():
+        if (grid := nav.for_world(space)) is not None:
+            floorroute.only_ways(grid, rows)
