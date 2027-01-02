@@ -1542,7 +1542,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1282](issues/AI-1282/README.md)** | AI play | IN SOAK (#589, unverified live) | Surveys lead to things in test rooms that nobody can enter | #589 |
 | **[AI-1283](issues/AI-1283/README.md)** | AI play | IN SOAK (#590, unverified live) | The locked exit beside a fight counts as a shut gate between the two | #590 |
 | **[AI-1284](issues/AI-1284/README.md)** | AI play | IN SOAK (#591, unverified live) | The paths round Doomed Mine and Boethia's Shrine are joined to no others | #591, raw #766, raw #780 |
-| **[AI-1285](issues/AI-1285/README.md)** | AI play | **OPEN** | An enemy that waits behind a wall ends every walk past it | - |
+| **[AI-1285](issues/AI-1285/README.md)** | AI play | IN SOAK (#592, unverified live) | An enemy that waits behind a wall ends every walk past it | #592, raw #769 |
 | **[AI-1286](issues/AI-1286/README.md)** | AI play | **OPEN** | Supposed path lines run through walls (Lindai) | - |
 | **[AI-1287](issues/AI-1287/README.md)** | AI play | **OPEN** | Nobody arrests a character who wants to go to jail | - |
 
