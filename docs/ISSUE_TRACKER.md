@@ -527,7 +527,7 @@
 
 ---
 
-## Open AI Play Issues (522)
+## Open AI Play Issues (523)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1545,6 +1545,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1285](issues/AI-1285/README.md)** | AI play | IN SOAK (#592, unverified live) | An enemy that waits behind a wall ends every walk past it | #592, raw #769 |
 | **[AI-1286](issues/AI-1286/README.md)** | AI play | IN SOAK (#593, unverified live) | Supposed path lines run through walls (Lindai) | #593 |
 | **[AI-1287](issues/AI-1287/README.md)** | AI play | IN SOAK (#595, unverified live) | Nobody arrests a character who wants to go to jail | raw #775 · #595 |
+| **[AI-1288](issues/AI-1288/README.md)** | AI play | **OPEN** | "Persuasion" is opened again after it is used up | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
