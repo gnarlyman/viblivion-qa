@@ -12,7 +12,7 @@ from test_play_onward import GATE, HALL, SHOP, player, quiet, seen, smith  # noq
 from test_play_onward import world as at
 from test_play_world import _cell, _full, _group, _placed, _rec, _sub
 
-from vibqa.play import floorroute, navgrid, onward, quest_log, quest_spots, skills, vision, world
+from vibqa.play import floorroute, navgrid, onward, quest_log, quest_spots, skills, switches, vision, world
 from vibqa.play.nav import ask, plan
 
 TAMRIEL, PLANE, OTHER = 0x3C, 0x99, 0x98
@@ -415,6 +415,30 @@ def test_a_gate_that_its_quest_has_not_brought_yet_is_no_way():
     s.saved_journal = quest_log.SavedJournal((), 0, there=frozenset({0xA0}))
     assert ways() == ["000000A0"]
     # It has come since the last save, and she stands before it.
+    s.saved_journal = quest_log.SavedJournal((), 0, there=frozenset())
+    s.cur["nearby"] = [{"ref": "0x000000A0", "base": "0x00000001", "ft": 24, "pos": [500.0, 0.0, 0.0]}]
+    assert not quest_spots.doors_to_come(s)
+
+
+def test_a_gate_whose_switch_is_still_off_is_no_way():
+    """Veyrala never began the quest of Cheydinhal. In three sessions the way led to its Oblivion Gate, and a
+    rock lay there."""
+    gate, switch = 0xA0, 0x70
+    s = _shara(FIELD)
+    s.world = world.World(s.world._cells, {TAMRIEL: "Tamriel", PLANE: "Wastes of Oblivion"}, [
+        world._Record(gate, FIELD, "DOOR", "Oblivion Gate", (500.0, 0.0, 0.0), OUT),
+        world._Record(OUT, LOW, "DOOR", "Oblivion Gate", (0.0, 0.0, 0.0), gate),
+        world._Record(0xE1, LOW, "ACTI", "Sigil Stone", (400.0, 0.0, 0.0))])
+    s.switches = switches.Switches({gate: (switch, False)}, frozenset({switch}), frozenset({gate}))
+
+    def ways():
+        return [h["getting_there"]["ref"] for h in vision.survey(s, "sigil stone") if h.get("getting_there")]
+
+    s.saved_journal = quest_log.SavedJournal((), 0, there=frozenset({0x77}))
+    assert not ways()
+    for known in (switch, gate):  # the save knows of its switch, or of the gate itself
+        s.saved_journal = quest_log.SavedJournal((), 0, there=frozenset({known}))
+        assert ways() == ["000000A0"]
     s.saved_journal = quest_log.SavedJournal((), 0, there=frozenset())
     s.cur["nearby"] = [{"ref": "0x000000A0", "base": "0x00000001", "ft": 24, "pos": [500.0, 0.0, 0.0]}]
     assert not quest_spots.doors_to_come(s)
