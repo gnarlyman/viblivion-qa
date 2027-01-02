@@ -226,24 +226,26 @@ def test_a_click_that_opens_nothing_is_an_enemy_nearby(monkeypatch, hud):
     assert out["outcome"] == "refused_by_game" and out["enemies_near"] and steps == ["map_close"]
 
 
-def test_the_game_waits_while_she_takes_her_first_look_at_the_place(monkeypatch):
-    """vanilla_new_evil_073 came to Gnoll Mountain with 319 health, and had 122 before her first step."""
+def test_the_game_goes_on_at_the_place_and_nothing_is_looked_up_twice(monkeypatch):
+    """vanilla_new_evil_073 came to Gnoll Mountain with 319 health, and had 122 before her first step. Then
+    the game was stopped for that look. After 206 of 380 arrivals the next step looked it up again."""
     monkeypatch.setattr(world_map._Pages, "open", lambda self: True)
     monkeypatch.setattr(world_map._Pages, "click", lambda self, label: True)
     monkeypatch.setattr(world_map, "_destinations", lambda obs: ({}, []))
     monkeypatch.setattr(world_map, "_names", lambda places, query: ["Gnoll Mountain"])
     monkeypatch.setattr(world_map, "select", lambda *a: {
         "outcome": "location_clicked", "steps": 1, "frames": 9})
-    came = []
-    s = SimpleNamespace(seq=1, cur={"mode": 2, "cell_id": "1", "hud": []},
-                        stand_still=lambda *, paused=False: came.append((s.cur["cell_id"], paused)))
+    s = SimpleNamespace(seq=1, cur={"mode": 2, "cell_id": "1", "hud": []}, survey_query="Gnoll Mountain",
+                        survey=[{"i": 0}], survey_cache_key=(1,),
+                        stand_still=lambda **how: pytest.fail("the game stood still"))
 
     def step(turn, kind):
         s.cur = {"mode": 1, "cell_id": "2", "hud": []}
         return s.cur
 
     s.step = step
-    assert world_map.travel(s, "Gnoll Mountain")["outcome"] == "travelled" and came == [("2", True)]
+    assert world_map.travel(s, "Gnoll Mountain")["outcome"] == "travelled"
+    assert (s.survey_query, s.survey, s.survey_cache_key) == (None, [], None)
 
 
 @pytest.mark.parametrize("cflags, says", [(0, "from this very ground"), (1, "works outdoors only")])

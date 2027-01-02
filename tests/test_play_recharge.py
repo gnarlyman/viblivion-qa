@@ -341,6 +341,21 @@ def test_what_fits_is_bought_from_the_right_row(monkeypatch, empty_one):
     assert bool(out["bought"]) is not empty_one and ("empty_ones_bought" in out) is empty_one
 
 
+def test_who_sells_souls_is_asked_once_an_hour_and_not_in_every_cell(monkeypatch):
+    asked = []
+    monkeypatch.setattr(recharge, "_budget", lambda session: 900)
+    monkeypatch.setattr(recharge, "lacks", lambda session: 100)
+    monkeypatch.setattr(recharge, "_sellers", lambda session, odds: {"0001": 1.0})
+    monkeypatch.setattr(recharge.market, "_open_shop", lambda session, refs: (
+        asked.append(session.cur["cell_id"]) or ("Calindil", "Imperial City", "")))
+    s = SimpleNamespace(cur={"cell_id": "A", "game_hour": 9.1})
+    said = recharge.shop_text(s)
+    s.cur = {"cell_id": "B", "game_hour": 9.8}
+    assert "Calindil" in said and recharge.shop_text(s) == said and asked == ["A"]
+    s.cur = {"cell_id": "B", "game_hour": 10.0}
+    assert recharge.shop_text(s) == said and asked == ["A", "B"]
+
+
 def test_the_way_to_a_soul(monkeypatch):
     """The user: "Finding azura's star is something the agents should strive for"."""
     told = {"status": "not begun"}
