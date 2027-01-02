@@ -2375,8 +2375,8 @@ def test_ai1156_bruma_great_gate_notice_waits_with_game_held_and_enters_gate(fly
     monkeypatch.setattr(p, "_foes", lambda: True)
     held: list[bool] = []
     s.stand_still = lambda *, paused=False: held.append(paused)
-    executed: list[dict] = []
-    s.execute = lambda action, **kw: executed.append(action)
+    executed: list[tuple[dict, dict]] = []
+    s.execute = lambda action, **kw: executed.append((action, kw))
 
     p.plan = pilot.Plan(
         "Hold the line beside Martin.",
@@ -2409,8 +2409,9 @@ def test_ai1156_bruma_great_gate_notice_waits_with_game_held_and_enters_gate(fly
         },
     }
     reply, _ = p.consult(seen, 17, "", nearby_refs={r["ref"] for r in seen["nearby"]})
-    assert held == [True]
-    assert executed == []
+    assert held == []
+    assert len(executed) >= 1
+    assert all(kw.get("phase") == "think" and not kw.get("hold") for _, kw in executed)
     assert reply["action"] == {"type": "travel", "query": "0002756E", "past_enemies": True}
 
 
@@ -2819,11 +2820,13 @@ def test_ai1156_stand_still_filling_active_quest_from_none_does_not_drop_plan(fl
     }
     stage_before = p._stage()
 
-    def hold(*, paused=False):
-        assert paused is True
+    held: list[bool] = []
+    s.stand_still = lambda *, paused=False: held.append(paused)
+
+    def fill_active_quest():
         s.cur = {**s.cur, "active_quest": "0x0001E730", "active_quest_stage": 10}
 
-    s.stand_still = hold
+    s.on_think = fill_active_quest
     p.plan = pilot.Plan(
         "Hold the line beside Martin.",
         [pilot.Step({"type": "attack", "ref": "FF007250"}, "guard Martin")],
@@ -2841,11 +2844,13 @@ def test_ai1156_stand_still_filling_active_quest_from_none_does_not_drop_plan(fl
         "",
         nearby_refs={foe["ref"]},
     )
-    assert p._stage() != stage_before  # log moved on before stand_still
+    assert held == []
+    assert len(s.held) >= 1 and all(phase == "think" and not h for phase, h, _ in s.held)
+    assert p._stage() != stage_before  # log moved on before live think slice
     filled_stage = p._stage()
     s.cur = {**s.cur, "active_quest": None, "active_quest_stage": None}
     assert p._stage() == filled_stage
-    assert p.planner.epoch == 1  # initial journal move before stand_still only; hold did not invalidate
+    assert p.planner.epoch == 1  # initial journal move only; live active_quest fill did not invalidate
     assert planner.asked.count(pilot.MOVED_ON) == 1
     assert reply["action"] == {"type": "travel", "query": "0002756E", "past_enemies": True}
 
@@ -2879,12 +2884,17 @@ def test_ai1156_await_news_rewakes_within_budget_when_real_stage_moves_on_hold(f
     p._plan_after = 0.0
     log["Great Gate"] = "The Great Gate has opened!"
 
-    def hold(*, paused=False):
-        assert paused is True
-        s.cur = {**s.cur, "active_quests": [{"id": "0x0001E730", "stage": 20, "completed": False}]}
-        log["Great Gate"] = "Enter the Great Gate at once!"
+    held: list[bool] = []
+    s.stand_still = lambda *, paused=False: held.append(paused)
+    mutated = [False]
 
-    s.stand_still = hold
+    def move_stage_once():
+        if not mutated[0]:
+            mutated[0] = True
+            s.cur = {**s.cur, "active_quests": [{"id": "0x0001E730", "stage": 20, "completed": False}]}
+            log["Great Gate"] = "Enter the Great Gate at once!"
+
+    s.on_think = move_stage_once
     foe = {"ref": "FF007250", "type": "NPC_", "name": "Dremora Kynmarcher", "dist": 180.0, "hostile": True}
     reply, _ = p.consult(
         {"hp": 380.0, "max_hp": 437.0, "nearby": [foe]},
@@ -2892,7 +2902,9 @@ def test_ai1156_await_news_rewakes_within_budget_when_real_stage_moves_on_hold(f
         "",
         nearby_refs={foe["ref"]},
     )
-    assert p.planner.epoch == 2  # invalidated before stand_still and again on real stage change during hold
+    assert held == []
+    assert len(s.held) >= 1 and all(phase == "think" and not h for phase, h, _ in s.held)
+    assert p.planner.epoch == 2  # invalidated before wait and again on real stage change during live think
     assert planner.asked.count(pilot.MOVED_ON) == 2
     assert reply["action"] == {"type": "travel", "query": "0002756E", "past_enemies": True}
 
@@ -3563,7 +3575,8 @@ def test_ai1189_after_a_loss_await_news_holds_game_for_first_plan_before_moving(
         "",
         nearby_refs={"00028F97"},
     )
-    assert held == [True]
+    assert held == []
+    assert len(s.held) >= 1 and all(phase == "think" and not h for phase, h, _ in s.held)
     assert reply["action"] == {"type": "ask", "ref": "00028F97"}
     assert planner.asked and planner.asked[0].startswith(pilot.AFTER_A_LOSS)
 
@@ -3605,10 +3618,10 @@ def test_ai1189_planner_failure_or_timeout_after_loss_falls_back_to_old_plan(
     sa.dir.mkdir()
     sa.opt.from_node = "ai_1_t00020"
     reply_a, _ = pa.consult({"place": "West Weald Inn", "lost_before": lost, "nearby": []}, 0, "")
-    assert held_a == [True]
+    assert held_a == []
     assert reply_a["action"] == {"type": "travel", "query": "Gnoll Mountain"}
 
-    # B: Planner times out -> holds up to timeout, then falls back to restored old plan.
+    # B: Planner times out -> keeps running live think slices up to timeout, then falls back to old plan.
     dir_b = tmp_path / "fail_b"
     _write_ai1182_state(dir_b, node_id="ai_1_t00020", row_t=10, row=row)
     gate = threading.Event()
@@ -3626,7 +3639,8 @@ def test_ai1189_planner_failure_or_timeout_after_loss_falls_back_to_old_plan(
         reply_b, _ = pb.consult({"place": "West Weald Inn", "lost_before": lost, "nearby": []}, 0, "")
     finally:
         gate.set()
-    assert held_b == [True]
+    assert held_b == []
+    assert len(sb.held) >= 1 and all(phase == "think" and not h for phase, h, _ in sb.held)
     assert reply_b["action"] == {"type": "travel", "query": "Gnoll Mountain"}
 
 
@@ -4148,3 +4162,121 @@ def test_ai1226_planned_door_step_survives_ambient_revisits_filter(flying, monke
     assert rows_plan[0].action == {"type": "go_to", "ref": "00035A98"}
     obvious = p2._obvious(seen, rows_plan)
     assert obvious is not None and obvious.key == "plan_1"
+
+
+def test_continuous_await_news_bails_out_to_combat_on_hp_loss_without_stale_plan_or_flight(
+    flying, monkeypatch
+):
+    from vibqa.play.drivers import Decision
+
+    log = {"Defense of Bruma": "Protect Martin."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    gate = threading.Event()
+    planner = life._Planner()
+    planner.plan = lambda *a: (
+        gate.wait(5),
+        Decision(reply=_plan_reply("Great Gate", {"type": "travel", "query": "0002756E"}), cost_usd=0.01),
+    )[1]
+    mind = life._Mind()
+    s, p = flying(mind, planner)
+    monkeypatch.setattr(p, "_foes", lambda: True)
+    held: list[bool] = []
+    s.stand_still = lambda *, paused=False: held.append(paused)
+    s.cur = {**s.cur, "hp": 380.0, "possessions": {"max_hp": 437.0}}
+
+    def drop_hp():
+        s.cur = {**s.cur, "hp": 330.0}
+
+    s.on_think = drop_hp
+    p.plan = pilot.Plan(
+        "Travel away.",
+        [pilot.Step({"type": "travel", "query": "Old Place"}, "stale step")],
+        quest="Defense of Bruma",
+        turn=10,
+        journal=p._journal(),
+    )
+    p._patience = 0.0
+    p._plan_after = 0.0
+    log["Great Gate"] = "The Great Gate has opened!"
+    foe = {"ref": "FF005224", "type": "CREA", "name": "Storm Atronach", "dist": 140.0, "hostile": True}
+    seen = {
+        "hp": 380.0,
+        "max_hp": 437.0,
+        "nearby": [foe],
+        "situation": {
+            "hostiles": [foe],
+            "options": [
+                {
+                    "id": "engage_guarded",
+                    "summary": "Guarded on Storm Atronach",
+                    "action": {"type": "attack", "ref": foe["ref"], "style": "guarded"},
+                },
+                {
+                    "id": "survey_road_escape",
+                    "summary": "Survey road to Bruma",
+                    "action": {"type": "survey", "query": "path to Bruma"},
+                },
+            ],
+        },
+    }
+    try:
+        reply, _ = p.consult(seen, 17, "", nearby_refs={foe["ref"]})
+    finally:
+        gate.set()
+    assert held == []
+    assert p._combat_news_epoch == p.planner.epoch
+    assert mind.asked
+    offered_keys = set(mind.asked[0][1])
+    assert "plan_1" not in offered_keys
+    assert "survey_road_escape" not in offered_keys
+    assert all(not k.startswith("leave_") for k in offered_keys)
+    assert reply["action"]["type"] in ("attack", "heal", "drink", "protect")
+
+
+def test_wake_planner_skips_expensive_planner_view_when_hostiles_are_nearby(flying, monkeypatch):
+    calls: list[int] = []
+    planner = life._Planner(_plan_reply(None), _plan_reply(None))
+    s, p = flying(life._Mind(), planner)
+    s.planner_view = lambda v: calls.append(1) or v
+    p._plan_after = 0.0
+
+    foe = {"ref": "FF005224", "type": "CREA", "name": "Wolf", "dist": 200.0, "hostile": True}
+    s.cur = {**s.cur, "nearby": [foe]}
+    monkeypatch.setattr(p, "_foes", lambda: True)
+    p._wake_planner({"nearby": [foe], "situation": {"hostiles": [foe]}}, 1)
+    assert calls == []
+    assert p.planning.done.wait(3)
+    p._take_plan(2)
+
+    s.cur = {**s.cur, "nearby": []}
+    monkeypatch.setattr(p, "_foes", lambda: False)
+    p._wish = pilot.NO_MOVE
+    p._plan_after = 0.0
+    p._wake_planner({"nearby": []}, 3)
+    assert calls == [1]
+    assert p.planning.done.wait(3)
+
+
+def test_ai1255_plan_quest_moved_calls_unread_multi_variant_stage_moved_on_not_complete(
+    flying, monkeypatch
+):
+    q = "Goblin Trouble"
+    log = {q: "Mirisa told me about the goblin war."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
+    s, p = flying(life._Mind(), life._Planner(_plan_reply(q)))
+    s.quest_catalog = {0x1234: SimpleNamespace(title=q, completes=frozenset({100}))}
+    s.quest_updates = SimpleNamespace(
+        complete=True, quests={0x1234: SimpleNamespace(completed=False)}
+    )
+    plan = pilot.Plan(
+        "Help Mirisa.",
+        [pilot.Step({"type": "travel", "query": "Timberscar Hollow"}, "find totem")],
+        quest=q,
+        turn=1,
+        journal=p._journal(),
+    )
+    log.clear()  # stage 20 has multiple variants so quest_log.current omits the open quest
+    assert p._plan_quest_moved(plan) == f'"{q}" moved on'
+
+    s.quest_updates.quests[0x1234].completed = True
+    assert p._plan_quest_moved(plan) == f'"{q}" is complete'
