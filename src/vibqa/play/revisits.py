@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from vibqa.play import afoot, errands, quest_log, quest_spots
+from vibqa.play import afoot, errands, levers, quest_log, quest_spots
 from vibqa.play import protocol as P
 from vibqa.play import told as _told
 from vibqa.play.nav import untried
@@ -63,7 +63,8 @@ def observe(session: Any, quest: str | None, last: dict[str, Any]) -> None:
         served=last.get("action") in SERVED and result.get("outcome") in ("done", "complete")
         or any(result.get(deal) for deal in DEALS),
         wanted=lambda: errands.short(session), held=lambda: errands._held(session),
-        progress=progress, untried=untried_here))
+        progress=progress, untried=untried_here,
+        opened=[gate.ref for gate in levers.here(session) if levers.is_open(session, gate)]))
 
 
 def _behind_gate(session: Any) -> bool:
