@@ -531,7 +531,7 @@
 
 ---
 
-## Open AI Play Issues (544)
+## Open AI Play Issues (545)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1571,6 +1571,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1307](issues/AI-1307/README.md)** | AI play | **OPEN** | At the Gatekeeper with Bone Arrows and no bow, and then shut in behind him in the gate passage | G-231 |
 | **[AI-1308](issues/AI-1308/README.md)** | AI play | IN SOAK (#611, unverified live) | A search for a wild creature does not know where wild creatures live | - |
 | ~~**[AI-1309](issues/AI-1309/README.md)**~~ | AI Play Issue (viblivion-qa) | FIXED in #610 (2e9835ea) | Shivering Isles overland straight-line walk: upland pond in_a_lake false positive, SEWorld missing from ground.WORLDS, and empty-points footing.ahead bypass | PR #610 (2e9835ea) |
+| **[AI-1310](issues/AI-1310/README.md)** | AI play | **OPEN** | On ground too steep to stand on a walk knows no way, though a floor is beside it | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
