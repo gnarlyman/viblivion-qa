@@ -230,6 +230,17 @@ def test_with_nothing_else_to_try_or_under_the_open_sky_it_takes_two(her, monkey
     assert revisits.in_vain(her, row) is None
 
 
+def test_a_door_that_its_switch_keeps_out_is_told_as_one_for_later(her, monkeypatch):
+    """Xeddefen: rubble lies where the door 000106B1 to the Great Chamber will be. Urzara was told three times
+    that it was untried, and stood on the stones."""
+    monkeypatch.setattr(levers, "doors_off", lambda s: set())
+    monkeypatch.setattr(told, "shut", lambda s: {})
+    monkeypatch.setattr(quest_spots, "doors_to_come", lambda s: frozenset({0x30}))
+    out = onward.open_ways(her, ["00000002", "00000004"])
+    assert "Door to Deep Hall 00000030" not in out["untried"]
+    assert out["way_back_later"] == f"Door to Deep Hall 00000030: {quest_spots.TO_COME}"
+
+
 def test_who_looks_for_the_plane_she_stands_in_is_told_the_doors_left(her, monkeypatch):
     _came_back(her, monkeypatch)
     seen = {"00000030": {"ref": "00000030", "name": "Door to Deep Hall", "i": 0},

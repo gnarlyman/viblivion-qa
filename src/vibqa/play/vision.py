@@ -1055,8 +1055,9 @@ def shop_shut(session: Any, ref: str) -> str | None:
 GATE_OVER = "closed for good: it leads nowhere"
 
 
-def _aimed(hit: dict[str, Any], aims: dict[int, str], shut: Container[int]) -> dict[str, Any]:
-    """With the quest it belongs to, or with the word that this gate is closed for good.
+def _aimed(hit: dict[str, Any], aims: dict[int, str], shut: Container[int],
+           to_come: Container[int] = ()) -> dict[str, Any]:
+    """With the quest it belongs to, or with the word that this gate is closed for good or not there yet.
 
     rt_shara_55 stood 100 m from the gate of Skingrad. The four of other towns were marked as what the quest
     is about, and this one was not, as it was in sight. She took the map to Bruma, to a gate she had closed
@@ -1064,8 +1065,10 @@ def _aimed(hit: dict[str, Any], aims: dict[int, str], shut: Container[int]) -> d
     ref = P.parse_hex_id(hit.get("ref"))
     if ref in shut:
         return {**hit, "over": True, "note": GATE_OVER}
-    if title := aims.get(ref):
+    if title := aims.get(ref):  # its quest may have brought it since the last save
         return {**{k: v for k, v in hit.items() if k != "there"}, "for_quest": title}
+    if ref in to_come:
+        return {**hit, "over": True, "no_way": quest_spots.TO_COME}
     return hit
 
 
@@ -1219,8 +1222,8 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         if world:
             # No way leads through a closed gate either. The stones behind it were still offered, by way of
             # it, and two characters took the map to a gate they had closed (AI-886).
-            world.barred = levers.doors_behind(session) | quest_spots.closed_gates(
-                session) | quest_spots.doors_to_come(session)
+            to_come = quest_spots.doors_to_come(session)
+            world.barred = levers.doors_behind(session) | quest_spots.closed_gates(session) | to_come
         hits = _live(session, term)
         # A room can have more corpses than fit on the page. Prioritize surviving
         # matches before truncation and path preview. Hostility is independent.
@@ -1288,7 +1291,7 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
                     or other_person(hit, term)
                 ):
                     continue
-                hits.append(_mark_sign(_aimed(hit, aims, shut)))
+                hits.append(_mark_sign(_aimed(hit, aims, shut, to_come)))
             hits.sort(key=lambda hit: hit.get("dead") is True)
             if near and (town := world._town_at(near) if hasattr(world, "_town_at") else None):
                 _nearest_first(world, hits, town, cell)

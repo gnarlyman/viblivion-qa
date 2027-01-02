@@ -726,6 +726,9 @@ def closed_gates(session: Any) -> frozenset[int]:
         marked & (getattr(getattr(session, "world", None), "gates", None) or frozenset()))
 
 
+TO_COME = "it is not there now: only a quest brings it, or clears what lies in its place"
+
+
 def doors_to_come(session: Any) -> frozenset[int]:
     """Doors that only a quest brings and that are not there now, by the last save and by what is around her.
     Urzara walked 1.6 km to the Great Gate of Bruma, long before it opens, and stood in the snow."""
