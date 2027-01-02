@@ -12,9 +12,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from vibqa.play import companions, quest_spots, skills
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
+from vibqa.play import quest_spots, skills
 from vibqa.play.combat.movement import WalkResult
 from vibqa.play.state.memory import world_memory
 
@@ -35,6 +35,7 @@ class Ask(NamedTuple):
     op: int
     value: float
     either: bool  # it or the next one
+    cells: frozenset[int] = frozenset()  # all that the cell stands for
 
 
 class Lead(NamedTuple):
@@ -65,6 +66,10 @@ def _load(paths: E.Files, signature: str) -> dict[str, tuple[Lead, ...]]:
         if kind == ESCORT and whom in PLAYER and len(quests) == 1 and all(
                 a.function in (GET_STAGE, IN_CELL) and a.op in _IS for a in asks):
             leads[form] = Lead(quests.pop(), tuple(asks))
+    parts = _parts(paths, {a.about for lead in leads.values() for a in lead.asks if a.function == IN_CELL})
+    leads = {form: lead._replace(asks=tuple(a._replace(cells=parts.get(a.about, frozenset()))
+                                            if a.function == IN_CELL else a for a in lead.asks))
+             for form, lead in leads.items()}
     out: dict[str, tuple[Lead, ...]] = {}
     for _, form, record in E.records(paths, {b"NPC_"}):
         theirs = tuple(leads[pack] for tag, raw in E._subrecords(record) if tag == b"PKID" and len(raw) == 4
@@ -74,11 +79,21 @@ def _load(paths: E.Files, signature: str) -> dict[str, tuple[Lead, ...]]:
     return out
 
 
+def _parts(paths: E.Files, asked: set[int]) -> dict[int, frozenset[int]]:
+    """The cells that each of these stands for. The game compares their editor names, as far as the one in the
+    condition goes: "Atatar" is the first room, "Atatar02" to "Atatar04" and "AtatarExterior"."""
+    rows = E.placed(paths, {b"CELL"}) if asked else ()
+    names = {form: name.casefold() for _, flags, form, _, _, read in rows if not flags & E.DELETED and (
+        name := next((E._zstr(raw) for tag, raw in E._subrecords(read()) if tag == b"EDID"), ""))}
+    return {cell: frozenset(form for form, name in names.items() if name.startswith(names[cell]))
+            for cell in asked & names.keys()}
+
+
 def holds(lead: Lead, stage: int, cell: int | None) -> bool:
     """Whether this package runs while the quest is at this stage and they are in this cell."""
     met = False
     for i, ask in enumerate(lead.asks):
-        have = stage if ask.function == GET_STAGE else int(cell == ask.about)
+        have = stage if ask.function == GET_STAGE else int(cell in (ask.cells or (ask.about,)))
         met = _IS[ask.op](have, ask.value) or met and i > 0 and lead.asks[i - 1].either
         if not met and not ask.either:
             return False
@@ -86,15 +101,14 @@ def holds(lead: Lead, stage: int, cell: int | None) -> bool:
 
 
 def now(session: Any, obs: dict[str, Any]) -> tuple[str, str, str, int] | None:
-    """(reference, name, title of the quest, stage) of whoever leads her at this moment and is near. Not one
-    who follows her, which the game tells: both would stand and wait for the other. Modryn Oreyn leads to
-    Atatar and follows in all of its parts, of which the condition names only the first."""
+    """(reference, name, title of the quest, stage) of whoever leads her at this moment and is near. That the
+    game still counts somebody among her followers says nothing: one who has begun to lead stays there until
+    she uses a door. Modryn Oreyn stood waiting in Arpenia, and Brienne went to Atatar without him."""
     known, cell = getattr(session, "guides", None), P.parse_hex_id(obs.get("cell_id"))
     if not isinstance(known, dict) or not known:
         return None
-    behind = companions.followers(obs)
     rows = sorted((r for r in P.nearby_raw(obs) if r["base"] in known and not r["dead"] and not r["hostile"]
-                   and r["dist"] <= NEAR and r["ref"] not in behind), key=lambda r: r["dist"])
+                  and r["dist"] <= NEAR), key=lambda r: r["dist"])
     if not rows:
         return None
     open_now = {form: (title, stage) for form, title, stage in quest_spots.open_stages(session)}
