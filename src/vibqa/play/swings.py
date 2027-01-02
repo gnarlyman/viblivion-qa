@@ -20,6 +20,11 @@ The game tells at every step where the middle of the blade is, so she sees it li
 asks: when she runs on along her way now, is she where the blade passes at the moment it passes? Then she
 stands still for the fraction of a second it takes, and runs through behind it. A blade that hangs still may
 start at any moment.
+
+Nearly all of them hang in rows, 96 or 128 units apart, and each swings as it likes. So she takes them one by
+one: only the next one matters, she never waits below one, and between two she takes as short a step as
+that needs. In Vahtacen Veyra ran under a blade in full swing that an old look had taken for a still one, was
+thrown into the next, and lost 302 of 538 health.
 """
 
 from __future__ import annotations
@@ -30,23 +35,28 @@ from typing import Any, NamedTuple
 from vibqa.play import protocol as P
 from vibqa.play import zones
 from vibqa.play.combat.memory import combat_memory
+from vibqa.play.state.memory import world_memory
 
 SWEEP = 113.0  # frames from one side to the other, and it turns back at once or a little later
 WIDEST = 0.70  # radians from straight down, at the end of a sweep, until she has seen more
-LANE = 60.0  # units before and behind the plane of the swing in which it touches her
+TOUCH = 27.0  # units before and behind the plane of the swing in which it touches her: 5 of its own, and she
+LANE = 36.0  # the same with some to spare, for where she will be
 WIDE = 75.0  # units along the swing: half the blade, and she herself
 FEET, HEAD = -10.0, 135.0  # what of her it can hit, from the ground up
-PACES = (5.4, 7.0)  # units a frame she may run
+PACES = (5.4, 7.0)  # units a frame she may run, until her own steps tell
+SLOWER, FULL = 0.8, 16  # of her best pace, at least, and frames that an ordinary step may last
 START = 5  # frames until she is up to speed
 NEAR = 700.0  # units: farther away it does not matter yet
 CLOSE = 210.0  # how near its plane she comes before she waits
 AHEAD = 100  # frames of the way ahead
 TICK = 3
-STEP, LONGEST = 5, 40  # frames: how finely a wait is measured, and how long one lasts at most
+STEP, LONGEST = 5, 30  # frames: how finely a wait is measured, and how long one lasts at most, so that the
+# look after it is a fresh one
 PATIENCE = 420  # frames before one blade. Then she runs, whatever it does
 HANGS = 60.0  # units: how far its middle is below what it hangs from, at least
 OFF = 15.0  # units its middle has to be aside before that tells which way it swings
 FRESH = 45  # frames between two looks that still tell which way it moves
+SIDE = 0.06  # radians from the end of its sweep: there it may hang still
 
 # Blades that fall, by the start of their name: how far the middle of one that is down is above its own point,
 # and how much higher it hangs before it falls, at the size it was made. rt_shara_28: down at once, up from
@@ -55,6 +65,7 @@ FALLS = {"artrapbridgeblade": (219.5, 162.0)}
 BENEATH, SOON = 140.0, 32.0  # so far up it lets her pass, and so far below the top it soon falls again
 LEAST = 10.0  # units of its way up in which she may set out, for a small one
 BROAD, FLAT = 119.0, 31.0  # half of its breadth, and how near its plane it touches her (`zones.BODY` more)
+BARELY = 24.0  # the same without anything to spare: who stopped a little beside the middle of a gap may stay
 BELOW, STANDS = 120.0, 60.0  # how far below its point the floor is, more or less
 ASLEEP = 45  # frames at the top: one that runs is there for half of that
 BESIDE = 90.0  # units: a way that passes no nearer is not barred
@@ -77,6 +88,7 @@ class Blade(NamedTuple):
     length: float
     widest: float
     phase: float  # 0 at one side, pi at the other
+    sure: bool = True  # False: it is in full swing, and nobody can say yet which way
 
     def angle(self, frames: float) -> float:
         return self.widest * math.cos(self.phase + math.pi * frames / SWEEP)
@@ -86,6 +98,11 @@ class Blade(NamedTuple):
         dx, dy = pos[0] - self.pivot[0], pos[1] - self.pivot[1]
         u, v = self.along
         return dx * u + dy * v, dy * u - dx * v
+
+    def over(self, pos: list[float], lane: float = TOUCH) -> bool:
+        """Whether somebody who stands there is where it passes."""
+        s, off = self.of(pos)
+        return abs(off) <= lane and abs(s) <= self.length + WIDE
 
     def hits(self, pos: list[float], frames: float) -> bool:
         """Whether it touches somebody who stands there, so many frames from now."""
@@ -124,17 +141,19 @@ def look(session: Any, obs: dict[str, Any]) -> list[Blade]:
         angle = math.atan2(dx * seen["along"][0] + dy * seen["along"][1], down)
         seen["most"] = max(seen["most"], abs(angle))
         then, was = seen.get("last") or (None, angle)
-        moves = angle - was if then is not None and 0 < now - then <= FRESH else 0.0
+        fresh = then is not None and 0 < now - then <= FRESH
         if then != now:
             seen["last"] = now, angle
-            seen["moves"] = moves
-        moves = seen.get("moves", 0.0)
+            seen["moves"] = angle - was if fresh else None
+        moves = seen.get("moves")
+        sure = moves is not None or abs(angle) >= seen["most"] - SIDE
+        moves = moves or 0.0
         phase = math.acos(max(-1.0, min(1.0, angle / seen["most"])))
         if moves > 0.01:
             phase = 2 * math.pi - phase
         elif moves > -0.01:
             phase = 0.0 if angle > 0 else math.pi  # it hangs still, or it is about to turn
-        out.append(Blade(ref, at, seen["along"], 2 * math.hypot(dx, dy, down), seen["most"], phase))
+        out.append(Blade(ref, at, seen["along"], 2 * math.hypot(dx, dy, down), seen["most"], phase, sure))
     return out
 
 
@@ -159,13 +178,19 @@ def _along(way: list[list[float]], far: float) -> list[float]:
     return way[-1]
 
 
-def _clear(blade: Blade, way: list[list[float]], wait: float) -> bool:
+def _paces(session: Any) -> tuple[float, float]:
+    """The least and the most units a frame she makes at a run."""
+    made = [v for v in world_memory(session).strides if v > PACES[0]]
+    return (max(made) * SLOWER, max(made)) if made else PACES
+
+
+def _clear(blade: Blade, way: list[list[float]], wait: float, paces: tuple[float, float]) -> bool:
     """Whether she gets past it without a touch when she sets out in so many frames."""
-    for pace in PACES:
+    for pace in paces:
         inside = False
         for n in range(0, AHEAD, TICK):
             spot = _along(way, max(0, n - (START if wait else 0)) * pace)
-            within = abs(blade.of(spot)[1]) <= LANE and abs(blade.of(spot)[0]) <= blade.length + WIDE
+            within = blade.over(spot, LANE)
             if blade.hits(spot, wait + n):
                 return False
             if inside and not within:
@@ -219,12 +244,12 @@ def _coming(session: Any, obs: dict[str, Any], path: list[list[float]]) -> int:
     return hold
 
 
-def area(info: dict[str, Any], at: Any) -> zones.Zone | None:
+def area(info: dict[str, Any], at: Any, flat: float = FLAT) -> zones.Zone | None:
     """Where a blade comes down again and again on whoever stands there. None for another thing."""
     if not info.get("swings") or not _kind(info):
         return None
     size = info.get("size", 1.0)
-    return zones.Zone((at[0], at[1], at[2] - BELOW * size), (FLAT, BROAD * size, STANDS),
+    return zones.Zone((at[0], at[1], at[2] - BELOW * size), (flat, BROAD * size, STANDS),
                       info.get("turn", 0.0))
 
 
@@ -233,25 +258,58 @@ def _kind(info: dict[str, Any]) -> str | None:
     return next((kind for kind in FALLS if name.startswith(kind)), None)
 
 
-def _below(session: Any, obs: dict[str, Any], pos: Any) -> bool:
+def _below(session: Any, obs: dict[str, Any], pos: Any, flat: float = FLAT) -> bool:
     """Whether one that falls comes down on whoever stands there."""
     rows = getattr(getattr(session, "world", None), "hazards", None) or {}
     known = _known(session)
-    return any((spot := area(rows[ref], row["pos"])) and spot.crossed(pos[:3], pos[:3])
+    return any((spot := area(rows[ref], row["pos"], flat)) and spot.crossed(pos[:3], pos[:3])
                for row in obs.get("nearby") or () if row.get("pos") and (ref := _id(row.get("ref"))) in known)
 
 
-def stride(session: Any, obs: dict[str, Any], way: list[list[float]], most: int) -> int:
-    """Frames for the next step, `most` if nothing speaks against it. From below one blade she goes as far
-    as no other one comes down on her, and waits there."""
-    if obs.get("mode") != 1 or not way or not obs.get("pos") or not _known(session) or not (
-            _below(session, obs, obs["pos"])):
-        return most
+def _ahead(blades: list[Blade], path: list[list[float]]) -> list[tuple[float, Blade]]:
+    """(how far along her way she comes to where it passes, the blade), the next one first. Without those
+    she is under by now."""
+    rows = []
+    for blade in blades:
+        if not blade.over(path[0]) and (far := next((
+                far for far in range(0, int(CLOSE), 6) if blade.over(_along(path, far))), None)) is not None:
+            rows.append((float(far), blade))
+    return sorted(rows, key=lambda row: row[0])
+
+
+def _gap(session: Any, blades: list[Blade], path: list[list[float]]) -> float | None:
+    """How far it is to the middle between two of them, when the one behind that is not clear. None while she
+    need not stop, or a step at full length does not bring her there yet."""
+    paces = _paces(session)
+    ahead = _ahead(blades, path)[0 if any(blade.over(path[0]) for blade in blades) else 1:]
+    shut = next((far for far, blade in ahead if not blade.sure or not _clear(blade, path, 0, paces)), None)
+    if shut is None:
+        return None
+    room = {far: min(abs(blade.of(_along(path, far))[1]) for blade in blades)
+            for far in range(0, int(shut) + 1, 4)}
+    most = max(room.values())
+    far = max(far for far, wide in room.items() if wide >= most - 1.0)
+    return float(far) if 0 < far <= FULL * paces[1] else None
+
+
+def halt(session: Any, obs: dict[str, Any], way: list[list[float]]) -> tuple[float, float] | None:
+    """(units to where she has to stop on her way, units a frame she makes), None if nothing speaks against
+    going on. When the next step leads below one blade and on to another, she stops between the two."""
+    if obs.get("mode") != 1 or not way or not obs.get("pos") or not _known(session):
+        return None
     path = [list(obs["pos"][:3]), *(list(p[:3]) if len(p) > 2 else [*p[:2], obs["pos"][2]] for p in way)]
-    for frames in range(2, most):
-        if not _below(session, obs, [*_along(path, frames * sum(PACES) / 2)[:2], obs["pos"][2]]):
-            return frames
-    return most
+    pace = _paces(session)[1]
+    if (far := _gap(session, look(session, obs), path)) is not None:
+        return far, pace
+    under, free = False, []
+    for far in range(0, int(FULL * pace), 3):
+        if _below(session, obs, [*_along(path, far)[:2], obs["pos"][2]]):
+            if free:
+                return sum(free) / len(free), pace
+            under = True
+        elif under:
+            free.append(far)
+    return None
 
 
 def _falling(session: Any, obs: dict[str, Any], path: list[list[float]]) -> int:
@@ -276,7 +334,7 @@ def _falling(session: Any, obs: dict[str, Any], path: list[list[float]]) -> int:
                 seen["still"] = now
         seen["last"] = now, up
         far = _to(path, at, BEFORE + BESIDE)
-        if far is not None and UNDER < far <= BEFORE:
+        if far is not None and BARELY + zones.BODY < far <= BEFORE:
             ahead.append((far, seen, up, high))
     # Only the next one matters, and what hangs so near behind it that she cannot wait between the two.
     first, hold = min((row[0] for row in ahead), default=0.0), 0
@@ -291,7 +349,7 @@ def _falling(session: Any, obs: dict[str, Any], path: list[list[float]]) -> int:
             seen["began"] = now  # another visit
         if now - seen.setdefault("began", now) <= FALL_PATIENCE:
             hold = STEP
-    return 0 if hold and _below(session, obs, path[0]) else hold
+    return 0 if hold and _below(session, obs, path[0], BARELY) else hold
 
 
 def pause(session: Any, obs: dict[str, Any], way: list[list[float]]) -> int:
@@ -303,21 +361,20 @@ def pause(session: Any, obs: dict[str, Any], way: list[list[float]]) -> int:
         return hold
     if not (blades := look(session, obs)):
         return 0
-    waited = combat_memory(session).swing_waits
-    now = obs["world_frame"]
-    for blade in blades:
-        s, off = blade.of(path[0])
-        if abs(off) <= LANE and abs(s) <= blade.length + WIDE or abs(off) > CLOSE:
-            continue  # she is in it already, and standing still is the worst she can do; or not there yet
-        if _clear(blade, path, 0):
-            continue
-        began = waited.setdefault(blade.ref, now)
-        if not 0 <= now - began <= PATIENCE:
-            if now - began > 2 * PATIENCE or now < began:
-                waited[blade.ref] = now  # another visit
-            else:
-                continue
-        for wait in range(STEP, int(2 * SWEEP) + STEP, STEP):
-            if _clear(blade, path, wait):
-                return min(wait, LONGEST)
-    return 0
+    if any(blade.over(path[0]) for blade in blades):
+        return 0  # she is in it already, and standing still is the worst she can do
+    if not (ahead := _ahead(blades, path)):
+        return 0
+    blade, paces = ahead[0][1], _paces(session)
+    if blade.sure and _clear(blade, path, 0, paces):
+        return 0
+    waited, now = combat_memory(session).swing_waits, obs["world_frame"]
+    began = waited.setdefault(blade.ref, now)
+    if not 0 <= now - began <= PATIENCE:
+        if 0 <= now - began <= 2 * PATIENCE:
+            return 0
+        waited[blade.ref] = now  # another visit
+    if not blade.sure:
+        return STEP
+    return next((min(wait, LONGEST) for wait in range(STEP, int(2 * SWEEP) + STEP, STEP)
+                 if _clear(blade, path, wait, paces)), 0)

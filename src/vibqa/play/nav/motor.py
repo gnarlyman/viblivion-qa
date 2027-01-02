@@ -32,6 +32,7 @@ UNSTUCK = (
 HOLD_RUN = os.environ.get("VIBQA_PLAY_HOLD_RUN", "1").strip() != "0"
 CLOSE = 90.0  # units from an exact spot. A running step covers 60, and the key stays down until the next one
 CLOSE_PACE, CLOSE_FRAMES, CLOSE_TRIES = 2.0, 14, 12  # units a frame at a walk, until she has seen her own
+RUN_FRAMES = 24
 
 
 def dist_xy(a: list[float], b: list[float]) -> float:
@@ -70,15 +71,16 @@ def walk_step(seq: int, bearing: float, dpitch: float = 0.0, *, run: bool = True
     return P.TurnFile(seq=seq, frames=frames, stop_on_target=False, lines=lines)
 
 
-def close_step(seq: int, bearing: float, dist: float, pace: float = CLOSE_PACE) -> P.TurnFile:
+def close_step(seq: int, bearing: float, dist: float, pace: float = CLOSE_PACE, run: bool = False
+               ) -> P.TurnFile:
     """Turn to the spot, walk as far as it is, and let go of the key. In real time an ordinary step goes on
     until the next one is there: start_03_001 arrived under the window, and ran 50 units past it."""
     dx, dy = P.look_counts(bearing, 0.0)
     lines, n = mouse_lines(dx, dy)
-    n = n if lines else 0
-    walk = max(2, min(CLOSE_FRAMES, round(dist / pace)))
-    fwd = P.KEY_DIK["forward"]
-    lines += [f"{n} key_down 0x{fwd:02X}", f"{n + walk} key_up 0x{fwd:02X}"]
+    n = n if lines and not run else 0  # who runs turns on the way
+    walk = max(2, min(RUN_FRAMES if run else CLOSE_FRAMES, round(dist / pace)))
+    for name in ("forward", "run") if run and HOLD_RUN else ("forward",):
+        lines += [f"{n} key_down 0x{P.KEY_DIK[name]:02X}", f"{n + walk} key_up 0x{P.KEY_DIK[name]:02X}"]
     return P.TurnFile(seq=seq, frames=n + walk + 3, stop_on_target=False, lines=lines)
 
 

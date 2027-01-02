@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import hazards, swings
+from vibqa.play.state.memory import world_memory
 
 PIVOT, REF = [6442.0, 2095.0, 15488.0], "00070720"
 U = (-0.905, 0.426)
@@ -63,6 +64,79 @@ def test_she_gets_past_whenever_she_comes(rest) -> None:
     runs = [_run(k, rest) for k in starts]
     assert not any(hit for hit, _ in runs), [k for k, (hit, _) in zip(starts, runs, strict=True) if hit]
     assert max(took for _, took in runs) < 480
+
+
+# ---- rows of them, each with its own beat (Vahtacen, where a step or a wait ends a little late) ----
+
+def _row_of(y, frame, rest, begins):
+    a = 0.70 if frame < begins else _angle(frame - begins, rest)
+    return {"pos": [1024.0, y, -978.0], "a": a,
+            "mid": [1024.0 + 149 * math.sin(a), y, -978.0 - 149 * math.cos(a)]}
+
+
+LATE = (2, 1, 3, 2, 6, 2, 1, 4)  # frames until the next order is there, as recorded: she runs on meanwhile
+
+
+def _step(hold, stop, turn):
+    """(frames she runs, frames she stands) until the next look."""
+    late = LATE[turn % len(LATE)]
+    if stop:
+        return round(stop[0] / stop[1]) + 1, 2 + late
+    return (0, hold + 4 + late) if hold else (10 + late, 0)
+
+
+def _through(come, gap, pace, aside=10.0, heed=True):
+    """She runs past three: slow, one that swings when it likes, fast. (blows, frames it took, waits)"""
+    beats = ((127, 0), (60, 37), (7, 91))
+    s = SimpleNamespace(world=SimpleNamespace(hazards={f"0000000{i}": {"swings": True} for i in range(3)}))
+    frame, y, blows, waits, down, turn = come, -5276.0, 0, [], False, come
+    while y > -5576.0 - 2 * gap - 150 and frame - come < 4000:
+        row = [_row_of(-5576.0 - i * gap, frame, *beat) for i, beat in enumerate(beats)]
+        obs = {"mode": 1, "world_frame": frame, "pos": [1024.0 + aside, y, -1282.0], "nearby": [
+            {"ref": f"0x0000000{i}", "pos": it["pos"], "mid": it["mid"]} for i, it in enumerate(row)]}
+        way = [[1024.0 + aside, -6400.0, -1282.0]]
+        hold = swings.pause(s, obs, way) if heed else 0
+        if hold:
+            waits.append(round(y))
+        world_memory(s).strides.append(pace)
+        run, stand = _step(hold, swings.halt(s, obs, way) if heed and not hold else None, turn)
+        turn += 1
+        for n in range(run + stand):
+            frame += 1
+            y -= pace if n < run else 0.0
+            under = False
+            for i, beat in enumerate(beats):
+                it = _row_of(-5576.0 - i * gap, frame, *beat)
+                ends = sorted(r * math.sin(it["a"]) for r in (190.0, 298.0))
+                under |= abs(y - it["pos"][1]) < 25 and ends[0] - 55 < aside < ends[1] + 55
+            blows += under and not down
+            down = under
+    return blows, frame - come, waits
+
+
+@pytest.mark.parametrize("pace", [5.6, 7.4])
+@pytest.mark.parametrize("gap", [96.0, 128.0])
+def test_she_takes_a_row_of_them_one_by_one(gap, pace) -> None:
+    beat = range(0, 480, 13)
+    assert sum(_through(come, gap, pace, heed=False)[0] for come in beat) > 20
+    runs = {come: _through(come, gap, pace) for come in beat}
+    assert not {come: blows for come, (blows, _, _) in runs.items() if blows}
+    assert max(took for _, took, _ in runs.values()) < 900
+    assert all(abs(y + 5576 + i * gap) > 28 for _, _, waits in runs.values() for y in waits for i in range(3))
+
+
+def test_an_old_look_does_not_tell_which_way_it_swings() -> None:
+    s = SimpleNamespace(world=SimpleNamespace(hazards={"00014BDA": {"swings": True}}))
+
+    def seen(frame, out, down):
+        return {"mode": 1, "world_frame": frame, "pos": [1032.0, -5452.0, -1282.0], "nearby": [{
+            "ref": "0x00014BDA", "pos": [1024.0, -5576.0, -978.0],
+            "mid": [1024.0 + out, -5576.0, -978.0 - down]}]}
+
+    way = [[1032.0, -6000.0, -1282.0]]
+    swings.look(s, seen(7000856, 96.0, 115.0))  # as recorded: it hung at its side, and 47 frames later
+    assert swings.pause(s, seen(7000903, 48.0, 142.0), way) == swings.STEP
+    assert swings.pause(s, seen(7000915, 20.0, 148.0), way) > 0
 
 
 def test_no_wait_far_from_it_or_when_the_way_leads_elsewhere() -> None:
@@ -150,9 +224,11 @@ def _walk_the_corridor(come, south, gap=128.0):
         hold = swings.pause(s, obs, way)
         if hold:
             waits.add(round(y))
-        for _ in range(hold or swings.stride(s, obs, way, 10)):
+        world_memory(s).strides.append(6.3)
+        run, stand = _step(hold, None if hold else swings.halt(s, obs, way), frame)
+        for n in range(run + stand):
             frame += 1
-            y += 0.0 if hold else -6.3 if south else 6.3
+            y += 0.0 if n >= run else -6.3 if south else 6.3
             hits += any(abs(y - spot) < 36 and _middle(frame, falls) < 353 for spot, falls in at.values())
     return hits, frame - come, waits
 
@@ -163,7 +239,7 @@ def test_she_waits_between_two_blades_and_below_none(south, gap):
     runs = {come: _walk_the_corridor(come, south, gap) for come in range(0, TURN, 29)}
     assert not {come: hits for come, (hits, _, _) in runs.items() if hits}
     assert max(took for _, took, _ in runs.values()) < 3 * TURN
-    assert all(min(abs(y + 448), abs(y + 448 + gap)) >= 45 for _, _, waits in runs.values() for y in waits)
+    assert all(min(abs(y + 448), abs(y + 448 + gap)) > 36 for _, _, waits in runs.values() for y in waits)
 
 
 def test_who_stands_below_a_blade_stands_in_its_area():

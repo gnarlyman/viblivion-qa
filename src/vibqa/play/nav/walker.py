@@ -29,6 +29,7 @@ from vibqa.play.nav.motor import (
     WALK_MAX_BEARING,
     WAYPOINT_ARRIVE,
     body_of,
+    close_step,
     dist_xy,
     edge_aim,
     nearer,
@@ -297,8 +298,9 @@ class Walker:
                 paced = walk_step(self.session.seq, turn, pitch, run=False, frames=step_frames)
             except TypeError:
                 paced = walk_step(self.session.seq, turn, pitch)
-        elif (short := swings.stride(self.session, obs, [aim, *self.points], STEP_FRAMES)) < STEP_FRAMES:
-            paced = walk_step(self.session.seq, turn, pitch, frames=short)
+        elif abs(turn) <= WALK_MAX_BEARING and (
+                stop := swings.halt(self.session, obs, [aim, *self.points])):
+            paced = close_step(self.session.seq, turn, *stop, run=True)
         else:
             paced = walk_step(self.session.seq, turn, pitch)
         after = self.step(leaps.along(self.session, obs, paced, [aim, *self.points]), WORD)
