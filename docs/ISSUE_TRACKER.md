@@ -526,7 +526,7 @@
 
 ---
 
-## Open AI Play Issues (496)
+## Open AI Play Issues (497)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1518,6 +1518,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1259](issues/AI-1259/README.md)** | AI play | IN SOAK (#568, unverified live) | "Try somewhere else" is the wrong answer when an enemy keeps the game from waiting | #568 |
 | **[AI-1260](issues/AI-1260/README.md)** | AI play | IN SOAK (#569, unverified live) | The pillar of Vahtacen: a cheap spell did not count as cast, and a failed row of four was called done | #569 |
 | **[AI-1261](issues/AI-1261/README.md)** | AI play | IN SOAK (#570, seen in labs, unverified live) | A topic with another answer since the quest moved on counted as heard, and chains of questions were booked under the greeting | #570 |
+| **[AI-1262](issues/AI-1262/README.md)** | AI play | **OPEN** | What stands beside a shut door on her side was taken for being behind it | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
