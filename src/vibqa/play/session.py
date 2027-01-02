@@ -1352,14 +1352,17 @@ class PlaySession:
             counter.observe(self.running, (rec,), self.attempt)
 
     def _ensure_turn_events(self) -> None:
-        if _WIN32_K32 is None or self.proc is None or not self.flows():
+        proc = getattr(self, "proc", None)
+        if _WIN32_K32 is None or proc is None or not self.flows():
             return
-        pid = int(self.proc.pid)
-        if self._turn_ev_pid == pid and _valid_win32_handle(self._turn_obs_ev) and _valid_win32_handle(
-            self._turn_act_ev
+        pid = int(proc.pid)
+        if (
+            getattr(self, "_turn_ev_pid", None) == pid
+            and _valid_win32_handle(getattr(self, "_turn_obs_ev", 0))
+            and _valid_win32_handle(getattr(self, "_turn_act_ev", 0))
         ):
             return
-        self._close_turn_events()
+        PlaySession._close_turn_events(self)
         obs_h = _WIN32_K32.CreateEventW(None, False, False, f"Local\\vibqa_turn_{pid}_obs")
         act_h = _WIN32_K32.CreateEventW(None, False, False, f"Local\\vibqa_turn_{pid}_act")
         if _valid_win32_handle(obs_h) and _valid_win32_handle(act_h):
@@ -2751,7 +2754,7 @@ class PlaySession:
     def _wait_obs(self, seq: int, timeout_s: float) -> dict[str, Any]:
         path = self.mailbox / f"obs_{seq:06d}.json"
         rej = self.mailbox / f"reject_{seq - 1:06d}.json"
-        self._ensure_turn_events()
+        PlaySession._ensure_turn_events(self)
         obs_ev = getattr(self, "_turn_obs_ev", 0)
         t0 = time.monotonic()
         renew = 0.0
@@ -2969,7 +2972,7 @@ class PlaySession:
                 if delay > 0:
                     time.sleep(delay)
             self._check_wall()
-            self._ensure_turn_events()
+            PlaySession._ensure_turn_events(self)
             act = self.mailbox / f"act_{self.seq:06d}.txt"
             tmp = self.mailbox / f"act_{self.seq:06d}.tmp"
             tmp.write_text(text, encoding="ascii")

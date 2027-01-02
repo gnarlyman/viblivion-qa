@@ -292,13 +292,7 @@ def _on_land(session: Any, obs: dict[str, Any], p: Sequence[float], land: float 
         return False
     if abs(p[2] - land) <= solid.STEP:
         return True
-    cache = getattr(session, "_on_land_floor_cache", None)
-    if cache is None:
-        cache = {}
-        try:
-            session._on_land_floor_cache = cache
-        except (AttributeError, TypeError):
-            cache = None
+    cache = getattr(getattr(session, "ground", None), "_on_land_floors", None)
     ck = (obs.get("cell_id"), round(p[0]), round(p[1]), round(p[2]))
     if cache is not None and ck in cache:
         floors = cache[ck]

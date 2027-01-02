@@ -106,6 +106,7 @@ class Ground:
         self._faces: dict[int, list[list[list[float]]]] = {}
         self._priced: dict[tuple[int, int, int, bool], np.ndarray] = {}
         self._ways: dict[tuple, tuple[int, list[list[float]]] | None] = {}  # the last answers
+        self._on_land_floors: dict[tuple[Any, ...], list[float]] = {}
 
     def _cell(self, world: int, i: int, j: int) -> int | None:
         """Which land lies at this corner. The game's own rule (`TESWorldSpace::FindLandDataInFile`)."""
@@ -284,9 +285,7 @@ class Ground:
             if ck != moves_cache_key:
                 moves_cache_key = ck
                 moves_grid = moves_fn(world, ck[0], ck[1], dry)
-            prices = moves_grid[sy % n, sx % n]
-            for m_idx, (di, dj) in enumerate(moves_off):
-                price = float(prices[m_idx])
+            for (di, dj), price in zip(moves_off, moves_grid[sy % n, sx % n].tolist(), strict=True):
                 if price == inf:
                     continue
                 there = (sx + di, sy + dj)

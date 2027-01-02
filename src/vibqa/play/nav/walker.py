@@ -17,7 +17,7 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from vibqa.play import climb, companions, footing, lava, leaps, levers, lifts, solid, swings, trip
+from vibqa.play import climb, companions, edges, footing, lava, leaps, levers, lifts, solid, swings, trip
 from vibqa.play import protocol as P
 from vibqa.play.nav import dive, near
 from vibqa.play.nav.motor import (
@@ -58,6 +58,21 @@ BOUNCE_STEPS, BOUNCE_AREA = 16, 80.0
 DEEP = solid.FALL / 3  # below the highest point of a flight. On a steep path she drops 240 more from here
 SETTLE, SETTLES = 6, 10  # frames of a step without a key, and so many of them until she stands
 WORD = "walk"  # the kind of an ordinary step
+
+
+def blades_about(session: Any, obs: dict[str, Any]) -> bool:
+    """Whether any swinging or falling blade hazard is within `swings.NEAR`."""
+    if swings.look(session, obs):
+        return True
+    known = swings._known(session)
+    pos = obs.get("pos")
+    if not known or not pos:
+        return False
+    for row in obs.get("nearby") or ():
+        at = row.get("pos")
+        if at and swings._id(row.get("ref")) in known and math.dist(at[:2], pos[:2]) <= swings.NEAR:
+            return True
+    return False
 
 
 class Bounce:
@@ -316,7 +331,7 @@ class Walker:
         slow = near_wp <= 105.0 and abs(turn) <= WALK_MAX_BEARING
         step_frames = max(4, min(STEP_FRAMES, round(near_wp / 4.5))) if slow else 0
         pitch = self.pitch(obs, aim, turn)
-        edge_recent = getattr(self.session, "_edge_last_intervened_seq", -1) >= self.session.seq - 2
+        edge_recent = edges.last_intervened_seq(self.session) >= self.session.seq - 2
         can_smooth = (
             not slow
             and not tight
@@ -326,14 +341,16 @@ class Walker:
         )
         eff_turn = turn
         grace = 0
+        near_blades = False
         target_pt = self.points[0] if self.points else aim
         self.session._cut_walk_clear_ahead = 0.0
         if can_smooth:
             if abs(turn) < 8.0 and (not self.points or dist_xy(before, self.points[0]) > 140.0):
                 eff_turn = 0.0 if abs(turn) < 0.35 else turn * 0.78
             if abs(eff_turn) < 15.0:
+                near_blades = blades_about(self.session, obs)
                 clear_ahead = dist_xy(before, target_pt) - 100.0
-                if clear_ahead > 54.0:
+                if not near_blades and clear_ahead > 54.0:
                     grace = min(18, max(6, int(clear_ahead / 9.0)))
         if slow:
             try:
@@ -352,7 +369,14 @@ class Walker:
         else:
             paced = walk_step(self.session.seq, turn, pitch)
         after = self.step(leaps.along(self.session, obs, paced, [aim, *self.points]), WORD)
-        if can_smooth and abs(eff_turn) < 15.0 and after.get("mode") == 1 and after.get("pos"):
+        if (
+            can_smooth
+            and abs(eff_turn) < 15.0
+            and not near_blades
+            and after.get("mode") == 1
+            and after.get("pos")
+            and not blades_about(self.session, after)
+        ):
             self.session._cut_walk_clear_ahead = max(0.0, dist_xy(after["pos"], target_pt) - 100.0)
         else:
             self.session._cut_walk_clear_ahead = 0.0

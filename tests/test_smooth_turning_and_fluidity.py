@@ -352,10 +352,76 @@ def test_edges_mind_returns_trimmed_turn_and_records_seq(monkeypatch: pytest.Mon
     obs = {"cell_id": "00000001", "pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0]}
     out = edges.mind(sess, obs, tf, kind="walk")
     assert out is not None
-    assert sess._edge_last_intervened_seq == 42
+    assert edges.last_intervened_seq(sess) == 42
     assert sess._edge_stop == 42
     assert "key_down 0x11" not in out.text()
     assert logged and logged[0][0] == "edges.jsonl"
+
+
+def test_blades_about_suppresses_extra_grace_and_glide(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 1) Falling blade hazard (not returned by swings.look) within swings.NEAR triggers blades_about.
+    sess = SimpleNamespace(
+        seq=10,
+        world=SimpleNamespace(hazards={"0000B1AD": {"swings": True, "name": "ARTrapBridgeBlade01"}}),
+        cur={
+            "mode": 1,
+            "pos": [0.0, 0.0, 0.0],
+            "hp": 100.0,
+            "max_hp": 100.0,
+            "world_frame": 100,
+            "nearby": [{"ref": "0x0000B1AD", "pos": [0.0, 400.0, 100.0]}],
+        },
+        _cut_walk_clear_ahead=350.0,
+        _last_step_carried_run=True,
+    )
+    monkeypatch.setattr(walker.swings, "look", lambda *_a: [])
+    assert walker.blades_about(sess, sess.cur) is True
+    far_obs = {**sess.cur, "nearby": [{"ref": "0x0000B1AD", "pos": [0.0, 900.0, 0.0]}]}
+    assert walker.blades_about(sess, far_obs) is False
+
+    # 2) RtPilot._stance(glide=True) refuses to glide when a blade is within swings.NEAR.
+    p = object.__new__(pilot.RtPilot)
+    p.session = sess
+    tf = p._stance(glide=True)
+    assert "0 key_down 0x11" not in tf.lines
+
+    # 3) Swinging blade returned by swings.look also blocks glide.
+    monkeypatch.setattr(walker.swings, "look", lambda *_a: [object()])
+    assert walker.blades_about(sess, {**sess.cur, "nearby": []}) is True
+    assert "0 key_down 0x11" not in p._stance(glide=True).lines
+
+    # 4) Clear area allows glide again.
+    monkeypatch.setattr(walker.swings, "look", lambda *_a: [])
+    sess.cur["nearby"] = []
+    assert walker.blades_about(sess, sess.cur) is False
+    assert "0 key_down 0x11" in p._stance(glide=True).lines
+
+    # 5) Walker._pace caps grace <= 6 and clears _cut_walk_clear_ahead near a blade.
+    seen_grace: list[int] = []
+    w = walker.Walker.__new__(walker.Walker)
+    w.session = sess
+    w.points = [[0.0, 350.0, 0.0]]
+    w.left_from = [0.0, 0.0, 0.0]
+    w.strict = w.exact = w.indoors = w.aloft = False
+    w.ref = None
+    w.gains = []
+    w._tight = lambda _pos: False
+    w._lets_go = lambda _obs: False
+    w.pitch = lambda *_a: 0.0
+    sess.cur["nearby"] = [{"ref": "0x0000B1AD", "pos": [0.0, 400.0, 100.0]}]
+    monkeypatch.setattr(walker.swings, "pause", lambda *_a: None)
+    monkeypatch.setattr(walker.swings, "halt", lambda *_a: None)
+    monkeypatch.setattr(walker.climb, "step_ahead", lambda *_a: False)
+    monkeypatch.setattr(walker.leaps, "along", lambda _s, _o, tf, _w: tf)
+    def _fake_walk(seq, _turn, _pitch, **kw):
+        seen_grace.append(kw.get("grace", 0))
+        return P.TurnFile(seq, 10, False, [])
+
+    monkeypatch.setattr(walker, "walk_step", _fake_walk)
+    w.step = lambda _tf, _k: {"mode": 1, "pos": [0.0, 60.0, 0.0]}
+    w._pace(sess.cur, [0.0, 350.0, 0.0], 0.0)
+    assert seen_grace == [0]
+    assert sess._cut_walk_clear_ahead == 0.0
 
 
 def test_fluid_collector_second_rollover_and_decision_grace() -> None:

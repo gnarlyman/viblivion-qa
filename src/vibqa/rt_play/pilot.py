@@ -96,6 +96,7 @@ from vibqa.play.brain import (
 )
 from vibqa.play.drivers import Decision
 from vibqa.play.nav import traps
+from vibqa.play.nav.walker import blades_about
 from vibqa.play.quests import DialogueOwner, struck
 from vibqa.play.results import ActionCause, ActionResult, ActionStatus, StateDelta, Until
 from vibqa.play.situation_v1.runner import SituationController
@@ -1865,8 +1866,8 @@ class RtPilot(SituationController):
     def _live_on(self, over: Callable[[float], bool], *, glide: bool = False) -> None:
         """The game runs until it is `over`: the answer is there. In a menu it stands still by itself.
 
-        When `glide=True` (short DecisionMind choices only), keep walking forward for up to 18 frames
-        (300 ms) if the previous step carried forward motion and no hostile/hazard is close."""
+        When `glide=True` (short DecisionMind choices only), keep walking forward for up to 12 frames
+        (200 ms) if the previous step carried forward motion and no hostile/hazard is close."""
         s, start = self.session, self.session.cur
         glided = 0
         while not over(0.01):
@@ -1913,6 +1914,7 @@ class RtPilot(SituationController):
             and not (obs.get("body") or {}).get("swimming")
             and not breath.held(obs)
             and not (obs.get("target") or {}).get("ref")
+            and not blades_about(self.session, obs)
         ):
             hp, full = obs.get("hp"), obs.get("max_hp")
             healthy = not (
