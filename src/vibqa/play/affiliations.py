@@ -27,6 +27,17 @@ def _evil(paths: E.Files, _: str) -> frozenset[int]:
                      if (dict(E._subrecords(record)).get(b"DATA") or b"\0")[0] & EVIL)
 
 
+@lru_cache(maxsize=2)
+def _called(paths: E.Files, _: str) -> dict[str, str]:
+    return {f"{form:08X}": name for _, form, record in E.records(paths, {b"FACT"})
+            if (name := E._zstr(dict(E._subrecords(record)).get(b"FULL", b"")))}
+
+
+def called(master: Path, plugins: E.Plugins = None) -> dict[str, str]:
+    """The name of every faction that has one."""
+    return _called(*E.active(master, plugins))
+
+
 def evil(master: Path, plugins: E.Plugins = None) -> frozenset[int]:
     """The factions that the game itself calls evil."""
     return _evil(*E.active(master, plugins))
