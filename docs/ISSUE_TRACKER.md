@@ -1506,7 +1506,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1248](issues/AI-1248/README.md)** | AI play | IN SOAK (#557, unverified live) | A floor plate in Vahtacen that is used up is walked to again and again | #557 |
 | **[AI-1249](issues/AI-1249/README.md)** | AI play | IN SOAK (#559, f110d47c, unverified live) | A way offered 'on the run' is sent as an ordinary walk and stops at the enemy | PR #559 |
 | **[AI-1250](issues/AI-1250/README.md)** | AI play | IN SOAK (#560, unverified live) | After a refused map she looks again too rarely, and walks the whole way | #560 |
-| **[AI-1251](issues/AI-1251/README.md)** | AI play | **OPEN** | Heals for health that a worn piece drains, and gains nothing | - |
+| **[AI-1251](issues/AI-1251/README.md)** | AI play | IN SOAK (#561, unverified live) | Heals for health that a worn piece drains, and gains nothing | #561 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
