@@ -809,3 +809,35 @@ def test_whoever_answers_in_place_of_another_is_the_one_who_was_asked(monkeypatc
     memory.observe(dict(action=dict(type="ask", ref="00003A98"), result=dict(go_to=out),
                         model_obs=dict(place="Inn"), model_obs_after=dict(mode="game", place="Inn")))
     assert bool(memory.contacts["00003A98"].get("asked")) is (answers == "00003A98")
+
+
+@pytest.mark.parametrize("topic, paid, greetings, outcome, spoken", [
+    ("Rumors", 0, 1, "done", 2), (None, 50, 1, "done", 2), (None, 0, 1, "greeting_only", 1),
+    ("Rumors", 0, 9, "greeting_only", 2)])
+def test_whoever_ends_the_talk_with_a_greeting_is_spoken_to_once_more(
+        monkeypatch, topic, paid, greetings, outcome, spoken):
+    """Owyn pays for a match as he greets her, and that is the end of the talk. batch1_neutral_229 had asked
+    for the next match, heard the thanks for the last one and ran against the gate three times."""
+    s, calls = _session(monkeypatch, TOPICS, mode=1), []
+    speak, settle = loot._Search.step, talk._settle
+
+    def purse(gold):
+        return {"items": [{"id": "0x0000000F", "count": gold}]}
+
+    s.cur["possessions"] = purse(10)
+
+    def step(self, action, kind, frames=6):
+        calls.append(kind)
+        speak(self, action, kind, frames)
+
+    def settled(run):
+        if calls and len(calls) <= greetings and s.cur["mode"] == 2 and not s.clicked:
+            s.cur = {"mode": 1, "nearby": [], "possessions": purse(10 + paid)}
+            return ["Here is your payout."], False
+        return settle(run)
+
+    monkeypatch.setattr(loot._Search, "step", step)
+    monkeypatch.setattr(talk, "_settle", settled)
+    out = talk.ask(s, REF, topic)
+    assert out["outcome"] == outcome and calls == ["talk_open"] * spoken
+    assert out["greeting"] == ["Here is your payout."]
