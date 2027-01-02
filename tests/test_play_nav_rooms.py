@@ -128,12 +128,14 @@ def test_the_search_is_made_once(tmp_path, monkeypatch):
 
 # --- A door to another place that is locked ---
 
-def _at_door(hud, monkeypatch, *, inside=1, opens=False, load_doors=("000000A1",)):
+def _at_door(hud, monkeypatch, *, inside=1, opens=False, load_doors=("000000A1",), opened=None):
     _, nav, world, known = _cave()
     hall = _Hall(x=0.0)
     hall.nav, hall.world, hall.levers = nav, world, known
     hall.names_index = SimpleNamespace(load_doors=set(load_doors), lock_keys={})
     hall.cur.update(hud=[hud], cflags=inside)
+    if opened is not None:
+        hall.world.opened_daily = opened
     monkeypatch.setattr(levers, "_unlocks", lambda *_: opens)
     levers.no_passage(hall, "000000A1")
     return hall
@@ -152,6 +154,15 @@ def test_a_door_she_cannot_open_is_left_out_of_every_way(monkeypatch):
 def test_other_doors_stay_ways(more, monkeypatch):
     assert levers.doors_off(_at_door("Hard", monkeypatch, **more)) == set()
     assert levers.doors_off(_at_door("Door to Skingrad", monkeypatch)) == set()
+
+
+@pytest.mark.parametrize("lock, opened, shut", [
+    ("Needs a key", (), True), ("Needs a key", {1, 2, 3}, False), ("Hard", (), False)])
+def test_outdoors_a_door_without_a_lock_to_pick_is_left_out_too(lock, opened, shut, monkeypatch):
+    """batch1_neutral_227 was inside Xaselm, and the search led out again to the secret door that she had just
+    found locked. A shop is open in the morning."""
+    hall = _at_door(lock, monkeypatch, inside=0, opened=opened)
+    assert levers.doors_off(hall) == ({"000000A1"} if shut else set())
 
 
 @pytest.mark.parametrize("owners, ranks, hers", [

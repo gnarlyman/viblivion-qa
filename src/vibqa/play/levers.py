@@ -1304,12 +1304,16 @@ def no_passage(session: Any, ref: str) -> None:
     """She stands at a door to another place that is locked, and can neither pick nor open it with a key.
 
     The entrance of the shrine at Lake Arrius locks itself behind whoever comes in. The search for a way out
-    led batch1_good_026 to it again and again, and the three sessions after it too (AI-799). Outdoors no such
-    thing is remembered: the doors of a town open in the morning."""
+    led batch1_good_026 to it again and again, and the three sessions after it too (AI-799). Outdoors only a
+    door without a lock to pick is remembered, and not when somebody opens that house in the morning. Two
+    characters went 21 times to the secret entrance of Xaselm, once from within by the front door."""
     obs, load_doors = session.cur, getattr(getattr(session, "names_index", None), "load_doors", None) or ()
     level = next((word for line in obs.get("hud") or () if (
         word := str(line).strip().casefold()) in P.LOCK_PROMPTS), None)
-    if level is None or ref not in load_doors or not P.is_interior(obs):
+    if level is None or ref not in load_doors:
+        return
+    if not P.is_interior(obs) and (level != "needs a key" or any(
+            side.cell in getattr(session.world, "opened_daily", ()) for side in _sides(session, ref))):
         return
     if _unlocks(session, ref, level):
         unlocked(session, ref)

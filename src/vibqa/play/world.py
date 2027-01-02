@@ -1002,6 +1002,12 @@ class World:
                     rooms.setdefault(cell, tuple(at))
         return list(rooms.items())
 
+    @cached_property
+    def opened_daily(self) -> frozenset[int]:
+        """The houses of people who leave their doors unlocked for some hours of the day."""
+        return frozenset(cell for who in self._unlocked for _, _, cell, *_ in self._schedules.get(who, ())
+                         if cell in self._cells and self._cells[cell].world is None)
+
     def schedule(
         self, name: str, hour: float | None, stages: dict[int, int] | None = None,
         script_only: frozenset[int] = frozenset(), most: int = 4,
