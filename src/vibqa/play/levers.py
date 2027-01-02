@@ -441,7 +441,8 @@ def _for_good(text: str) -> bool:
     """Whether a plate by this script works a single time. After three days the place is as it was and its
     gates are shut again, but the plate in Fanacas still knows that it was used: nothing opens them any more.
     Veyra walked to it and back through the falling blades three times."""
-    used = [guards for cmd, guards in _guarded(_block(text, "gamemode")) if ".activate" in cmd]
+    used = [guards for cmd, guards in _guarded(_block(text, "gamemode"))
+            if re.search(r"(^|\.)activate\b", cmd)]
     own = {m[1] for guards in used for c in guards if (m := re.fullmatch(r"(\w+)\s*==\s*0", c))}
     return bool(own) and all(
         re.fullmatch(r"\w+\s*==\s*0|getdistance player\s*<\s*[\d.]+", c) for guards in used for c in guards
