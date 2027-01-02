@@ -526,7 +526,7 @@
 
 ---
 
-## Open AI Play Issues (493)
+## Open AI Play Issues (494)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1515,6 +1515,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1256](issues/AI-1256/README.md)** | AI play | IN SOAK (#566, unverified live) | The game stops for 1 to 6 s at every arrival by map | #566, #565 |
 | **[AI-1257](issues/AI-1257/README.md)** | AI Play / Save Reader (whereabouts.py) | OPEN — handed off to @claude-lead (whereabouts.py under qa-claude-1 lease) | whereabouts._thing only checks _HELD_BY (0x22) on the persistent item record; when non-persistent 00084AFB picks up GoblinHeadCrackedWood 0002FEC4, SetReferencePointer skips writing 0x22 onto 0002FEC4 while writing 0x22 -> iref(0002FEC4) onto CR 0x84afb, so quest_things.py falsely marks the staff gone for good | vanilla_new_good_066 (raw_incident #720), G-229 |
 | **[AI-1258](issues/AI-1258/README.md)** | AI play | **OPEN** | A swimmer deep in a lake makes straight for the land and is held by the rock under it | - |
+| **[AI-1259](issues/AI-1259/README.md)** | AI play | **OPEN** | "Try somewhere else" is the wrong answer when an enemy keeps the game from waiting | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
