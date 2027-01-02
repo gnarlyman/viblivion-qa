@@ -49,6 +49,8 @@ _OUT = 4  # and to where she lands off an edge
 _CARRY, _SINKS = 5.0, 6.0  # units a frame: a run takes her on as she falls, and how fast a fall is
 LEDGE, _LANDING = 90.0, 5  # a jump brings her back up from there. Columns she may slide on after a fall
 TOUCH = 40.0
+_SLIDES = 400.0  # so far to each side over ground too steep to stand on, to a floor beside it
+_CLIFF = 2.0  # down a slope steeper than that she would fall
 SWIMS = 14.0  # over the feet of who floats: a bottom no higher than that she touches, and swims all the same
 
 
@@ -647,11 +649,11 @@ class Surfaces:
         return (self.spot(*at) for _, at in self._paces(start, {}, fall))
 
     def way(self, start: list[float], goals: list[tuple[list[float], float]], fall: float = FALL,
-            avoid: list[list[float]] | tuple = (), leaps: bool = True
+            avoid: list[list[float]] | tuple = (), leaps: bool = True, slides: bool = False
             ) -> tuple[int, list[list[float]], float] | None:
         """The cheapest way from her feet to one of `goals`, each with what it still costs from there: which
         one, the points to walk by, and the whole cost. None when none can be reached here. `avoid`: spots
-        she was held up at."""
+        she was held up at. `slides`: she may be on ground too steep to stand on, with no floor beside it."""
         ends: dict[tuple[int, int, float], tuple[float, int]] = {}
         for g, (p, rest) in enumerate(goals):
             for spot in self._near(p, 60.0, 90.0, 2)[:12]:
@@ -662,7 +664,9 @@ class Surfaces:
             return None
         back: dict[tuple[int, int, float], tuple[int, int, float] | None] = {}
         best: tuple[float, tuple[int, int, float]] | None = None
-        for spent, at in self._paces(start, back, fall, avoid, leaps):
+        steep = self.beside(start, avoid) if slides and not self._begin(start) else {}
+        for spent, at in self._paces(start, back, fall, avoid, leaps,
+                                     {spot: far for spot, (far, _) in steep.items()}):
             if best and spent >= best[0]:
                 break
             if at in ends and (best is None or spent + ends[at][0] < best[0]):
@@ -670,7 +674,9 @@ class Surfaces:
         if best is None:
             return None
         whole, at = best
-        corners = self._corners(_traced(at, back), avoid)
+        corners = self._corners(trace := _traced(at, back), avoid)
+        if trace[0] in steep:
+            return ends[at][1], [*steep[trace[0]][1], *(self.spot(*p) for p in corners[1:])], whole
         return ends[at][1], [self.spot(*p) for p in corners[1:] or corners], whole
 
     def ways(self, start: list[float], goals: list[list[float]], most: float, fall: float = FALL,
@@ -697,13 +703,55 @@ class Surfaces:
             out[g] = spent, [(self.spot(*p), hop) for p, hop in zip(path, hops, strict=True)]
         return out
 
+    def _begin(self, start: list[float]) -> list[tuple[int, int, float]]:
+        # On ground too steep to stand on she slides: from the floor beside it.
+        return (self._near(start, 60.0, 80.0, 2) or self._near(start, 60.0, 120.0, 6))[:9]
+
+    def beside(self, start: list[float], avoid: list[list[float]] | tuple = ()
+               ) -> dict[tuple[int, int, float], tuple[float, list[list[float]]]]:
+        """The floors round the steep ground she is on, each with how far it is and the points to walk by.
+        Steep ground bears her level and down, never up. On the mountain of Boethia's Shrine a third of the
+        looks made from such ground showed no way, and from the floor beside it there was one."""
+        if (at := self.column(start[0], start[1])) is None:
+            return {}
+        under = self.gap(start[0], start[1], start[2] + STEP)[0]
+        here = (*at, under if start[2] - under <= BODY else start[2])
+        shut = self._shut(avoid)
+        cost, back = {here: 0.0}, {here: None}
+        heap, done, out = [(0.0, here)], set(), {}
+        while heap:
+            spent, spot = heapq.heappop(heap)
+            if spot in done:
+                continue
+            done.add(spot)
+            i, j, z = spot
+            if floor := [h for h in self.floors.get(i * self.n + j, ()) if abs(h - z) <= GRAIN]:
+                end = i, j, floor[0]
+                out[end] = spent, [self.spot(*p) for p in (*_traced(spot, back)[4:-1:4], end)]
+                continue
+            for a, b in _ROUND:
+                u, v, far = i + a, j + b, GRAIN * math.hypot(a, b)
+                if not (0 <= u < self.n and 0 <= v < self.n) or max(
+                        abs(u - at[0]), abs(v - at[1])) * GRAIN > _SLIDES:
+                    continue
+                faces = self._all[self._first[c := u * self.n + v]:self._first[c + 1]]
+                level = max((h for h in faces if -_CLIFF * far <= h - z <= 0.0), default=None)
+                if level is None or self._blocked(u, v, level):
+                    continue
+                to, price = (u, v, level), spent + math.hypot(far, level - z) + (
+                    _HELD_PRICE if shut and _is_shut(shut, u, v, level) else 0.0)
+                if price < cost.get(to, math.inf):
+                    cost[to], back[to] = price, spot
+                    heapq.heappush(heap, (price, to))
+        return out
+
     def _paces(self, start: list[float], back: dict[Any, Any], fall: float = FALL,
-               avoid: list[list[float]] | tuple = (), leaps: bool = True) -> Iterator[
+               avoid: list[list[float]] | tuple = (), leaps: bool = True,
+               begin: dict[tuple[int, int, float], float] | None = None) -> Iterator[
                    tuple[float, tuple[int, int, float]]]:
         """Every spot she can get to, the nearest first, each with what it costs. `back` is filled with the
-        spot she comes from."""
-        # On ground too steep to stand on she slides: from the floor beside it.
-        begin = self._near(start, 60.0, 80.0, 2) or self._near(start, 60.0, 120.0, 6)
+        spot she comes from. `begin`: where she starts, when it is not at her feet."""
+        begin = begin or {spot: math.dist(self.spot(*spot), start[:3]) for spot in self._begin(start)}
         if not begin:
             return
         shut = self._shut(avoid)
@@ -718,9 +766,9 @@ class Surfaces:
         came: list[int] = [-1] * len(spots)
         done = bytearray(len(spots))
         heap: list[tuple[float, int]] = []
-        for spot in begin[:9]:
+        for spot, far in begin.items():
             k = net.of[spot]
-            cost[k] = math.dist(self.spot(*spot), start[:3])
+            cost[k] = far
             heapq.heappush(heap, (cost[k], k))
         while heap:
             spent, at = heapq.heappop(heap)
