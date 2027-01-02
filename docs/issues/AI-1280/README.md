@@ -13,3 +13,5 @@
 - `lab_malada2`: the survey gave a way to the panel, and `go_to` opened the door ("The carved stone that Umbacano gave you fits seamlessly into the hole in the door"). But a `travel` to the panel ran into the door for 1,727 frames. A Skeleton Hero stood right behind it, and with an enemy "coming" a trip leaves out everything it knows of gates.
 - Second part of the fix: new `levers.kept_from_her`. An enemy whose every way leads through a shut gate that no plate opens does not stop a trip.
 - `lab_malada3`: with both parts the same walk opened the door by itself, with the Skeleton Hero behind it, and then met the enemy.
+
+**2027-01-02:** merged as #587. Whole suite green. Not yet seen in a live career.
