@@ -249,11 +249,8 @@ def listed(
             )
         ] or out
     if vitals is not None and (pursuers := _fast_melee_pursuers(seen)[1]):
-        has_fight_or_mend = any(
-            not blocked(x) and (x.source == "plan" or x.action["type"] in ("attack", "heal", "drink"))
-            for x in out
-        )
         priced: list[Move] = []
+        seen_actions: set[str] = set()
         for r in out:
             if (
                 r.source != "plan"
@@ -262,17 +259,32 @@ def listed(
                 and d_dist > 0
             ):
                 cost = _door_chase_cost(d_dist, pursuers)
-                if cost >= vitals[0] and has_fight_or_mend:
+                if cost >= vitals[0]:
                     continue
-                if cost >= 5.0 and "costs about " not in r.text:
-                    r = Move(
-                        r.key,
-                        f"{r.text} (costs about {cost:.0f} health on the run)",
-                        r.action,
-                        r.source,
+                if cost >= 5.0:
+                    can_run = (
+                        r.action["type"] in ("travel", "go_to")
+                        and not seen.get("hemmed_in")
+                        and not (seen.get("at_your_heels") and r.action["type"] == "travel")
                     )
+                    run_action = (
+                        r.action
+                        if r.action.get("past_enemies")
+                        else (allowed({**r.action, "past_enemies": True}) if can_run else None)
+                    )
+                    if run_action is not None:
+                        text = (
+                            f"{r.text} (costs about {cost:.0f} health on the run)"
+                            if "costs about " not in r.text
+                            else r.text
+                        )
+                        r = Move(r.key, text, run_action, r.source)
+            act_key = same(r.action)
+            if act_key in seen_actions:
+                continue
+            seen_actions.add(act_key)
             priced.append(r)
-        out = priced or out
+        out = priced
     return _no_lost_cause(seen, out)[:most]
 
 
@@ -424,7 +436,15 @@ def _door_dist(row: Move, seen: Mapping[str, Any]) -> float | None:
         opt = act.get("option")
         for r in seen.get("survey") or ():
             if isinstance(r, Mapping) and r.get("i") == opt:
-                val = r.get("estimated_walk") or r.get("dist")
+                walk = r.get("estimated_walk")
+                after = r.get("walk_after_gate")
+                if (
+                    isinstance(walk, (int, float))
+                    and isinstance(after, (int, float))
+                    and 0 < after < walk
+                ):
+                    return float(walk - after)
+                val = walk if isinstance(walk, (int, float)) else r.get("dist")
                 if isinstance(val, (int, float)) and val >= 0:
                     return float(val)
     return None

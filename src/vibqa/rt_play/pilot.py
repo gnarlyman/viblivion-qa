@@ -1624,12 +1624,20 @@ class RtPilot(SituationController):
             self.plan.open[0].state = "done"
         return self._go(seen, turn, note, move, choice, source)
 
+    def _stood_for(self, move: M.Move) -> Step | None:
+        if step := self._stands_for.get(move.same):
+            return step
+        if move.action.get("past_enemies"):
+            plain = M.same({k: v for k, v in move.action.items() if k != "past_enemies"})
+            return self._stands_for.get(plain)
+        return None
+
     def _go(self, seen: dict[str, Any], turn: int, note: str, move: M.Move, choice: Choice,
             source: str) -> tuple[dict, dict]:
         """Her move, as `SituationController` wants it, and which step of the plan it is."""
         self._keep_state()
         s, self._chosen = self.session, choice
-        step = self._stands_for.get(move.same) or next(
+        step = self._stood_for(move) or next(
             (x for x in self.plan.open if M.same(x.action) == move.same), None) if self.plan else None
         self._doing = None if move.source == "idle" else (self._what(move, seen), move.action["type"], step)
         self._origin = {**s.cur, "pos": tuple(s.cur.get("pos") or ())}
@@ -1700,7 +1708,8 @@ class RtPilot(SituationController):
             return None
         if rows[0].key != "plan_1":  # the next step cannot be done now, and the ones behind it may rest on it
             return None
-        if self._stands_for.get(rows[0].same, step) is not step or (
+        stood = self._stood_for(rows[0])
+        if (stood if stood is not None else step) is not step or (
                 self._used_up(self._what(rows[0], seen), TRIES)[0]):
             return None
         here = {row.key for row in rows if row.key in new and row.key.startswith(AT_HAND)
@@ -1709,7 +1718,7 @@ class RtPilot(SituationController):
 
     def _at_counter(self, seen: dict[str, Any], first: M.Move) -> M.Move | None:
         """What the plan wants from this merchant."""
-        step = self._stands_for.get(first.same) or next(iter(self.plan.open), None) if self.plan else None
+        step = self._stood_for(first) or next(iter(self.plan.open), None) if self.plan else None
         if first.source != "plan" or step is None or step.action["type"] not in COUNTER or (
                 step.tries or step.cut > CARRY_ON or self._used_up(self._what(first, seen), 1)[0]):
             return None
