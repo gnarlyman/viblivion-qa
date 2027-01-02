@@ -431,6 +431,20 @@ def test_a_beast_is_where_the_save_has_it_and_dead_once_she_has_seen_it_so() -> 
 STAFF, CHIEF, CHEST = 0x51, 0x52, 0x53
 
 
+@pytest.mark.parametrize("named", [True, False])
+def test_a_taken_thing_that_nobody_has_any_more_is_gone(monkeypatch, tmp_path, named) -> None:
+    """In the save of vanilla_new_knight_058 no record referred to it, and the session ended by an error."""
+    forms = (0, STAFF if named else 0x99, CHIEF, 2)
+    kept = SimpleNamespace(form_ids=forms, header_version=125, change_records=[
+        _record(STAFF, 0x44000021, struct.pack("<IHBI", 0x4042B, 1, 0x22, 2), 49),
+        _record(CHIEF, 0x4, struct.pack("<I6f", 3, 7.0, 8.0, 9.0, 0.0, 0.0, 0.0), 51)])
+    monkeypatch.setattr(whereabouts.ess_diff, "parse_ess", lambda path: kept)
+    (path := tmp_path / "save.ess").write_bytes(b"x")
+    memory = WorldMemory()
+    memory.last_save = (path, 0.0)
+    assert whereabouts.thing(SimpleNamespace(world=None, world_memory=memory), STAFF).gone
+
+
 @pytest.mark.parametrize("owner, keeps, where", [
     (CHIEF, True, (2, (7.0, 8.0, 9.0), CHIEF, False)),  # with him, wherever he is by now
     (CHEST, True, (2, (30.0, 0.0, 5.0), CHEST, True)),

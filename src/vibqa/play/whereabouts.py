@@ -194,8 +194,10 @@ def _thing(session: Any) -> Callable[[int], Place | None]:
             return place if place and place.cell and not place.gone else None
         who = next((row[1] for row in more.get("extras") or () if row[0] == _HELD_BY), None)
         theirs = people.get(who) or things.get(who)
-        mark = struct.pack("<BI", _HELD_BY, save.form_ids.index(ref))
-        if who == P.PLAYER_REF or theirs is None or mark not in bytes(theirs.data):
+        # A thing that no record of the save refers to is not in its table of forms: nobody has it.
+        number = save.form_ids.index(ref) if ref in save.form_ids else None
+        if who == P.PLAYER_REF or theirs is None or number is None or (
+                struct.pack("<BI", _HELD_BY, number) not in bytes(theirs.data)):
             return Place(0, _NOWHERE, _OFF, False)
         place = _place(save, theirs)
         cell, pos = (place.cell, place.pos) if place and place.cell else session.world.stood(who)
