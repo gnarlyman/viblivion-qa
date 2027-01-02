@@ -21,3 +21,7 @@ they are spoken to once more, and only once.
 - The black door of the Sanctuary asks for a password Veyra cannot have without a murder. Its only answer is to
   walk away. A refusing door is forgotten as soon as she leaves its place (`told._refusal_active`, same cell only), so
   she went to it twice in a row (steps 490 and 507). Seven uses in four sessions.
+
+## Correction and state
+The count above is 15 winners who got on with a later `ask`, not 13 (14 ended `closed`, 1 `done`; 37 to 279 s).
+Merged as [#562](https://github.com/gnarlyman/viblivion-qa/pull/562), not yet seen in a live career.
