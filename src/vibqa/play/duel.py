@@ -1832,8 +1832,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             out["exchange"] = {"player_hp": [round(hp_start, 1), round(hp_now, 1)]}
             if foe_hp0 is not None and _hp(e) is not None:
                 out["exchange"]["opponent_hp"] = [round(foe_hp0, 1), round(_hp(e) or 0.0, 1)]
-                if regrown >= 1.0:
-                    out["exchange"]["opponent_recovered_hp"] = round(regrown, 1)
+                if (back := healed.get(P.fmt_id(want), 0.0)) >= 1.0:  # this one, not the others with it
+                    out["exchange"]["opponent_recovered_hp"] = round(back, 1)
         if e is not None and obs.get("pos"):
             out["dist"] = round(_d3(obs["pos"], e["pos"]))
         left = [P.fmt_id(P.parse_hex_id(h.get("ref"))) for h in hostiles(obs, 1500.0)]

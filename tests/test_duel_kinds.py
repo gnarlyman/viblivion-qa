@@ -172,6 +172,29 @@ def test_a_fight_with_one_that_heals_as_fast_as_she_hurts_it_ends(tmp_path, heal
     assert 3.0 < dealt / seconds < 6.0  # 8 health every 100 frames, and what was taken for granted before
 
 
+@pytest.mark.parametrize("healer", [0, 1])
+def test_what_another_one_healed_is_not_laid_to_the_one_she_is_after(tmp_path, healer):
+    """Four Faded Wraiths came at Veyra. What the three others healed was told of the fourth, unhurt."""
+    me = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "cflags": 0, "mode": 1, "hp": 180.0, "fatigue": 250.0,
+          "body": {"weapon_out": 1}, "frames_run": 10, "possessions": {"max_hp": 180.0}}
+    foes = [_foe("0x000000A1", TROLL, 110.0, hp_base=340.0, hp=340.0),
+            _foe("0x000000A2", TROLL, 130.0, hp_base=340.0, hp=200.0)]
+    foes[healer]["hp"] = 200.0
+    s = NS(cur={**me, "world_frame": 5000, "nearby": [dict(f) for f in foes]}, nav=None, seq=0, peak_hp=180.0,
+           dir=tmp_path, opt=NS(width=640, height=480), saved_stats={"level": 13})
+
+    def step(turn, kind):
+        s.seq += 1
+        foes[healer]["hp"] += 5.0 if s.seq < 10 else 0.0
+        s.cur = {**me, "world_frame": 5000 + 10 * s.seq,
+                 "nearby": [dict(f, dead=int(s.seq > 20)) for f in foes]}
+        return s.cur
+
+    s.step = step
+    out = duel.duel(s, foes[0]["ref"])
+    assert ("opponent_recovered_hp" in out["exchange"]) is (healer == 0), out["exchange"]
+
+
 def test_a_step_short_of_her_line_and_held_up_she_strikes(tmp_path):
     """rt_life_48 and a bear held their guard for 80 seconds, 171 apart with a reach of 181 (AI-723)."""
     rows, pressed = _fight(tmp_path, _foe("0x000000A1", TROLL, 140.0, act=duel.ACT_BLOCK), ticks=30)

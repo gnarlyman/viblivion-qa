@@ -347,6 +347,20 @@ def test_regenerates_ignores_closed_door_and_zero_hit_exchanges():
     assert not s.too_strong
 
 
+@pytest.mark.parametrize("fell, lost_cause", [("0009F955", False), ("000000AA", True)])
+def test_a_kind_that_fell_in_the_same_fight_can_be_killed(fell, lost_cause):
+    """Veyra killed three Faded Wraiths while she was after a fourth, and then heard that this weapon kills
+    none of them."""
+    s = NS(cur={"cell_id": "0x1", "pos": [0.0, 0.0, 0.0], "nearby": [
+        {"ref": "0xFF0128A8", "base": f"0x{fell}", "ft": 36, "dead": 1, "pos": [90.0, 0.0, 0.0]}]},
+           name_of=lambda *a: "Faded Wraith", too_strong={}, _stash={"hours": 1.0})
+    actor = {"base": "0009F955", "type": "CREA", "hp": 280.0, "hp_base": 280.0, "dead": 0}
+    fight = {"outcome": "timeout", "swings": 17, "also_killed": ["FF0128A8"],
+             "exchange": {"opponent_recovered_hp": 10.0}, "reach": {"our_hits": [85, 105, 159]}}
+    assert bool(PlaySession._regenerates(s, "FF0128A7", actor, fight, 0.0, 491.0)) is lost_cause
+    assert bool(s.too_strong) is lost_cause
+
+
 def test_no_lost_cause_keeps_attack_after_disrupted_move():
     zombie = {"ref": "FF0082AD", "type": "CREA", "name": "Dread Zombie", "hostile": True,
               "dist": 200, "killable": False, "outlook": "regenerates"}

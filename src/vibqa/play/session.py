@@ -3785,6 +3785,10 @@ class PlaySession:
             or actor.get("dead") or not isinstance(recovered, (int, float)) or recovered <= 0
             or (result.get("swings") or 0) < PlaySession.REGEN_SWINGS or result.get("casts")
             or no_hits_landed
+            # Three Faded Wraiths fell while Veyra was after a fourth and never got to it. The 17 swings were
+            # laid to that one, and "cannot be killed" was held against every wraith in the guild hall.
+            or any((skills._find(self.cur or {}, other) or {}).get("base") == actor.get("base")
+                   for other in result.get("also_killed") or ())
             or result.get("outcome") in (
                 "closed_door", "door_shut", "blocked_view", "no_way", "unreachable", "refused",
             )
