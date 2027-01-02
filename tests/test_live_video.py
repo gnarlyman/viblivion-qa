@@ -83,6 +83,14 @@ def test_frames_py_and_the_shim_agree_on_offsets() -> None:
     assert f"kRingOffset = {frames.SOUND_OFFSET}" in source
 
 
+def test_live_video_shim_retries_fence_timeout_before_failing() -> None:
+    source = (SHIM / "live_video.inl").read_text(encoding="utf-8")
+    assert "kVkTimeout = 2" in source
+    assert "r == kVkTimeout && tries < 30" in source
+    assert 'Fail(r == kVkTimeout ? "a copy did not finish in 60 s" : "vkWaitForFences failed")' in source
+    assert "i < 15000 && !Idle()" in source
+
+
 @windows_only
 def test_sound_ring_wraps_and_skips_what_is_lost() -> None:
     ring = 256

@@ -233,3 +233,46 @@ def test_reused_shm_does_not_publish_preload_frame(tmp_path):
     assert play.manifest["shm_frames"] == 1
     with Image.open(play.frames / "t0000.webp") as im:
         assert im.getpixel((0, 0))[1] > 110
+
+
+def test_shm_fallback_waits_for_sustained_miss_or_shim_failure(tmp_path):
+    play = player(tmp_path)
+    play._video = video.TurnVideo(2)
+    state = {"failed": False, "age": 1.0}
+    play._video.tap = SimpleNamespace(
+        failed=lambda: state["failed"],
+        miss_age_s=lambda: state["age"],
+        close=lambda: None,
+    )
+    play._video.misses = 3
+    assert play._shm_fallback_due() is False
+    state["age"] = 5.1
+    assert play._shm_fallback_due() is True
+    state["age"] = 0.2
+    state["failed"] = True
+    assert play._shm_fallback_due() is True
+    play._video.misses = 2
+    assert play._shm_fallback_due() is False
+    play._video.misses = 0
+    assert play._shm_fallback_due() is False
+    assert play._shm_miss_since is None
+
+
+def test_shm_fallback_tracks_own_timer_without_tap_age(tmp_path, monkeypatch):
+    from vibqa.play import session as sess_mod
+
+    play = player(tmp_path)
+    play._video = video.TurnVideo(2)
+    play._video.tap = SimpleNamespace(close=lambda: None)
+    now = {"t": 100.0}
+    monkeypatch.setattr(sess_mod.time, "monotonic", lambda: now["t"])
+    play._video.misses = 1
+    assert play._shm_fallback_due() is False
+    play._video.misses = 3
+    now["t"] = 104.0
+    assert play._shm_fallback_due() is False
+    now["t"] = 105.1
+    assert play._shm_fallback_due() is True
+    play._video.misses = 0
+    assert play._shm_fallback_due() is False
+    assert play._shm_miss_since is None

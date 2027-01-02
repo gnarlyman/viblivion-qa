@@ -116,6 +116,7 @@ static_assert(offsetof(Control, wantUntil) == 24 && offsetof(Control, published)
 static const uint32_t kMagic = 0x564C5156u, kVersion = 1;
 static const int kSlots = 4;         // GPU copies in flight
 static const int kShared = 3;        // frames kept in shared memory
+static const int32_t kVkTimeout = 2;
 static const size_t kPixelOffset = 64;
 static const uint32_t kAllCommands = 0x00010000u, kTransfer = 0x00001000u, kHost = 0x00004000u;
 
@@ -210,10 +211,15 @@ static DWORD WINAPI CopyThread(LPVOID) {
     for (;;) {
         WaitForSingleObject(g_kick, INFINITE);
         Slot& s = g_slots[g_queue[g_queueOut++ % kSlots]];
-        int32_t r = g_fn.waitFences(g_device, 1, &s.fence, 1, 2000000000ULL);
+        int32_t r = kVkTimeout;
+        for (int tries = 0; r == kVkTimeout && tries < 30; ++tries) {
+            r = g_fn.waitFences(g_device, 1, &s.fence, 1, 2000000000ULL);
+            if (r == kVkTimeout && tries == 0)
+                ShimLog("livevid: copy fence slow (>2 s), continuing to wait");
+        }
         if (r != 0) {
             // The slot stays busy: its command buffer may still run.
-            Fail("a copy did not finish in 2 s");
+            Fail(r == kVkTimeout ? "a copy did not finish in 60 s" : "vkWaitForFences failed");
             continue;
         }
         LARGE_INTEGER t0;
@@ -462,7 +468,7 @@ static bool Build(uint32_t w, uint32_t h) {
 static void Release() {
     if (!g_built)
         return;
-    for (int i = 0; i < 2000 && !Idle(); ++i)
+    for (int i = 0; i < 15000 && !Idle(); ++i)
         Sleep(1);
     if (Idle())
         Destroy();

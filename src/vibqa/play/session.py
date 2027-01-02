@@ -2823,8 +2823,34 @@ class PlaySession:
             return "disk_low"
         return None
 
+    def _shm_fallback_due(self, *, min_misses: int = 3, grace_s: float = 5.0) -> bool:
+        video = getattr(self, "_video", None)
+        tap = getattr(video, "tap", None) if video is not None else None
+        if video is None or tap is None:
+            return False
+        misses = int(getattr(video, "misses", 0) or 0)
+        if misses <= 0:
+            self._shm_miss_since = None
+            return False
+        if misses < min_misses:
+            if getattr(self, "_shm_miss_since", None) is None:
+                self._shm_miss_since = time.monotonic()
+            return False
+        failed_fn = getattr(tap, "failed", None)
+        if callable(failed_fn) and failed_fn():
+            return True
+        age_fn = getattr(tap, "miss_age_s", None)
+        if callable(age_fn):
+            return float(age_fn()) >= grace_s
+        since = getattr(self, "_shm_miss_since", None)
+        if since is None:
+            self._shm_miss_since = time.monotonic()
+            return False
+        return (time.monotonic() - since) >= grace_s
+
     def _restore_bmp(self) -> dict[str, Any]:
         """Only adoption can change a running shim's capture mode. Preserve its process and save."""
+        self._shm_miss_since = None
         self._video.detach()
         self.manifest["bmp_fallback_at"] = self.turn_index
         if not running.park(self.mailbox, self.sandbox, self.proc):
@@ -2858,6 +2884,7 @@ class PlaySession:
         bmp, name = self.mailbox / f"frame_{seq:06d}.bmp", f"t{self.frame_n:04d}"
         if (video := getattr(self, "_video", None)) and video.tap:
             if link := video.capture(name, self.frames, bmp_to_webp, self._frame_pool):
+                self._shm_miss_since = None
                 self.frame_n += 1
                 return link
             return None
@@ -2910,6 +2937,7 @@ class PlaySession:
         name = f"t{self.frame_n:04d}"  # one numbering across attempts: written once each
         if (video := getattr(self, "_video", None)) and video.tap:
             if link := video.capture(name, self.frames, bmp_to_webp):
+                self._shm_miss_since = None
                 self.frame_n += 1
                 return link
             return None
@@ -2940,7 +2968,7 @@ class PlaySession:
         next observation, record the turn. `defer`: the caller completes the record and appends it.
         `hold`: the game stands still until the next one. Without it (real time) the game runs on. Left out,
         it holds, except in `rt-play`, where it never does."""
-        if (video := getattr(self, "_video", None)) and video.tap and video.misses >= 3:
+        if self._shm_fallback_due():
             self.cur = self._restore_bmp()
             self._derive_body(self.cur)
             if turnfile is not None:

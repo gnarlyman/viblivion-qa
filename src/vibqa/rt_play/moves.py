@@ -95,6 +95,7 @@ def unlootable_corpse_refs(session: Any, rows: Iterable[Mapping[str, Any]]) -> s
             if raw.get("ref") and raw.get("base"):
                 base_by_ref[raw["ref"]] = raw["base"]
     checker = getattr(loot, "corpse_unlootable", None)
+    foe_forbids = getattr(loot, "foe_forbids", None)
     out: set[str] = set()
     for row in rows:
         if not isinstance(row, Mapping) or not row.get("dead"):
@@ -102,7 +103,9 @@ def unlootable_corpse_refs(session: Any, rows: Iterable[Mapping[str, Any]]) -> s
         norm = P.fmt_id(P.parse_hex_id(row.get("ref"))) if row.get("ref") else None
         if not norm:
             continue
-        if row.get("no_loot") or norm in refused:
+        if row.get("no_loot") or norm in refused or (
+            callable(foe_forbids) and foe_forbids(session, norm)
+        ):
             out.add(norm)
             continue
         if callable(checker):
