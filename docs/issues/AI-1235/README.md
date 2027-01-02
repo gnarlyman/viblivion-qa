@@ -8,3 +8,5 @@
 - The session ended as "stalled" and the career went back to `batch1_good_226_t05789`.
 
 **Two parts:** (1) a chase keeps to ground from which there is a way back; (2) whoever is wedged for good needs one remedy the game allows (load the last save in the same game), and not seven more journeys.
+
+**2027-01-02, `batch1_good_234` step 165 (Nenyond Twyll Riellesel):** in a fight with Mariette Rielle and her skeletons she got into a gap beside a raised slab at (-1259, 920, -637) and did not move from there again (physical turns ~5529 to 6177, about two minutes). From there she killed seven summoned skeletons, one after the other, while the summoner stood out of reach. `strand` then called it "wedged" and the session ended "stalled", with a reload. **Open:** the fight does not notice it by itself. When no step has moved her for a good while though she tries to, the fight should end at once (`duel.py`, agy), so that the reload comes two minutes sooner.
