@@ -1474,7 +1474,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1216](issues/AI-1216/README.md)** | AI play | **OPEN** | Waiting for a date a quest has set counts as a stall | - |
 | **[AI-1217](issues/AI-1217/README.md)** | AI play | IN SOAK (#521, proven in a lab, unverified live) | A survey full of bodies hides the living ones of the next cave | #521 |
 | **[AI-1218](issues/AI-1218/README.md)** | AI play | IN SOAK (#522, unverified live) | A win never takes back "too strong": the dead have no health reading | #522 |
-| **[AI-1219](issues/AI-1219/README.md)** | AI play | IN SOAK (#525, #529, #536, unverified live) | Nornal: the chest does not say that its gate needs a key, and followers block the passage | #525 · #529, incident #668 · PR #536, incident 676 |
+| **[AI-1219](issues/AI-1219/README.md)** | AI play | IN SOAK (#547, unverified live) | Nornal: the chest does not say that its gate needs a key, and followers block the passage | #525 · #529, incident #668 · PR #536, incident 676 · #547 |
 | **[AI-1220](issues/AI-1220/README.md)** | AI play | IN SOAK (#523, unverified live) | Running over a corner of the path within one long step, and back, until the time is up | #523 |
 | **[AI-1221](issues/AI-1221/README.md)** | AI play | IN SOAK (#524, proven in a lab, unverified live) | Refused fast travel for one enemy beside them, a character walks 66,000 units instead of dealing with it | #524 |
 | **[AI-1222](issues/AI-1222/README.md)** | AI play | IN SOAK (#526; the wall seen live in vanilla_new_good_063 step 1, the heal rule unverified live) | Up on a broken wall, she runs to and fro for the exact spot and falls down again | #526 |
