@@ -290,6 +290,17 @@ def test_the_gate_of_her_quest_comes_first_in_sight_too_and_a_closed_one_not_at_
     assert found("note") == [("00000701", None), ("00000703", vision.GATE_OVER)]
 
 
+@pytest.mark.parametrize("wanted", [False, True])
+def test_a_door_that_is_not_there_yet_is_said_to_be_so_when_it_is_all_there_is(tmp_path, monkeypatch, wanted):
+    """Urzara asked for a door of Xeddefen by its number, and was offered the walk to the rubble there."""
+    s, _ = _search(tmp_path, 20 if wanted else 40, "Oblivion Gate")
+    monkeypatch.setattr(quest_spots, "doors_to_come", lambda session: frozenset({0x703}))
+    row = next(hit for hit in vision.survey(s, "00000703") if hit["ref"] == "00000703")
+    assert row.get("no_way") == (None if wanted else quest_spots.TO_COME)
+    if not wanted:
+        assert not row["can_approach"] and onward._found([row], {"query": "00000703"}) is None
+
+
 def test_the_way_back_from_a_plane_ends_at_the_gate_she_went_in_by():
     """rt_shara_56 went in at Skingrad and was sent to the smith of Cheydinhal (AI-729)."""
     s = _shara(FIELD, (0.0, 0.0, 0.0))

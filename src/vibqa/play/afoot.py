@@ -141,7 +141,8 @@ def open_ways(session: Any, cells: Iterable[str], target: str | None = None) -> 
         return None
     shut = _out_of_reach(session) | {
         ref: locks.still_shut(session, ref) or "it is shut, and nothing is known that opens it"
-        for ref in levers.doors_off(session)} | told.shut(session)
+        for ref in levers.doors_off(session)} | told.shut(session) | {
+        P.fmt_id(ref): quest_spots.TO_COME for ref in quest_spots.doors_to_come(session)}
     found = untried.doors(plan, (cell, obs["pos"]), cells, ledger(session), shut)
     title = next((name for name, entry in quest_log.current(session).items() if target and (
         name == target or " ".join(entry.split()).startswith(target))), None)
