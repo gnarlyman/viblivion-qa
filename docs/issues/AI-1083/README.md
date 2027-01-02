@@ -177,3 +177,14 @@ Flights from an enemy that keeps up are the largest group of the bad ones, many 
 **2027-01-01, two deaths, sorted by cause**
 - `batch1_good_231` (Elara, Fetid Grove, step 444): two Grummite Deathdealers of more than 800 health each. The armor was broken and could not be mended, because the enemy followed through the door twice ("Pull & isolate" parted nobody). In the last 38 steps of the trace she was staggered nearly all the time (`act` 8) and went from 189 to 40 health with full magicka: no moment to heal. She had started that fight with 399 of 499 health.
 - `vanilla_new_evil_118` (Veyrala, Deep Bramblepoint Cave, steps 551-555): fled from five enemies through a door with 32 magicka left, met an Ogre behind it and fought it at once. 15 blows, 3 heals, then no magicka. The Ogre had 169 of 520 health left. Open question: does anything weigh the magicka left for heals before such a fight begins?
+
+## 2027-01-02: Urzara's death in Knifepoint Hollow (`batch1_knight_245`, steps 634-638)
+
+One Mended Flesh Atronach at a time (two in the room), 465 health to 0 in 520 turns.
+
+- Steps 634, 638: Urzara did not leave one spot for most of both fights ((4379,261,-386), then the corner (1333,1428,-258)).
+- In the corner most turns were `duel_recover`, with 11-25 health lost in each blow taken.
+- Each heal gave 23, each blow took 15-25. Magicka was at 166-200 of 200 through the last 90 turns, at 11-90 health.
+- `retreat` worked once (16159-16187, about 100 health healed on the way), then Urzara stood still to heal and the atronach was there again 15 turns later.
+
+Bad reasons: no step out of the corner, and the magicka left over.
