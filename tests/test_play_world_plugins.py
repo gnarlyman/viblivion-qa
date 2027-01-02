@@ -106,15 +106,17 @@ def test_what_a_container_surely_holds(tmp_path):
         header()
         + _group(0, b"ALCH", _rec(b"ALCH", 24, _full("Shadowbanish Wine")), _rec(b"ALCH", 21, _full("Ale")))
         + _group(0, b"ARMO", _rec(b"ARMO", 25, _full("Crown of Lindai")), _rec(
-            b"ARMO", 26, _full("Crown of Lindai")))
+            b"ARMO", 26, _full("Crown of Lindai")), *(_rec(
+                b"ARMO", form, _full("Crown of Nenalata"), flags=0x400) for form in (35, 36)))
         + _group(0, b"LVLI", lot(22, (1, 21), nothing=50), lot(27, (1, 25), (5, 26)), lot(28, (5, 24)),
-                 lot(29, (1, 21), (5, 24)))
+                 lot(29, (1, 21), (5, 24)), lot(34, (1, 35), (5, 36)))
         + _group(0, b"NPC_", _rec(b"NPC_", 23, _full("Nerussa")))
         + _group(0, b"CONT", chest(30, (24, 2), (22, 1), flags=2), chest(31, (21, 5)),
-                 chest(32, (27, 1), (28, 1), (29, 1)))
+                 chest(32, (27, 1), (28, 1), (29, 1)), chest(33, (34, 1), (21, 2)))
         + _group(0, b"CELL", _cell(
             100, "Fort Irony", _placed(40, 30, (100, 0, 0)), _placed(41, 31, (0, 0, 0)),
             _placed(42, 30, (0, 0, 0), flags=0x800), _placed(45, 32, (0, 0, 0)),
+            _placed(46, 33, (0, 0, 0), flags=0x800),
             _placed(43, 23, (0, 0, 0), kind=b"ACHR", extra=_sub(b"XMRC", struct.pack("<I", 41)))),
             _cell(101, "Test Cell", _placed(44, 30, (0, 0, 0)))))
     plugin = tmp_path / "Castle.esp"
@@ -134,6 +136,10 @@ def test_what_a_container_surely_holds(tmp_path):
     assert [r["how_many"] for r in atlas.holding("Castle Brandy", *here)] == [3]
     # Another crown for each range of levels, and always one of them.
     assert [(r["ref"], r["how_many"]) for r in atlas.holding("Crown of Lindai", *here)] == [("0000002D", 1)]
+    # A chest that is switched off comes with a quest, when it has a quest's thing in it. Only that is sure.
+    assert [(r["ref"], r["there"]) for r in atlas.holding("Crown of Nenalata", *here)] == [
+        ("0000002E", "only once its quest has got that far")]
+    assert "0000002E" not in {r["ref"] for r in atlas.search("Wooden Chest", *here) if "there" not in r}
     asked = []
     atlas.holding("shadowbanish wine", *here, lambda *about: asked.append(about))
     assert ("00000028", "00000064", True) in asked and ("01000040", "00000064", False) in asked
