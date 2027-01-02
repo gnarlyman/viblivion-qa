@@ -23,3 +23,5 @@ A quest that does not move rests after 160 decisions (`play/quests/visits.py`, A
 - Only what the quest itself is about ends its count: its journal, ranks in a faction that it names, things that its entry names.
 - Compared as the save gives it back.
 - A new room begins the count anew only up to 320 decisions in all, and the earned rests stay.
+
+Merged as #603 (`dc576993`) on 2027-01-02. To watch: does the planner leave a resting quest alone, and does a quest that needs more time come back.
