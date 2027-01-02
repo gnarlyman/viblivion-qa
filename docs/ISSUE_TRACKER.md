@@ -525,7 +525,7 @@
 
 ---
 
-## Open AI Play Issues (470)
+## Open AI Play Issues (471)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1491,6 +1491,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1233](issues/AI-1233/README.md)** | AI play | IN SOAK (#546, unverified live) | Stash carries a quest item home although a chest in the same room waits for it | #546 |
 | **[AI-1234](issues/AI-1234/README.md)** | AI play | IN SOAK (#547, unverified live) | A quest thing that somebody has picked up is looked for where it lay | #547 |
 | **[AI-1235](issues/AI-1235/README.md)** | AI play | **OPEN** | A chase in a fight runs off a slope into a cleft nobody gets out of | - |
+| **[AI-1236](issues/AI-1236/README.md)** | AI play | **OPEN** | A curse that drains Strength pins a loaded character, and nothing says that it passes | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
