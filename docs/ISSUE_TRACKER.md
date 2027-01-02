@@ -525,7 +525,7 @@
 
 ---
 
-## Open AI Play Issues (476)
+## Open AI Play Issues (477)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1497,6 +1497,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1239](issues/AI-1239/README.md)** | AI play | IN SOAK (#549, unverified live) | The search leads to the locked secret door of Xaselm again and again, even from inside by the front door | #549 |
 | **[AI-1240](issues/AI-1240/README.md)** | AI play | **OPEN** | In a fight she runs against a shut door for 45 seconds while the enemy paces behind it | - |
 | **[AI-1241](issues/AI-1241/README.md)** | AI play | **OPEN** | Nobody says that a quest's peaceful end is shut for good by an earlier answer (quest variables are not read) | - |
+| **[AI-1242](issues/AI-1242/README.md)** | AI play | **OPEN** | A long journey is walked to the end when enemies blocked the map in its first minute | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
