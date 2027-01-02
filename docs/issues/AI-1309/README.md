@@ -14,3 +14,12 @@
 - Check goal-square `water_at` and intervening dry-land `ground.height` in `near.in_a_lake`.
 - Use `ground.WORLDS` and add `_to_paths` (`<= 3500u`) in `near._over_land`.
 - Pass `_ahead_targets(pos, self.points, self.goal)` to `footing.ahead` in `Walker.advance`.
+
+## Resolution (`#610`, `2e9835ea`)
+- Merged: https://github.com/gnarlyman/viblivion-qa/pull/610 (`2e9835ea`)
+- Verification: `ruff check src tests` clean; `pytest -q` 287 passed, 4 skipped (11 targeted files including `test_play_architecture_guard` and `test_play_move_safety`).
+- Cached `SEWorld` replay on Mograsha's recorded positions to Xedilian `[12632, -35778, 680]`:
+  - `seq=5154` (`0x0000D2D5`, pond water `3000.0`): `in_a_lake=False`, `201` road waypoints (`26.7 ms`)
+  - `seq=5223` (`0x0000D2D1`, pond water `3000.0`): `in_a_lake=False`, `201` road waypoints (`20.1 ms`)
+  - `mt=99` (`0x0000D297`, `987u` off-grid): `in_a_lake=False`, `193` waypoints (`6` heightfield ramp + `187` road nodes; `_to_paths` `23.6 ms` cold / `15.3 ms` warm, full `near.path` `14.9-16.1 ms` warm)
+- Live running sessions left untouched; careers pick up `#610` on next start.
