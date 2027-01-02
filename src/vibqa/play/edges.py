@@ -313,6 +313,7 @@ def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile, kind: str | None =
         return turn
     if FORWARD in pressed - left:
         session._edge_stop = session.seq
+    session._edge_last_intervened_seq = session.seq
     if write := getattr(session, "_append", None):
         write("edges.jsonl", {"seq": session.seq, "kind": kind, "cell": obs["cell_id"], "pos": [
             round(v) for v in obs["pos"][:3]], "keys": sorted(pressed), "left": sorted(left)})

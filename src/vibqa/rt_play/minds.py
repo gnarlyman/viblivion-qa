@@ -408,6 +408,8 @@ def closed_plan() -> dict[str, Any]:
 class PlannerMind:
     """Writes a plan. Slow, and called from its own thread."""
 
+    supports_cancel = True
+
     def __init__(self, provider: str, model: str, *, effort: str = "low", workdir: Path | None = None,
                  write: Callable[..., tuple[str, dict[str, int]]] | None = None,
                  driver: Any = None) -> None:
@@ -420,9 +422,10 @@ class PlannerMind:
             schema=closed_plan() if cli is CodexCliDriver else PLAN_SCHEMA) if cli else None)
 
     def plan(self, goal: str, recent: list[dict[str, Any]], strategy: str, seen: dict[str, Any],
-             turn: int) -> Decision:
+             turn: int, *, cancel: Callable[[], bool] | None = None) -> Decision:
         request = DecisionRequest(goal_text=goal, rules_text=PLANNER, recent=recent, note=strategy,
-                                  observation=seen, turn=turn)
+                                  observation=seen, turn=turn,
+                                  **({"cancel": cancel} if cancel is not None else {}))
         return self._driver.decide(request) if self._driver is not None else self._written(
             PLANNER, PLAN_SCHEMA, request)
 

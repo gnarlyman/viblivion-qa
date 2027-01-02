@@ -4349,7 +4349,25 @@ static int    g_turnCarry[8] = {};
 static int    g_turnCarryN = 0;
 static int    g_turnGap = 0;              // frames run since the last observation, before this turn began
 static LONG64 g_flowObsUsSum = 0, g_flowObsUsMax = 0, g_flowObsN = 0, g_flowGapSum = 0;
-static const int kFlowGrace = 6;          // frames a carried key stays down without a new act: 0.1 s
+static int    g_flowGraceFrames = 6;    // frames a carried key stays down without a new act: 0.1 s default
+static int    g_turnGraceActive = 6;    // active grace for current TS_FLOW window (optional per-turn `grace N`)
+static int    g_turnGraceNext = -1;     // -1 means use g_flowGraceFrames
+static int    g_turnCarriedFwdFrames = 0; // frames run in TS_FLOW with carried forward key (0x11) still down
+static int    g_flowInlineWaitMs = 6;   // inline wait inside TurnReport for zero-gap act turnaround (0..12 ms)
+static ULONGLONG g_turnFlowT0 = 0;      // tick count when current TS_FLOW / inline wait began
+static HANDLE g_turnObsEvent = nullptr; // Local\vibqa_turn_<pid>_obs (auto-reset)
+static HANDLE g_turnActEvent = nullptr; // Local\vibqa_turn_<pid>_act (auto-reset)
+static LONG64 g_flowZeroGapN = 0;       // turns started inline with gap==0
+
+static bool TurnCarriesDik(int dik) {
+    uint16_t sc = g_dikToScancode[dik & 0xFF];
+    if (!sc || !g_keyState[sc])
+        return false;
+    for (int i = 0; i < g_turnCarryN; ++i)
+        if ((g_turnCarry[i] & 0xFF) == (dik & 0xFF))
+            return true;
+    return false;
+}
 
 // Key-up / button-up for everything still down and no pending mouse motion; returns how many released.
 // `keepSdlMask` (SDL button bits) are left down.
@@ -4526,6 +4544,9 @@ static bool TurnAdopt(char* text) {
     g_turnHoldNext = true;
     g_turnShotNext = !g_turnNoBmp;
     g_turnKeepBtns = g_turnCarryN = g_turnCarryNextN = 0;
+    g_turnGraceNext = -1;
+    g_turnGraceActive = g_flowGraceFrames;
+    g_turnCarriedFwdFrames = 0;
     strcpy_s(g_turnStopReason, sizeof(g_turnStopReason), "start");
     g_turnState = TS_SETTLE;
     return true;
@@ -6858,6 +6879,8 @@ static void TurnWriteObs(const TurnSample& t) {
     _snprintf_s(name, sizeof(name), _TRUNCATE, "obs_%06lld.json", (long long)g_turnSeq);
     if (g_turnObsLen <= 0 || !TurnWriteFile(name, g_turnObsBuf, (size_t)g_turnObsLen, !g_flowClock))
         ShimLog("TURN f=%lld obs write FAILED seq=%lld", (long long)g_frame, (long long)g_turnSeq);
+    else if (g_turnObsEvent)
+        SetEvent(g_turnObsEvent);
 }
 
 // Parse act_<seq>.txt. Returns 1 when the turn's events were appended, 0 when the file is incomplete
@@ -6879,7 +6902,8 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
     LONG64 turn = -1;
     long frames = -1;
     long sot = 0;
-    long keep = 0, hold = 1, shot = 1, pace = 1;
+    long keep = 0, hold = 1, shot = 1, pace = 1, grace = -1, deductCarry = 0;
+    bool sawGrace = false;
     int carry[8] = {}, carryN = 0;
     bool haveEnd = false;
     static char line[1024];
@@ -6909,7 +6933,12 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
             shot = strtol(q + 5, nullptr, 10);
         else if (strncmp(q, "pace ", 5) == 0)
             pace = strtol(q + 5, nullptr, 10);
-        else if (strncmp(q, "carry ", 6) == 0) {
+        else if (strncmp(q, "grace ", 6) == 0) {
+            grace = strtol(q + 6, nullptr, 10);
+            sawGrace = true;
+        } else if (strncmp(q, "deduct_carry ", 13) == 0) {
+            deductCarry = strtol(q + 13, nullptr, 10);
+        } else if (strncmp(q, "carry ", 6) == 0) {
             for (char* c = line + (q - line) + 6; *c && carryN < 8;) {
                 char* e = nullptr;
                 long dik = strtol(c, &e, 0);
@@ -6933,6 +6962,14 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
     }
     if (pace < 1 || pace > kFlowPaceMax) {
         _snprintf_s(why, whyN, _TRUNCATE, "pace %ld outside 1..%ld", pace, kFlowPaceMax);
+        return -1;
+    }
+    if (sawGrace && (grace < 1 || grace > 120)) {
+        _snprintf_s(why, whyN, _TRUNCATE, "grace %ld outside 1..120", grace);
+        return -1;
+    }
+    if (deductCarry != 0 && deductCarry != 1) {
+        _snprintf_s(why, whyN, _TRUNCATE, "deduct_carry %ld outside 0..1", deductCarry);
         return -1;
     }
     // Pass 2: input lines through the script parser, turn verbs only; roll back on any rejection.
@@ -6959,6 +6996,44 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
             return -1;
         }
     }
+    if (deductCarry == 1 && hold == 0 && carryN == 0 && g_turnCarriedFwdFrames > 0) {
+        LONG64 walkOff = -1;
+        for (int i = saved; i < g_numEvents; ++i) {
+            const ScriptEv& ev = g_events[i];
+            if (ev.type == EV_KEY_UP && (ev.a & 0xFF) == 0x11 && ev.frame > rel) {
+                walkOff = ev.frame - rel;
+                break;
+            }
+        }
+        if (walkOff > 0) {
+            int shift = g_turnCarriedFwdFrames < (int)walkOff ? g_turnCarriedFwdFrames : (int)walkOff;
+            for (int i = saved; i < g_numEvents; ++i) {
+                ScriptEv& ev = g_events[i];
+                int dik = ev.a & 0xFF;
+                if (ev.type == EV_KEY_UP && (dik == 0x11 || dik == 0x2A) && ev.frame >= rel + shift)
+                    ev.frame -= shift;
+            }
+            if (shift == (int)walkOff) {
+                int dst = saved;
+                for (int i = saved; i < g_numEvents; ++i) {
+                    const ScriptEv& ev = g_events[i];
+                    int dik = ev.a & 0xFF;
+                    if (ev.type == EV_KEY_DOWN && ev.frame == rel && (dik == 0x11 || dik == 0x2A))
+                        continue;
+                    g_events[dst++] = ev;
+                }
+                g_numEvents = dst;
+            }
+            LONG64 maxOff = 0;
+            for (int i = saved; i < g_numEvents; ++i) {
+                LONG64 off = g_events[i].frame - rel;
+                if (off > maxOff)
+                    maxOff = off;
+            }
+            long nextFrames = (long)((frames - shift) > (maxOff + 1) ? (frames - shift) : (maxOff + 1));
+            frames = nextFrames < 1 ? 1 : nextFrames;
+        }
+    }
     // Stable insertion sort of this turn's events by frame (the earlier ones have all fired).
     for (int i = g_evCursor + 1; i < g_numEvents; ++i) {
         ScriptEv x = g_events[i];
@@ -6975,6 +7050,8 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
     g_turnHoldNext = hold != 0 || !g_flow || (g_turnNewGame && !g_turnEnteredWorld);
     g_turnShotNext = !g_turnNoBmp && (shot != 0 || g_turnHoldNext);
     g_turnPaceNext = pace;
+    g_turnGraceNext = sawGrace ? (int)grace : -1;
+    g_turnCarriedFwdFrames = 0;
     g_turnCarryNextN = g_turnHoldNext ? 0 : carryN;
     memcpy(g_turnCarryNext, carry, sizeof(carry));
     *outEvents = g_numEvents - saved;
@@ -7046,8 +7123,35 @@ static void TurnRefuse(const char* actPath, int r, const char* why) {
     }
 }
 
-// Real time, at the end of a turn: write what is seen and run on.
+// Try to consume act_<seq>.txt in flow mode. Returns true when the next turn started immediately.
+static bool TurnTryStartFlowAct(const TurnSample& t, ULONGLONG t0) {
+    char actName[64], actPath[MAX_PATH];
+    _snprintf_s(actName, sizeof(actName), _TRUNCATE, "act_%06lld.txt", (long long)g_turnSeq);
+    TurnPath(actPath, sizeof(actPath), actName);
+    if (GetFileAttributesA(actPath) == INVALID_FILE_ATTRIBUTES)
+        return false;
+    int frames = 0, events = 0;
+    bool sot = false;
+    char why[160] = {};
+    LONG64 rel = ScriptRelFrame();
+    int r = TurnParseAct(actPath, rel, &frames, &sot, &events, why, sizeof(why));
+    if (r == 1) {
+        g_flowGapSum += g_turnGap;
+        if (g_turnGap == 0)
+            ++g_flowZeroGapN;
+        TurnStart(t, rel, frames, events, sot, GetTickCount64() - t0);
+        FlowSetPace(g_turnPaceNext);
+        return true;
+    }
+    if (r < 0)
+        TurnRefuse(actPath, r, why);
+    return false;
+}
+
+// Real time, at the end of a turn: write what is seen and wait briefly inline for zero-gap next act.
 static void TurnReport(const TurnSample& t) {
+    if (g_turnActEvent)
+        WaitForSingleObject(g_turnActEvent, 0);
     LARGE_INTEGER a, b;
     g_realQPC(&a);
     TurnWriteObs(t);
@@ -7057,43 +7161,44 @@ static void TurnReport(const TurnSample& t) {
     if (us > g_flowObsUsMax)
         g_flowObsUsMax = us;
     if (++g_flowObsN % 500 == 0) {
-        ShimLog("TURN flow f=%lld turns=%lld obs_avg_us=%lld obs_max_us=%lld gap_avg=%.2f", (long long)g_frame,
-                (long long)g_flowObsN, (long long)(g_flowObsUsSum / 500), (long long)g_flowObsUsMax,
-                (double)g_flowGapSum / 500.0);
-        g_flowObsUsSum = g_flowObsUsMax = g_flowGapSum = 0;
+        ShimLog("TURN flow f=%lld turns=%lld obs_avg_us=%lld obs_max_us=%lld gap_avg=%.2f zero_gap=%lld",
+                (long long)g_frame, (long long)g_flowObsN, (long long)(g_flowObsUsSum / 500),
+                (long long)g_flowObsUsMax, (double)g_flowGapSum / 500.0, (long long)g_flowZeroGapN);
+        g_flowObsUsSum = g_flowObsUsMax = g_flowGapSum = g_flowZeroGapN = 0;
     }
     g_turnGap = 0;
+    g_turnCarriedFwdFrames = 0;
+    g_turnGraceActive = (g_turnGraceNext >= 1) ? g_turnGraceNext : g_flowGraceFrames;
+    g_turnFlowT0 = GetTickCount64();
+    const bool safeCarry = t.valid && t.im.hasIm && t.im.mode == 1 && t.im.top != 1007;
+    if (!safeCarry)
+        TurnDropCarry();
+    DWORD waitMs = (g_flowPace > 1) ? (DWORD)(g_flowInlineWaitMs > 2 ? 2 : g_flowInlineWaitMs)
+                                    : (DWORD)g_flowInlineWaitMs;
+    if (waitMs > 0) {
+        if (TurnTryStartFlowAct(t, g_turnFlowT0))
+            return;
+        if (g_turnActEvent && WaitForSingleObject(g_turnActEvent, waitMs) == WAIT_OBJECT_0
+            && TurnTryStartFlowAct(t, g_turnFlowT0))
+            return;
+    }
+    g_turnCarriedFwdFrames = TurnCarriesDik(0x11) ? 1 : 0;
     g_turnState = TS_FLOW;
 }
 
 // Real time, each frame between two turns: take the next act the moment it is there.
 static void TurnFlow(const TurnSample& t) {
-    static ULONGLONG s_t0 = 0;
     ULONGLONG now = GetTickCount64();
-    if (g_turnGap == 0)
-        s_t0 = now;
+    if (g_turnGap == 0 && g_turnFlowT0 == 0)
+        g_turnFlowT0 = now;
     ++g_turnGap;
-    char actName[64], actPath[MAX_PATH];
-    _snprintf_s(actName, sizeof(actName), _TRUNCATE, "act_%06lld.txt", (long long)g_turnSeq);
-    TurnPath(actPath, sizeof(actPath), actName);
-    if (GetFileAttributesA(actPath) != INVALID_FILE_ATTRIBUTES) {
-        int frames = 0, events = 0;
-        bool sot = false;
-        char why[160] = {};
-        LONG64 rel = ScriptRelFrame();
-        int r = TurnParseAct(actPath, rel, &frames, &sot, &events, why, sizeof(why));
-        if (r == 1) {
-            g_flowGapSum += g_turnGap;
-            TurnStart(t, rel, frames, events, sot, now - s_t0);
-            FlowSetPace(g_turnPaceNext);
-            return;
-        }
-        if (r < 0)
-            TurnRefuse(actPath, r, why);
-    }
-    if (g_turnGap >= kFlowGrace)
+    if (TurnTryStartFlowAct(t, g_turnFlowT0))
+        return;
+    if (!(t.valid && t.im.hasIm && t.im.mode == 1 && t.im.top != 1007) || g_turnGap >= g_turnGraceActive)
         TurnDropCarry();
-    if (now - s_t0 > (ULONGLONG)g_turnHoldTimeoutMs)
+    if (TurnCarriesDik(0x11))
+        ++g_turnCarriedFwdFrames;
+    if (now - g_turnFlowT0 > (ULONGLONG)g_turnHoldTimeoutMs)
         TurnExit("hold_timeout");
 }
 
@@ -7103,6 +7208,7 @@ static void TurnHold(const TurnSample& t) {
     g_realQPC(&held);
     TurnWriteObs(t);
     g_turnGap = 0;
+    g_turnCarriedFwdFrames = 0;
     ShimLog("TURN hold seq=%lld f=%lld world=%lld reason=%s frames_run=%d settle=%d mode=%d cell=0x%08X target=0x%08X",
             (long long)g_turnSeq, (long long)g_frame, (long long)(g_frame - g_worldAnchorFrame), g_turnStopReason,
             g_turnFramesRun, g_turnSettle, t.im.mode, (unsigned)t.s.cellId, (unsigned)TurnTargetId(t));
@@ -7277,7 +7383,6 @@ static void TurnGate() {
             g_turnSettleTimeout = true;
         if (!g_turnShotNext) {
             vkcap::g_turnShotOk = 0;
-            vkcap::g_turnShotPath[0] = '\0';
             if (!g_turnHoldNext) {
                 TurnReport(t);
             } else {
@@ -7286,6 +7391,8 @@ static void TurnGate() {
             }
             return;
         }
+        if (vkcap::g_turnShotArmed && (RhiCaughtUp() >= 0 || (g_rtMode && g_rtSync)))
+            RtShotSync();
         char name[64];
         _snprintf_s(name, sizeof(name), _TRUNCATE, "frame_%06lld.bmp", (long long)g_turnSeq);
         TurnPath(vkcap::g_turnShotPath, sizeof(vkcap::g_turnShotPath), name);
@@ -7335,6 +7442,27 @@ static void InitTurnGate() {
     g_turnNoBmp = GetEnvironmentVariableA("VIBQA_TURN_NO_BMP", buf, sizeof(buf)) == 1 && buf[0] == '1';
     if (g_turnNoBmp)
         g_turnShotNext = false;
+    if (GetEnvironmentVariableA("VIBQA_FLOW_GRACE_FRAMES", buf, sizeof(buf)) > 0 && buf[0]) {
+        long gf = strtol(buf, nullptr, 10);
+        if (gf >= 1 && gf <= 120)
+            g_flowGraceFrames = (int)gf;
+    }
+    g_turnGraceActive = g_flowGraceFrames;
+    if (GetEnvironmentVariableA("VIBQA_FLOW_INLINE_MS", buf, sizeof(buf)) > 0 && buf[0]) {
+        long iw = strtol(buf, nullptr, 10);
+        if (iw >= 0 && iw <= 12)
+            g_flowInlineWaitMs = (int)iw;
+    }
+    if (g_flow) {
+        char evName[128];
+        DWORD pid = GetCurrentProcessId();
+        _snprintf_s(evName, sizeof(evName), _TRUNCATE, "Local\\vibqa_turn_%lu_obs", (unsigned long)pid);
+        g_turnObsEvent = CreateEventA(nullptr, FALSE, FALSE, evName);
+        _snprintf_s(evName, sizeof(evName), _TRUNCATE, "Local\\vibqa_turn_%lu_act", (unsigned long)pid);
+        g_turnActEvent = CreateEventA(nullptr, FALSE, FALSE, evName);
+        ShimLog("TURN flow_ipc grace=%d inline_ms=%d obs_ev=%p act_ev=%p",
+                g_flowGraceFrames, g_flowInlineWaitMs, g_turnObsEvent, g_turnActEvent);
+    }
     g_turnEnteredWorld = g_turnVision && !g_turnNewGame;  // resuming a natural save
     if (GetEnvironmentVariableA("VIBQA_TURN_HOLD_TIMEOUT_S", buf, sizeof(buf)) > 0 && buf[0]) {
         LONG64 s = _strtoi64(buf, nullptr, 10);
@@ -8139,9 +8267,11 @@ static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentIn
             (!g_turnNewGame || g_turnEnteredWorld || vkcap::g_turnShotArmed))
             g_turnPresentOffMain = true;   // TurnGate refuses: state and image would not be the same frame
         if (vkcap::g_turnShotArmed) {
+            char shotPath[MAX_PATH] = {};
+            strncpy_s(shotPath, sizeof(shotPath), vkcap::g_turnShotPath, _TRUNCATE);
             vkcap::g_turnShotArmed = false;
             bool ok = vkcap::CaptureBeforePresent(queue, (const vkcap::VkPresentInfoKHR*)pPresentInfo, vkPresNum,
-                                                  vkcap::g_turnShotPath);
+                                                  shotPath);
             vkcap::g_turnShotOk = ok ? 1 : 0;
             ShimLog("TURN capture f=%lld present=%lld ok=%d", (long long)g_frame, (long long)vkPresNum, (int)ok);
         }

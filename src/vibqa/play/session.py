@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import ctypes
 import gc
 import hashlib
 import json
 import math
 import os
 import pickle
+import queue
 import random
 import shutil
 import subprocess
@@ -26,6 +28,7 @@ import traceback
 import urllib.request
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from ctypes import wintypes
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from functools import cached_property, partial
@@ -173,7 +176,6 @@ from vibqa.play import solid as solid_map
 from vibqa.play import v3 as V3
 from vibqa.play.brain import OnwardState, onward_state
 from vibqa.play.combat import CombatMemory, combat_memory
-from vibqa.play.decision_stats import DecisionStatsCollector
 from vibqa.play.drivers import (
     CHAT_DRIVERS,
     PLAYED_BY_MODEL,
@@ -202,12 +204,32 @@ from vibqa.play.ui import holdings
 from vibqa.play.viewer import bmp_to_png, bmp_to_webp, on_disk, render_timeline
 from vibqa.play.walkthrough import Walkthrough, load_plan
 from vibqa.procinfo import own_process_identity, pin_own_pid_in_child, probe_process
+from vibqa.rt_play.fluidity import FluidDecisionStatsCollector, extract_turn_metrics
 from vibqa.runners import freeze_dump
 from vibqa.runners.common import kill_process_tree
 from vibqa.runners.viblivion_runner import pdb_rvas_env_value, shim_dll_identity
 from vibqa.sandbox import create_junction, get_ini_key, safe_remove_sandbox, write_instance_ini
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+
+if os.name == "nt":
+    _WIN32_K32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _WIN32_K32.CreateEventW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR)
+    _WIN32_K32.CreateEventW.restype = wintypes.HANDLE
+    _WIN32_K32.SetEvent.argtypes = (wintypes.HANDLE,)
+    _WIN32_K32.SetEvent.restype = wintypes.BOOL
+    _WIN32_K32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    _WIN32_K32.WaitForSingleObject.restype = wintypes.DWORD
+    _WIN32_K32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    _WIN32_K32.CloseHandle.restype = wintypes.BOOL
+    _WIN32_INVALID_HANDLE = wintypes.HANDLE(-1).value
+else:
+    _WIN32_K32 = None
+    _WIN32_INVALID_HANDLE = -1
+
+
+def _valid_win32_handle(h: Any) -> bool:
+    return h not in (None, 0, _WIN32_INVALID_HANDLE)
 RULES_FILE = PROMPTS_DIR / "driver_v1.txt"
 
 
@@ -263,6 +285,7 @@ HEAD_UNDER = 120.0  # units below the surface: a swimmer's feet are about 100 be
 # Her pack, magic and map all say 1. Then message, pack, chest or shop, how many, magic, item, brewing.
 PAGES = frozenset({1, 1001, 1002, 1008, 1016, 1022, 1035, 1040})
 ROUTINE_SAVE = 8  # decisions in a career without another reason to save
+ROUTINE_SAVE_MIN_S = 60.0  # minimum real-time wall seconds between routine checkpoints
 OUTSIDE_CONFIRM_TURNS = 10
 OUTSIDE_CONFIRM_CAP = 30
 TRANSPORT_ERRORS = ("launch_failed", "empty output", "chat_transport_")
@@ -1021,12 +1044,22 @@ class PlaySession:
         self._status_force = False
         self._unsaved_turns: list[dict[str, Any]] = []  # turn records an append failed for: retried next
         self._video = None
-        self.decision_stats = DecisionStatsCollector(
+        self.decision_stats = FluidDecisionStatsCollector(
             session_id=self.id,
             decision_mode=str(getattr(options, "decision_mode", "") or "classic"),
             driver_model=f"{driver.name}/{getattr(driver, 'model', '')}".strip("/"),
         )
         self._pending_obs_build_ms = 0.0
+        self._pending_glide_frames = 0
+        self._cut_walk_clear_ahead = 0.0
+        self._last_step_carried_run = True
+        self._turn_ev_pid: int | None = None
+        self._turn_obs_ev: int = 0
+        self._turn_act_ev: int = 0
+        self._turn_io_q: queue.Queue[Any] | None = None
+        self._turn_io_thread: threading.Thread | None = None
+        self._turn_io_err: BaseException | None = None
+        self._edge_last_intervened_seq: int = -1
         self._can_hold_cache: dict[str, Any] = {}
         self._wayside_spot_cache: dict[str, Any] = {}
         self._goal_board = goal_board.Board()
@@ -1174,6 +1207,7 @@ class PlaySession:
 
     def _history(self):
         if isinstance(self.turns, TurnRing) and self.turns.counters.records > len(self.turns):
+            self._flush_turn_writer()
             return TurnHistory(self._chapters, self.turns, skills.DIALOGUE_MAX_LINES)
         return self.turns
 
@@ -1317,21 +1351,96 @@ class PlaySession:
         if counter := getattr(self, "cell_counter", None):
             counter.observe(self.running, (rec,), self.attempt)
 
-    def _append_turn(self, rec: dict[str, Any]) -> None:
-        """Commit complete records. Only classic journals can retry from an unbounded history."""
-        if self.trail and "model_turn" in rec:
-            if self.breadcrumb:
-                rec["breadcrumb"] = self.breadcrumb
-            if events := self.trail.observe(rec, self.turns):
-                rec["breadcrumb_events"] = events
-            self.breadcrumb = None
-        if self.new_game:
-            self.gains.see(rec)
-            self.strand.see(self, rec)
-        if tally := getattr(self, "tally", None):
-            tally.add(rec)
+    def _ensure_turn_events(self) -> None:
+        if _WIN32_K32 is None or self.proc is None or not self.flows():
+            return
+        pid = int(self.proc.pid)
+        if self._turn_ev_pid == pid and _valid_win32_handle(self._turn_obs_ev) and _valid_win32_handle(
+            self._turn_act_ev
+        ):
+            return
+        self._close_turn_events()
+        obs_h = _WIN32_K32.CreateEventW(None, False, False, f"Local\\vibqa_turn_{pid}_obs")
+        act_h = _WIN32_K32.CreateEventW(None, False, False, f"Local\\vibqa_turn_{pid}_act")
+        if _valid_win32_handle(obs_h) and _valid_win32_handle(act_h):
+            self._turn_ev_pid = pid
+            self._turn_obs_ev = int(obs_h)
+            self._turn_act_ev = int(act_h)
+        else:
+            if _valid_win32_handle(obs_h):
+                _WIN32_K32.CloseHandle(obs_h)
+            if _valid_win32_handle(act_h):
+                _WIN32_K32.CloseHandle(act_h)
+
+    def _close_turn_events(self) -> None:
+        if _WIN32_K32 is None:
+            self._turn_obs_ev = self._turn_act_ev = 0
+            self._turn_ev_pid = None
+            return
+        for attr in ("_turn_obs_ev", "_turn_act_ev"):
+            h = getattr(self, attr, 0)
+            if _valid_win32_handle(h):
+                try:
+                    _WIN32_K32.CloseHandle(h)
+                except (OSError, ctypes.ArgumentError):
+                    pass
+                setattr(self, attr, 0)
+        self._turn_ev_pid = None
+
+    def _start_turn_writer(self) -> None:
+        if self._turn_io_thread is not None and self._turn_io_thread.is_alive():
+            return
+        q: queue.Queue[Any] = queue.Queue(maxsize=64)
+        self._turn_io_q = q
+        self._turn_io_err = None
+
+        def worker() -> None:
+            while True:
+                item = q.get()
+                try:
+                    if item is None:
+                        return
+                    self._commit_turn_disk(item)
+                except BaseException as exc:  # noqa: BLE001 - surfaced on flush/append
+                    if self._turn_io_err is None:
+                        self._turn_io_err = exc
+                finally:
+                    q.task_done()
+
+        t = threading.Thread(target=worker, name="play-turns-io", daemon=True)
+        t.start()
+        self._turn_io_thread = t
+
+    def _flush_turn_writer(self) -> None:
+        q = getattr(self, "_turn_io_q", None)
+        if q is not None:
+            q.join()
+        err = getattr(self, "_turn_io_err", None)
+        if err is not None:
+            self._turn_io_err = None
+            if isinstance(err, SessionEnd):
+                raise err
+            if isinstance(err, OSError):
+                self._chapter_error = str(err)
+                raise SessionEnd("error", str(err)) from err
+            raise err
+
+    def _stop_turn_writer(self) -> None:
+        with contextlib.suppress(OSError, SessionEnd):
+            self._flush_turn_writer()
+        q = getattr(self, "_turn_io_q", None)
+        t = getattr(self, "_turn_io_thread", None)
+        if q is not None and t is not None and t.is_alive():
+            try:
+                q.put(None, timeout=5.0)
+            except queue.Full:
+                pass
+            t.join(timeout=10.0)
+        self._turn_io_q = None
+        self._turn_io_thread = None
+
+    def _commit_turn_disk(self, rec: dict[str, Any]) -> None:
         if chapters := getattr(self, "_chapters", None):
-            # Live records may be deferred until dialogue completes. Commit each just once.
             if self._chapter_error:
                 raise SessionEnd("error", self._chapter_error)
             try:
@@ -1348,6 +1457,29 @@ class PlaySession:
                 self._unsaved_turns.pop(0)
         except OSError:
             pass
+
+    def _append_turn(self, rec: dict[str, Any]) -> None:
+        """Commit complete records. In flow mode, disk serialization runs on a bounded writer thread."""
+        if self.trail and "model_turn" in rec:
+            if self.breadcrumb:
+                rec["breadcrumb"] = self.breadcrumb
+            if events := self.trail.observe(rec, self.turns):
+                rec["breadcrumb_events"] = events
+            self.breadcrumb = None
+        if self.new_game:
+            self.gains.see(rec)
+            self.strand.see(self, rec)
+        if tally := getattr(self, "tally", None):
+            tally.add(rec)
+        if self.flows() and getattr(self, "_chapters", None) is not None:
+            if getattr(self, "_turn_io_err", None) is not None:
+                self._flush_turn_writer()
+            self._start_turn_writer()
+            q = self._turn_io_q
+            assert q is not None
+            q.put(rec, block=True)
+            return
+        self._commit_turn_disk(rec)
 
     def _event(self, rec: dict[str, Any]) -> None:
         """One small line per model turn in events.jsonl: the WebUI's turn log reads this tail instead of
@@ -2249,6 +2381,7 @@ class PlaySession:
             if stash.keeps(self):
                 extra["stash"] = stash.checkpoint(self)
         self._ck_due, self._ck_wait, self._ck_event = {}, None, None
+        self._flush_turn_writer()
         node = checkpoints.commit(
             self,
             sessions_root(self.cfg),
@@ -2618,6 +2751,8 @@ class PlaySession:
     def _wait_obs(self, seq: int, timeout_s: float) -> dict[str, Any]:
         path = self.mailbox / f"obs_{seq:06d}.json"
         rej = self.mailbox / f"reject_{seq - 1:06d}.json"
+        self._ensure_turn_events()
+        obs_ev = getattr(self, "_turn_obs_ev", 0)
         t0 = time.monotonic()
         renew = 0.0
         while True:
@@ -2628,7 +2763,7 @@ class PlaySession:
                 try:
                     return json.loads(path.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
-                    time.sleep(0.01)
+                    time.sleep(0.005)
                     continue
             if rej.is_file():
                 raise SessionEnd(
@@ -2646,7 +2781,10 @@ class PlaySession:
                 saved = self.proc is not None and freeze_dump.write(self.proc.pid, self.dir / "freeze.dmp")
                 raise SessionEnd("obs_timeout", f"no obs {seq} after {timeout_s:.0f} s"
                                  + (". The game's stacks are in freeze.dmp" if saved else ""))
-            time.sleep(0.005)
+            if _WIN32_K32 is not None and _valid_win32_handle(obs_ev):
+                _WIN32_K32.WaitForSingleObject(obs_ev, 2)
+            else:
+                time.sleep(0.005)
 
     def _check_wall(self) -> None:
         if self.opt.wall_limit_s is not None and time.monotonic() - self.t_start >= self.opt.wall_limit_s:
@@ -2831,10 +2969,16 @@ class PlaySession:
                 if delay > 0:
                     time.sleep(delay)
             self._check_wall()
+            self._ensure_turn_events()
             act = self.mailbox / f"act_{self.seq:06d}.txt"
             tmp = self.mailbox / f"act_{self.seq:06d}.tmp"
             tmp.write_text(text, encoding="ascii")
             store.replace_retry(tmp, act)  # the one rename left: the shim needs the act file to appear whole
+            act_ev = getattr(self, "_turn_act_ev", 0)
+            if _WIN32_K32 is not None and _valid_win32_handle(act_ev):
+                _WIN32_K32.SetEvent(act_ev)
+            if had_carry:
+                self._last_step_carried_run = " 0x2A" in text
             t0 = time.monotonic()
             after = self._wait_obs(self.seq + 1, self.opt.obs_timeout_s)
             run_s = time.monotonic() - t0
@@ -2972,19 +3116,43 @@ class PlaySession:
             if (stats := getattr(self, "decision_stats", None)) is not None:
                 obs_ms = getattr(self, "_pending_obs_build_ms", 0.0)
                 self._pending_obs_build_ms = 0.0
-                stats.on_step(
-                    phase=phase,
-                    actor=actor,
-                    kind=str(action.get("kind") or action.get("type") or ""),
-                    total_frames=int(after.get("frames_run") or 0),
-                    gap_frames=int(after.get("gap_frames") or 0),
-                    settle_frames=int(after.get("settle_frames") or 0),
-                    had_carry=had_carry,
-                    step_wall_ms=(time.monotonic() - t_step0) * 1000.0,
-                    obs_build_ms=obs_ms,
-                    shot_ms=shot_ms,
-                    log_io_ms=log_io_ms,
-                )
+                if isinstance(stats, FluidDecisionStatsCollector):
+                    t_act, t_peak, t_net_yaw = extract_turn_metrics(tf.lines)
+                    g_frames = int(getattr(self, "_pending_glide_frames", 0) or 0)
+                    self._pending_glide_frames = 0
+                    eff_grace = int(getattr(tf, "grace", 0) or 0) or 6
+                    stats.on_step(
+                        phase=phase,
+                        actor=actor,
+                        kind=str(action.get("kind") or action.get("type") or ""),
+                        total_frames=int(after.get("frames_run") or 0),
+                        gap_frames=int(after.get("gap_frames") or 0),
+                        settle_frames=int(after.get("settle_frames") or 0),
+                        had_carry=had_carry,
+                        step_wall_ms=(time.monotonic() - t_step0) * 1000.0,
+                        obs_build_ms=obs_ms,
+                        shot_ms=shot_ms,
+                        log_io_ms=log_io_ms,
+                        turn_frames_active=t_act,
+                        peak_turn_counts=t_peak,
+                        net_yaw_counts=t_net_yaw,
+                        glide_frames=g_frames,
+                        grace_frames=eff_grace,
+                    )
+                else:
+                    stats.on_step(
+                        phase=phase,
+                        actor=actor,
+                        kind=str(action.get("kind") or action.get("type") or ""),
+                        total_frames=int(after.get("frames_run") or 0),
+                        gap_frames=int(after.get("gap_frames") or 0),
+                        settle_frames=int(after.get("settle_frames") or 0),
+                        had_carry=had_carry,
+                        step_wall_ms=(time.monotonic() - t_step0) * 1000.0,
+                        obs_build_ms=obs_ms,
+                        shot_ms=shot_ms,
+                        log_io_ms=log_io_ms,
+                    )
             return rec
 
         before = self.cur
@@ -3142,6 +3310,8 @@ class PlaySession:
     def stand_still(self, *, paused: bool = False) -> None:
         """Real time: stop the game for the model to look and choose. Nothing to do when it stands, and in
         rt-play only when a person has paused the session."""
+        if paused:
+            self._flush_turn_writer()
         if self._running and (paused or not self.flows()):
             self.execute({"type": "wait", "ms": 1000.0 / P.SHIM_FPS}, actor="harness", phase="hold",
                          hold=True)
@@ -5535,7 +5705,7 @@ class PlaySession:
                 self.guidance["driver"] = self.driver.name
                 if mobs["mode"] == "game":
                     self._arrival = False
-            if self.guide or self.trail:
+            if (self.guide and not self.guide.reference) or self.trail:
                 self._status(force=True)
             t_dec0 = time.monotonic()
             try:
@@ -5632,6 +5802,7 @@ class PlaySession:
                 last["frames"] = last["result"].get("frames", last["frames"])
                 after_obs = {**self.cur, "stop_reason": rec["result"]["stop_reason"]}
             else:
+                self._cut_walk_clear_ahead = 0.0
                 rec = self.execute(
                     action, actor=actor, phase="play", decision=dec, model_obs=mobs, defer=True
                 )
@@ -5681,7 +5852,9 @@ class PlaySession:
                     self._progress_event = "alchemy_product"
             rec["model_obs_after"] = self._model_obs(after_obs, model_turn + 1, last, decision_turn=rec)
             if (self.opt.decision_mode == "rt-play"
-                    and rec["model_obs_after"].get("mode") == "game" and not self.guide and not self.trail):
+                    and rec["model_obs_after"].get("mode") == "game"
+                    and (not self.guide or self.guide.reference)
+                    and not self.trail):
                 preview = self.seq, self.cur, rec["model_obs_after"]
             if (
                 self.new_game and preparation.develops(self.goal)
@@ -5806,6 +5979,9 @@ class PlaySession:
         if act == "attack" and last["result"].get("outcome") in ("killed", "other_killed") and since >= 10:
             return "encounter_ended"
         if preparation.career(self) and since >= ROUTINE_SAVE and self.cur.get("mode") == 1:
+            if getattr(self.opt, "real_time", False) and (
+                    time.monotonic() - self._ck_at < ROUTINE_SAVE_MIN_S):
+                return None
             return "routine"  # The user: save checkpoints often. nat_01_zze went 1,260 steps without one.
         return None
 
@@ -6459,10 +6635,18 @@ class PlaySession:
         self._skill_phase = action["type"]
         self.why = None
         self._in_skill = bool(getattr(self.opt, "real_time", False))
+        self._cut_walk_clear_ahead = 0.0
         try:
             res = fn() if fn is not None else skills.go_to(self, action["ref"])
+        except BaseException:
+            self._cut_walk_clear_ahead = 0.0
+            raise
         finally:
             self._in_skill = False
+        if action.get("type") not in ("go_to", "travel") or res.get("outcome") not in (
+            "quest_moved_on", "interrupted"
+        ):
+            self._cut_walk_clear_ahead = 0.0
         self.stand_still()
         rec = {
             "turn": self.turn_index,
@@ -6741,6 +6925,12 @@ class PlaySession:
             self.state = "finished"
             self._status(force=True, stop_reason=stop_reason)
             defer = parked and "result_write_error" not in result
+            try:
+                self._flush_turn_writer()
+            except (OSError, SessionEnd) as exc:
+                self._chapter_error = self._chapter_error or str(exc)
+            self._stop_turn_writer()
+            self._close_turn_events()
             if self._chapters:
                 try:
                     self._chapters.close(defer_pack=defer)

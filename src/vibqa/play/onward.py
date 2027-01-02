@@ -777,8 +777,8 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
                 seen["their_day"] = day
             return None
         plan.update(next="unlock", tried=ref)
-        return {"action": {"type": "activate"}, "why": f"she has the key: {key}" if key else
-                "only a lock is in the way, and nobody minds"}
+        return {"action": {"type": "activate"} if key else _open_lock_action(session, seen),
+                "why": f"she has the key: {key}" if key else "only a lock is in the way, and nobody minds"}
     if plan["next"] == "walk" and last.get("outcome") == "wrong_floor" and not last.get("via_ref") and (
             plan["to"] and plan["door"] and plan["door"] not in plan["floors"]):
         plan["floors"].append(plan["door"])
@@ -853,7 +853,8 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             if ref == plan.get("tried") or not _may_pick(session, obs, seen, ref):
                 return None
             plan.update(next="pick", tried=ref)
-            return {"action": {"type": "activate"}, "why": "only a lock is in the way, and nobody minds"}
+            return {"action": _open_lock_action(session, seen),
+                    "why": "only a lock is in the way, and nobody minds"}
         kind = P.FORM_TYPES.get((obs.get("target") or {}).get("form_type"))
         plan.update(next="through", at=obs["pos"])
         name = (seen.get("target") or {}).get("name") or "the door"
@@ -918,7 +919,26 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             return None
         plan["cells"].append(cell)
         _drawn(session, plan, plan["door"])
+        # Reuse the survey refreshed right after the door only when cell, query, and options match.
+        q_want = str(plan["to"].get("query") or "").strip().casefold()
+        q_have = str(getattr(session, "survey_query", "") or "").strip().casefold()
+        if (
+            not plan["foot"].get("outside")
+            and q_want
+            and q_want == q_have
+            and P.parse_hex_id(getattr(session, "survey_cell", None)) == P.parse_hex_id(cell)
+            and bool(seen.get("survey"))
+            and bool(getattr(session, "survey", None))
+        ):
+            reused = _pick_from_current_survey(session, obs, plan, cell)
+            if reused is not None:
+                return reused
         return _look(plan)
+    return _pick_from_current_survey(session, obs, plan, cell)
+
+
+def _pick_from_current_survey(session: Any, obs: dict[str, Any], plan: dict[str, Any],
+                              cell: Any) -> dict[str, Any] | None:
     here, same_space = cell, getattr(getattr(session, "world", None), "same_space", None)
     if plan["to"].get("type") in PEOPLE and plan["to"].get("cell") and same_space and same_space(
             plan["to"]["cell"], cell):
@@ -1096,8 +1116,8 @@ def _hide(session: Any, obs: dict[str, Any], seen: dict[str, Any],
         return {"action": {"type": "go_to", "ref": ref}, "why": "back to the door, still crouched"}
     if skills.locked_target(obs) == ref:
         plan["next"] = "pick"
-    else:
-        plan.update(next="through", at=obs["pos"])
+        return {"action": _open_lock_action(session, seen), "why": "nobody looks on"}
+    plan.update(next="through", at=obs["pos"])
     return {"action": {"type": "activate"}, "why": "nobody looks on"}
 
 
@@ -1121,6 +1141,13 @@ def _may_pick(session: Any, obs: dict[str, Any], seen: dict[str, Any], ref: str)
     if _forbidden(session, obs, ref) or companions.fighting(session, obs):
         return False
     return _can_pick(session, seen)
+
+
+def _open_lock_action(session: Any, seen: dict[str, Any]) -> dict[str, Any]:
+    level = (seen.get("target") or {}).get("lock_prompt")
+    if locks.picks_carried(session) == 0 and (spell := locks.opener(session, level)) is not None:
+        return {"type": "cast", "item": spell.name}
+    return {"type": "activate"}
 
 
 def _can_pick(session: Any, seen: dict[str, Any]) -> bool:

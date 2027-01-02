@@ -31,7 +31,7 @@ PULL_COST = 1000.0
 UNSURE_COST = 1e7  # a door that may not lead there: only for what no other way leads to
 BY_MAP = 6000.0  # as if the map took so much walking: for what is near she goes on foot
 MOST = 26  # doors and switches: two caves, a keep and all its floors lie between a gate and its Sigil Stone
-KEPT = 16
+KEPT = 64
 LOT, LATER, OPENS = 1, 2, 3  # drawn by lot; there later; on a floor that something has to open first
 
 Space = Any
