@@ -527,7 +527,7 @@
 
 ---
 
-## Open AI Play Issues (517)
+## Open AI Play Issues (518)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1540,6 +1540,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1280](issues/AI-1280/README.md)** | AI play | IN SOAK (#587, lab passed, unverified live) | A door that opens to the key in the pack counts as out of reach (Malada) | #587 |
 | **[AI-1281](issues/AI-1281/README.md)** | AI play | IN SOAK (#588, unverified live) | A weapon that killed three wraiths counts as one that cannot kill them | #588 |
 | **[AI-1282](issues/AI-1282/README.md)** | AI play | **OPEN** | Surveys lead to things in test rooms that nobody can enter | - |
+| **[AI-1283](issues/AI-1283/README.md)** | AI play | **OPEN** | The locked exit beside a fight counts as a shut gate between the two | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
