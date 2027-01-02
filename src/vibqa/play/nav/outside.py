@@ -6,7 +6,8 @@ on an island: a balcony, a roof, the deck of a ship. All that lies on the same f
 gets there through its doors.
 
 The path data also leave pieces of the land unjoined that one can walk between, like the bridge at the Arcane
-University and the hill below it. Such a piece with a door on it gets the way that the floors show.
+University and the hill below it. Such a piece with a door or a place of the map on it gets the way that the
+floors show. On the mountain of Boethia's Shrine it is a long one, and some of it goes by jumps.
 
 And a door may stand in a yard, with the nearest points of the paths behind its walls. It gets the way that
 leads to it, and the search takes no other.
@@ -27,14 +28,16 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from vibqa.play import crossings, esm_names, floorroute, solid
+from vibqa.play.ground import DEEP
 
-VERSION = 3
+VERSION = 4
 NEAR, REACH = 400.0, 1400.0  # of the floor map round a door: most are on the ground at the first look
 TILE = 64.0
 WORKERS = 8
 PIECE = 3000.0  # the farthest map for the way from one piece of the paths to the rest
 ROUND = 800.0  # so much wider than straight there, for the way round
 TRIES = 4  # starts looked at in each piece
+WIDE = 10000.0  # the map for a piece that none of those joins. It leaves out what she would swim over
 LONG = 300.0  # a way this much longer than twice the straight leg goes round a wall
 MOST = 4000.0  # what the way to a door may cost
 NODES = 40  # points of the paths looked at for it, the nearest first
@@ -137,25 +140,54 @@ def island(ground: solid.Surfaces, at: Any, land: _Land) -> tuple[Tiles, bool] |
     return _tiles(spots), follow(ground, at, land, solid.FALL)[1] is not None
 
 
-def join(ground: Any, pts: list[Any], piece: list[int], rest: Any) -> crossings.Row | None:
-    """The way on foot from a piece of the paths to the rest of them. `rest(p)` gives those near a point, the
-    nearest first, and `ground(p, reach)` the floors."""
-    starts = sorted((near[0][0], i, near) for i in piece if (near := rest(pts[i])))
-    begun: list[int] = []
-    for far, i, near in starts:
-        if any(math.dist(pts[i], pts[k]) < crossings.APART for k in begun):
+def join(ground: Any, pts: list[Any], piece: list[int], rest: Any) -> list[crossings.Row]:
+    """The way from a piece of the paths to the rest of them, on foot. Where the widest map shows none, the
+    way there and the one back by jumps and harmless falls. `piece` begins with the point at its door or
+    place, `rest(p, far)` gives those near a point, the nearest first, and `ground(p, reach)` the floors."""
+    starts = sorted((near[0][0], i, near) for i in piece if (near := rest(pts[i], PIECE)))
+    near = {i: (far, goals) for far, i, goals in starts}
+    for i in _spread(pts, [i for _, i, _ in starts]):
+        reach = min(near[i][0] + ROUND, PIECE)
+        if row := _on_foot(ground(pts[i], reach), pts, i, _inside(pts, pts[i], near[i][1], reach)):
+            return [row]
+    # Each start has a map of its own: whether a ledge can be jumped onto hangs on where its columns lie.
+    for i in _spread(pts, sorted(piece, key=lambda i: math.dist(pts[i], pts[piece[0]]))):
+        goals = _inside(pts, pts[i], rest(pts[i], 1.5 * WIDE), WIDE)
+        if not goals:
             continue
-        begun.append(i)
-        reach = min(far + ROUND, PIECE)
-        goals = [j for _, j in near if max(abs(pts[j][k] - pts[i][k]) for k in (0, 1)) < reach - TILE]
-        found = ground(pts[i], reach).way(
-            list(pts[i]), [(list(pts[j]), 0.0) for j in goals], fall=0.0, leaps=False) if goals else None
-        if found:
-            g, way, cost = found
-            return [list(pts[i]), list(pts[goals[g]]), cost, [[p, False] for p in way[:-1]]]
-        if len(begun) >= TRIES:
-            break
-    return None
+        floors = ground(pts[i], WIDE)
+        if row := _on_foot(floors, pts, i, goals):
+            return [row]
+        if found := floors.way(list(pts[i]), [(list(pts[j]), 0.0) for j in goals]):
+            ends = list(pts[i]), list(pts[goals[found[0]]])
+            rows = [[a, b, *way] for a, b in (ends, ends[::-1])
+                    if (way := floors.ways(a, [b], math.inf).get(0))]
+            if len(rows) == 2:
+                return rows
+    return []
+
+
+def _spread(pts: list[Any], order: list[int]) -> list[int]:
+    """The first of these points that lie apart from each other, TRIES at most."""
+    out: list[int] = []
+    for i in order:
+        if len(out) < TRIES and all(math.dist(pts[i], pts[k]) >= crossings.APART for k in out):
+            out.append(i)
+    return out
+
+
+def _inside(pts: list[Any], at: Any, near: list[tuple[float, int]], reach: float) -> list[int]:
+    """Those of the points `near` this spot that are on its map."""
+    return [j for _, j in near if max(abs(pts[j][k] - at[k]) for k in (0, 1)) < reach - TILE]
+
+
+def _on_foot(floors: solid.Surfaces, pts: list[Any], i: int, goals: list[int]) -> crossings.Row | None:
+    found = floors.way(
+        list(pts[i]), [(list(pts[j]), 0.0) for j in goals], fall=0.0, leaps=False) if goals else None
+    if not found:
+        return None
+    g, way, cost = found
+    return [list(pts[i]), list(pts[goals[g]]), cost, [[p, False] for p in way[:-1]]]
 
 
 def only_way(ground: solid.Surfaces, front: Any, pts: list[Any], main: Callable[[int], bool]
@@ -225,18 +257,21 @@ def _yard(job: tuple[int, int, int, Point]) -> list[crossings.Row]:
     return only_way(ground(REACH), at, pts, lambda k: part[near[k][1]] == most)
 
 
-def _piece(job: tuple[int, int, list[int]]) -> crossings.Row | None:
+def _piece(job: tuple[int, int, list[int]]) -> list[crossings.Row]:
     space, cell, piece = job
     grid = _KNOWN["nav"].for_world(space)
     part = floorroute._whole(grid)
     most = Counter(part).most_common(1)[0][0]
 
-    def rest(p: Any) -> list[tuple[float, int]]:
-        return sorted((math.dist(p, grid.pts[j]), j) for _, j in grid.near(p[0], p[1], PIECE)
+    def rest(p: Any, far: float) -> list[tuple[float, int]]:
+        return sorted((math.dist(p, grid.pts[j]), j) for _, j in grid.near(p[0], p[1], far)
                       if part[j] == most)
 
+    wide = {"dry_above": DEEP, "deep": 2 * WIDE, "high": 2 * WIDE}  # all of a mountain
+
     def floors(p: Any, reach: float) -> solid.Surfaces:
-        return solid.surfaces(_KNOWN["placed"], _KNOWN["land"], space, cell, list(p), reach)
+        return solid.surfaces(_KNOWN["placed"], _KNOWN["land"], space, cell, list(p), reach,
+                              **(wide if reach >= WIDE else {}))
 
     return join(floors, grid.pts, piece, rest)
 
@@ -249,11 +284,17 @@ def _doors(world: Any) -> list[tuple[int, int, int, Point]]:
             and not world.plane(r.cell)]
 
 
-def _pieces(nav: Any, doors: list[tuple[int, int, int, Point]]) -> list[tuple[int, int, list[int]]]:
-    """The small pieces of the paths of the wide lands that one of these doors stands on. The towns are
-    searched as a whole (`crossings`)."""
+def _marks(world: Any) -> list[tuple[int, int, int, Point]]:
+    """The same of every place of the map: many have no door, like the shrines and the camps."""
+    return [(r.ref, land, r.cell, tuple(r.pos[:3])) for rows in world._map_points.values() for r in rows
+            if r.pos and (land := world._cells[r.cell].world) is not None and not world.plane(r.cell)]
+
+
+def _pieces(nav: Any, spots: list[tuple[int, int, int, Point]]) -> list[tuple[int, int, list[int]]]:
+    """The small pieces of the paths of the wide lands that one of these doors or places stands on. The towns
+    are searched as a whole (`crossings`)."""
     out = {}
-    for space in {space for _, space, _, _ in doors}:
+    for space in {space for _, space, _, _ in spots}:
         grid = nav.for_world(space)
         if grid is None or len(grid.pts) <= crossings.TOWN:
             continue
@@ -261,11 +302,12 @@ def _pieces(nav: Any, doors: list[tuple[int, int, int, Point]]) -> list[tuple[in
         for i, p in enumerate(part):
             points[p].append(i)
         most = max(points, key=lambda p: len(points[p]))
-        for _, land, cell, at in doors:
+        for _, land, cell, at in spots:
             near = [i for _, i in grid.near(at[0], at[1], REACH)] if land == space else ()
             node = min(near, key=lambda i: math.dist(grid.pts[i], at), default=None)
             if node is not None and part[node] != most:
-                out.setdefault((space, part[node]), (space, cell, points[part[node]]))
+                here = points[part[node]]
+                out.setdefault((space, part[node]), (space, cell, sorted(here, key=lambda i: i != node)))
     return list(out.values())
 
 
@@ -291,11 +333,11 @@ def _bake(nav: Any, world: Any, *files: Any) -> Outside:
         islands = _merged([(door[0], door[1], *found) for door, found in zip(doors, floors, strict=True)
                            if found])
         ground = [door for door, found in zip(doors, floors, strict=True) if not found]
-        pieces = _pieces(nav, ground)
+        pieces = _pieces(nav, ground + _marks(world))
         ways: dict[int, list[crossings.Row]] = defaultdict(list)
-        for (space, _, _), row in zip(pieces, pool.map(_piece, pieces), strict=True):
-            if row:
-                ways[space].append(row)
+        for (space, _, _), rows in zip(pieces, pool.map(_piece, pieces), strict=True):
+            if rows:
+                ways[space] += rows
         yards: dict[int, list[crossings.Row]] = defaultdict(list)
         for (_, space, _, _), rows in zip(ground, pool.map(_yard, ground, chunksize=4), strict=True):
             yards[space] += rows
