@@ -527,7 +527,7 @@
 
 ---
 
-## Open AI Play Issues (502)
+## Open AI Play Issues (503)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1525,6 +1525,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1265](issues/AI-1265/README.md)** | AI play | IN SOAK (#573, seen in a lab, unverified live) | She runs hundreds of metres to a Nirnroot and turns round right above it | #573 |
 | **[AI-1266](issues/AI-1266/README.md)** | AI play | IN SOAK (#574, seen in a lab, unverified live) | Between two blocked ends a walk never stops: 18 minutes in a flooded pit | #574 |
 | **[AI-1267](issues/AI-1267/README.md)** | AI play | IN WORK | A quest item behind an average lock: two lockpicks in hand, and the closet is left again and again | - |
+| **[AI-1268](issues/AI-1268/README.md)** | AI play | **OPEN** | Hanging in the air by a hair's breadth is still called falling: she waits until the session stalls | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
