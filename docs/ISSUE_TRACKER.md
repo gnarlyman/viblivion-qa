@@ -1509,7 +1509,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1249](issues/AI-1249/README.md)** | AI play | IN SOAK (#559, f110d47c, unverified live) | A way offered 'on the run' is sent as an ordinary walk and stops at the enemy | PR #559 |
 | **[AI-1250](issues/AI-1250/README.md)** | AI play | IN SOAK (#560, unverified live) | After a refused map she looks again too rarely, and walks the whole way | #560 |
 | **[AI-1251](issues/AI-1251/README.md)** | AI play | IN SOAK (#561, unverified live) | Heals for health that a worn piece drains, and gains nothing | #561 |
-| **[AI-1252](issues/AI-1252/README.md)** | AI play | FIXED (#562, verified live in batch1_knight_235) | Whoever ends the talk with a greeting is not asked again | - |
+| **[AI-1252](issues/AI-1252/README.md)** | AI play | FIXED (#562, verified live in batch1_knight_235) | Whoever ends the talk with a greeting is not asked again | raw incident #751 |
 | **[AI-1253](issues/AI-1253/README.md)** | AI play | FIXED (#563, verified live in batch1_good_231 and batch1_knight_235) | No blow at Shivering Isles creatures from where it already reaches them | - |
 | **[AI-1254](issues/AI-1254/README.md)** | AI play | IN SOAK (#564, unverified live) | Under water the same ceiling is pushed against twice | - |
 | **[AI-1255](issues/AI-1255/README.md)** | AI play | IN SOAK (#565, d0bf133f, unverified live) | A quest that moved on is called complete when its new entry is not known yet | PR #565 |

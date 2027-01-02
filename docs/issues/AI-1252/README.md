@@ -29,3 +29,5 @@ Merged as [#562](https://github.com/gnarlyman/viblivion-qa/pull/562), not yet se
 ## Seen live (2027-01-01, evening)
 `batch1_knight_235`, step 432: one `ask` with "Ready for a Match". Owyn paid for the last match ("Here's your gold"), she
 spoke to him again at once, and he gave the next match. The step took 6 s, both greetings are in the result.
+
+**2027-01-02, raw incident #751 (`vanilla_new_good_068` steps 606-625):** the same place, no real loop. Two matches were won just before (steps 572, 594), and the next one went on at step 626. Between two plans (14 s) she took 18 steps that could lead nowhere: store spare gear at Frostcrag Spire (4 surveys, 5 `travel`) and "Corruption and Conscience" (4 surveys, 3 `travel`). Each `travel` said "every way out of here is locked: Door 00091B75". **Open (`rt_play/pilot.py`, agy):** once a `travel` has ended "no_route" because every way out is locked, no errand or quest that lies elsewhere should be offered until a door opens or a foe is dead.
