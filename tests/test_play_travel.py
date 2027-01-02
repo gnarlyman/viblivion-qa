@@ -196,6 +196,23 @@ def test_travel_stops_at_door_approach_without_activating() -> None:
     assert room.path[-1][1] < 400
 
 
+@pytest.mark.parametrize("ft, spot", [(24, [0.0, 2940.0, 0.0]), (35, [0.0, 3000.0, 212.0])])
+def test_a_door_that_goes_out_of_sight_is_looked_for_where_one_stands_before_it(ft, spot):
+    """batch1_neutral_231: on the long way round to the bridge of Castle Skingrad its door was not loaded.
+    She went on to what is drawn, 212 above the bridge, and ended below it seven times (AI-1271)."""
+    class Far(Room):
+        def step(self, tf, kind):
+            if len(self.kinds) == 5:
+                self.event["nearby"] = []
+            return super().step(tf, kind)
+
+    s = Far()
+    s.cur.update(cflags=0, nearby=[dict(ref="000288F5", ft=ft, pos=[0, 3000, 212])])
+    s.names_index = SimpleNamespace(door_approach={"000288F5": [0.0, 2940.0, 0.0]} if ft == 24 else {})
+    result = skills.go_to(s, "000288F5")
+    assert (result["outcome"], result["last_seen"]) == ("lost", spot)
+
+
 def test_travel_refuses_stacked_floor_and_invalid_goal() -> None:
     room = Room()
     assert skills.travel(room, [0.0, 0.0, 250.0])["outcome"] == "wrong_floor"

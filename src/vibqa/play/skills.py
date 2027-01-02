@@ -2039,7 +2039,10 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             continue
         ent = _find(obs, ref)
         if ent is None:
-            return done("lost", **({"last_seen": [round(v, 1) for v in last_seen[:3]]} if last_seen else {}))
+            # A door goes out of sight on a long way round. One stands before it where one always did, and
+            # what is drawn may hang a floor higher: Veyra ended under the bridge of Castle Skingrad for that.
+            spot = approach or last_seen
+            return done("lost", **({"last_seen": [round(v, 1) for v in spot[:3]]} if spot else {}))
         last_seen = ent["pos"]
         d = ent["dist"]
         now_open = doorway(session, obs, ref, grid)
