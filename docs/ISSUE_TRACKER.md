@@ -1505,7 +1505,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1245](issues/AI-1245/README.md)** | AI Play / quests | IN SOAK (#555, unverified live) | AI-1090 follower filter suppresses active escort in guides.now (stale ExtraFollower after dialogue leaves Modryn Oreyn in Arpenia) | raw_incident #693 · vanilla_new_good_064 (t822-830), vanilla_new_good_065 · Related AI-908, AI-1090 |
 | **[AI-1246](issues/AI-1246/README.md)** | AI play | FIXED (#553, verified live: sessions 061-063, 229/230, 117 went on without it) | A survey ends the session when a taken thing is in no record of the save | #547 |
 | **[AI-1247](issues/AI-1247/README.md)** | AI play | IN SOAK (#556, #558, unverified live) | A block that opens to a quest item in the pack is not known as a gate | #556 · #558 |
-| **[AI-1248](issues/AI-1248/README.md)** | AI play | IN SOAK (#557, unverified live) | A floor plate in Vahtacen that is used up is walked to again and again | #557 |
+| **[AI-1248](issues/AI-1248/README.md)** | AI play | IN SOAK (#557, #594, unverified live) | A floor plate in Vahtacen that is used up is walked to again and again | #557 · #594 |
 | **[AI-1249](issues/AI-1249/README.md)** | AI play | IN SOAK (#559, f110d47c, unverified live) | A way offered 'on the run' is sent as an ordinary walk and stops at the enemy | PR #559 |
 | **[AI-1250](issues/AI-1250/README.md)** | AI play | IN SOAK (#560, unverified live) | After a refused map she looks again too rarely, and walks the whole way | #560 |
 | **[AI-1251](issues/AI-1251/README.md)** | AI play | IN SOAK (#561, unverified live) | Heals for health that a worn piece drains, and gains nothing | #561 |
