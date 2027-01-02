@@ -1499,7 +1499,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1241](issues/AI-1241/README.md)** | AI play | **OPEN** | Nobody says that a quest's peaceful end is shut for good by an earlier answer (quest variables are not read) | - |
 | **[AI-1242](issues/AI-1242/README.md)** | AI play | IN SOAK (#551, unverified live) | A long journey is walked to the end when enemies blocked the map in its first minute | #551 |
 | **[AI-1243](issues/AI-1243/README.md)** | AI play | IN SOAK (#552, unverified live) | A quest thing with a version for each level range is not found in its chest (Ayleid Crown of Lindai) | #552 |
-| **[AI-1244](issues/AI-1244/README.md)** | AI play | **OPEN** | A walk to an outdoor door ends behind the wall beside it | - |
+| **[AI-1244](issues/AI-1244/README.md)** | AI play | IN SOAK (#554, unverified live) | A walk to an outdoor door ends behind the wall beside it | - |
 | **[AI-1245](issues/AI-1245/README.md)** | AI Play / quests | **OPEN** | AI-1090 follower filter suppresses active escort in guides.now (stale ExtraFollower after dialogue leaves Modryn Oreyn in Arpenia) | raw_incident #693 · vanilla_new_good_064 (t822-830), vanilla_new_good_065 · Related AI-908, AI-1090 |
 | **[AI-1246](issues/AI-1246/README.md)** | AI play | **OPEN** | A survey ends the session when a taken thing is in no record of the save | #547 |
 

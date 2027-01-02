@@ -13,3 +13,5 @@ Indoors every door without a straight leg to the paths gets the way the floors s
 
 ## Fix
 `nav/outside.py` gives such a door its real way once, for all characters, and that way is the only one to and from it.
+
+Merged as #554. 18 of the 28 doors get their real way in; the other 10 stay as they were (mostly: one can jump down from them, and no way leads back up). Offline, routes to all 18 from up to eight sides end at the door by that way. Not seen live yet.
