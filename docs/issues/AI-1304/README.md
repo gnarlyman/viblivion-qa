@@ -20,3 +20,5 @@ One owner: `loot.foe_forbids(session, ref)`. `loot` asks it, and `moves.unlootab
 ## Also seen: the Gatekeeper stood on Mograsha's head
 From turn 8,963 on the Gatekeeper (`000435B7`) was within 0 to 100 units of Mograsha on the flat and 130 to 195 units higher, for 4,987 frames (83 s) and over 600 units of ground. It did no harm (407 of 407 health all the time), but every walk ended `stuck` or `same_blocked_route`.
 In 250 chapters of the newest sessions this happened 53 times for a moment; the next longest lasted 19 s. Nothing tells the character what holds it. Open point: say so in the walk's answer ("it stands on you"). Whether the original game allows it is not known.
+
+- **`rt_play` side merged in `gnarlyman/viblivion-qa#608` (`11ce1f91`):** `src/vibqa/rt_play/moves.py` `unlootable_corpse_refs()` now checks `loot.foe_forbids(session, norm)` when present. Note: `#609` (`b3b11b80`) added `loot.foe_forbids` and fixed the `tests/test_play_move_safety.py` stand-in session for `_shm_fallback_due`.

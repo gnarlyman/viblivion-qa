@@ -1564,7 +1564,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1301](issues/AI-1301/README.md)** | AI play | IN SOAK (#605, unverified live) | Standing in a village and told to go there, a character leaves for a thing named after it | #605 |
 | **[AI-1302](issues/AI-1302/README.md)** | AI play | **OPEN** | On a ledge that only a deep drop leaves, a character stays, though the health would bear the fall | - |
 | **[AI-1303](issues/AI-1303/README.md)** | AI play | IN SOAK (#607, unverified live) | Characters keep the 25-point heal for good and die with full magicka | #607 |
-| **[AI-1304](issues/AI-1304/README.md)** | AI play | IN SOAK (#609, unverified live) | While a foe is near and the plan is still being made, body searches that are refused at once are chosen again and again, and end the session as "stalled" | #609 |
+| **[AI-1304](issues/AI-1304/README.md)** | AI play | IN SOAK (#609, unverified live) | While a foe is near and the plan is still being made, body searches that are refused at once are chosen again and again, and end the session as "stalled" | #609 · gnarlyman/viblivion-qa#608 |
 | **[AI-1305](issues/AI-1305/README.md)** | AI play | IN SOAK (#609, unverified live) | Althel's Arrows: put outside by the guard, a character hears "locked door" and spends five decisions on every new run | #609 · lab_bat93 |
 | **[AI-1306](issues/AI-1306/README.md)** | AI play | IN SOAK (#609, unverified live) | The owner gives the key to the chest, and a lawful character still leaves the quest's thing in it as "owned" | #609 |
 | **[AI-1307](issues/AI-1307/README.md)** | AI play | **OPEN** | At the Gatekeeper with Bone Arrows and no bow, and then shut in behind him in the gate passage | - |
