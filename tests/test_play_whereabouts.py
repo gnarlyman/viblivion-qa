@@ -445,14 +445,19 @@ def test_a_taken_thing_that_nobody_has_any_more_is_gone(monkeypatch, tmp_path, n
     assert whereabouts.thing(SimpleNamespace(world=None, world_memory=memory), STAFF).gone
 
 
-@pytest.mark.parametrize("owner, keeps, where", [
-    (CHIEF, True, (2, (7.0, 8.0, 9.0), CHIEF, False)),  # with him, wherever he is by now
-    (CHEST, True, (2, (30.0, 0.0, 5.0), CHEST, True)),
-    (CHIEF, False, None),  # risen again without it
-    (P.PLAYER_REF, True, None),
+@pytest.mark.parametrize("owner, keeps, where, says", [
+    (CHIEF, True, (2, (7.0, 8.0, 9.0), CHIEF, False), True),  # with him, wherever he is by now
+    (CHEST, True, (2, (30.0, 0.0, 5.0), CHEST, True), True),
+    (CHIEF, False, None, True),  # risen again without it
+    (P.PLAYER_REF, True, None, True),
+    (CHIEF, True, (2, (7.0, 8.0, 9.0), CHIEF, False), False),  # only his record tells (vanilla_new_good_066)
+    (CHEST, True, (2, (30.0, 0.0, 5.0), CHEST, True), False),
+    (CHIEF, False, None, False),
 ])
-def test_a_thing_that_somebody_picked_up_is_with_them(monkeypatch, tmp_path, owner, keeps, where) -> None:
-    """Goblin chief 0002FEF1 took the staff that "Goblin Trouble" is about (vanilla_new_knight_052)."""
+def test_a_thing_that_somebody_picked_up_is_with_them(
+        monkeypatch, tmp_path, owner, keeps, where, says) -> None:
+    """Goblin chief 0002FEF1 took the staff that "Goblin Trouble" is about (vanilla_new_knight_052). `says`:
+    whether the record of the staff names him."""
     atlas = world.World({1: world._Cell("Camp", 60, (0, 0)), 2: world._Cell("Hall", None, None)}, {60: ""}, [
         world._Record(STAFF, 1, "WEAP", "Totem Staff", (10.0, 0.0, 5.0)),
         world._Record(CHIEF, 1, "CREA", "War Chief", (20.0, 0.0, 5.0)),
@@ -461,9 +466,11 @@ def test_a_thing_that_somebody_picked_up_is_with_them(monkeypatch, tmp_path, own
     has = struct.pack("<BI", 0x22, 1) if keeps else b""
     kept = SimpleNamespace(form_ids=forms, header_version=125, change_records=[
         # The bytes of the staff's record in that save.
-        _record(STAFF, 0x44000021, struct.pack("<IHBI", 0x4042B, 1, 0x22, 2), 49),
-        _record(CHIEF, 0x4, struct.pack("<I6f", 3, 7.0, 8.0, 9.0, 0.0, 0.0, 0.0) + has, 51),
-        _record(CHEST, 0x08000000, has, 49)])
+        _record(STAFF, 0x44000021, struct.pack("<IHBI", 0x4042B, 1, 0x22, 2) if says else struct.pack(
+            "<IH", 0x4042B, 0), 49),
+        _record(CHIEF, 0x4, struct.pack("<I6f", 3, 7.0, 8.0, 9.0, 0.0, 0.0, 0.0) + (
+            has if owner == CHIEF else b""), 51),
+        _record(CHEST, 0x08000000, has if owner == CHEST else b"", 49)])
     monkeypatch.setattr(whereabouts.ess_diff, "parse_ess", lambda path: kept)
     (path := tmp_path / "save.ess").write_bytes(b"x")
     memory = WorldMemory()
