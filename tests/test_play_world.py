@@ -1083,7 +1083,9 @@ def test_a_person_comes_before_the_house_that_bears_their_name() -> None:
     doors = [world._Record(ref, 1, "DOOR", "Vilena Donton's House", (ref, 0, 0), None, None)
              for ref in range(10, 20)]
     vilena = world._Record(30, 2, "NPC_", "Vilena Donton", (0, 0, 0), None, None)
-    atlas = world.World(cells, {}, [*doors, vilena])
+    ways = [world._Record(40, 1, "DOOR", "Way out", (0, 0, 0), 41),
+            world._Record(41, 2, "DOOR", "Way out", (0, 0, 0), 40)]
+    atlas = world.World(cells, {}, [*doors, *ways, vilena])
     first, second = atlas.search("Vilena Donton", "1", [0, 0, 0], 2)
     assert first["type"] == "SPAWN" and first["cell_name"] == "Fighters Guild" and second["ref"] == "0000000A"
     # Two of the doors are loaded here and are listed first otherwise.
@@ -1442,13 +1444,38 @@ def test_a_name_is_found_as_the_game_spells_it():
 
 
 def test_any_placed_thing_is_found_by_its_reference(monkeypatch):
-    handle = SimpleNamespace(ref=0x1001442, kind="ACTI", name="Turn Handle")
+    handle = SimpleNamespace(ref=0x1001442, kind="ACTI", name="Turn Handle", cell=1)
     atlas = world.World({}, {}, [], {})
     other = SimpleNamespace(ref=7, kind="ACTI", name="Turn Handle")
     atlas._by_type = {"ACTI": {"turn handle": [handle, other]}}
     monkeypatch.setattr(atlas, "_rank_matches", lambda matches, *a, **k: matches)
     assert atlas.search("01001442", "00000001", [0, 0, 0]) == [handle]
     assert atlas.search("01001443", "00000001", [0, 0, 0]) == []
+
+
+def test_what_lies_in_a_room_without_a_way_in_is_not_offered():
+    """"Blind Watcher's Eye" lies in The Waiting Room, which no door leads into. Urzara set out 22 times."""
+    cells = {1: world._Cell("Hills", 60, (0, 0)), 2: world._Cell("Museum", None, None),
+             3: world._Cell("The Waiting Room", None, None), 4: world._Cell("New House", None, None)}
+    atlas = world.World(cells, {60: "Tamriel"}, [
+        world._Record(10, 1, "DOOR", "Door", (0, 0, 0), 11),
+        world._Record(11, 2, "DOOR", "Door", (0, 0, 0), 10),
+        world._Record(12, 1, "DOOR", "Door", (9, 0, 0), later=True, opens_to=13),  # its quest brings it
+        world._Record(13, 4, "DOOR", "Door", (0, 0, 0), 12),
+        *(world._Record(20 + cell, cell, "MISC", "Eye", (1, 0, 0)) for cell in (2, 3)),
+        world._Record(25, 3, "NPC_", "Haskill", (1, 0, 0)),
+        world._Record(33, 3, "DOOR", "Door", (0, 0, 0), 34),
+        world._Record(34, 3, "DOOR", "Door", (5, 0, 0), 33)])
+
+    def found(cell, name="Eye", **more):
+        return [hit["cell_name"] for hit in atlas.search(name, cell, [0, 0, 0], **more)]
+
+    assert atlas._no_way_in == {3}
+    assert found("1") == ["Museum"]
+    assert found("3") == ["The Waiting Room"]  # for whoever is in there
+    there = SimpleNamespace(cell=3, pos=(1, 0, 0), gone=False, dead=False, door=None, holder=None, news=None)
+    assert found("1", "Haskill") == []
+    assert found("1", "Haskill", where={25: there}.get) == ["The Waiting Room"]  # the save says so
 
 
 def test_a_person_is_found_by_part_of_their_name():

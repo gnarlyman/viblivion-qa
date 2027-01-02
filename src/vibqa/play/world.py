@@ -1567,6 +1567,8 @@ class World:
                 matches = self._where_now([*matches, *late], where, seen)
         else:
             return []
+        matches = [r for r in matches  # the save does not lie about where somebody is
+                   if r.ref in seen or r.cell == source or r.cell not in self._no_way_in]
         # A city's name stands on the signs of every road to it, all nearer than its gates.
         matches = [r for r in matches if r.kind != "ACTI" or not is_road_sign(r.name)] or matches
         matches = [r for r in matches if r.ref not in over] or matches
@@ -1586,6 +1588,19 @@ class World:
                 if around:
                     first = {min(around, key=lambda r: (r.ref not in first, math.dist(r.pos[:2], town))).ref}
         return self._rank_matches(matches, source, origin, position, limit, first=first, seen=seen)
+
+    @cached_property
+    def _no_way_in(self) -> frozenset[int]:
+        """The rooms that no door leads into from another place. The makers of the game tried things out in
+        them, and in others they keep people until a quest wants them. Urzara set out 22 times for an eye that
+        lies in "The Waiting Room". In 12,067 saves nobody was ever in one of these 252."""
+        open_to = set()
+        for door in self._by_ref.values():
+            open_to.update(door.leads)
+            for ref in (door.link, door.opens_to):
+                if (other := self._by_ref.get(ref)) and other.cell != door.cell:
+                    open_to.add(other.cell)
+        return frozenset(c for c, cell in self._cells.items() if cell.world is None and c not in open_to)
 
     def _town_at(self, name: str) -> tuple[float, float] | None:
         """The middle of its gates and castle on the map."""

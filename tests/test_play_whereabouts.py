@@ -27,6 +27,8 @@ def _atlas():
         person(FALLEN, "Captain Renault"),
         person(BROTHER, "Brother Martin", cell=2),
         world._Record(0x40, 1, "DOOR", "Savlian Matius's Tent", (20.0, 0.0, 5.0)),
+        world._Record(0x48, 1, "DOOR", "Door to Chapel", (30.0, 0.0, 5.0), 0x49),
+        world._Record(0x49, 2, "DOOR", "Door to Camp", (0.0, 0.0, 0.0), 0x48),
     ])
 
 
