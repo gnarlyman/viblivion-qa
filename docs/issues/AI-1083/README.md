@@ -173,3 +173,7 @@ Flights from an enemy that keeps up are the largest group of the bad ones, many 
 | stuck at a door | 7 | 3 |
 
 Flights from an enemy that keeps up are the largest group of the bad ones, many after 100 to 180 steps of running. Question for the owner of the flight rule: after how many steps without gaining ground is turning round the better choice?
+
+**2027-01-01, two deaths, sorted by cause**
+- `batch1_good_231` (Elara, Fetid Grove, step 444): two Grummite Deathdealers of more than 800 health each. The armor was broken and could not be mended, because the enemy followed through the door twice ("Pull & isolate" parted nobody). In the last 38 steps of the trace she was staggered nearly all the time (`act` 8) and went from 189 to 40 health with full magicka: no moment to heal. She had started that fight with 399 of 499 health.
+- `vanilla_new_evil_118` (Veyrala, Deep Bramblepoint Cave, steps 551-555): fled from five enemies through a door with 32 magicka left, met an Ogre behind it and fought it at once. 15 blows, 3 heals, then no magicka. The Ogre had 169 of 520 health left. Open question: does anything weigh the magicka left for heals before such a fight begins?
