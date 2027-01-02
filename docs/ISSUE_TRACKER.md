@@ -1569,7 +1569,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1305](issues/AI-1305/README.md)** | AI play | IN SOAK (#609, unverified live) | Althel's Arrows: put outside by the guard, a character hears "locked door" and spends five decisions on every new run | #609 · lab_bat93 |
 | **[AI-1306](issues/AI-1306/README.md)** | AI play | IN SOAK (#609, unverified live) | The owner gives the key to the chest, and a lawful character still leaves the quest's thing in it as "owned" | #609 |
 | **[AI-1307](issues/AI-1307/README.md)** | AI play | **OPEN** | At the Gatekeeper with Bone Arrows and no bow, and then shut in behind him in the gate passage | G-231 |
-| **[AI-1308](issues/AI-1308/README.md)** | AI play | **OPEN** | A search for a wild creature does not know where wild creatures live | - |
+| **[AI-1308](issues/AI-1308/README.md)** | AI play | IN SOAK (#611, unverified live) | A search for a wild creature does not know where wild creatures live | - |
 | ~~**[AI-1309](issues/AI-1309/README.md)**~~ | AI Play Issue (viblivion-qa) | FIXED in #610 (2e9835ea) | Shivering Isles overland straight-line walk: upland pond in_a_lake false positive, SEWorld missing from ground.WORLDS, and empty-points footing.ahead bypass | PR #610 (2e9835ea) |
 
 ## Resolved, Merged & Non-Issue Game Items (121)

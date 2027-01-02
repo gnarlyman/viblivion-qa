@@ -14,3 +14,11 @@
 ## To do
 - The search knows the places of levelled lists, with the names of what they bring.
 - The guide of the quest says: do not fight it, let it follow, walk to Mirili.
+
+## Fixed in #611 (not seen live yet)
+- New module `haunts`: 7,524 places of levelled lists, with what each brings at the level of the character. A search without a living one in sight names the nearest likely places first.
+- Checked on six recorded sessions: a creature stood at 168 of 170 places called sure, and at 196 of 198 in all.
+- From the place where Elara gave up: four places, the first about 5,200 units away and sure.
+- The guide says how a creature is led to Mirili.
+
+To watch: Elara's "Taxonomy of Obsession" in a session that starts after 10:38 MST.
