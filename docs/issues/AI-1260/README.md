@@ -16,3 +16,6 @@
 
 ## Open
 - Veyra needs new scrolls or spells for frost damage and fortify magicka. Whether the reliquary `00099B2C`, behind the hidden door `00099B1D`, still has some is not checked.
+
+## Seen live
+Veyra, `batch1_neutral_231` step 306: one `cast` gave the pillar Flare, Winter's Grasp, Major Sever Magicka and Elevate Magicka; step 307 shows "I've solved the puzzle of the pillar, opening up more of the ruins of Vahtacen." Three sessions had failed there before.
