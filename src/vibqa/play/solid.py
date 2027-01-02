@@ -27,7 +27,7 @@ from vibqa.play.esm_names import _subrecords, _zstr
 from vibqa.play.ground import Ground
 from vibqa.play.zones import Zone
 
-VERSION = 4  # of the floors: what is worked out from them is kept under this number too
+VERSION = 5  # of the floors: what is worked out from them is kept under this number too
 KINDS = (b"STAT", b"ACTI", b"CONT", b"FURN", DOOR := b"DOOR")  # a plant gives way
 CELL = 4096.0
 FAR = 3000.0  # the middle of a big rock may lie this far outside the map
@@ -557,19 +557,27 @@ class Surfaces:
         if self._blocked(i, j, z + 40.0) or z < self._afloat[i * self.n + j] + SWIMS:
             return out
         for a, b in _ROUND:
+            gates: list[tuple[tuple[int, int], ...]] = []  # columns on the way, one of each has to let her by
             for k in range(1, _LEAP + 1):
                 u, v = i + a * k, j + b * k
                 if not (0 <= u < self.n and 0 <= v < self.n):
                     break
+                if a and b:  # the columns of a wall that runs aslant touch at a corner only
+                    gates.append(((u - a, v), (u, v - b)))
+                    if all(self._bars(*at, z) for at in gates[-1]):
+                        break
                 floors = self.floors.get(u * self.n + v, ())
                 if any(-STEP <= h - z <= STEP for h in floors) and k > 1:
                     break  # she can walk that far first
                 if (h := next((h for h in floors if STEP < h - z <= JUMP), None)) is not None:
+                    if any(all(self._blocked(*at, h) for at in gate) for gate in gates):
+                        break  # there is no room as high up as that in front of it
                     if self.free(u, v, h):
                         out.append((u, v, h, k))
                         break
                 if self._bars(u, v, z):
                     break
+                gates.append(((u, v),))
         return out
 
     def _bars(self, i: int, j: int, z: float) -> bool:
@@ -589,7 +597,8 @@ class Surfaces:
         for a, b in _ROUND:
             for k in range(1, _OUT + 1):
                 u, v = i + a * k, j + b * k
-                if not (0 <= u < self.n and 0 <= v < self.n) or self._blocked(u, v, z):
+                if not (0 <= u < self.n and 0 <= v < self.n) or self._blocked(u, v, z) or (
+                        a and b and self._blocked(u - a, v, z) and self._blocked(u, v - b, z)):
                     break
                 floors = self.floors.get(u * self.n + v, ())
                 if any(abs(h - z) <= STEP + 4.0 for h in floors):
