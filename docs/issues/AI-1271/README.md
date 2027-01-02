@@ -22,3 +22,8 @@ Offline with the real paths: to (-62777, -1684, 9003) 25 points and a last strai
 ## Fix
 `go_to` tells the spot before the door (`approach`, which the walk has all the time), not where it is drawn. A person who went out of
 sight is still looked for where they were last seen.
+
+## Fixed in #577 (seen in a lab, not seen live yet)
+Lab `lab_skb1` from `batch1_neutral_231_t32490`, the spot below the bridge: one `travel`, 344 steps, 4,382 frames, with one `lost` on
+the way, and it arrived at the door of the courtyard. Veyra was handed over to the new code at 00:47 MST; by then the live session had
+had further such walks (steps 831, 833-835, 837).
