@@ -145,6 +145,21 @@ def test_where_her_quest_wants_her_caught_she_tries_the_lock_before_everybody(br
     assert locks.door_worth(brienne, FRONT, "Hard", 39, 3)  # too few to open it: the try is what counts
     assert "Look for its key" in locks.note(brienne, {"ref": DOWN, **at})
     assert not locks.door_worth(brienne, DOWN, "Hard", 39, 3)
+    assert locks.note(brienne, {"ref": FRONT, **at, "type": "CONT"}) == said  # a chest beside the jailor too
+
+
+@pytest.mark.parametrize("gain", [False, True])
+def test_a_lock_to_be_caught_at_is_left_shut_while_nobody_looks(brienne, monkeypatch, gain):
+    """Elara picked the last locked cell of that dungeon on a walk past it, and nobody saw it."""
+    monkeypatch.setattr(alignment, "watcher", lambda session: None)
+    monkeypatch.setattr(alignment, "of", lambda session: NS(for_gain=gain))
+    monkeypatch.setattr(alignment, "_behind", lambda session, ref: "Another Quest")
+    monkeypatch.setattr(alignment.quest_guide, "to_be_caught", lambda session, ref: ref == FRONT)
+    monkeypatch.setattr(alignment.welcome, "lets_out", lambda session, ref: False)
+    assert alignment.may_enter_or_pick(brienne, FRONT) is None and alignment.may_enter_or_pick(brienne, DOWN)
+    for kind in ("DOOR", "CONT"):
+        row = {"ref": FRONT, "type": kind, "lock_prompt": "Very Easy", "crime_warning": True}
+        assert locks.note(brienne, row) == locks.UNWATCHED
 
 
 def test_locked_in_and_told_to_leave_every_pick_is_worth_it(brienne, monkeypatch):

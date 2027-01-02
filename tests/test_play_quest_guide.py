@@ -489,11 +489,12 @@ def test_the_notebook_alone_is_not_enough_for_ranarr_jo(monkeypatch, done, now, 
     assert now in text and gone not in text
 
 
-def test_the_jail_step_names_the_locks_to_be_caught_at():
-    entry, cell = entry_of("Two Sides of the Coin"), "000937E8"
+def test_the_jail_step_names_the_lock_to_be_caught_at():
+    """The chest beside the jailor, and no cell: those lie out of his sight, and Elara opened all five."""
+    entry, cell = entry_of("Two Sides of the Coin"), "00051803"
     assert quest_guide.to_be_caught(session(entry, 30), cell)
     assert not any(quest_guide.to_be_caught(session(entry, at), cell) for at in (20, 35, None))
-    assert not quest_guide.to_be_caught(session(entry, 30), "00000F00")
+    assert not quest_guide.to_be_caught(session(entry, 30), "000937E8")
     assert not quest_guide.to_be_caught(session(entry, 30), None)
 
 
