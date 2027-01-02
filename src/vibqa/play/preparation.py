@@ -553,7 +553,6 @@ def by_map(session: Any, hit: dict[str, Any], on_foot: Any = False) -> bool:
             and world_map.spares(session, hit, A_ROAD if on_foot else FAR))
 
 
-MAP_LOOKS = 4  # for one request
 FOE_FIRST = ("The game refuses the map while {} ({}) is after you, and on foot it is a very long way. You "
              "can beat it: attack it now, then ask for the same place again.")
 
@@ -564,14 +563,17 @@ def ride(session: Any, hit: dict[str, Any], walk: Callable[[], dict[str, Any]]) 
     The game refuses the map while someone fights her. shara_after_006 was refused it for a bear cub, and then
     walked Martin the 88,000 units to Weynon Priory. Away from them she looks again: see trip.heed. But in the
     wild there is always the next one. A Minotaur followed Mograsha out of a cave, and she walked 66,000 units
-    to a farm that the map knew. So one that she can beat comes first."""
-    parts, took = [], {}
+    to a farm that the map knew. So one that she can beat comes first.
+
+    Each refusal doubles the way to the next look. Four looks at most were all over in the first minute, near
+    the three who had waylaid vanilla_new_knight_057, and she walked the other 170,000 units."""
+    parts, took, away = [], {}, trip.AWAY
 
     def total(out: dict[str, Any]) -> dict[str, Any]:
         out = {**out, **{k: sum(int(p.get(k) or 0) for p in parts) for k in ("steps", "frames")}}
         return {**out, "took_on_the_way": took} if took else out
 
-    for look in range(1, MAP_LOOKS + 1):
+    while True:
         parts.append(out := world_map.travel(session, str(hit.get("name")), to=hit, saves=FAR))
         if out["outcome"] == "travelled":
             return total({**out, "hint": f"You took the map to {out['place']}. Survey again and go on from "
@@ -580,8 +582,8 @@ def ride(session: Any, hit: dict[str, Any], walk: Callable[[], dict[str, Any]]) 
             name = session.name_of(foe["ref"], foe["base"]) or "an enemy"
             return total({"outcome": "hostile_near", "hostile": foe["ref"],
                           "hint": FOE_FIRST.format(name, foe["ref"])})
-        session._map_refused_at = (
-            list(session.cur["pos"]) if out.get("enemies_near") and look < MAP_LOOKS else None)
+        session._map_refused_at = (list(session.cur["pos"]), away) if out.get("enemies_near") else None
+        away *= 2
         try:
             parts.append(out := walk())
         finally:

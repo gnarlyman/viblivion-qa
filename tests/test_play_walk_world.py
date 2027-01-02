@@ -236,7 +236,7 @@ def test_the_map_is_looked_at_again_once_she_is_away_from_the_fight(past):
     # While that enemy is still at it the answer is no at any distance (AI-409), so she looks once it gave up.
     for gives_up, least in ((0, trip.AWAY), (7000, 7000)):
         world = World(refs=[foe] if gives_up else [], grid=network(_line((0, 0), (0, 9000), 30)))
-        world._map_refused_at = list(world.cur["pos"])
+        world._map_refused_at = list(world.cur["pos"]), trip.AWAY
         walk = world.step
 
         def step(tf, kind, world=world, walk=walk, gives_up=gives_up):
