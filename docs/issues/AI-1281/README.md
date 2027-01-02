@@ -11,3 +11,5 @@
 - A kind of which another one fell in the same fight is never called unbeatable.
 
 **How common:** 4 "hopeless" verdicts in the newest 50 sessions, this one of them wrong. Rare, but it stays in the memory for later sessions.
+
+**2027-01-02:** merged as #588. Whole suite green. Not yet seen in a live career.
