@@ -24,3 +24,5 @@ With #586 Urzara was sent to `000106B1` five more times (steps 133-159), each wa
 2. `afoot.open_ways` (the "untried" doors of an expedition) did not ask `doors_to_come`, so the planner read again and again that this door was left to try.
 
 Now the survey says "it is not there now: only a quest brings it, or clears what lies in its place" and offers no walk, and the expedition tells the door as one for later, with the same words. A door that a quest of hers points to stays open to choose: it may have come since the last save.
+
+**Seen live (#597), `batch1_knight_241` steps 0-11:** the plan asked for `000106B1` once more, the survey said "it is not there now: only a quest brings it, or clears what lies in its place", and no step was walked. Ten decisions later Urzara's plan said "Xeddefen's accessible routes are exhausted" and turned to Knotbone Juncture.
