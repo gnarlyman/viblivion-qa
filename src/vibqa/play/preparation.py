@@ -565,8 +565,11 @@ def ride(session: Any, hit: dict[str, Any], walk: Callable[[], dict[str, Any]]) 
     wild there is always the next one. A Minotaur followed Mograsha out of a cave, and she walked 66,000 units
     to a farm that the map knew. So one that she can beat comes first.
 
-    Each refusal doubles the way to the next look. Four looks at most were all over in the first minute, near
-    the three who had waylaid vanilla_new_knight_057, and she walked the other 170,000 units."""
+    From the second refusal on she looks every 8,000 units, which she runs in 40 s. Four looks at most were
+    all over in the first minute, near the three who had waylaid vanilla_new_knight_057, and she walked the
+    other 170,000 units. Each look after twice the way left Brienne 32,000 units without one, and by then
+    the walk was nearly over. The game refuses as long as somebody fights her, however far off. Of 82 looks
+    within a minute of a refusal 11 found the map open, of 21 later ones 13. A look takes 2.6 s."""
     parts, took, away = [], {}, trip.AWAY
 
     def total(out: dict[str, Any]) -> dict[str, Any]:
@@ -583,7 +586,7 @@ def ride(session: Any, hit: dict[str, Any], walk: Callable[[], dict[str, Any]]) 
             return total({"outcome": "hostile_near", "hostile": foe["ref"],
                           "hint": FOE_FIRST.format(name, foe["ref"])})
         session._map_refused_at = (list(session.cur["pos"]), away) if out.get("enemies_near") else None
-        away *= 2
+        away = min(2 * away, 2 * trip.AWAY)
         try:
             parts.append(out := walk())
         finally:

@@ -437,8 +437,8 @@ def test_a_refused_map_is_looked_at_again_on_the_way(monkeypatch, looks, walks, 
     out = preparation.ride(s, {"name": "Weynon Priory"}, walk)
     assert (out["outcome"], out["steps"]) == (ended, steps) and s._map_refused_at is None
     assert out["took_on_the_way"] == {"Flax Seeds": 2 * len(marks)}
-    # Only a refusal because of enemies asks for another look, each after twice the way.
-    assert marks == [([1.0, 2.0, 3.0], trip.AWAY * 2 ** i) if how == "near" else None
+    # Only a refusal because of enemies asks for another look, from the second on each after the same way.
+    assert marks == [([1.0, 2.0, 3.0], trip.AWAY * min(i + 1, 2)) if how == "near" else None
                      for i, how in enumerate(looks[:len(marks)])]
 
 
