@@ -102,6 +102,7 @@ from vibqa.play.results import ActionCause, ActionResult, ActionStatus, StateDel
 from vibqa.play.situation_v1.runner import SituationController
 from vibqa.play.soak import ChurnDetector, QuarantineLedger, StuckLoopAlert, notify_play_incident
 from vibqa.play.state import WorldSnapshot
+from vibqa.play.state.memory import world_memory
 from vibqa.play.ui import screen
 from vibqa.play.viewer import on_disk
 from vibqa.rt_play import commitment, focus, housing_cues, ledger
@@ -487,6 +488,20 @@ class VisualJob:
     done: threading.Event | None = None
 
 
+_LOCKED_IN_PREFIX = "every way out of here is locked:"
+
+
+@dataclass(frozen=True, slots=True)
+class _LockedIn:
+    cell: str
+    owner_active: bool
+    doors_off: frozenset[str]
+    locked_refs: frozenset[str]
+    open_refs: frozenset[str]
+    dead_refs: frozenset[str]
+    seen_dead_n: int
+
+
 class RtPilot(SituationController):
     """The controller of a session with `decision_mode == "rt-play"`."""
 
@@ -564,6 +579,9 @@ class RtPilot(SituationController):
         self._began = False  # whether `_go_on` has looked for the plan of the save she started from
         self._death_noted = False
         self._no_getaway: tuple[str, frozenset[str]] | None = None
+        self._locked_in: _LockedIn | None = None
+        self._locked_in_last_sig: tuple[Any, ...] | None = None
+        self._led_here: tuple[Any, frozenset[str]] = (None, frozenset())
         self._idle_wait = False
         self._combat_news_epoch: int | None = None
         self._rested_cache: tuple[Any, frozenset[str]] = (None, frozenset())
@@ -1173,6 +1191,9 @@ class RtPilot(SituationController):
             self._last.clear()
             self._plan_failed = False
             self._no_getaway = None
+            self._locked_in = None
+            self._locked_in_last_sig = None
+            self._led_here = (None, frozenset())
             self._idle_wait = False
             self._combat_news_epoch = None
             self._rested_cache = (None, frozenset())
@@ -1543,7 +1564,9 @@ class RtPilot(SituationController):
         updates: dict[str, Any] = {}
         if note := housing_cues.shop_note(s, s.cur):
             updates["not_your_house"] = note
-        if cue := housing_cues.stash_chore_cue(s, s.cur, seen):
+        if (cue := housing_cues.stash_chore_cue(s, s.cur, seen)) and (
+            seen.get("menu") or not self._sync_locked_in(seen) or self._stash_is_here(seen)
+        ):
             updates["stash_chore"] = cue
         return {**seen, **updates} if updates else seen
 
@@ -1975,6 +1998,7 @@ class RtPilot(SituationController):
     def _moves(self, seen: dict[str, Any], allowed: M.Allowed) -> list[M.Move]:
         s = self.session
         in_world = not seen.get("menu")
+        locked_in = in_world and self._sync_locked_in(seen)
         stage = self._stage()
         # Old frequency limits must not extend an expired or out-of-scope quarantine.
         released = {hit.what for key, hit in self._strikes.items() if key[2] != stage
@@ -1993,17 +2017,32 @@ class RtPilot(SituationController):
         } if self.plan else None
         waiting = self._waits()
         first = next(iter(self.plan.open), None) if self.plan else None
+        open_plan = (
+            self.plan.open
+            if self.plan and not (in_world and (waiting or self._combat_bailing_news(seen)))
+            else ()
+        )
+        open_plan_queries = {
+            str(x.action.get("query") or "").casefold() for x in open_plan if x.action.get("query")
+        }
+        if (
+            locked_in
+            and seen.get("survey")
+            and str(seen.get("survey_query") or "").casefold() not in open_plan_queries
+        ):
+            seen = {
+                **seen,
+                "survey": [
+                    r for r in seen["survey"] if isinstance(r, Mapping) and self._survey_row_is_here(r, seen)
+                ],
+            }
 
         def blocked(move: M.Move) -> bool:
             key = self._move_key(move, seen, stage)
             strike = self._strikes.get(key)
             return bool(self.quarantine.remaining(*key) and (not strike or strike.local(s.cur)))
 
-        for x in (
-            self.plan.open
-            if self.plan and not (in_world and (waiting or self._combat_bailing_news(seen)))
-            else ()
-        ):
+        for x in open_plan:
             action, how = self._in_world_step(x, seen, allowed, dealer) if in_world else (x.action, "")
             if in_world and x is urged and action["type"] in RUNS and self._foes() and not heels.no_run(s):
                 action, how = {**action, "past_enemies": True}, f"{how}, with no stop for a fight"
@@ -2070,6 +2109,8 @@ class RtPilot(SituationController):
                 str(want).casefold() for want in wants}:
             seen = {**seen, "survey": ()}  # looked up for a plan that is no more
         quests = self._leads_on() if in_world else ()
+        if locked_in and quests:
+            quests = self._quest_leads_here(list(quests), seen)
         unasked = {r["ref"] for r in talk.people(s)} if in_world else None
         wanted = " ".join([self.plan.strategy, *(x[1] for x in steps)]) if self.plan else ""
         kind = (seen.get("menu") or {}).get("kind")
@@ -2081,6 +2122,19 @@ class RtPilot(SituationController):
         self._left = face
         no_getaway = in_world and self._getaway_spent(seen)
         extra_seen: dict[str, Any] = {}
+        if locked_in:
+            if seen.get("stash_chore") and not self._stash_is_here(seen):
+                extra_seen["stash_chore"] = None
+            if isinstance(sit := seen.get("situation"), Mapping) and isinstance(
+                sit.get("options"), list | tuple
+            ):
+                kept_opts = [
+                    opt
+                    for opt in sit["options"]
+                    if not isinstance(opt, Mapping) or self._situation_option_is_here(opt, seen)
+                ]
+                if len(kept_opts) != len(sit["options"]):
+                    extra_seen["situation"] = {**sit, "options": kept_opts}
         if getattr(self, "expedition", None) is not None and in_world:
             extra_seen["expedition_active"] = True
             extra_seen["hammers_carried"] = (
@@ -2137,6 +2191,8 @@ class RtPilot(SituationController):
             in_vain=self.last_action if face and face == before else None, blocked=blocked,
             refused_doors=refused_doors, unlootable=unlootable, lock_action=lock_action,
         )
+        if locked_in and not preparation._plants(s.cur, s):
+            rows = [row for row in rows if row.key != "gather_now"]
         if kind == "dialogue" and seen["menu"].get("options") and not talk.more(
                 s, seen["menu"], getattr(talk._memory(s), "_speaker", None)):
             rows = [row for row in rows if row.action["type"] != "ask"]  # they have said it all (AI-778)
@@ -3107,6 +3163,220 @@ class RtPilot(SituationController):
             return False
         return True
 
+    def _in_current_space(self, cell_id: Any, seen: Mapping[str, Any] | None = None) -> bool:
+        target = commitment.norm_cell(cell_id)
+        obs = getattr(self.session, "cur", None) or {}
+        here = commitment.norm_cell(obs.get("cell_id") or (seen or {}).get("cell"))
+        if not target or not here:
+            return False
+        if target == here:
+            return True
+        world = getattr(self.session, "world", None)
+        same_sp = getattr(world, "same_space", None)
+        return bool(callable(same_sp) and same_sp(here, target))
+
+    def _door_states(self, seen: Mapping[str, Any] | None = None) -> dict[str, tuple[bool, bool]]:
+        obs = getattr(self.session, "cur", None) or {}
+        grouped: dict[str, list[Mapping[str, Any]]] = {}
+        for row in (
+            *P.nearby_raw(obs),
+            obs.get("target"),
+            *((seen or {}).get("nearby") or ()),
+            (seen or {}).get("target"),
+        ):
+            if not isinstance(row, Mapping):
+                continue
+            rtype = row.get("type") or P.FORM_TYPES.get(row.get("form_type") or row.get("ft"))
+            if rtype not in ("DOOR", "ACTI"):
+                continue
+            if ref := commitment.norm_cell(row.get("ref")):
+                grouped.setdefault(ref, []).append(row)
+        out: dict[str, tuple[bool, bool]] = {}
+        for ref, rows in grouped.items():
+            is_locked = any(bool(r.get("locked")) for r in rows if "locked" in r)
+            is_open = any(
+                r.get("open_state") in (1, 2)
+                or str(r.get("door_state") or "").casefold() in ("open", "opening")
+                or bool(r.get("stands_open"))
+                for r in rows
+            )
+            out[ref] = (is_locked, is_open)
+        return out
+
+    def _dead_actor_refs(self, seen: Mapping[str, Any] | None = None) -> frozenset[str]:
+        obs = getattr(self.session, "cur", None) or {}
+        refs: set[str] = set()
+        for row in (*P.nearby_raw(obs), *((seen or {}).get("nearby") or ())):
+            if isinstance(row, Mapping) and row.get("dead"):
+                if ref := commitment.norm_cell(row.get("ref")):
+                    refs.add(ref)
+        return frozenset(refs)
+
+    def _seen_dead_count(self) -> int:
+        return len(world_memory(self.session).seen_dead)
+
+    def _sync_locked_in(self, seen: Mapping[str, Any] | None = None) -> bool:
+        obs = getattr(self.session, "cur", None) or {}
+        if obs.get("interior") is False or (seen or {}).get("interior") is False:
+            self._locked_in = None
+            return False
+        last = (seen or {}).get("last")
+        act = outcome = hint = ""
+        detail: Mapping[str, Any] = {}
+        sig: tuple[Any, ...] | None = None
+        if isinstance(last, Mapping) and last:
+            raw_res = last.get("result")
+            if isinstance(raw_res, ActionResult):
+                outcome = str(_label(raw_res) or "").casefold()
+                detail = raw_res.detail if isinstance(raw_res.detail, Mapping) else {}
+            elif isinstance(raw_res, Mapping):
+                outcome = str(raw_res.get("outcome") or "").casefold()
+                detail = raw_res
+            hint = str(detail.get("hint") or "")
+            act = str(last.get("action") or "")
+            sig = (
+                getattr(self.session, "turn_index", None),
+                len(getattr(self.session, "turns", None) or ()),
+                act,
+                outcome,
+                hint,
+            )
+        is_new_last = sig is not None and sig != getattr(self, "_locked_in_last_sig", None)
+        if is_new_last:
+            self._locked_in_last_sig = sig
+        here = commitment.norm_cell(obs.get("cell_id") or (seen or {}).get("cell"))
+        cur_doors_off = frozenset(
+            commitment.norm_cell(r) or str(r) for r in (levers.doors_off(self.session) or ())
+        )
+        doors = self._door_states(seen)
+        dead_refs = self._dead_actor_refs(seen)
+        seen_dead_n = self._seen_dead_count()
+        snap = getattr(self, "_locked_in", None)
+        if snap is not None:
+            cell_changed = (bool(snap.cell) and bool(here) and here != snap.cell) or (
+                is_new_last and outcome == "cell_changed"
+            )
+            owner_cleared = snap.owner_active and not levers.locked_in(self.session)
+            doors_off_shrank = bool(snap.doors_off) and not (snap.doors_off <= cur_doors_off)
+            door_opened = (
+                (is_new_last and (outcome in ("opened", "unlocked") or detail.get("opened") is True))
+                or any(ref in snap.locked_refs and not is_locked for ref, (is_locked, _) in doors.items())
+                or any(is_open and ref not in snap.open_refs for ref, (_, is_open) in doors.items())
+            )
+            foe_died = (
+                (is_new_last and outcome in ("killed", "other_killed"))
+                or bool(dead_refs - snap.dead_refs)
+                or seen_dead_n > snap.seen_dead_n
+            )
+            if cell_changed or owner_cleared or doors_off_shrank or door_opened or foe_died:
+                self._locked_in = None
+                snap = None
+            else:
+                new_locked = frozenset(ref for ref, (is_locked, _) in doors.items() if is_locked)
+                if new_locked - snap.locked_refs:
+                    self._locked_in = replace(snap, locked_refs=snap.locked_refs | new_locked)
+        if (
+            getattr(self, "_locked_in", None) is None
+            and is_new_last
+            and outcome == "no_route"
+            and hint.casefold().startswith(_LOCKED_IN_PREFIX)
+        ):
+            locked_refs = frozenset(ref for ref, (is_locked, _) in doors.items() if is_locked)
+            open_refs = frozenset(ref for ref, (_, is_open) in doors.items() if is_open)
+            self._locked_in = _LockedIn(
+                cell=here,
+                owner_active=bool(levers.locked_in(self.session)),
+                doors_off=cur_doors_off,
+                locked_refs=locked_refs,
+                open_refs=open_refs,
+                dead_refs=dead_refs,
+                seen_dead_n=seen_dead_n,
+            )
+        return getattr(self, "_locked_in", None) is not None
+
+    def _stash_is_here(self, seen: Mapping[str, Any]) -> bool:
+        s = self.session
+        step = stash.next_step(s, s.cur, dict(seen)) or {}
+        if step.get("type") in ("stash", "go_to"):
+            return True
+        return any(
+            isinstance(row, Mapping) and self._in_current_space(row.get("cell"), seen)
+            for row in stash.own(s).values()
+        )
+
+    def _situation_option_is_here(self, opt: Mapping[str, Any], seen: dict[str, Any]) -> bool:
+        act = opt.get("action")
+        if not isinstance(act, Mapping):
+            return True
+        atype = str(act.get("type") or "")
+        q = str(act.get("query") or "").strip()
+        if atype not in ("survey", "travel", "fast_travel", "consult") and not (atype == "gather" and q):
+            return True
+        if atype in ("fast_travel", "consult"):
+            return False
+        s = self.session
+        base_id = str(opt.get("id") or "").removeprefix("prepare_")
+        if base_id == "store":
+            return self._stash_is_here(seen)
+        if base_id == "sell":
+            return bool(market.takers(s))
+        if base_id in ("smith", "steel_shield", "buy_shield", "learn_heal"):
+            return bool(q and self._near(seen, q))
+        if base_id == "cure":
+            if q.casefold() == "altar of the nine":
+                return True
+            if atype == "gather" and q:
+                q_low = q.casefold()
+                return any(
+                    isinstance(r, Mapping) and q_low in str(r.get("name") or "").casefold()
+                    for r in (*(seen.get("nearby") or ()), *P.nearby_raw(s.cur))
+                )
+            return False
+        if base_id == "rest":
+            if any(
+                isinstance(r, Mapping) and "bed" in str(r.get("name") or "").casefold()
+                for r in (*(seen.get("nearby") or ()), *P.nearby_raw(s.cur))
+            ):
+                return True
+            return any(
+                home.get("has_bed")
+                and any(self._in_current_space(c, seen) for c in home.get("cells") or ())
+                for home in housing_cues.evaluate(s)
+            )
+        return bool(q and (self._is_there(seen, q) or self._near(seen, q)))
+
+    def _survey_row_is_here(self, row: Mapping[str, Any], seen: Mapping[str, Any]) -> bool:
+        if row.get("can_approach") is False:
+            return False
+        if row.get("cell"):
+            return self._in_current_space(row.get("cell"), seen)
+        return True
+
+    def _quest_leads_here(self, titles: list[str], seen: Mapping[str, Any] | None = None) -> list[str]:
+        s = self.session
+        key = (s.cur.get("cell_id"), self._news(), tuple(titles))
+        cached = getattr(self, "_led_here", (None, frozenset()))
+        if cached[0] != key:
+            kept: set[str] = set()
+            for title in titles:
+                rows = (
+                    *quest_spots.rows(s, title),
+                    *quest_uses.rows(s, title),
+                    *hearsay.rows(s, title),
+                    *quest_spots.rows(s, title, quest_spots.aiming),
+                    *quest_things.rows(s, title),
+                )
+                if any(
+                    isinstance(row, Mapping)
+                    and not row.get("no_way")
+                    and self._in_current_space(row.get("cell"), seen)
+                    for row in rows
+                ):
+                    kept.add(title)
+            cached = (key, frozenset(kept))
+            self._led_here = cached
+        return [title for title in titles if title in cached[1]]
+
     @staticmethod
     def _what(move: M.Move, seen: dict[str, Any]) -> str:
         """The same move again. A menu row by its words, because the numbers change. And `activate` by what is
@@ -3123,6 +3393,7 @@ class RtPilot(SituationController):
         return move.same
 
     def _hear(self, mobs: dict[str, Any]) -> None:
+        self._sync_locked_in(mobs)
         last = mobs.get("last") or {}
         native = last.get("result")
         if isinstance(native, ActionResult):
