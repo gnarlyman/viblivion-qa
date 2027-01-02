@@ -26,3 +26,7 @@ Minor Latch Crack`), but by then she stood behind another door.
 Correction to "How often" above: the 28 are times she activated such a door with picks in hand, not 28 different doors.
 The first half (the texts) is merged as #576. The second half in `play/onward.py` is what stops this loop.
 The option "Pick the lock of ..." (step 23) needs the same: no pick, so cast.
+
+## Resolution (#576 + #578, `2a554595`)
+- Completed second half across all 3 `src/vibqa/play/onward.py` locked-door paths (`locked_door`, arrived `not _free`, `_hide`) and `src/vibqa/rt_play/moves.py` / `pilot.py` (`activate_target`, `"Pick the lock of ..."`): emits `{"type": "cast", "item": spell.name}` when `locks.picks_carried(session) == 0` and `locks.opener(session, level)` exists.
+- Verified by `test_ai_1269_spell_unlock_all_sites` and `@claude-lead` full suite (`9,261 passed`).
