@@ -644,7 +644,7 @@ def waiting(session: Any, title: str) -> list[Thing]:
     had = quest_memory(session).had_for.setdefault(at, set())
     had.update(t.form for t in ahead if held.get(t.form, 0) >= t.count)
     ahead = [t for t in ahead if not t.collection or t.form not in had]
-    if any(t.form in had for t in ahead) or any(_sooner(stands, t) for t in ahead):
+    if any(t.form in had for t in ahead) or any(_sooner(stands, t) or _left(stands, t) for t in ahead):
         return []
     return ahead
 
@@ -685,6 +685,16 @@ def _sooner(stands: tuple[Needs, int], thing: Thing) -> bool:
     return not thing.used and any(
         way.stage < thing.stage and way.form != thing.form and way.asks and way.waits(stage)
         for way in needs.ways)
+
+
+def _left(stands: tuple[Needs, int], thing: Thing) -> bool:
+    """Whether this very stage leads on to another one without the thing, which a whole range of stages takes.
+    Then she has chosen the way without it. Umbra was told to keep her sword, the journal said to go back to
+    the shrine without it, and the next step read "once you have the Umbra"."""
+    needs, stage = stands
+    return not thing.used and all(op != "==" for op, _ in thing.asks) and any(
+        way.stage != thing.stage and ("==", stage) in way.asks and way.waits(stage)
+        and not (way.form or way.hidden or way.murder) for way in needs.ways)
 
 
 def _hers(session: Any, place: Place) -> bool:
