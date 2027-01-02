@@ -11,6 +11,7 @@ from walk_world import SPEED, World, at, network
 
 from vibqa.play import footing, skills, solid
 from vibqa.play import protocol as P
+from vibqa.play.nav.walker import Walker
 
 
 class Flooded(World):
@@ -285,3 +286,25 @@ def test_from_under_a_ledge_she_comes_up_beside_it(known, monkeypatch) -> None:
     assert result["outcome"] == ("surfaced" if known else "ceiling"), (result, s.pos)
     if known:
         assert s.pos[1] < y - 60 and s.body["breath"] == 25.0
+
+
+@pytest.mark.parametrize("house", [(0, 900, 60), (0, 2600, 60)])
+def test_from_the_bed_of_a_lake_she_comes_up_before_she_makes_for_the_land(house) -> None:
+    """batch1_good_232 swam from the bed of a lake at a house on an island, and into the rock under it. Jumps
+    and steps aside did not help, and the next three walks began under that rock."""
+    s = Flooded(level=0, z=-480, interior=False, arches=[((-900, 300), (900, 300), -math.inf, -60)])
+    s.world.water = lambda cell: 0.0
+    w = Walker(s, None, SimpleNamespace(
+        waited=(0, 0), events=[], steer=lambda pos, aim, *_: aim, in_front=lambda *_: False,
+        attempt=lambda *_, **__: None))
+    goal, kinds, step = at(*house), set(), s.step
+    s.step = lambda turn, kind: kinds.add(kind) or step(turn, kind)
+    assert w.plan(s.cur, goal)
+    for _ in range(300):
+        if math.dist(s.cur["pos"][:2], goal[:2]) < 60:
+            break
+        w.advance(s.cur)
+        assert not w.go_on(s.cur, w.aim(s.cur, goal), goal)
+        if w.goal is None:
+            assert w.plan(s.cur, goal)
+    assert math.dist(s.cur["pos"][:2], goal[:2]) < 60 and kinds == {"walk"}

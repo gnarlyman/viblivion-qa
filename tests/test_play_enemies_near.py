@@ -100,6 +100,28 @@ def test_a_wait_near_somebody_unaware_is_tried_and_then_explained(monkeypatch):
     assert "out of your sight" in care.wait_hour(s)["hint"]
 
 
+@pytest.mark.parametrize("rows, hud, says", [
+    ([_row(BANDIT, 1480)], ["You cannot wait when enemies are near by."], "Bandit"),
+    ([], ["You cannot wait when enemies are near by."], "within 3000 units, out of your sight"),
+    ([], ["Iron Key added", "You cannot wait while trespassing."], '"You cannot wait while trespassing."'),
+])
+def test_a_wait_until_an_hour_says_who_is_in_the_way(monkeypatch, rows, hud, says):
+    """batch1_good_232 was told to "try somewhere else" five times, and ran from house to house all night."""
+    s = _session(*rows)
+    s.cur.update(hud=hud, game_hour=2.0)
+    monkeypatch.setattr(chores.loot._Search, "step", lambda *a, **k: None)
+    monkeypatch.setattr(chores.loot, "_menu", lambda session: {})
+    out = chores.wait_until(s, 10)
+    assert out["outcome"] == "wait_blocked" and says in out["hint"]
+
+
+def test_nobody_opens_the_wait_menu_in_a_fight(monkeypatch):
+    s = _session(_row(BOAR, 620, ft=36, hostile_game=1, away="no_way"))
+    s.cur["game_hour"] = 2.0
+    monkeypatch.setattr(chores.loot._Search, "step", lambda *a, **k: pytest.fail("the wait menu was opened"))
+    assert "Boar" in chores.wait_until(s, 10)["hint"]
+
+
 def test_the_map_is_not_looked_at_again_while_someone_is_after_her(monkeypatch):
     monkeypatch.setattr(trip, "coming", lambda *a, **k: None)
     monkeypatch.setattr(trip, "_quest", lambda obs: None)
