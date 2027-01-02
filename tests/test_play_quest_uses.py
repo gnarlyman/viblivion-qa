@@ -498,6 +498,18 @@ NOT_YET = (("not done", 50), ("not done", 55))
     (_use("player.getitemcount Crystal == 0"), []),  # what it says to those who come without
     (_use("player.getitemcount Crystal > 0 && player.getlevel >= 20"), []),  # more is needed
     (_use("getstage mq >= 10"), []),  # nothing to carry: `read` has those
+    # One of several that the quest counts: a pedestal, a glass of wine, a pump.
+    (_use("DoOnce == 0 && player.getitemcount Crystal >= 1", "set MQ.placed to 1"),
+     [("mq", math.inf, (), (("crystal", 1),), "")]),
+    (_use("player.getitemcount Crystal >= 1 && getstage MQ >= 25 && ( MQ.placed == 0 )",
+          "set MQ.placed to 1"),
+     [("mq", math.inf, ((">=", 25),), (("crystal", 1),), "")]),
+    (_use("player.getitemcount Crystal >= 1", "set MQ.broken to ( MQ.broken + 1 )"),
+     [("mq", math.inf, (), (("crystal", 1),), "")]),
+    (_use("player.getitemcount Crystal >= 1", "set MQ.placed to 0"), []),
+    (_use("player.getitemcount Crystal >= 1 && MQ.other == 0", "set MQ.placed to 1"), []),
+    (_use("player.getitemcount Crystal >= 1", "set MQ.placed to 1\nsetstage MQ 20"),
+     [("mq", 20, (), (("crystal", 1),), "")]),  # the stage says more
 ])
 def test_what_a_thing_that_she_carries_is_used_on(script, found):
     assert quest_uses.offers(script) == found
@@ -519,6 +531,21 @@ def test_while_she_carries_the_doll_the_fire_is_the_way_on():
     s.saved_journal = s.saved_journal.__class__(
         s.saved_journal.entries, 0x3151E, progress={0x3151E: (frozenset((45, 55)), {})})
     assert not quest_uses.waiting(s)  # she gave it to one of the invaders
+
+
+def test_each_pedestal_gets_one_of_what_she_carries():
+    # vanilla_new_knight_067 had both bezoars, and no word of it that the pedestals take them.
+    s = _gifted(done=(40,))
+    places = tuple(Use(ref, "ACTI", "Enchanted Pedestal", ROOM, (x, 0.0, 0.0), math.inf, (), (DOLL,))
+                   for ref, x in (("04002534", 300.0), ("0400202C", 600.0)))
+    s.quest_uses = Uses({0x3151E: places}, frozenset())
+    s.cur["possessions"]["items"] = [{"id": "0x00012D0C", "count": 2}]
+    assert [use.ref for _, use in quest_uses.waiting(s)] == ["04002534", "0400202C"]
+    assert "one of these: Enchanted Pedestal" in quest_uses.how(s, "Canvas the Castle")
+    quest_uses.used(s, "04002534")  # a pump leaves her the pipe, and is done all the same
+    assert [use.ref for _, use in quest_uses.waiting(s)] == ["0400202C"]
+    s.cur["possessions"]["items"] = []
+    assert not quest_uses.waiting(s)
 
 
 @pytest.mark.parametrize("listed", [True, False])
