@@ -18,3 +18,11 @@ opens and Auto Attempt uses the spell.
 2. `play/onward.py` (`@agy-lead`'s lease): both places that answer `{"type": "activate"}` with "only a lock is in the way, and nobody
    minds" should answer `{"type": "cast", "item": <name>}` when `locks.picks_carried(session) == 0` and
    `locks.opener(session, level)` gives a spell.
+
+## Seen again, and it costs more than thought (2027-01-02, `vanilla_new_knight_066`, steps 0-31)
+Same door, two guards behind it. In three minutes she walked to it six times (1,801, 1,673, 1,343, 1,333, 471 and 98 frames) and activated it three
+times without a pick. Each `activate` ends with "You need a lockpick or the key." The planner had the right idea (step 14, `cast
+Minor Latch Crack`), but by then she stood behind another door.
+Correction to "How often" above: the 28 are times she activated such a door with picks in hand, not 28 different doors.
+The first half (the texts) is merged as #576. The second half in `play/onward.py` is what stops this loop.
+The option "Pick the lock of ..." (step 23) needs the same: no pick, so cast.
