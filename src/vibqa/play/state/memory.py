@@ -35,6 +35,7 @@ class WorldMemory:
     strides: deque[float] = field(default_factory=lambda: deque(maxlen=STRIDES))
     strode: tuple[int | None, Point | None, Cell] | None = None
     leapt: int | None = None
+    hurried: bool = False  # every frame counts on this walk: turn at once, not smoothly
     edge_looks: list[Any] = field(default_factory=list)
     edge_backs: dict[tuple, bool] = field(default_factory=dict)
     lava_last: Point | None = None

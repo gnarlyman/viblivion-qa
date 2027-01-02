@@ -951,3 +951,14 @@ def test_refill_hours_bypassed_when_active_quest_wants_item_inside(monkeypatch):
         "outcome": "blocked", "steps": 1, "frames": 1})
     assert loot.loot(s, "00000B01")["outcome"] != "already_searched"
     assert walks == ["00000B01"]
+
+
+@pytest.mark.parametrize("foe,worth,forbidden", [
+    (True, False, True), (True, True, False), (False, False, False)])
+def test_whether_a_foe_ends_a_search_before_it_begins(monkeypatch, foe, worth, forbidden):
+    # Mograsha was offered five skeletons beside the Gatekeeper, and refused them 23 times in seven seconds.
+    session = SimpleNamespace(cur={})
+    monkeypatch.setattr(loot.skills, "_hostiles", lambda obs, near: {"000435B7"} if foe else set())
+    monkeypatch.setattr(loot, "_worth_the_risk", lambda session, ref: worth)
+    assert loot.foe_forbids(session, "0007FE00") is forbidden
+    assert loot.foe_forbids(session, None) is foe

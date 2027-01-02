@@ -2535,6 +2535,11 @@ def gate_seen(session: Any, ref: str | None) -> str | None:
     return {1: "open", 2: "open", 3: "shut", 4: "shut"}.get(_open_state(session, ref) if ref else None)
 
 
+def stands_open(session: Any, ref: str) -> bool:
+    """Whether a gate has swung all the way: while it swings its leaf is still in the way."""
+    return _open_state(session, ref) == 1
+
+
 DOOR_HALF_WIDTH = 0.7  # of the drawn radius, which also spans the height
 
 

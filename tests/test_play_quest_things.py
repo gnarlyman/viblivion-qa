@@ -254,6 +254,20 @@ def test_a_quest_of_her_side_is_worth_the_theft(tmp_path):
     assert quest_things.theft(evil, TITLE) is None and quest_things.rows(evil, TITLE)
 
 
+def test_who_was_given_the_key_takes_what_the_quest_waits_for(tmp_path, monkeypatch):
+    # Arnora gave Urzara, lawful good, the key to her chest, and the amulet in it was left as somebody else's.
+    needs, held = quest_things.load(_master(tmp_path / "a.esm")), []
+    her = _serving("evil", needs)
+    monkeypatch.setattr(locks, "has_key", lambda session, ref: ref in held)
+    assert quest_things.to_take(her, f"{DRAWERS:08X}") is None and quest_things.theft(her, TITLE)
+    held.append(f"{DRAWERS:08X}")
+    assert quest_things.to_take(her, f"{DRAWERS:08X}") == ("Black Soul Gem", TITLE)
+    assert quest_things.theft(her, TITLE) is None
+    row, = quest_things.rows(her, TITLE)
+    assert row["theft"] == quest_things.UNSEEN  # the game does not know of her leave
+    assert quest_things.to_take(her, "00000BAD") is None
+
+
 def test_the_lawful_steal_only_when_nothing_else_is_left(tmp_path):
     needs = quest_things.load(_master(tmp_path / "a.esm", "setstage MG02 90", [(0, 80.0, 58)]))
     session = _serving("good", needs)

@@ -27,6 +27,7 @@ def fake_session(mailbox: Path, *, wet=True, clean=True, replies=()):
     responses = iter(replies)
     session = SimpleNamespace(
         cur=first,
+        _shm_fallback_due=lambda: False,
         new_game=clean,
         opt=SimpleNamespace(hold_delays_s=[], obs_timeout_s=1),
         flows=lambda: False,

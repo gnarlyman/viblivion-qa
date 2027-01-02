@@ -765,7 +765,8 @@ def steals(session: Any, title: str) -> bool:
 def theft(session: Any, title: str) -> str | None:
     """What it says when the quest goes on with a theft and with nothing else, and she would not do that."""
     known = _known(session, title) if _ready(session) else []
-    if not known or any(_hers(session, place) for _, place in known) or _other_way(session, title) or (
+    if not known or any(_hers(session, place) or key_given(session, place.ref) for _, place in known) or (
+            _other_way(session, title)) or (
             steals(session, title)):
         return None
     return (f"It goes on only with {_what(session, *known[0])}, and that belongs to somebody else: taking it "
@@ -780,10 +781,19 @@ def kept_in(session: Any, ref: str) -> tuple[str, str] | None:
                  for thing, place in _known(session, title) if place.ref == ref and not place.person), None)
 
 
+def key_given(session: Any, ref: str) -> bool:
+    """Whether she carries the key to this chest. For what a quest waits for, that is leave to take it: Arnora
+    handed Urzara the key to the chest by her bed, and Urzara left the amulet there five times as somebody
+    else's. The game still calls it a theft, so nobody may look on."""
+    from vibqa.play import locks
+
+    return locks.has_key(session, ref)
+
+
 def to_take(session: Any, ref: str) -> tuple[str, str] | None:
-    """The same for somebody else's chest or shelf, if she would steal it."""
+    """The same for somebody else's chest or shelf, if she would steal it or was given its key."""
     kept = kept_in(session, ref)
-    return kept if kept and steals(session, kept[1]) else None
+    return kept if kept and (steals(session, kept[1]) or key_given(session, ref)) else None
 
 
 def before_her(session: Any, ref: str) -> bool:
@@ -931,10 +941,11 @@ def rows(session: Any, title: str) -> list[dict[str, Any]]:
     around = [(thing, place) for thing, place in (_known(session, title) if _ready(session) else ())
               if not place.person]
     hers = {place.ref: (thing, place) for thing, place in around if _hers(session, place)}
+    lent = {place.ref: (thing, place) for thing, place in around if key_given(session, place.ref)}
     # What stays shut does not hide the other thing that the quest waits for, though that one is a theft.
     left = {p.ref: (thing, p) for thing, p in around if not _shut(session, {"ref": p.ref})} or {
         p.ref: (thing, p) for thing, p in around}
-    known = {ref: row for ref, row in left.items() if ref in hers} or (
+    known = {ref: row for ref, row in left.items() if ref in hers or ref in lent} or (
         left if left and steals(session, title) else hers)
     if not known:
         return []

@@ -42,6 +42,7 @@ from vibqa.play.nav.motor import (
     waypoint_passed,
 )
 from vibqa.play.results import ActionResult
+from vibqa.play.state.memory import world_memory
 
 LADDER_RESET = 150.0  # so far from wherever she last got loose blindly, that has helped
 LADDER_RESET_OPEN = 450.0  # ...where no point of a path shows that she got on
@@ -332,8 +333,10 @@ class Walker:
         step_frames = max(4, min(STEP_FRAMES, round(near_wp / 4.5))) if slow else 0
         pitch = self.pitch(obs, aim, turn)
         edge_recent = edges.last_intervened_seq(self.session) >= self.session.seq - 2
+        hurried = world_memory(self.session).hurried
         can_smooth = (
-            not slow
+            not hurried
+            and not slow
             and not tight
             and not self.aloft
             and not submerged(obs)
@@ -366,6 +369,12 @@ class Walker:
                 paced = walk_step(self.session.seq, eff_turn, pitch, smooth=True, grace=grace)
             except TypeError:
                 paced = walk_step(self.session.seq, eff_turn, pitch)
+        elif hurried:  # as long as it turns, and never past the corner
+            corner = dist_xy(before, self.points[0] if self.points else aim)
+            pace = max(world_memory(self.session).strides, default=5.0)
+            paced = walk_step(self.session.seq, turn, pitch, hurry=True, frames=(
+                1 if abs(turn) > WALK_MAX_BEARING else
+                max(4, min(STEP_FRAMES, round(corner / pace)))))
         else:
             paced = walk_step(self.session.seq, turn, pitch)
         after = self.step(leaps.along(self.session, obs, paced, [aim, *self.points]), WORD)

@@ -539,3 +539,12 @@ def test_ai_1269_spell_unlock_all_sites(monkeypatch: pytest.MonkeyPatch) -> None
     }
     listed_picks = moves.listed(seen_picks)
     assert [m for m in listed_picks if m.key == "activate_target"][0].action == {"type": "activate"}
+
+
+def test_a_hurried_turn_takes_no_longer_than_the_mouse_needs() -> None:
+    # Three smooth corners of 20 frames each let Bat of Vitharn finish his spell on Brienne.
+    hurried = motor.walk_step(5, 84.0, frames=1, hurry=True)
+    smooth = motor.walk_step(5, 84.0, smooth=True)
+    assert hurried.frames <= 9 < 16 <= smooth.frames
+    assert any("key_down" in line for line in hurried.lines)  # and she runs on through the bend
+    assert not any("key_down" in line for line in motor.walk_step(5, 170.0, frames=1, hurry=True).lines)
