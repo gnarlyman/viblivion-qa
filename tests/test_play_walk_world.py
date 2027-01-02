@@ -401,6 +401,24 @@ def test_a_link_costs_more_each_time_she_is_stopped_on_it():
     assert not grid.block(here, there) and not grid.block(here, at(500, 300))  # full price; no such link
 
 
+@pytest.mark.parametrize("round_it", [True, False])
+def test_over_land_any_way_round_comes_before_a_rock_she_was_stopped_on_twice(round_it):
+    """Veyrala climbed to the same rock below Boethia's Shrine again and again. Each time she went down for
+    the way round, and from the bottom the rock was the shorter way."""
+    foot, rock, top, shrine = (0, 0), (0, 3000), (0, 3300), (0, 12000)
+    way = [foot, (9000, 0), (9000, 3300), top] if round_it else [foot, (9000, 0)]
+    grid = network([foot, rock, top, shrine], way)
+    grid.z_tol = None
+    path = lambda: [p[:2] for p in grid.route(at(*foot), at(*shrine), off_factor=6.0)]  # noqa: E731
+    over = list(at(*rock)[:2])
+    assert over in path()
+    for price in (600.0, 40000.0 if round_it else 4000.0):
+        assert grid.block(at(*rock), at(*top)) and set(grid.risk.values()) == {price}
+    assert (over in path()) is not round_it
+    grid.try_again()
+    assert over in path() and not grid.risk
+
+
 def test_somebody_in_the_way_does_not_bar_a_link():
     world, grid = _plank_wall()
     world.refs.append(_row("000000F1", (0, 60), 35, dead=0, hostile=0))

@@ -26,6 +26,7 @@ import json
 import math
 import struct
 import uuid
+from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -63,6 +64,7 @@ START_Z_TOL = 100.0
 START_RISE_WEIGHT = 2.0
 BLOCKED = (600.0, 4000.0)  # price of a link she was stopped on, once and again: how much longer a way round
 # may be. A post beside the line is stepped around, a wall is not.
+LAND_BLOCKED = 40000.0  # and again, over land, where the paths lead round it
 # AI-424: a passage the graph leaves out. One way ends at it and points at the next one.
 GAP, GAP_RISE = 320.0, 40.0  # how long it is at most, and how far up or down
 GAP_FACING = 600.0  # and between two ends that face each other, as before and behind a door
@@ -165,7 +167,10 @@ class NavGrid:
              and abs(self.pts[n][2] - a[2]) <= START_Z_TOL), None)
         if i is None:
             return False
-        price = next((p for p in BLOCKED if p > self.risk.get((i, j), 0.0)), None)
+        now = self.risk.get((i, j), 0.0)
+        price = BLOCKED[0] if now < BLOCKED[0] else self._full(i, j)
+        if price <= now:
+            price = None
         if (j, i) not in self.barred:
             self.barred.setdefault((i, j), None if self.drops.get(i) == j else self.risk.get((i, j), 0.0))
         if (i, j) in self.found and price is not None:
@@ -183,6 +188,24 @@ class NavGrid:
             return False
         self.risk[i, j] = self.risk[j, i] = price
         return True
+
+    def _full(self, i: int, j: int) -> float:
+        """What a link costs at most that she was stopped on. Under a roof no way round is longer than that.
+        Over land it is: to Boethia's Shrine one climbs from the south, 25,000 units more than by the rock the
+        paths lead over. Veyrala went down the whole mountain for it, and at the bottom the rock was the
+        shorter way again. Where nothing leads round, a higher price would only send her off the paths."""
+        if self.z_tol is not None:
+            return BLOCKED[-1]
+        seen, queue = {i}, deque([i])
+        while queue:
+            n = queue.popleft()
+            for m in (*self.adj[n], self.drops.get(n, n)):
+                if m == j and n != i:
+                    return LAND_BLOCKED
+                if m not in seen and m != j:
+                    seen.add(m)
+                    queue.append(m)
+        return BLOCKED[-1]
 
     def try_again(self) -> None:
         """Every link that `block` has priced or taken out is as it was. Something has moved here since: the
