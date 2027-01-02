@@ -103,6 +103,30 @@ def test_pieces_of_the_paths_on_one_floor_are_joined(monkeypatch):
         assert len(set(floorroute._whole(grid))) == parts
 
 
+@pytest.mark.parametrize("wall, round_it, supposed, price", [
+    (False, True, True, 0.0),
+    (True, True, False, navgrid.BLOCKED[-1]), (True, False, False, navgrid.BLOCKED[-1]),
+    (True, True, True, None), (True, False, True, None)])
+def test_a_line_of_the_paths_through_a_wall(monkeypatch, wall, round_it, supposed, price):
+    """One that was only supposed is no way: behind the entrance of Lindai three careers ran into the wall.
+    One that the game has costs more where the paths also lead round it, or the floor."""
+    pts = [(-152.0, -600.0, 0.0), (104.0, -600.0, 0.0), (-152.0, 300.0, 0.0), (104.0, 300.0, 0.0)]
+    adj = [[1, 2], [0, 3], [0, 3], [1, 2]] if round_it else [[1], [0], [3], [2]]
+    grid = navgrid.NavGrid(pts=list(pts), adj=[list(row) for row in adj], z_tol=navgrid.START_Z_TOL)
+    grid.gaps |= {(0, 1), (1, 0)} if supposed else set()
+    ground = _ground(*([_box(-60, -900, -20, 100, -10, 300)] if wall else ()))
+    monkeypatch.setattr(solid, "around", lambda *a: ())
+    monkeypatch.setattr(solid, "Surfaces", lambda *_: ground)
+    room = rooms.lay_out(None, 1, pts, [0] * 4, [], adj)
+    assert room.walled == ([[0, 1]] if wall else [])
+    rooms.add(SimpleNamespace(for_cell=lambda cell: grid), levers.Levers({}, {}), {1: room})
+    assert (grid.risk.get((0, 1), 0.0) if 1 in grid.adj[0] else None) == price == (
+        grid.risk.get((1, 0), 0.0) if 0 in grid.adj[1] else None)
+    assert len(set(floorroute._whole(grid))) == 1  # round the end of the wall
+    grid.try_again()  # something has moved there
+    assert 1 in grid.adj[0]
+
+
 @pytest.mark.parametrize("p, floor", [
     ((0.0, 0.0, 0.0), "low"), ((0.0, 0.0, 90.0), "low"), ((90.0, 0.0, 0.0), "low"),
     ((0.0, 0.0, 400.0), "high"), ((0.0, 0.0, 380.0), "high"), ((0.0, 0.0, 250.0), None),
