@@ -525,7 +525,7 @@
 
 ---
 
-## Open AI Play Issues (489)
+## Open AI Play Issues (490)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1510,6 +1510,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1252](issues/AI-1252/README.md)** | AI play | IN SOAK (#562, unverified live) | Whoever ends the talk with a greeting is not asked again | - |
 | **[AI-1253](issues/AI-1253/README.md)** | AI play | FIXED (#563, verified live in batch1_good_231 and batch1_knight_235) | No blow at Shivering Isles creatures from where it already reaches them | - |
 | **[AI-1254](issues/AI-1254/README.md)** | AI play | IN SOAK (#564, unverified live) | Under water the same ceiling is pushed against twice | - |
+| **[AI-1255](issues/AI-1255/README.md)** | AI play | **OPEN** | A quest that moved on is called complete when its new entry is not known yet | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
