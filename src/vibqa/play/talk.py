@@ -543,6 +543,10 @@ def _stood_before(session: Any, ref: str | None, shown: str | None) -> str | Non
                  and session.name_of(r["ref"], r["base"]) == shown), None)
 
 
+def _gold(obs: dict[str, Any]) -> int:
+    return belongings.gold_count(obs.get("possessions") or {}) or 0
+
+
 def ask(session: Any, ref: str | None = None, topic: str | None = None) -> dict[str, Any]:
     """Ask the speaker in an open conversation, or walk up to `ref`, ask and leave. With `topic` nothing but
     that line of their list, which may be a service: a bed for the night has no counter of its own."""
@@ -560,7 +564,9 @@ def _line(menu: dict[str, Any], topic: str) -> list[dict[str, Any]]:
             if " ".join(str(row.get("label")).split()).casefold() == topic.casefold()]
 
 
-def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> dict[str, Any]:
+def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None,
+         once_more: bool = False) -> dict[str, Any]:
+    """`once_more`: they have just ended the talk with their greeting."""
     _guard(run)
     heard: list[str] = []
     cut, session._asking = getattr(session, "_asking", None), None
@@ -684,6 +690,14 @@ def _ask(session: Any, ref: str | None, run: Any, topic: str | None = None) -> d
             if sat["outcome"] != "no_free_seat":
                 return {**sat, "steps": run.steps + sat["steps"], "frames": run.frames + sat["frames"],
                         "speaker": sat.get("speaker") or {"ref": ref, "name": name}, "offered_seat": lines}
+        # Some things they say before all else, and only once. Owyn pays for a match with such a greeting, and
+        # it ends the talk. Of 15 winners none asked him again at once, and the next match came 1 to 5 minutes
+        # later.
+        if opened and lines and not choice and not once_more and session.cur.get("mode") == 1 and (
+                topic or _gold(session.cur) > _gold(start)) and not whereabouts.left(session, ref):
+            then = _ask(session, ref, run, topic, True)
+            if then.get("speaker"):
+                return {**then, "greeting": list(dict.fromkeys([*lines, *then.get("greeting", ())]))}
         return end("choice" if choice else "greeting_only" if session.cur.get("mode") == 1 else "no_topics",
                    speaker={"ref": ref, "name": name}, asked=[], greeting=lines,
                    **({"choose": choice} if choice else {}),
