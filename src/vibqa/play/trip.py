@@ -57,7 +57,7 @@ OUTRUN = "It keeps its distance: it is as fast as you, or faster. Wait for it to
 MOVED_ON = "The quest moved on while you walked. See what it asks for now. The same request walks on."
 BESIDE = "beside_the_way"  # never leaves this module
 MAP_AGAIN = "map_again"  # for preparation.ride alone
-AWAY = 4000.0  # units from where the game refused the map because of enemies: look at it again
+AWAY = 4000.0  # units from where the game first refused the map because of enemies: look at it again
 
 
 def rushing(session: Any) -> bool:
@@ -425,8 +425,8 @@ def heed(session: Any, obs: dict[str, Any], left: float | None = None, goal: Any
         return {"outcome": "quest_moved_on", "hint": MOVED_ON}
     if trip.stalled(obs, left):
         return {"outcome": "timeout"}
-    if (at := getattr(session, "_map_refused_at", None)) and not _about(obs) and (
-            math.dist(at[:2], obs["pos"][:2]) >= AWAY) and not foes.blockers(session, obs):
+    if (refused := getattr(session, "_map_refused_at", None)) and not _about(obs) and (
+            math.dist(refused[0][:2], obs["pos"][:2]) >= refused[1]) and not foes.blockers(session, obs):
         return {"outcome": MAP_AGAIN}
     return {"outcome": BESIDE} if trip.sees_something(obs) else None
 

@@ -109,7 +109,7 @@ def test_the_map_is_not_looked_at_again_while_someone_is_after_her(monkeypatch):
     s._trip = SimpleNamespace(fit=lambda *a: True, busy=False, quest=None, breathless=False,
                               stalled=lambda *a: False, rooted=lambda obs: False,
                               sees_something=lambda obs: False)
-    s._map_refused_at = [-9000.0, 0.0, 0.0]
+    s._map_refused_at = ([-9000.0, 0.0, 0.0], trip.AWAY)
     assert trip.heed(s, s.cur) is None
     s.cur["nearby"] = []
     assert trip.heed(s, s.cur)["outcome"] == trip.MAP_AGAIN
