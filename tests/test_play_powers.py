@@ -72,6 +72,18 @@ def test_the_strength_of_a_minute_is_no_room_for_loot():
     powers.steady(s, {})
 
 
+@pytest.mark.parametrize("effect, full", [
+    ({"source_id": "000CA117"}, 489.0),  # the cuirass she wears
+    ({"source_id": "000CA117", "active": False}, 509.0),
+    ({"source_id": "000CA117", "remaining_s": 12.0}, 509.0),  # an enemy's blade, and soon over
+    ({}, 509.0)])  # Felldew Withdrawal: max_hp is lower by itself
+def test_full_health_is_what_she_can_get_to_in_what_she_wears(effect, full):
+    drain = {"code": "DRHE", "active": True, "magnitude": -20, "remaining_s": None, **effect}
+    obs = _obs(effects=[drain], max_hp=509.0)
+    powers.steady(SimpleNamespace(), obs)
+    assert obs["possessions"]["max_hp"] == full
+
+
 @pytest.mark.parametrize("health, cast", [(220, True), (44, False)])
 def test_the_duel_uses_it_before_the_enemy_is_on_her(monkeypatch, tmp_path, health, cast):
     foe = dict(ref="0002AABD", base="0002AABC", ft=36, dead=0, hostile=1, act=duel.ACT_NONE,
