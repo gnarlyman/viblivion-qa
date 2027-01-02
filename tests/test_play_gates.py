@@ -420,6 +420,18 @@ def test_an_enemy_behind_bars_is_no_part_of_a_fight_and_ends_no_walk():
     assert _meets(hall, 110, 700.0) is None and trip.coming(hall, hall.cur) == "FF0032CA"  # it came round
 
 
+@pytest.mark.parametrize("gate, comes", [
+    (_shut(by=[FAR]), False), (_shut(by=[FAR], first=False), True), (_shut(plates=(POINTS[6],)), True)])
+def test_an_enemy_far_behind_a_shut_gate_ends_no_walk(gate, comes):
+    """A Skeleton Hero stood behind the Stone Door of Malada, and Brienne before it with the key. It ended the
+    walk to the door, and the next one ran into the door and did not open it."""
+    hall, _ = _hall(gate, x=300.0)
+    assert _meets(hall, 100, 880.0) is None  # 580 away, too far off for `parts`
+    assert (trip.coming(hall, hall.cur, walking=True) == "FF0032CA") is comes
+    levers._note(hall, gate.ref, True)
+    assert trip.coming(hall, hall.cur, walking=True) == "FF0032CA"
+
+
 @pytest.mark.parametrize("change", [{"hp": 90.0}, {"foe_hp": 40.0}])
 def test_a_blow_that_lands_shows_that_the_gate_is_open(change):
     hall, _ = _hall(_shut(by=[FAR]), x=750.0)
