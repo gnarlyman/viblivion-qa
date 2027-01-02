@@ -35,6 +35,22 @@ def test_the_save_tells_the_worn_copy_from_the_others(tmp_path, monkeypatch, cou
     assert probe_saves.spare_health(tmp_path) == ({} if spare == "none" else {CUIRASS: spare})
 
 
+@pytest.mark.parametrize("count, alike, spare, broken", [
+    (4, ((43, 0.0), (42, 3)), 0.0, set()),  # vanilla_new_evil_126: three broken ones share an entry
+    (5, ((43, 0.0), (42, 3)), None, set()),  # and a sound one has none
+    (4, ((43, 60.0), (42, 3)), 60.0, set()),
+])
+def test_copies_that_are_alike_share_one_entry(tmp_path, monkeypatch, count, alike, spare, broken):
+    """"Repair" was chosen ten times for a better Shrouded Armor in the pack, and there was none (AI-1293)."""
+    monkeypatch.setattr(probe_saves, "_read_record", lambda *_: (None, None))
+    held = [((43, 145.9), (27, True)), alike]
+    monkeypatch.setattr(probe_saves, "_player_contents", lambda *_, **__: ([(0x3635B, count, held)], ()))
+    assert probe_saves.spare_health(tmp_path) == {CUIRASS: spare}
+    assert probe_saves.broken_gear(tmp_path) == broken
+    monkeypatch.setattr(probe_saves, "_player_contents", lambda *_, **__: ([(0x3635B, 3, [alike])], ()))
+    assert probe_saves.broken_gear(tmp_path) == ({CUIRASS} if alike[0][1] == 0 else set())
+
+
 def wearer(worn, spare, count=2):
     cuirass = apparel.Piece("Daedric Cuirass", 1 << 2, 18.8, 60.0, False, True)
     return SimpleNamespace(

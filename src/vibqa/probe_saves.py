@@ -41,6 +41,7 @@ _PLAYER_INVENTORY_OFFSET = 905
 # the inventory. 379 of 400 AI-play saves have it at 905 whichever of the two is set, and the pack read from
 # rt_shara_04 was the pack in the game, 132 of 132 (AI-535).
 _PLAYER_LATER = 0x00048000
+_COUNT = 0x2A  # of an entry of the pack: how many pieces it stands for
 
 
 def _form_id(text: str) -> int:
@@ -122,6 +123,11 @@ def worn_whole(path: Path) -> set[str]:
     return {key for key, value in worn.items() if value is None}
 
 
+def _told(stacks: Any) -> int:
+    """How many pieces these entries speak of. Copies that are alike share one, with their number in it."""
+    return sum(next((v for tag, v in stack if tag == _COUNT), 1) for stack in stacks)
+
+
 def spare_health(path: Path) -> dict[str, float | None]:
     """Of all that lies in the pack, also beside a worn copy, the health of the best. None: it is whole."""
     try:
@@ -136,7 +142,7 @@ def spare_health(path: Path) -> dict[str, float | None]:
             continue
         health = [next((v for tag, v in stack if tag == 0x2B), None) for stack in off]
         # A copy with nothing to say about it has no entry.
-        out[f"{base:08X}"] = None if count > len(stacks) or None in health else max(health)
+        out[f"{base:08X}"] = None if count > _told(stacks) or None in health else max(health)
     return out
 
 
@@ -147,7 +153,7 @@ def broken_gear(path: Path) -> set[str]:
         items, _ = _player_contents(*_read_record(path, _PLAYER_REF, (50,)), extras=False)
     except (OSError, ValueError, IndexError, struct.error):
         return set()
-    gone = {base: sum(any(tag == 0x2B and value <= 0 for tag, value in stack) for stack in stacks)
+    gone = {base: _told([s for s in stacks if any(tag == 0x2B and value <= 0 for tag, value in s)])
             for base, _, stacks in items}
     return {f"{base:08X}" for base, count, _ in items if gone[base] and gone[base] >= count}
 
