@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
-from vibqa.play import afoot, errands, levers, quest_log, quest_spots
+from vibqa.play import affiliations, afoot, errands, levers, quest_log, quest_spots
 from vibqa.play import protocol as P
 from vibqa.play import told as _told
 from vibqa.play.nav import untried
@@ -15,6 +16,8 @@ SERVED = frozenset({"sell", "buy", "enchant", "stash"})  # and a talk in which o
 DEALS = ("sold", "bought", "repairs", "trained")
 TOLD = 6  # places at most, for the planner
 NAMED = 3  # doors in the reason
+_WORDS = re.compile(r"[^\W_]+")
+_ANY_FACTION = frozenset({"the", "of", "faction", "player", "guild"})  # says nothing about which one it is
 
 
 def _visits(session: Any) -> Visits:
@@ -45,26 +48,30 @@ def observe(session: Any, quest: str | None, last: dict[str, Any]) -> None:
         and hasattr(world, "site")
         and (afoot.open_ways(session, region(session)) or {}).get("untried")
     )
-    ranks = tuple(sorted(
-        (str(k), v)
-        for k, v in ((getattr(session, "saved_stats", None) or {}).get("faction_ranks") or {}).items()
-        if isinstance(v, int) and not isinstance(v, bool)
-    ))
-    try:
-        short_items = errands.short(session) or {}
-    except Exception:  # noqa: BLE001 - mock sessions in tests may omit errand indexes
-        short_items = {}
-    progress = (ranks, tuple(sorted((str(k), int(v)) for k, v in short_items.items())))
+    journal = quest_log.current(session)
     visits.observe(Now(
         cell=_cell(obs["cell_id"]), indoors=indoors, hour=quest_spots._hours(session), quest=quest,
-        journal=quest_log.current(session), news=moves > before,
+        journal=journal, news=moves > before,
         moved=getattr(updates, "moved", None),
         bound=_behind_gate(session) or bool(_told.refused_doors(session)),
         served=last.get("action") in SERVED and result.get("outcome") in ("done", "complete")
         or any(result.get(deal) for deal in DEALS),
         wanted=lambda: errands.short(session), held=lambda: errands._held(session),
-        progress=progress, untried=untried_here,
+        progress=_progress(session, quest, journal[quest]) if quest in journal else None,
+        untried=untried_here,
         opened=[gate.ref for gate in levers.here(session) if levers.is_open(session, gate)]))
+
+
+def _progress(session: Any, quest: str, entry: str) -> list[list[Any]]:
+    """What can be counted of this quest: her ranks where it speaks of them, and what it still asks for."""
+    told = set(_WORDS.findall(f"{quest} {entry}".casefold()))
+    ranks = (getattr(session, "saved_stats", None) or {}).get("faction_ranks") or {}
+    master = getattr(session, "master", None)
+    names = affiliations.called(master, session.plugins) if ranks and master else {}
+    of = {form: set(_WORDS.findall(names.get(form, "").casefold())) - _ANY_FACTION for form in ranks}
+    wanted = {name for name, *_ in errands._named(session, entry, small=True)}
+    return [sorted([form, ranks[form]] for form, words in of.items() if words and words <= told),
+            sorted([name, n] for name, n in errands.short(session).items() if name in wanted)]
 
 
 def _behind_gate(session: Any) -> bool:

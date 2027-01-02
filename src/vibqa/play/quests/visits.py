@@ -5,8 +5,10 @@ cave eight times for one line of the journal, and Elara called on Sir Ralvas fif
 spent 91 hours indoors, ten of them on the third or a later such visit. One in thirty of those had news.
 
 Some quests lead to no one place. Veyra looked for a creature to bring to somebody, all over the land and for
-1,500 decisions, and each plan began anew. So her decisions are counted too. Of 318 steps of quests that went
-on, 96 in a hundred did so within 160 decisions, and a third of all decisions came later than that.
+1,500 decisions, and each plan began anew. So her decisions are counted too. Of 412 steps of quests that went
+on, 96 in a hundred did so within 240 decisions, and quests that did not took more than half of all decisions.
+Only what the quest itself is about ends its count. A find for another quest, a rank in another guild and each
+load of a save did so once, and Urzara worked at one line of the journal for 1,600 decisions.
 
 The book is kept with the save. It holds, for each quest and as long as its journal says the same, the
 hours of the visits to each room that brought nothing. A room she has not been in is always worth a visit.
@@ -23,6 +25,7 @@ REST, LONGEST = 24.0, 720.0  # game hours: the first rest, and what it grows to 
 KEEPS = 3.0  # hours of the day within which somebody is where they were
 DAYLONG = 5  # visits after which it is not the hour that is wrong
 ENOUGH, MORE = 160, 50  # decisions for a quest that does not move until she leaves it alone, and after a rest
+SEARCH = 320  # decisions for it in all, up to which a room that is new to her begins the count anew
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,9 +43,14 @@ class Now:
     served: bool = False  # she just traded, or put something by
     wanted: Callable[[], Mapping[str, int]] = dict  # what she still has to get, by name
     held: Callable[[], Mapping[str, int]] = dict  # what she carries
-    progress: Any = None  # measurable quest progress (ranks / remaining errand counts)
+    progress: Any = None  # of this quest, as far as it can be counted: ranks, and what is still to get
     untried: bool = False  # untried doors remain inside the current site
     opened: Sequence[str] = ()  # the gates in this place that stand open
+
+
+def _plain(progress: Any) -> Any:
+    """As it comes back from the save, where a tuple is a list."""
+    return [_plain(part) for part in progress] if isinstance(progress, (list, tuple)) else progress
 
 
 class Visits:
@@ -93,31 +101,22 @@ class Visits:
 
     def _count(self, now: Now, *, new_room: bool = False) -> None:
         spent = self.book.setdefault("spent", {})
+        progress = _plain(now.progress)
         for title in [
             t for t, row in spent.items()
             if now.journal.get(t) != row["entry"]
             or (now.news and t.casefold() == (now.moved or "").casefold())
-            or (
-                t == now.quest
-                and (
-                    new_room
-                    or (now.news and now.indoors)
-                    or (
-                        "progress" in row
-                        and now.progress is not None
-                        and row["progress"] is not None
-                        and now.progress != row["progress"]
-                    )
-                )
-            )
+            or (t == now.quest and None not in (progress, row.get("progress"))
+                and progress != _plain(row["progress"]))
         ]:
             del spent[title]
         if now.quest not in now.journal or now.bound or self.worn(now.quest, now.hour):
             return
         row = spent.setdefault(now.quest, {
-            "entry": now.journal[now.quest], "steps": 0, "rests": 0, "at": 0.0,
-            "progress": now.progress})
-        row["progress"] = now.progress
+            "entry": now.journal[now.quest], "steps": 0, "rests": 0, "at": 0.0})
+        row["progress"], row["all"] = progress, row.get("all", row["steps"]) + 1
+        if new_room and row["all"] <= SEARCH:
+            row["steps"] = 0
         row["steps"] += 1
         if row["steps"] >= ENOUGH + MORE * row["rests"] and not now.untried:
             row.update(rests=row["rests"] + 1, at=round(now.hour, 2))

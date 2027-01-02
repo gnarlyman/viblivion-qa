@@ -1,5 +1,6 @@
 """She does not go to the same place again and again for a quest that does not move."""
 
+import json
 from types import SimpleNamespace as NS
 
 import pytest
@@ -178,3 +179,58 @@ def test_the_gates_of_the_place_are_asked(monkeypatch):
     monkeypatch.setattr(Visits, "observe", lambda self, now: seen.append(now.opened))
     revisits.observe(s, QUEST, {})
     assert seen == [["A"]]
+
+
+def _at_it(book, steps, hour=0.0, cell=LAND, **more):
+    """So many decisions for the quest, and how long it rests after them."""
+    visits = Visits(book, lambda a, b: a == b)
+    for _ in range(steps):
+        visits.observe(Now(cell, cell != LAND, hour, QUEST, {QUEST: LINE}, **more))
+    return visits.worn(QUEST, hour)
+
+
+def test_a_load_is_no_progress():
+    """What the book holds comes back from the save as lists, and each load began Urzara's count anew."""
+    book: dict = {}
+    assert _at_it(book, 100, progress=(("0002228F", 9),)) is None
+    book = json.loads(json.dumps(book))
+    assert _at_it(book, 59, progress=(("0002228F", 9),)) is None
+    assert _at_it(book, 1, progress=(("0002228F", 9),)) == (160, 24.0)
+    assert _at_it(book, 1, progress=(("0002228F", 10),)) is None  # a higher rank is
+    assert (book["spent"][QUEST]["steps"], book["spent"][QUEST]["rests"]) == (1, 0)
+
+
+def test_news_of_another_quest_is_none_of_this_one():
+    book: dict = {}
+    _at_it(book, 100, cell=CAVE)
+    _at_it(book, 1, cell=CAVE, news=True, moved="Den of Thieves")
+    assert book["spent"][QUEST]["steps"] == 101
+    _at_it(book, 1, cell=CAVE, news=True, moved=QUEST)
+    assert book["spent"][QUEST]["steps"] == 1
+
+
+def test_new_rooms_keep_a_search_going_for_a_while_only():
+    """The Antipodean Hammer took 1,600 decisions, with a room she had not seen yet now and then."""
+    book: dict = {}
+    for room in range(4):
+        assert _at_it(book, 100, cell=f"000001{room:02X}") is None
+        Visits(book, lambda a, b: a == b).observe(Now(LAND, False, 0.0, None, {QUEST: LINE}))
+    assert book["spent"][QUEST]["steps"] == 100 and book["spent"][QUEST]["all"] == 400
+    assert _at_it(book, 60, cell="000001AA") == (160, 24.0)
+    assert _at_it(book, 50, hour=24.0, cell="000001AB") == (210, 48.0)  # and she knows how often it was
+
+
+def test_only_what_the_quest_speaks_of_is_its_progress(monkeypatch):
+    called = {"000299B9": "Arena", "00022C9A": "Arena Player", "0002228F": "Fighters Guild",
+              "00000ABC": "Faction"}
+    monkeypatch.setattr(revisits.affiliations, "called", lambda *_: called)
+    monkeypatch.setattr(revisits.errands, "short", lambda s: {"Nirnroot": 70, "Diamond": 1})
+    monkeypatch.setattr(revisits.errands, "_named", lambda s, text, small: [
+        (name, 0, 0) for name in ("Nirnroot", "Diamond") if name.casefold() in text.casefold()])
+    s = NS(master="m", plugins=None, saved_stats={"faction_ranks": {
+        "000299B9": 7, "00022C9A": 0, "0002228F": 9, "00000ABC": 1, "01000CEA": 2}})
+    arena = revisits._progress(s, "The Arena", "I am now a combatant in the Arena faction.")
+    assert arena == [[["00022C9A", 0], ["000299B9", 7]], []]
+    assert revisits._progress(s, "Seeking Your Roots", "He needs more samples of Nirnroot.") == [
+        [], [["Nirnroot", 70]]]
+    assert revisits._progress(s, "Brithaur", "He has refused to stop his crime spree.") == [[], []]
