@@ -98,6 +98,7 @@ from vibqa.play import (
     goal_board,
     ground,
     guides,
+    haunts,
     hazards,
     hearsay,
     heels,
@@ -559,6 +560,7 @@ def _catalogs(esm: Path, plugins: list[Path], cache: Path) -> SimpleNamespace:
     data.holders = contents.load(esm, plugins)
     data.bodies = bodies.load(esm, plugins)
     data.lairs = foes.load(esm, plugins)
+    data.haunts = haunts.load(esm, plugins)
     data.enemies = foes.enemies(esm, plugins)
     data.tempers = foes.tempers(esm, plugins)
     data.unfeeling = immunity.load(esm, plugins)

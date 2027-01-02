@@ -64,6 +64,7 @@ class WorldMemory:
     gathered_plants: set[str] = field(default_factory=set)
     bare_plants: frozenset[int] = frozenset()  # picked by the last save. They grow back
     beds_taken: dict[str, float] = field(default_factory=dict)
+    empty_haunts: dict[int, float] = field(default_factory=dict)  # places of wild creatures, and since when
 
     # Sightings and goals. A fresh save supersedes earlier sightings.
     last_save: tuple[Path, float] | None = None
