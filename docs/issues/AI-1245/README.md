@@ -34,3 +34,5 @@ Because all three align right after the stage 35 -> 40 conversation in Arpenia, 
 - `raw_incident #693`
 - `AI-908` (escort lead logic, `src/vibqa/play/guides.py`)
 - `AI-1090` (`#384`, `Atatar*` follower exclusion workaround)
+
+Merged as #555: `GetInCell` now means all cells whose editor names begin like the one in the condition (5 for Atatar), read from the game data; the exclusion of followers is gone. Not seen live yet. Brienne's own run of this quest stays shut: at stage 50 no package brings Oreyn to Atatar. The shim's `"follows": 1` for somebody who already leads is unchanged.
