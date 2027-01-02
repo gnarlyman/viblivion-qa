@@ -11,3 +11,5 @@ Veyra (`batch1_neutral_234`, steps 739 to 755) was swimming at the surface with 
 
 ## Fix
 In calm water the healing spell is looked up in the menu as on land, and then cast. No healing spell known is now "no_confirmed_spell", no magicka is "low_magicka", each without the hint about air.
+
+Merged as #599. Proven in lab_heal1 (build 407): swimming with 0001FBB4 selected, health 448; the menu picked 000A9822, health 471. Suite 9,316 passed, 2 known worktree-only failures. Not seen in a live career yet.
