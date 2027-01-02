@@ -15,3 +15,6 @@ script fills again are never left out.
 
 **Open:** the Flawless Pearl `0008F571` in Bliss lies 377 units above the street. No way up is known (`wrong_floor`,
 turn 56), and it is still offered. The quest itself rests after 160 decisions without news (AI-1119).
+
+## Another thing nobody can reach (2027-01-02, Urzara)
+Flawless Pearl `0008F571` in Bliss at (42149, 23525, 3665) lies 374 units above the street and no way leads there, yet it is offered. Idea: `footing.in_reach` decides whether a loose thing outdoors is offered at all.

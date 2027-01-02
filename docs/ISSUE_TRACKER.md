@@ -1380,7 +1380,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1120](issues/AI-1120/README.md)** | AI play | **SOAKING (merged #421, 7dd61370)** | A good plan is thrown away because a locked door 'opened' or a 'lift' moves | gnarlyman/viblivion-qa#421, 7dd61370 |
 | **[AI-1121](issues/AI-1121/README.md)** | AI play | IN SOAK (#423, unverified live) | A door that no walk gets to stays untried and keeps her in the cave | #423 |
 | **[AI-1122](issues/AI-1122/README.md)** | AI play | IN SOAK (PR #425, ba8b55fd) | A thing of the plan that is out of sight is never gone to, and the session stalls | PR #425, ba8b55fd |
-| **[AI-1123](issues/AI-1123/README.md)** | AI play | IN SOAK (#424, unverified live) | The search shows containers she has just searched, and she goes back to them | #424 |
+| **[AI-1123](issues/AI-1123/README.md)** | AI play | IN SOAK (#424, unverified live) | The search shows containers she has just searched, and she goes back to them | #424 · batch1_knight_237 |
 | **[AI-1124](issues/AI-1124/README.md)** | AI play | IN SOAK (PR #426 + PR #428, e1ffbe4f) | A place that killed the character twice may not be left: the quest check does not know the deaths | PR #426, 5fec4bde · PR #428, e1ffbe4f |
 | **[AI-1125](issues/AI-1125/README.md)** | AI play | IN SOAK (#427; the talk at the mark seen live in knight_037, the way out of a far fight not yet) | Stuck at Castle Kvatch: nothing told that Savlian speaks only at one mark | #427 |
 | ~~**[AI-1126](issues/AI-1126/README.md)**~~ | AI play | FIXED (PR #430, efc17129) | An expedition keeps the doors of a finished place while the quest goes on elsewhere | PR #430, efc17129 |
