@@ -447,6 +447,39 @@ def test_who_has_chosen_the_way_without_the_thing_is_not_sent_for_it(tmp_path):
     assert waits(47, sword, shrine._replace(form=f"{GEM:08X}")) == ["Umbra"]
 
 
+def test_a_thing_with_a_version_for_each_level_lies_where_the_list_of_them_does(tmp_path):
+    """batch1_neutral_232 was to get the Crown of Nenalata. Its cask has a list of six, and the data named
+    only the rooms for tests (AI-1274)."""
+    def crown(form, editor, label="Crown of Nenalata"):
+        return _rec(b"ARMO", form, _text(b"EDID", editor), _text(b"FULL", label))
+
+    def lot(form, *gives, nothing=0):
+        return _rec(b"LVLI", form, _sub(b"LVLD", bytes([nothing])), *(
+            _sub(b"LVLO", struct.pack("<h2xIh2x", level, thing, 1)) for level, thing in gives))
+
+    def casks(name, chance, other):
+        path = tmp_path / name
+        path.write_bytes(
+            _rec(b"TES4", 0)
+            + _group(b"SCPT", 0, _rec(b"SCPT", 0x10, _text(
+                b"SCTX", ALTER.replace("BlackSoulGem", "Crown05"))))
+            + _group(b"ARMO", 0, crown(0x501, "Crown01"), crown(0x505, "Crown05"),
+                     crown(0x506, "Helm", "Helm"))
+            + _group(b"CONT", 0, _rec(b"CONT", 0x100, _text(b"FULL", "Ayleid Cask"),
+                                      _sub(b"CNTO", _id(0x600) + _id(1))))
+            + _group(b"QUST", 0, _rec(b"QUST", QUEST, _text(b"EDID", "MG02"), _sub(b"SCRI", _id(0x10)),
+                                      _text(b"FULL", TITLE)))
+            + _group(b"LVLI", 0, lot(0x600, (1, 0x501), (5, other), nothing=chance))
+            + _group(_id(HALL), 6, _placed(b"REFR", DRAWERS, 0x100, (10.0, 20.0, 30.0), 0x800)))
+        return [(t.name, [(p.ref, p.holder, p.later) for p in t.places])
+                for t in quest_things.load(path)[QUEST].things]
+
+    assert casks("a.esm", 0, 0x505) == [("Crown of Nenalata", [(f"{DRAWERS:08X}", "Ayleid Cask", True)])]
+    # A list that may give nothing, or another thing, is no place to send her to.
+    assert casks("b.esm", 50, 0x505) == [("Crown of Nenalata", [])]
+    assert casks("c.esm", 0, 0x506) == [("Crown of Nenalata", [])]
+
+
 # --- a thing that only a line of dialogue asks for (AI-823) ---
 
 LETTER, DESK_TOP, ULRICH = 0x3C37E, 0x3C37F, 0x31C24

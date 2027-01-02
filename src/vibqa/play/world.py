@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from vibqa.play.nav.outside import Island
     from vibqa.play.nav.plan import Atlas, Reach
 
-_VERSION = 51
+_VERSION = 52
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -2039,7 +2039,14 @@ def _spans(hours: list[bool]) -> list[tuple[int, int]]:
     return [(h, next(n for n in range(1, 25) if not hours[(h + n) % 24])) for h in starts]
 
 
-def _always(thing: int, lists: dict[int, tuple[int, int, list[tuple[int, int, int]]]], goods: dict[int, str],
+def _for_a_quest(inside: Iterable[tuple[int, int]], lists: dict[int, tuple[int, int, list[tuple[
+        int, int, int]]]], fetched: set[int]) -> list[tuple[int, int]]:
+    """What of this only a quest can want, by itself or in a list of nothing else."""
+    return [(thing, count) for thing, count in inside if thing in fetched or thing in lists and (
+        given := lists[thing][2]) and all(item in fetched for _, item, _ in given)]
+
+
+def always(thing: int, lists: dict[int, tuple[int, int, list[tuple[int, int, int]]]], goods: dict[int, str],
             path: tuple[int, ...] = ()) -> str | None:
     """The name of this thing, or the one that a leveled list gives whatever her level. The Ayleid Crown of
     Lindai is six things, one for each range of levels, and its chest has the list of them. Every search for
@@ -2049,7 +2056,7 @@ def _always(thing: int, lists: dict[int, tuple[int, int, list[tuple[int, int, in
     nothing, _, entries = lists[thing]
     if nothing or thing in path or not entries or min(level for level, _, _ in entries) > 1:
         return None
-    names = {_always(item, lists, goods, (*path, thing)) if count > 0 else None for _, item, count in entries}
+    names = {always(item, lists, goods, (*path, thing)) if count > 0 else None for _, item, count in entries}
     return names.pop() if len(names) == 1 else None
 
 
@@ -2176,7 +2183,10 @@ def _index(
             # wherever the lot falls (a gate to Oblivion) stays out, as nobody knows yet what is behind it.
             door = b"EDID" in subs and forms.get(base, ("",))[0] == "DOOR" and (
                 b"XTEL" in subs or base not in leads)
-            if ref not in aims and base not in fetched and not door:
+            # Herminia's cask comes with the quest for the crown in it. For "Ayleid Crown of Nenalata"
+            # batch1_neutral_232 was shown a test room without doors, four times.
+            if ref not in aims and base not in fetched and not door and not _for_a_quest(
+                    contents.get(base, ()), lists, fetched):
                 continue
             later.add(ref)
         if flags & commerce.QUEST_ITEM and kind in commerce.GOODS:
@@ -2388,11 +2398,12 @@ def _index(
     packed = {key: json.dumps(group, separators=(",", ":")) for key, group in scenery.items()}
     kept: dict[str, tuple[str, list[tuple[int, int, bool]]]] = {}
     for record in records:
-        if record.kind != "CONT" or record.ref in stock | later | parents.keys():
+        if record.kind != "CONT" or record.ref in stock | parents.keys():
             continue
         held: dict[str, int] = defaultdict(int)
-        for thing, count in contents.get(base := placements[record.ref].base, ()):
-            if count > 0 and (name := _always(thing, lists, goods)):
+        inside = contents.get(base := placements[record.ref].base, ())
+        for thing, count in _for_a_quest(inside, lists, fetched) if record.ref in later else inside:
+            if count > 0 and (name := always(thing, lists, goods)):
                 held[name] += count
         for name, count in held.items():
             kept.setdefault(_words(name), (name, []))[1].append((record.ref, count, base in refilled))

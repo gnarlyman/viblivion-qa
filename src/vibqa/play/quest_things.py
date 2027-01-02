@@ -313,7 +313,7 @@ def index(master: Path, plugins: Iterable[str | Path] | None = None,
 
 @lru_cache(maxsize=2)
 def _index(files: tuple[Path, ...], signature: str, cache_dir: Path | None) -> QuestData:
-    path = cache_dir / f"quest_data_{signature}_v9.json" if cache_dir else None
+    path = cache_dir / f"quest_data_{signature}_v10.json" if cache_dir else None
     if path and path.is_file():
         try:
             return _restore(json.loads(path.read_text(encoding="utf-8")))
@@ -341,7 +341,7 @@ def load(master: Path, plugins: Iterable[str | Path] | None = None,
 
 
 def _load(source: quest_spots.Records) -> QuestData:
-    from vibqa.play import quest_uses
+    from vibqa.play import quest_uses, shelves, world
 
     # Loot sees only a label. Include a name only if every form sharing it is a quest pickup.
     labels: dict[int, tuple[str, int]] = {}
@@ -355,7 +355,8 @@ def _load(source: quest_spots.Records) -> QuestData:
     has: dict[int, tuple[str, set[int], bool]] = {}
     calm: set[int] = set()  # scripts of people who start no fight
     drawn: dict[int, list[int]] = {}  # lists that the game draws one creature from, by her level
-    groups = {b"SCPT", b"QUST", b"LVLC"} | GOODS | commerce.GOODS | HOLDERS
+    lists: dict[int, Any] = {}  # of things, by her level
+    groups = {b"SCPT", b"QUST", b"LVLC", b"LVLI"} | GOODS | commerce.GOODS | HOLDERS
     for tag, flags, form, record in source.forms(groups):
         rows = list(E._subrecords(record))
         row = dict(rows)
@@ -365,6 +366,8 @@ def _load(source: quest_spots.Records) -> QuestData:
             scripts[form] = E._zstr(row.get(b"SCTX", b""))
         elif tag == b"LVLC":
             drawn[form] = [E.level_form(raw) for kind, raw in rows if kind == b"LVLO" and len(raw) in (8, 12)]
+        elif tag == b"LVLI":
+            lists[form] = shelves._list(rows)
         elif tag == b"QUST":
             if row.get(b"FULL"):
                 quests[name] = form, script
@@ -389,6 +392,12 @@ def _load(source: quest_spots.Records) -> QuestData:
             has[form] = E._zstr(row.get(b"FULL", b"")).strip(), {
                 struct.unpack_from("<I", data)[0] for kind, data in rows
                 if kind == b"CNTO" and len(data) == 8}, tag in PEOPLE
+    called = {form: label for form, label, _ in goods.values()}
+    for _, items, _ in has.values():
+        # The Crown of Nenalata is six things, one for each range of levels, and Herminia's cask has the list
+        # of them. batch1_neutral_232 heard of no place for it (AI-1274).
+        for form in [form for form in items if world.always(form, lists, called)]:
+            items.update(item for _, item, _ in lists.get(form, (0, 0, ()))[2])
     late: dict[str, set[tuple[int, int, int]]] = {}  # (thing, quest, stage) by the chest's name
     for script in scripts.values():
         given.update(_GIVES.findall("\n".join(quest_spots._lines(script))))
