@@ -517,7 +517,7 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
                         grid is not None and hasattr(grid, "near") and _on_path(grid, at)
                         or ground.clear(at, wps[0])):
                     return {**out, "outcome": "landed", "over": True}  # on her path after all
-            if found := ground.way(at, _ends(grid, at, wps, goal, reach), avoid=shut):
+            if found := ground.way(at, _ends(grid, at, wps, goal, reach), avoid=shut, slides=True):
                 break
         if not found and (obs.get("hp") or 0) >= HEALTHY:
             found = ground.way(at, _ends(grid, at, wps, goal, reach), fall=FARTHER, avoid=shut)

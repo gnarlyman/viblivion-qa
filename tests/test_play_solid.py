@@ -562,6 +562,25 @@ def test_from_a_slope_she_slides_on_the_way_starts_at_the_floor_beside_it():
     assert ground.way([150, 100, 85], [([8, 100, 0], 0.0)])
 
 
+def test_from_the_middle_of_a_wide_slope_she_goes_level_or_down_to_a_floor():
+    """Off the floor 37 in 100 looks showed no way, on it 6: nothing was known of the steep ground itself. On
+    the mountain of Boethia's Shrine `vanilla_new_good_076` was turned away 180 units beside the way."""
+    slope = _quad([100, -900, 0], [100, 900, 0], [600, 900, 850], [600, -900, 850])
+    top = _quad([600, -900, 850], [600, 900, 850], [900, 900, 850], [900, -900, 850])
+    ground = _ground(slope, top)
+    at = [300.0, 0.0, 340.0]
+    assert not ground.way(at, [([8, 0, 0], 0.0)])
+    _, way, _ = ground.way(at, [([8, 0, 0], 0.0)], slides=True)
+    heights = [p[2] for p in (at, *way)]
+    assert heights == sorted(heights, reverse=True) and way[-1][0] < 100
+    assert not ground.way(at, [([800, 0, 850], 0.0)], slides=True)  # nobody gets up there
+    # To a shelf beside her at her height, and elsewhere once she was held up on that way.
+    shelf = _ground(slope, _quad([200, 150, 335], [200, 400, 335], [400, 400, 335], [400, 150, 335]))
+    _, way, far = shelf.way(at, [([220, 300, 335], 0.0)], slides=True)
+    assert abs(way[-1][2] - 335) < 5
+    assert shelf.way(at, [([220, 300, 335], 0.0)], avoid=[way[0]], slides=True)[2] > far
+
+
 def test_the_way_round_to_a_foe_behind_a_solid_thing(known):
     """rt_life_41 and Kathutet ran against the two sides of a bridge for 40 seconds (AI-696)."""
     ground = known(_ground(_box(-900, 300, 300, 332, -10, 60)))
