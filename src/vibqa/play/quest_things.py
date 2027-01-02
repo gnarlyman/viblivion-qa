@@ -872,9 +872,11 @@ def mark(session: Any, view: dict[str, Any]) -> None:
 
 
 def _shut(session: Any, row: dict[str, Any]) -> str | None:
-    from vibqa.play import locks
+    from vibqa.play import levers, locks
 
-    return locks.still_shut(session, row["ref"])
+    wall = levers.lost(session, row["ref"])
+    return f"It is shut off {wall}. Leave this quest in the log, and do another." if wall else (
+        locks.still_shut(session, row["ref"]))
 
 
 def _gone(session: Any, title: str) -> str | None:
@@ -901,10 +903,13 @@ def lost(session: Any, title: str) -> str | None:
 
 
 def locked_away(session: Any, title: str) -> str | None:
-    """What it says when all she could take for this quest is lost, or behind locks she gave up on."""
+    """What it says when all she could take for this quest is lost, or behind locks she gave up on, or
+    behind a wall that nothing opens again: Brienne went for the helm of Vahtacen in session after session."""
+    from vibqa.play import levers
+
     if gone := lost(session, title):
         return gone
-    if not world_memory(session).left_locked:
+    if not world_memory(session).left_locked and not levers.lost_any(session):
         return None
     shut = [_shut(session, row) for row in rows(session, title)]
     return shut[0] if shut and all(shut) else None

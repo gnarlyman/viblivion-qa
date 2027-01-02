@@ -1447,6 +1447,10 @@ def lost(session: Any, ref: str | None) -> str | None:
                  if ref in row.get("behind", ()) and (gate := _by_ref(session, levers).get(at))), None)
 
 
+def lost_any(session: Any) -> bool:
+    return any(row.get("behind") for row in _known(session).values())
+
+
 def _bars(session: Any, gate: Gate) -> bool:
     """Whether to count on it being shut."""
     state = is_open(session, gate)

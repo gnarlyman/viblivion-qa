@@ -321,6 +321,10 @@ def test_the_lock_on_the_short_way_is_named_with_its_key(monkeypatch):
         "open": False, "at": 5.0, "quests": levers._quests(hall), "lock": "needs a key", "cell": 1,
         "pos": [492.0, 8.0, 0.0], "name": "Metal Door", "doors": [f"{way.steps[0][0].ref:08X}"]}}
     hit = {"type": "MISC", "cell": "00000001", "pos": spot[1]}
+    told = []
+    monkeypatch.setattr(levers, "lies_behind", lambda session, gate, ref: told.append((gate.ref, ref)))
+    vision._lay_way(hall, hall.cur, {**hit, "ref": "000000C3"}, remember=False)
+    assert told == [("00000F0D", "000000C3")]  # kept in mind, for when that gate stays shut for good
     vision._lay_way(hall, hall.cur, hit, remember=False)
     assert hit["shut_off"].startswith(
         "by the locked Metal Door in Caverns, and you have nothing that opens it. Its key is Chamber Key. "

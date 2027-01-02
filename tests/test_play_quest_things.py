@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from test_play_quest_spots import _group, _rec, _sub
 
-from vibqa.play import alignment, locks, quest_log, quest_things, tracker, vision, whereabouts
+from vibqa.play import alignment, levers, locks, quest_log, quest_things, tracker, vision, whereabouts
 from vibqa.play import world as W
 from vibqa.play.combat.memory import combat_memory
 from vibqa.rt_play import moves
@@ -213,6 +213,20 @@ def test_a_chest_that_stays_shut_does_not_hide_the_other_thing(tmp_path):
     # Who would not steal for it hears why there is no point in going.
     assert [row["ref"] for row in quest_things.rows(plain, TITLE)] == [f"{DESK:08X}"]
     assert quest_things.locked_away(plain, TITLE) == said
+
+
+def test_what_lies_behind_a_wall_that_stays_shut_ends_the_quest(tmp_path, monkeypatch):
+    """Brienne heard that the helm of Vahtacen is lost, and came for it again for 120 turns."""
+    her = _serving("good", quest_things.load(_master(tmp_path / "a.esm")))
+    wall = {"behind": []}
+    her._stash = {"gates": {"WALL": wall}}
+    monkeypatch.setattr(levers, "lost", lambda session, ref: (
+        "by the wall there, and nothing opens it" if ref in wall["behind"] else None))
+    assert quest_things.locked_away(her, TITLE) is None
+    wall["behind"] = [place.ref for thing in quest_things.waiting(her, TITLE) for place in thing.places]
+    assert quest_things.rows(her, TITLE) and quest_things.locked_away(her, TITLE) == (
+        "It is shut off by the wall there, and nothing opens it. "
+        "Leave this quest in the log, and do another.")
 
 
 def _serving(side, needs, **more):
