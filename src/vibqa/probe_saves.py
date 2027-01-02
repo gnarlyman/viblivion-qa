@@ -140,7 +140,8 @@ def spare_health(path: Path) -> dict[str, float | None]:
         on = len(stacks) - len(off)
         if count <= on or on > 1:
             continue
-        health = [next((v for tag, v in stack if tag == 0x2B), None) for stack in off]
+        # Arrows on her back are one entry with their number in it: the others are as the worn one.
+        health = [next((v for tag, v in stack if tag == 0x2B), None) for stack in off or stacks]
         # A copy with nothing to say about it has no entry.
         out[f"{base:08X}"] = None if count > _told(stacks) or None in health else max(health)
     return out

@@ -51,6 +51,16 @@ def test_copies_that_are_alike_share_one_entry(tmp_path, monkeypatch, count, ali
     assert probe_saves.broken_gear(tmp_path) == ({CUIRASS} if alike[0][1] == 0 else set())
 
 
+@pytest.mark.parametrize("entry, spare", [
+    (((27, True), (42, 30)), None),  # a quiver: batch1_knight_242 to 244 did not start with one on her back
+    (((43, 12.0), (28, True), (42, 30)), 12.0),
+])
+def test_all_of_them_in_the_worn_entry(tmp_path, monkeypatch, entry, spare):
+    monkeypatch.setattr(probe_saves, "_read_record", lambda *_: (None, None))
+    monkeypatch.setattr(probe_saves, "_player_contents", lambda *_, **__: ([(0x3635B, 30, [entry])], ()))
+    assert probe_saves.spare_health(tmp_path) == {CUIRASS: spare}
+
+
 def wearer(worn, spare, count=2):
     cuirass = apparel.Piece("Daedric Cuirass", 1 << 2, 18.8, 60.0, False, True)
     return SimpleNamespace(
