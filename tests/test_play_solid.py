@@ -101,6 +101,22 @@ def test_a_block_as_high_as_a_jump_is_gone_over_and_a_higher_one_is_not():
     assert _way(_block(150.0)) is None
 
 
+@pytest.mark.parametrize("aslant", [0.0, 0.25, 0.4, 0.7, 1.0, 1.7])
+def test_no_leap_goes_through_a_wall_that_runs_aslant(aslant):
+    """Brienne stood in a yard in Bliss with the side of a stair behind a wall. On the map the wall is a row
+    of columns that touch at their corners, and the way led through between two of them (AI-1298)."""
+    def line(y):
+        return 200.0 + aslant * y
+    stair = _quad((line(-900), -900, 100), (line(900), 900, 100), (line(900) + 900, 900, 100),
+                  (line(-900) + 900, -900, 100))
+    wall = [f for y in range(-900, 900, 200) for f in _quad(
+        (line(y), y, 90), (line(y + 200), y + 200, 90), (line(y + 200), y + 200, 400), (line(y), y, 400))]
+    for y in (-60.0, 8.0, 50.0):
+        start, top = [line(y) - 120.0, y, 0.0], [line(y) + 90.0, y, 100.0]
+        assert _way(_ground(stair), start, top)
+        assert _way(_ground(stair, wall), start, top) is None
+
+
 @pytest.mark.parametrize("rise, walked", [(250.0, True), (420.0, False)])
 def test_a_slope_is_walked_up_to_47_degrees(rise, walked):
     slope = _quad((-900, 100, 0), (900, 100, 0), (900, 400, rise), (-900, 400, rise))
