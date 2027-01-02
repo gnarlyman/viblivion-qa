@@ -27,7 +27,7 @@
 
 ---
 
-## Open Game Issues (90)
+## Open Game Issues (91)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -137,6 +137,7 @@
 | **[G-226](issues/G-226/README.md)** | Game Issue (viblivion) / Threads, textures | FIXED ON FORK (gnarlyman/viblivion#125, stack:threading-render) | Fast travel crash: unused texture deleted twice (BSTexturePalette purge against GetTexture) | gnarlyman/viblivion#125, S-46 |
 | **[G-227](issues/G-227/README.md)** | Game Issue (viblivion) | OPEN | Original Gamebryo OOB read when fTime > last key in NiPSysEmitterCtlr (V#15556, --guard-heap 1). | V#15556, G-226 |
 | **[G-228](issues/G-228/README.md)** | FaceGen / crash | Fixed (fork PR #126, soaking pending) | Crash in BSFaceGenModel::ApplyCoordinateToExistingMesh while a vampire's face is aged | gnarlyman/viblivion#126 |
+| **[G-229](issues/G-229/README.md)** | Game Issue (viblivion, also Retail 1.2.0416) / Scripting & Inventory | **CONFIRMED VANILLA 1.2.0416 PARITY** (Original Oblivion Engine Bug; MS46.shamanDead=1.0 persists in .ess and advances to stage 30 on next process reload) | Non-persistent Bloody Hand Goblin 00084AFB picking up persistent GoblinHeadCrackedWood 0002FEC4 moves EXTRA_SCRIPT to CR 0x84afb while SetReferencePointer (0x0041FA40) drops non-persistent 00084AFB; next MS46Script tick fails GetValue (0x004FAB20) and EvaluateLine (0x00516FA0) zeroes MS46Script.m_header.dataSize = 0 in RAM | vanilla_new_good_066 (raw_incident #720) |
 
 ---
 
