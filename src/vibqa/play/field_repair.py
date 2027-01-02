@@ -308,7 +308,7 @@ class _Visit:
             label = active["label"]
             row = self.row(menu, label)
             before = _condition(row)
-            if before is None or label not in _worn_gear(self.session, self.whole_round):
+            if before is None:
                 return "condition_unconfirmed"
             clicked = self.select(row)
             updated = self.menu()
