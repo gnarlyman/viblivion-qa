@@ -526,7 +526,7 @@
 
 ---
 
-## Open AI Play Issues (498)
+## Open AI Play Issues (499)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1520,6 +1520,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1261](issues/AI-1261/README.md)** | AI play | IN SOAK (#570, seen in labs, unverified live) | A topic with another answer since the quest moved on counted as heard, and chains of questions were booked under the greeting | #570 |
 | **[AI-1262](issues/AI-1262/README.md)** | AI play | IN SOAK (#571, seen in a lab, unverified live) | What stands beside a shut door on her side was taken for being behind it | - |
 | **[AI-1263](issues/AI-1263/README.md)** | AI play | IN SOAK (#572, seen in a lab, unverified live) | She runs under swinging blades: an old look takes a moving blade for a still one | - |
+| **[AI-1264](issues/AI-1264/README.md)** | AI play | **OPEN** | The search calls somebody dead who only comes later in a quest | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
