@@ -15,3 +15,5 @@ pushed at the wing, shut it, opened it from the same spot, and was swept aside a
 ## Fix
 Beside a wing that swung toward her: first straight back past its free end, then before the middle of the gap, then
 through. Between the two wings: before the middle, then through.
+
+**2027-01-02:** merged as #584. Lab `lab_wing2` from the saved spot: through the gate in 468 frames (before: 2,186 and 2,562 frames and "stuck"). Not yet seen in a live career.

@@ -1534,7 +1534,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1274](issues/AI-1274/README.md)** | AI play | IN SOAK (#580, lab: cask found, crown not taken; unverified live) | A quest thing with a version for each level range has no place (Crown of Nenalata, Ring of Happiness, Rockshatter) | - |
 | **[AI-1275](issues/AI-1275/README.md)** | AI play | IN SOAK (#581, unverified live) | Told to look for the key of a lock that has none (25 minutes around a closet) | - |
 | **[AI-1276](issues/AI-1276/README.md)** | AI play | IN SOAK (#583, unverified live) | A thing that takes what she carries, and that the quest only counts, was never named | #583 |
-| **[AI-1277](issues/AI-1277/README.md)** | AI play | **OPEN** | A gate whose wings swing toward her: pushes at the wing, shuts it, and opens it again | - |
+| **[AI-1277](issues/AI-1277/README.md)** | AI play | IN SOAK (#584, lab passed, unverified live) | A gate whose wings swing toward her: pushes at the wing, shuts it, and opens it again | #584 |
 | **[AI-1278](issues/AI-1278/README.md)** | AI play | **OPEN** | The answers to an arrest say nothing about what they cost | - |
 | **[AI-1279](issues/AI-1279/README.md)** | AI play | **OPEN** | The way leads to an Oblivion Gate that its quest has not switched on | - |
 
