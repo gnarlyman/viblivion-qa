@@ -488,7 +488,7 @@ def _counter(run: Any) -> str | None:
 def _business(session: Any, menu: dict[str, Any], ref: str | None = None) -> dict[str, Any]:
     """Repairs, sales and purchases worth making with this person, while the talk is open. nat_01_zzb asked
     Sabine about everything twice, with 600 gold and a piece missing, and never opened her shop."""
-    from vibqa.play import chores, market, preparation
+    from vibqa.play import chores, heal_spells, market, preparation
 
     at = {o.get("label"): o["i"] for o in menu.get("options") or ()}
     name, out = str((menu.get("text") or [""])[-1]), {}
@@ -498,12 +498,16 @@ def _business(session: Any, menu: dict[str, Any], ref: str | None = None) -> dic
         elif "Barter" in at and any(market.business(session, name)):
             out = market.visit(session, at["Barter"])
     charms = liking.to_learn(session, ref)  # some answers wait for one, all over the game (AI-791)
-    if market.SPELLS in at and (spells := [*market.to_learn(session), *charms]):  # with what the sale brought
+    heals = heal_spells.from_them(session, ref) if market.SPELLS in at else []
+    if market.SPELLS in at and (spells := [*dict.fromkeys(
+            (*market.to_learn(session), *charms, *heals))]):  # with what the sale brought
         run = loot._Search(session)
         if out:
             _settle(run)
         gold = belongings.gold_count(session.cur.get("possessions") or {}) or 0
-        more = market.learn(session, spells, most={c: liking.SPELL_SHARE * gold for c in charms})
+        more = market.learn(session, spells, most={
+            **{c: liking.SPELL_SHARE * gold for c in charms},
+            **{h: heal_spells.MOST * gold for h in heals}})
         out = {**out, **more, "steps": out.get("steps", 0) + run.steps + more["steps"],
                "frames": out.get("frames", 0) + run.frames + more["frames"],
                **{k: {**out.get(k, {}), **more.get(k, {})} for k in ("bought", "errand")}}

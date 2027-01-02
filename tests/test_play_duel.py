@@ -683,10 +683,21 @@ def test_the_strong_heal_is_found_with_its_cost_at_her_skill():
     magic = SimpleNamespace(describe=lambda fid: book.get(fid, {}))
     her = SimpleNamespace(saved_stats={"skills": {"Restoration": 59}})
     known = [{"id": "00000136"}, {"id": "000A9822"}]
-    found = duel.strong_heal(her, known, magic)
+    [found] = duel.strong_heals(her, known, magic)
     assert found["id"] == "000A9822" and found["gain"] == 25 and found["cost"] == pytest.approx(42, abs=1.5)
     assert duel.fight_heal(known, magic, None)[0] == "00000136"
-    assert duel.strong_heal(her, known[:1], magic) is None
+    assert duel.strong_heals(her, known[:1], magic) == []
+
+
+def test_the_strongest_heal_that_she_can_pay_and_that_is_not_at_work():
+    small = {"name": "Heal Major Wounds", "cost": 20.0, "until": 0.0}
+    large = {"name": "Heal Superior Wounds", "cost": 90.0, "until": 0.0}
+    assert duel.heal_for_now([large, small], 100.0, 10) is large
+    assert duel.heal_for_now([large, small], 50.0, 10) is small
+    assert duel.heal_for_now([large, small], 5.0, 10) is large  # the cost is what keeps her from it
+    large["until"] = 250.0
+    assert duel.heal_for_now([large, small], 100.0, 10) is small
+    assert duel.heal_for_now([], 100.0, 10) is None
 
 
 @pytest.mark.parametrize("bites,near,worth", [

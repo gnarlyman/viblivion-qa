@@ -820,7 +820,7 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
                     "action": {"type": "attack", "ref": row["ref"], "style": "tactical"}, "helps": ["gear"],
                     "seconds": 30})
 
-    from vibqa.play import care, market  # they import this module
+    from vibqa.play import care, heal_spells, market  # they import this module
 
     def offer(oid: str, summary: str, action: dict[str, Any], helps: list[str], seconds: float) -> None:
         out.append({"id": oid, "summary": summary, "action": action, "helps": helps, "seconds": seconds})
@@ -832,6 +832,9 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
         offer("learn_heal", "Buy Heal Major Wounds (25 health a cast, yours gives 8) from Trayvond in the "
               "Cheydinhal Mages Guild. This takes you there",
               {"type": "travel", "query": "Trayvond"}, ["heal_spell", "shield_spell"], 120)
+    elif (needs.get("heal_spell") or {}).get("met") and (found := heal_spells.nearest(session)):
+        offer("learn_heal", heal_spells.advice(session) + " This takes you there",
+              {"type": "travel", "query": found}, ["heal_spell"], 120)
     if wants_shield(session, needs, belongings.gold_count(source)):
         offer("buy_shield", "Buy a steel or iron shield from Rasheda in Chorrol, before the next fight. "
               "This takes you there. Then open Barter and look under armor",
@@ -1156,6 +1159,10 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
                 "have a silver or enchanted one-handed weapon.")
     if extra := bonuses.view(session):
         card["bonus_gear"] = extra
+    from vibqa.play import heal_spells  # it imports this module
+
+    if (rep["needs"].get("heal_spell") or {}).get("met") and (better := heal_spells.advice(session)):
+        card["better_heal"] = better
     # nat_01_g asked Teekeeus four times whether it had joined.
     if joined := [n for f, n in GUILDS.items() if (saved.get("faction_ranks") or {}).get(f, -1) >= 0]:
         card["member_of"] = joined

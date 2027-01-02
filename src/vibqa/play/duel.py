@@ -42,7 +42,7 @@ from vibqa.play import (
 from vibqa.play import protocol as P
 from vibqa.play import reach as out_of_play
 from vibqa.play import shed as ballast
-from vibqa.play.combat.healing import exchange, outweighed
+from vibqa.play.combat.healing import base_cost, ease, exchange, outweighed
 from vibqa.play.combat.memory import combat_memory
 from vibqa.play.nav import near, traps
 
@@ -817,8 +817,9 @@ def heal_gain(spell: dict[str, Any]) -> float:
                      for e in spell.get("effects") or () if e.get("effect") == "Restore Health"))
 
 
-def strong_heal(session: Any, spells: Any, magic: Any) -> dict[str, Any] | None:
-    """The self heal that gives most a cast, with an estimate of its cost. None when it is the only one.
+def strong_heals(session: Any, spells: Any, magic: Any) -> list[dict[str, Any]]:
+    """The self heals above the smallest, the one that gives most a cast first, each with an estimate of its
+    cost and the frames it works for.
 
     The small one gives more for its magicka, the strong one three times as much a second. nat_01_zzzc went
     from 78 to 28 of 200 with a wolf at its heels and full magicka, and drank two potions."""
@@ -829,13 +830,20 @@ def strong_heal(session: Any, spells: Any, magic: Any) -> dict[str, Any] | None:
         sid = _spell_id(item.get("id"))
         spell = magic.describe(sid) if sid and magic else {}
         if spell.get("kind") == "spell" and spell.get("name") and care.restores_health(spell.get("effects")):
-            found.append((heal_gain(spell), sid, spell["name"]))
-    if len({g for g, _, _ in found}) < 2:
-        return None
-    gain, sid, name = max(found)
+            found.append((heal_gain(spell), sid, spell["name"], spell["effects"]))
+    least = min((row[0] for row in found), default=0.0)
     skill = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Restoration")
-    ease = 1.4 - 0.012 * min(100.0, float(skill)) if isinstance(skill, (int, float)) else 1.4
-    return {"id": sid, "name": name, "gain": gain, "cost": gain ** 1.28 * ease}
+    return [{"id": sid, "name": name, "gain": gain, "cost": base_cost(effects) * ease(skill),
+             "works": P.SHIM_FPS * max(e.get("duration") or 0 for e in effects), "until": 0.0}
+            for gain, sid, name, effects in sorted(found, key=lambda r: r[:2], reverse=True) if gain > least]
+
+
+def heal_for_now(heals: list[dict[str, Any]], mp: Any, frames: float) -> dict[str, Any] | None:
+    """The strongest that her magicka pays and that is not at work in her already: cast again, it only begins
+    anew. The strongest of all when she can pay none."""
+    idle = [h for h in heals if h["until"] <= frames]
+    return next((h for h in idle if isinstance(mp, (int, float)) and mp >= h["cost"]),
+                idle[0] if idle else None)
 
 
 def strong_first(hp: Any, full: float, mp: float, heal: dict[str, Any], used: bool) -> bool:
@@ -1663,7 +1671,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     boost_tries = 0
     bolt: dict[str, Any] | None = None  # see LAST_HIT: the strongest target damage spell
     bolt_cost, bolt_mp, bolt_t, bolts = 10.0, None, -10**9, 0
-    big_heal: dict[str, Any] | None = None  # see strong_heal
+    big_heals: list[dict[str, Any]] = []  # see strong_heals
+    big_heal: dict[str, Any] | None = None  # the one of them for now
+    cast_heal: dict[str, Any] | None = None  # the one she has begun
     small_gain = 0.0
     mend_big, bites = False, []
     held_t = -10**9  # when she last pressed for a power attack
@@ -1677,7 +1687,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             if MEND:
                 known = (obs.get("possessions") or {}).get("spells")
                 mend_spell, mend_name = fight_heal(known, magic, sel)
-                big_heal = strong_heal(session, known, magic)
+                big_heals = strong_heals(session, known, magic)
                 small_gain = heal_gain(magic.describe(mend_spell)) if mend_spell else 0.0
             for item in (obs.get("possessions") or {}).get("spells") or []:
                 sid = _spell_id(item.get("id"))
@@ -2193,8 +2203,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         mp_now = obs.get("mp") if isinstance(obs.get("mp"), (int, float)) else None
         if mend_mp is not None and mp_now is not None and mp_now < mend_mp - 3.0:
             mended += 1
-            if mend_big and big_heal:
-                big_heal["cost"] = max(5.0, mend_mp - mp_now)
+            if mend_big and cast_heal:
+                cast_heal["cost"] = max(5.0, mend_mp - mp_now)
+                cast_heal["until"] = frames + cast_heal["works"]
             else:
                 mend_cost = max(5.0, mend_mp - mp_now)
             mend_mp = None
@@ -2610,6 +2621,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         )
         hp_frac_low = isinstance(hp, (int, float)) and hp < MEND_URGENT * max_hp
         dire = isinstance(hp, (int, float)) and hp < MEND_DIRE * max_hp
+        big_heal = heal_for_now(big_heals, mp_now, frames)
         big = bool(big_heal and mend_spell and mp_now is not None and mp_now >= big_heal["cost"] and (
             hp_frac_low or strong_first(hp, max_hp, mp_now, big_heal, mend_big)))
         # The small heal gives less than a blow is worth: strike on. Not near death, where she does not strike
@@ -2676,6 +2688,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 and not any(v.act == ACT_ATTACK for v in close)
                 and not (opp.hp is not None and opp.hp <= opp.reach.per_strike)  # one blow ends it
             )
+        if not dire and any(h["until"] > frames for h in big_heals):
+            mend_ready = False  # a strong one is at work in her: strike or keep off meanwhile
         heal_id, heal_name = (big_heal["id"], big_heal["name"]) if big else (mend_spell, mend_name)
         mend_urgent = mend_ready and isinstance(hp, (int, float)) and hp < MEND_URGENT * max_hp
         finish_dire = not dire or (LAST_DIRE and not mend_ready)  # see LAST_DIRE
@@ -2894,7 +2908,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             kind = "mend"
             mends += 1
             mend_t, mend_mp = frames, mp_now
-            mend_big = big
+            mend_big, cast_heal = big, big_heal
             hold("cast", 0, 3)
             if opp.d < min(opp.reach.theirs, MEND_REACH) + 120.0:
                 hold("back")
@@ -2987,7 +3001,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             kind = "mend"
             mends += 1
             mend_t, mend_mp = frames, mp_now
-            mend_big = big
+            mend_big, cast_heal = big, big_heal
             hold("cast", 0, 3)
             if melee_threats or opp.d < opp.reach.theirs + 120.0:
                 hold("back")
