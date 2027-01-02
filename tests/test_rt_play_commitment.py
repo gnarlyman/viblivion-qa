@@ -2636,6 +2636,7 @@ def test_ai1155_evil065_clannfear_sequence_blocks_evade_retreat_and_lethal_door_
     assert "door_Wood_Door_to_Blackwood_00034E32" not in keys15
     kept_door = next(r for r in rows15 if r.key == "door_Close_Door_00034E33")
     assert "(costs about 14 health on the run)" in kept_door.text
+    assert kept_door.action == {"type": "go_to", "ref": "00034E33", "past_enemies": True}
 
     # t17: 35.3/289 HP (12%), no_getaway=True -> drop evade (funnel_to_*) AND lethal 1869u door.
     f17 = {**base_foe, "dist": 283.0, "threat": threat}
@@ -2662,6 +2663,130 @@ def test_ai1155_evil065_clannfear_sequence_blocks_evade_retreat_and_lethal_door_
     keys19 = {r.key for r in rows19}
     assert "door_Wood_Door_to_Blackwood_00034E32" not in keys19
     assert "engage_tactical" in keys19 and "engage_guarded" in keys19
+
+
+def test_ai1249_gatekeeper_survey_door_run_sets_past_enemies_and_preserves_stands_for():
+    gatekeeper = {
+        "ref": "000435B7",
+        "type": "CREA",
+        "name": "Gatekeeper",
+        "dist": 666.0,
+        "hostile": True,
+        "killable": False,
+        "outlook": "heals 18 health a second",
+    }
+    survey_row = {
+        "i": 0,
+        "name": "Jayred Ice-Veins",
+        "type": "SPAWN",
+        "estimated_walk": 12534,
+        "walk_after_gate": 33,
+        "doors": 1,
+        "leads_to": "The Wastrel's Purse",
+        "place": "The Wastrel's Purse",
+        "dist": 9260,
+    }
+    rows = M.listed({
+        "hp": 371.9,
+        "max_hp": 387.0,
+        "nearby": [gatekeeper],
+        "survey_query": "Jayred Ice-Veins",
+        "survey": [survey_row],
+    })
+    found_0 = next(r for r in rows if r.key == "found_0")
+    assert "(costs about " in found_0.text and "health on the run)" in found_0.text
+    assert found_0.action == {"type": "travel", "option": 0, "past_enemies": True}
+
+    plan_step = pilot.Step({"type": "travel", "query": "Jayred Ice-Veins"}, "Recruit Jayred")
+    fake_pilot = SimpleNamespace(_stands_for={M.same({"type": "travel", "option": 0}): plan_step})
+    assert pilot.RtPilot._stood_for(fake_pilot, found_0) is plan_step
+
+
+def test_ai1249_at_your_heels_and_disallowed_actions_do_not_claim_on_the_run():
+    wolf = {
+        "ref": "FF001122",
+        "type": "CREA",
+        "name": "Timber Wolf",
+        "dist": 100.0,
+        "hostile": True,
+        "threat": {"move_speed": 290.0, "reach": 140.0, "expected_dps": 8.0, "ranged": False},
+    }
+    door = {"ref": "000120AB", "type": "DOOR", "name": "Cave Door", "dist": 250.0, "leads_to": "Cave"}
+    survey_door = {
+        "i": 0,
+        "name": "Cave Door",
+        "type": "DOOR",
+        "dist": 250.0,
+        "leads_to": "Cave",
+    }
+    base_seen = {
+        "hp": 120.0,
+        "max_hp": 300.0,
+        "nearby": [wolf, door],
+        "situation": {"hostiles": [wolf]},
+        "survey_query": "Cave Door",
+        "survey": [survey_door],
+    }
+
+    heels_rows = M.listed({**base_seen, "at_your_heels": "Timber Wolf"})
+    heels_travel = next(r for r in heels_rows if r.key == "found_0")
+    heels_door = next(r for r in heels_rows if r.key == "door_Cave_Door_000120AB")
+    assert "on the run" not in heels_travel.text
+    assert "past_enemies" not in heels_travel.action
+    assert "on the run" in heels_door.text
+    assert heels_door.action == {"type": "go_to", "ref": "000120AB", "past_enemies": True}
+
+    blocked_run_rows = M.listed(base_seen, allowed=lambda a: None if a.get("past_enemies") else a)
+    for key in ("found_0", "door_Cave_Door_000120AB"):
+        move = next(r for r in blocked_run_rows if r.key == key)
+        assert "on the run" not in move.text
+        assert "past_enemies" not in move.action
+
+
+def test_ai1249_vahtacen_multi_door_survey_subtracts_walk_after_gate_and_drops_lethal_without_fight():
+    survey_row = {
+        "i": 0,
+        "name": "Frostcrag Spire",
+        "type": "SPOT",
+        "estimated_walk": 167509,
+        "walk_after_gate": 158305,
+        "doors": 2,
+        "leads_to": "Vahtacen",
+        "dist": 5910,
+    }
+    wraith_a = {
+        "ref": "FF0071B5",
+        "type": "CREA",
+        "name": "Gloom Wraith",
+        "dist": 666.0,
+        "hostile": True,
+        "threat": {"move_speed": 235.0, "reach": 145.0, "expected_dps": 40.0, "ranged": False},
+    }
+    wraith_b = {**wraith_a, "ref": "FF0071B6", "dist": 667.0}
+    seen = {
+        "hp": 563.0,
+        "max_hp": 563.0,
+        "nearby": [wraith_a, wraith_b],
+        "situation": {"hostiles": [wraith_a, wraith_b]},
+        "survey_query": "Frostcrag Spire",
+        "survey": [survey_row],
+        "pathgrid": {"on_pathgrid": False},
+    }
+    probe = M.Move("found_0", "", {"type": "travel", "option": 0}, "survey")
+    assert M._door_dist(probe, seen) == 9204.0
+
+    # Even with all fights blocked and no heal/drink option, lethal door run is dropped.
+    def block_fights(m: M.Move) -> bool:
+        return m.action["type"] in ("attack", "retreat")
+    rows = M.listed(seen, blocked=block_fights)
+    assert all(r.key != "found_0" for r in rows)
+    assert any(r.key == "back_on_path" for r in rows)
+
+    # Without any other legal move, M.available falls back to wait instead of reviving the lethal run.
+    solo_seen = {k: v for k, v in seen.items() if k != "pathgrid"}
+    solo_rows = M.listed(solo_seen, blocked=block_fights)
+    assert all(r.key != "found_0" for r in solo_rows)
+    assert [r.key for r in M.available(solo_rows, block_fights)] == ["wait"]
 
 
 def test_ai1156_stand_still_filling_active_quest_from_none_does_not_drop_plan(flying, monkeypatch):
