@@ -525,7 +525,7 @@
 | **[H-539](issues/H-539/README.md)** | QA harness | IN SOAK (#533, unverified live) | Player's quest log in long careers cut off at a false count: newer quests missing (Elara since 204, Urzara since 226) | #533 |
 | ~~**[H-540](issues/H-540/README.md)**~~ | Harness / QA Issue (viblivion-qa) | Fixed (PR #545 8c7d33a8) | Reuse cached Surfaces heightmap in footing.ahead to stop waypoint walk stutters | #545 |
 | ~~**[H-541](issues/H-541/README.md)**~~ | Harness / QA Issue (viblivion-qa) | Resolved (#578) | rt-play fluidity: zero-gap shim flow, non-blocking thinking/planning/checkpoints, multi-door chaining & combat-safe smooth turning | #578 |
-| **[H-542](issues/H-542/README.md)** | Harness | **OPEN** | A short stall on the host makes a session write raw pictures for the rest of its life | - |
+| **[H-542](issues/H-542/README.md)** | Harness | Fixed (#608) | A short stall on the host makes a session write raw pictures for the rest of its life | gnarlyman/viblivion-qa#608 |
 | **[H-543](issues/H-543/README.md)** | AI play | IN SOAK (#605, unverified live) | After the fallback to picture files in mid-play no later save of the session can be used to go on | #605 |
 
 ---
