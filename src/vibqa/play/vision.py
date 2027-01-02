@@ -10,6 +10,7 @@ from typing import Any
 from vibqa.play import (
     afoot,
     fell,
+    haunts,
     hazards,
     hearsay,
     housing,
@@ -1317,6 +1318,8 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         "for_quest" not in hit, not near and "there" in hit))
     if not living:
         hits = shelves.rows(session, term, hits, _LIMIT)
+        if world and term not in _GROUPS and not re.fullmatch("[0-9a-f]{8}", term):
+            hits = _with_haunts(session, world, cell, term, hits)
     results = laid_out(session, hits[:_LIMIT], path_query)
     if other := _not_back(obs, results):
         results.remove(other)
@@ -1324,6 +1327,19 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
     for i, row in enumerate(results):
         row["i"] = i
     return results
+
+
+def _with_haunts(session: Any, world: Any, cell: str, term: str,
+                 hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """With no living one of this kind in sight: the places where the game puts them, before the dead and
+    before what is only called after them. One that stands in this land by its own name comes first."""
+    beings = [hit for hit in hits if hit["type"] in ("CREA", "NPC_", "SPAWN") and hit.get("dead") is not True]
+    alive = any(not hit["static"] for hit in beings)
+    wild = haunts.rows(session, term, _LIMIT // 2, alive)
+    if alive or not wild:
+        return hits
+    first = [hit for hit in beings if world.same_space(cell, hit["cell"])]
+    return [*first, *wild, *(hit for hit in hits if hit not in first)]
 
 
 def laid_out(session: Any, hits: list[dict[str, Any]], path_query: bool = False) -> list[dict[str, Any]]:

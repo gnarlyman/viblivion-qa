@@ -1589,6 +1589,24 @@ class World:
                     first = {min(around, key=lambda r: (r.ref not in first, math.dist(r.pos[:2], town))).ref}
         return self._rank_matches(matches, source, origin, position, limit, first=first, seen=seen)
 
+    def nearest_spots(self, spots: Iterable[tuple[int, int, Point, str]], cell_id: str,
+                      position: Sequence[float], limit: int, wide: int) -> list[tuple[int, dict[str, Any]]]:
+        """Of places that have no name in the index, each as (reference, cell, where, what is there), the
+        nearest with the way there. Of those in her land only the `wide` nearest are measured."""
+        source = parse_hex_id(cell_id)
+        if source not in self._cells:
+            return []
+        rows = [_Record(ref, cell, "LVLC", name, at) for ref, cell, at, name in spots
+                if cell in self._cells and cell not in self._no_way_in]
+        land = self._space(source)
+        here = nsmallest(wide, (r for r in rows if self._space(r.cell) == land),
+                         key=lambda r: self._distance(position, r))
+        if len(here) < limit:
+            here += [r for r in rows if self._space(r.cell) != land]
+        refs = {(fmt_id(r.cell), *r.pos): r.ref for r in here}
+        found = self._rank_matches(here, source, self._at(source, position), position, limit)
+        return [(refs[(hit["cell"], *hit["pos"])], hit) for hit in found]
+
     @cached_property
     def _no_way_in(self) -> frozenset[int]:
         """The rooms that no door leads into from another place. The makers of the game tried things out in

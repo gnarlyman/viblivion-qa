@@ -84,7 +84,8 @@
  ],
  "watch": [
   "The Gatekeeper is very strong head on: take the arrows and tears.",
-  "Jayred needs some hours to make the arrows."
+  "Jayred needs some hours to make the arrows.",
+  "The arrows are of use only with a bow: have one before you go. Each hit weakens him for 5 seconds."
  ],
  "people": [
   "Jayred Ice-Veins",
@@ -1453,7 +1454,7 @@
     55
    ],
    "parts": true,
-   "do": "Lead a live Baliwog, Elytra, Gnarl and Scalon near Mirili, one at a time, as asked."
+   "do": "Lead a live Baliwog, Elytra, Gnarl and Scalon near Mirili, one at a time, as asked. Do not kill it: command it, or let it chase you and walk to her. Within 768 units she holds it."
   }
  ],
  "watch": [
