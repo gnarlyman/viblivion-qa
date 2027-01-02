@@ -11,3 +11,7 @@
 **Check on recorded play:** 30 sessions. Two doors on the Bloated Float (`0007BADF`, `0007BAE1`) looked like a contradiction. They are not: the saves show them switched on during that quest and off afterwards.
 
 **2027-01-02:** merged as #586. Not yet seen in a live career.
+
+### 2027-01-02: the same in Xeddefen (raw #778), code from before #586
+
+Urzara 239 tried the door `000106B1` from the Fane to the Great Chamber 11 times and stood on fallen stones each time. That door hangs on `SE08FaneRubbleREF` the other way round: it is there only while the rubble is not. `switches.doors_out` names it correctly for all six saves, so sessions with #586 leave it out.
