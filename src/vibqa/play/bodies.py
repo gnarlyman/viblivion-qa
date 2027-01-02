@@ -15,11 +15,10 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.play import esm_names as E
+from vibqa.play import nif
 from vibqa.play import protocol as P
 
-ARCHIVE = "Oblivion - Meshes.bsa"
 _BOX = b"\x03\x00\x00\x00BBX"
-_PACKED = 0x40000000
 
 
 PERSON = 17.6  # half the length of a person's box (characters\_male skeleton)
@@ -74,28 +73,18 @@ def eyes(master: Path, race: str | None, sex: str | None, plugins: E.Plugins = N
     return round(CAMERA * height, 1) if 0.5 < height < 2.0 else None
 
 
-def boxes(archive: Path) -> dict[str, tuple[float, float]]:
-    """Mesh folder of each creature skeleton to (height of its middle, half its length)."""
+def boxes(data_folder: Path) -> dict[str, tuple[float, float]]:
+    """Mesh folder of each creature skeleton to (height of its middle, half its length). The creatures of the
+    Shivering Isles are in an archive of their own. Without it they passed for as short as people: a blow was
+    held to end 56 short of where it still hits an Elytra. She kept stepping up to it with a short blade,
+    their bodies already touching, and did not strike."""
     out: dict[str, tuple[float, float]] = {}
-    with archive.open("rb") as f:
-        head = struct.unpack("<4s8I", f.read(36))
-        if head[0] != b"BSA\x00" or head[1] != 103:
-            raise ValueError("expected an Oblivion archive")
-        offset, flags, folders, _, _, names_size = head[2:8]
-        f.seek(offset)
-        counts = [struct.unpack("<QII", f.read(16))[1] for _ in range(folders)]
-        files = []
-        for count in counts:
-            folder = f.read(f.read(1)[0])[:-1].decode("latin1").casefold()
-            files += [(folder, *struct.unpack("<QII", f.read(16))[1:]) for _ in range(count)]
-        names = f.read(names_size).split(b"\0")
-        for (folder, size, at), name in zip(files, names, strict=False):
-            if name.lower() != b"skeleton.nif" or "creatures" not in folder:
+    for files in filter(None, map(nif.archive, nif.archives(data_folder))):
+        for name in files.files:
+            folder, _, file = name.rpartition("\\")
+            if file != "skeleton.nif" or "creatures" not in folder or folder in out:
                 continue
-            f.seek(at)
-            data = f.read(size & (_PACKED - 1))
-            if bool(flags & 4) != bool(size & _PACKED):
-                data = zlib.decompress(data[4:])
+            data = files.read(name) or b""
             i = data.find(_BOX)
             if i >= 0:
                 box = struct.unpack_from("<6f", data, i + len(_BOX))
@@ -114,7 +103,7 @@ def load(master: Path, plugins: E.Plugins = None) -> dict[str, tuple[float, floa
 
 @lru_cache(maxsize=2)
 def _load(paths: E.Files, _: str) -> dict[str, tuple[float, float]]:
-    known = boxes(paths[0].with_name(ARCHIVE))
+    known = boxes(paths[0].parent)
     out = {}
     for _, fid, data in E.records(paths, {b"CREA"}):
         folder, scale = None, 1.0

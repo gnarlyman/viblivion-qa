@@ -491,7 +491,7 @@ class Archive:
 
 
 @lru_cache(maxsize=2)
-def _archives(folder: Path) -> tuple[Path, ...]:
+def archives(folder: Path) -> tuple[Path, ...]:
     """Every archive with meshes in it."""
     def has_meshes(path: Path) -> bool:
         with path.open("rb") as f:
@@ -512,7 +512,7 @@ def archive(path: Path) -> Archive | None:
 
 def _raw_bytes(data_folder: Path, model: str) -> bytes | None:
     name = "meshes\\" + model.casefold().replace("/", "\\")
-    found = (files.read(name) for path in _archives(data_folder) if (files := archive(path)))
+    found = (files.read(name) for path in archives(data_folder) if (files := archive(path)))
     return next(filter(None, found), None)
 
 
