@@ -23,3 +23,17 @@ It concerns every weapon with a reach other than 1.0. With a longsword a hit can
 ## Fix
 `bodies.boxes` reads the skeletons from every mesh archive, with the reader that `nif.py` has already. The second
 archive reader in `bodies.py` is gone. Sizes of the 663 creatures known before: unchanged.
+
+## State, and a correction
+Merged as [#563](https://github.com/gnarlyman/viblivion-qa/pull/563), not yet seen in a live career.
+
+The commit message says that blows were held to end "up to 70 units too early". That was not counted and is wrong.
+Counted over the 304 creatures: least 15.5, middle 57.8, 74 of them more than 70, most 129.2, and one of 316.9
+(`0005290D`).
+
+Lab `lab_ely1` (from `batch1_knight_233_t20561`), two Elytra Matrons: 6 and 7 blows, none missed, 5 and 4 taken, no heal
+and one, no `step_in`. The weapon was longer than in the slow fights above, so the times do not compare directly.
+
+## Open
+In `batch1_knight_233`, steps 778 and 781, Urzara healed 8 and 14 times in a row 230 to 280 units from a Matron that
+strikes from there, and struck 0 times and once. Whether the right reach ends that too has to be seen.
