@@ -38,3 +38,7 @@ must count as hanging; the existing test stays as it is.
 
 ## Open
 Whether the plan's next walk gets her loose from there: to be seen in a lab or live.
+
+## Resolution (#578, `2a554595`)
+- Updated `RtPilot._hangs` (`src/vibqa/rt_play/pilot.py`) to check `fell > last > 0 and math.dist(pos[:3], last_pos[:3]) < 50.0 * (fell - last)` with immutable `tuple(pos[:3])`.
+- Verified by unit tests in `tests/test_rt_play_arbiter.py` and `@claude-lead` full suite (`9,261 passed`).
