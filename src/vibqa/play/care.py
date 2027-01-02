@@ -1315,8 +1315,7 @@ def wait_hour(session: Any) -> dict[str, Any]:
     if out["outcome"] == "wait_blocked" and (steps := _close_message(session)):
         # The game's "You cannot wait with enemies nearby" box used to stay open for the next turn.
         out["steps"] += steps
-        out["hint"] = foes.hint(session, waiting=True) or (
-            "The game refused to wait: an enemy is near, out of your sight. Move on, and wait elsewhere.")
+        out["hint"] = foes.no_wait(session)
     if out["outcome"] == "restored" and not out["steps"]:
         # Full magicka passes no time. "restored" here led Haiku to believe an hour had passed while
         # it waited for an NPC's schedule (AI-251 v16e).

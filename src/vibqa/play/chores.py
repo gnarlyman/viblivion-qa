@@ -459,6 +459,8 @@ def wait_until(session: Any, hour: int) -> dict[str, Any]:
         return end("menu_opened")
     if skills._hostiles(session.cur, skills.HOSTILE_NEAR):
         return end("hostile_near")
+    if why := foes.hint(session):  # in combat: the game never allowed it
+        return end("wait_blocked", hint=why)
     out: dict[str, Any] = {}
     for _ in range(WAITS):
         out = _wait_on(session, run, max(1, math.ceil((hour - session.cur["game_hour"]) % 24 - 0.01)), end)
@@ -477,7 +479,7 @@ def _wait_on(session: Any, run: Any, hours: int, end: Callable[..., dict[str, An
     run.step({"type": "press", "key": "wait_menu"}, "wait_open")
     if loot._menu(session).get("kind") != "sleep_wait":
         run.steps += care._close_message(session)
-        return end("wait_blocked", hint="The game does not allow waiting here. Try somewhere else.")
+        return end("wait_blocked", hint=foes.no_wait(session))
     put = skills.set_hours(session, hours)
     run.steps += put["steps"]
     run.frames += put["frames"]

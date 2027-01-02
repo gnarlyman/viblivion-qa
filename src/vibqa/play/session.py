@@ -5884,9 +5884,7 @@ class PlaySession:
             return out
         mended = chores.mend(self)
         return {**mended, "steps": out["steps"] + mended["steps"], "frames": out["frames"] + mended["frames"],
-                "hint": (foes.hint(self, waiting=True) or "The game does not allow waiting here: an enemy is "
-                         "somewhere near, out of your sight. It will not work until you are farther away."
-                         ) + " You healed by magic instead."}
+                "hint": foes.no_wait(self) + " You healed by magic instead."}
 
     def _chore(self, result: dict[str, Any]) -> dict[str, Any]:
         """A chore that made something is worth a save: the save shows new potions and skill gains."""

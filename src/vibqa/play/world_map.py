@@ -6,7 +6,7 @@ import math
 from collections import Counter
 from typing import Any
 
-from vibqa.play import foes, lands, protocol, skills, v3, vision
+from vibqa.play import foes, lands, protocol, skills, v3
 
 _PAGE = 10
 _OPEN = {"outcome": "open_world_map", "hint": "Press map and select the World map tab."}
@@ -289,6 +289,8 @@ def travel(session: Any, query: str, to: dict[str, Any] | None = None, saves: fl
 
     nat_01_s wanted to go back to Chorrol, saw no destinations on the local map, and closed it again five
     times until the session ended as stalled."""
+    from vibqa.play import vision  # it imports this module
+
     pages = _Pages(session, destination=query)
     out, step, menu, click, leave = pages.out, pages.step, pages.menu, pages.click, pages.leave
     if why := foes.hint(session):  # it opens, takes the click, and says no

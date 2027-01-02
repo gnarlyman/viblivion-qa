@@ -350,11 +350,21 @@ class Walker:
         its bed, and she goes along at the surface."""
         if self.depth is not None:
             aim = [*aim[:2], self.depth]
+        elif (up := self.comes_up(obs, aim)) is not None:
+            return up
         elif self.points and submerged(obs) and (top := self._open_water(obs)) is not None:
             aim = [*aim[:2], top - lava.AFLOAT]
         elif self.points and not submerged(obs):
             aim = [*aim[:2], obs["pos"][2]]  # with her head in the air as long as nothing is in the way
         return swim_pitch(obs, aim, dist_xy(obs["pos"], aim), SWIM_EYE)
+
+    def comes_up(self, obs: dict[str, Any], to: list[float]) -> float | None:
+        """The pitch for who is deep in open water and goes straight to something on the land: first all the
+        way up. batch1_good_232 swam from the bed of a lake at a house on an island, into its rock."""
+        if self.points or not submerged(obs):
+            return None
+        top = self._open_water(obs)
+        return None if top is None or to[2] <= top else swim_pitch(obs, [*to[:2], top], 0.0)
 
     def _open_water(self, obs: dict[str, Any]) -> float | None:
         """The height of the water she is in, with nothing but the sky over it."""
@@ -406,14 +416,18 @@ class Walker:
         return True
 
     def swims_round(self, obs: dict[str, Any], goal: list[float]) -> bool:
-        """Off the paths a wall under water holds her up: through the open water round it. Once a walk."""
-        if self._swam_round or self.points or not self.indoors or not submerged(obs):
+        """Off the paths a wall under water holds her up: through the open water round it, or out from under a
+        rock to the air. Once a walk."""
+        if self._swam_round or self.points or not submerged(obs):
             return False
-        if not (way := dive.way(self.session, obs, goal)):
+        up = not self.indoors and self.comes_up(obs, goal) is not None
+        if not (up or self.indoors):
+            return False
+        if not (way := dive.to_air(self.session, obs) if up else dive.way(self.session, obs, goal)):
             return False
         self._swam_round, self.depth = True, None
         trip.because(self.session, "a wall under water is in the way: swims round it", self.ref)
-        _, steps, frames = dive.along(self.session, way)
+        _, steps, frames = dive.along(self.session, way, up=up)
         self.spent({"steps": steps, "frames": frames})
         self.gains.clear()
         return True

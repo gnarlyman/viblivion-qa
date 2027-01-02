@@ -223,6 +223,19 @@ def hint(session: Any, *, waiting: bool = False) -> str | None:
     return (f"The game refuses {seen['the_game_refuses']} now: {'; '.join(seen['who'])}. {seen['first']}.")
 
 
+def no_wait(session: Any) -> str:
+    """Why the game has just refused to wait: by whom, or else in its own words. batch1_good_232 read "try
+    somewhere else" five times, and went from house to house through the night with a Scalon in the lake."""
+    hud = (session.cur or {}).get("hud") or ()
+    said = next((str(line) for line in hud if "cannot" in str(line).casefold()), "")
+    if said and "enem" not in said.casefold():
+        return f'The game said: "{said}"'
+    limit = INDOORS if P.is_interior(session.cur) else OUTDOORS
+    return hint(session, waiting=True) or (
+        f"The game refuses to wait: an enemy is within {limit:.0f} units, out of your sight. Get away, "
+        "or through a door to another area, and wait there.")
+
+
 def mark(session: Any, obs: dict[str, Any] | None) -> None:
     """The game calls someone hostile only once they have noticed the player. Two characters walked into
     Telepe, read "hostile: false" beside its two bandits, or nothing at 2,500 units, and left again."""

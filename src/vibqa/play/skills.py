@@ -1576,6 +1576,8 @@ class _ToThing(Walker):
         thing = self.thing
         if self.points or aim is not thing["pos"] or self.depth is not None:
             return super().pitch(obs, aim, turn)
+        if (up := self.comes_up(obs, thing["pos"])) is not None:
+            return up
         pitch = swim_pitch(obs, thing["pos"], thing["dist"])
         return pitch if self.following else _view_on(obs, thing, turn, pitch)
 
