@@ -528,7 +528,7 @@
 
 ---
 
-## Open AI Play Issues (531)
+## Open AI Play Issues (532)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1555,6 +1555,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1294](issues/AI-1294/README.md)** | AI play | **OPEN** | A plan step that named the exit sends the character back in after coming out by it | - |
 | ~~**[AI-1295](issues/AI-1295/README.md)**~~ | AI play | FIXED (#601, verified live in batch1_knight_245) | A worn quiver keeps a career from starting | #601 |
 | ~~**[AI-1296](issues/AI-1296/README.md)**~~ | AI play | FIXED (#602, verified live in batch1_knight_245) | A switch that shows from one side only is given up, and with it the only way out | #602 |
+| **[AI-1297](issues/AI-1297/README.md)** | AI play | **OPEN** | The brake for a quest that does not move forgets what it counted | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
