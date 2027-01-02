@@ -57,6 +57,11 @@ of an hour by it, for up to 25 seconds, and came to her not once. Each time ende
 the blow after it found no way. So once it is settled that there is none, the flag alone is not believed for
 KEPT. An enemy that really comes breaks new ground, or our map shows its way. In ten sessions the flag came
 back to 11 such enemies. Four of them came, and were noticed 194 to 1,007 units before they were beside her.
+
+A Gloom Wraith in Vahtacen Lorsel waits in a niche behind the wall, 150 units from the way. Our map shows a
+path to it, and that near it mattered whatever the game said. It ended nine walks of batch1_good_233 and as
+many of vanilla_new_good_069. In 32 sessions no enemy that had stood for ten seconds like that, out of sight
+and without a way, took a blow in the next half minute, 34 times.
 """
 
 from __future__ import annotations
@@ -73,6 +78,7 @@ NO_WAY, OTHER, STANDS_OFF = "no_way", "after_someone_else", "stands_off"
 BEHIND = "behind_a_gate"
 FRIEND = "after_a_friend"  # the only one of them she may attack
 SETTLE = 120  # frames without a way: a controller starts with False before its first test
+ROOTED = 600  # frames on one spot, unseen and without a way: it waits behind something
 KEPT = 3600  # frames for which we remember that there was none, when it loses sight of us
 COMING = 150.0  # units nearer to us within SETTLE by its own steps: it is on its way
 LATELY, SETS_OUT = 30, 50.0  # or this much nearer in the last half second: it has just set out
@@ -359,6 +365,10 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
             beside.pop(ref, None)
             actor.update(hostile=0, hostile_game=1, away=BEHIND)
             continue
+        if _rooted(memory.stands, now, ref, actor):
+            beside.pop(ref, None)
+            actor.update(hostile=0, hostile_game=1, away=NO_WAY)
+            continue
         if pos and spot and math.dist(pos[:3], spot[:3]) <= CLOSE and abs(pos[2] - spot[2]) <= LEVEL:
             beside[ref] = now
         if isinstance(now, int) and 0 <= now - beside.get(ref, -PROVEN) < PROVEN or actor["can_reach"] and (
@@ -406,6 +416,19 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
     for ref in [r for r in paths if r not in seen]:
         paths.pop(ref)
     _who_stays(session, obs)
+
+
+def _rooted(stands: dict[str, tuple[int, list[float]]], now: Any, ref: str, actor: dict[str, Any]) -> bool:
+    """It has not left its spot for ROOTED, does not see her, and the game gives it no way to her."""
+    spot = actor.get("pos")
+    if actor["can_reach"] or actor.get("los") != 0 or not spot or not isinstance(now, int):
+        stands.pop(ref, None)
+        return False
+    since, where = stands.get(ref, (now, spot))
+    if now < since or math.dist(where[:3], spot[:3]) > SETS_OUT:
+        since, where = now, spot
+    stands[ref] = since, where
+    return now - since >= ROOTED
 
 
 def _who_stays(session: Any, obs: dict[str, Any]) -> None:
