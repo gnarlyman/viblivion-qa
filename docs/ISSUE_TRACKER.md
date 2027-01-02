@@ -531,7 +531,7 @@
 
 ---
 
-## Open AI Play Issues (543)
+## Open AI Play Issues (544)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1570,6 +1570,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1306](issues/AI-1306/README.md)** | AI play | IN SOAK (#609, unverified live) | The owner gives the key to the chest, and a lawful character still leaves the quest's thing in it as "owned" | #609 |
 | **[AI-1307](issues/AI-1307/README.md)** | AI play | **OPEN** | At the Gatekeeper with Bone Arrows and no bow, and then shut in behind him in the gate passage | G-231 |
 | **[AI-1308](issues/AI-1308/README.md)** | AI play | **OPEN** | A search for a wild creature does not know where wild creatures live | - |
+| **[AI-1309](issues/AI-1309/README.md)** | AI Play Issue (viblivion-qa) | **OPEN** | Shivering Isles overland straight-line walk: upland pond in_a_lake false positive, SEWorld missing from ground.WORLDS, and empty-points footing.ahead bypass | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
