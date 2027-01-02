@@ -169,6 +169,16 @@ def _things(path: str, size: int, mtime_ns: int) -> dict[int, Any]:
             if rec.form_type == _THING and not rec.flags & _CREATED}
 
 
+@lru_cache(maxsize=256)
+def _keeper(path: str, size: int, mtime_ns: int, number: int) -> int | None:
+    """Who has a note of this thing on them. Of somebody whom the files do not keep loaded the game writes no
+    note on the thing itself. The goblin with the staff of "Goblin Trouble" fell beside Brienne, and was not
+    searched: nobody had it any more, she was told."""
+    note = struct.pack("<BI", _HELD_BY, number)
+    return next((ref for rows in (_people(path, size, mtime_ns)[1], _things(path, size, mtime_ns))
+                 for ref, rec in rows.items() if note in bytes(rec.data)), None)
+
+
 def _thing(session: Any) -> Callable[[int], Place | None]:
     """Asks the last save where a placed thing is now: with whoever has picked it up, or nowhere when nobody
     has it any more. None: as the files have it.
@@ -193,9 +203,11 @@ def _thing(session: Any) -> Callable[[int], Place | None]:
             place = _place(save, rec)
             return place if place and place.cell and not place.gone else None
         who = next((row[1] for row in more.get("extras") or () if row[0] == _HELD_BY), None)
-        theirs = people.get(who) or things.get(who)
         # A thing that no record of the save refers to is not in its table of forms: nobody has it.
         number = save.form_ids.index(ref) if ref in save.form_ids else None
+        if who is None and number is not None:
+            who = _keeper(*key, number)
+        theirs = people.get(who) or things.get(who)
         if who == P.PLAYER_REF or theirs is None or number is None or (
                 struct.pack("<BI", _HELD_BY, number) not in bytes(theirs.data)):
             return Place(0, _NOWHERE, _OFF, False)
