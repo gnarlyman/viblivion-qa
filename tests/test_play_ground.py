@@ -241,3 +241,33 @@ def test_a_land_within_another_has_the_ground_of_that_one():
     land = G.Ground(cells, rows, [(0x77, G.WORLD)])
     assert land.height(0x77, 1000.0, 1000.0) == land.height(G.WORLD, 1000.0, 1000.0) == 0.0
     assert land.slope(0x77, 3, 3, True) == 0.0 and land.height(0x77, 9000.0, 0.0) is None
+
+
+def test_shivering_isles_routes_around_cliffs_and_cities_do_not():
+    cells = ((0, 0), (1, 0), (0, 1), (1, 1))
+    rows = [[[round(_cliff((cx * (N - 1) + i) * G.STEP, (cy * (N - 1) + j) * G.STEP) / G.HEIGHT)
+              for i in range(N)] for j in range(N)] for cx, cy in cells]
+    se_land = G.Ground(np.array([(G.SHIVERING_ISLES, *c) for c in cells]), np.array(rows, np.int16))
+    obs = {"pos": list(TOP), "cell_id": "0x0000D2D1", "cflags": 0}
+    session = SimpleNamespace(ground=se_land, world=SimpleNamespace(worldspace=lambda cell: "00009F18"))
+    added = near._over_land(session, None, obs, [], FOOT, [])[0]
+    assert added and max(p[1] for p in added) > 4000
+    for city in ("0001C31A", "00011F7B"):
+        session.world.worldspace = lambda cell, c=city: c
+        assert near._over_land(session, None, obs, [], FOOT, [])[0] == []
+
+
+def test_off_grid_rejoins_nearby_road_over_cliff_ramp():
+    cells = ((0, 0), (1, 0), (0, 1), (1, 1))
+    rows = [[[round(_cliff((cx * (N - 1) + i) * G.STEP, (cy * (N - 1) + j) * G.STEP) / G.HEIGHT)
+              for i in range(N)] for j in range(N)] for cx, cy in cells]
+    se_land = G.Ground(np.array([(G.SHIVERING_ISLES, *c) for c in cells]), np.array(rows, np.int16))
+    road_pts = [(2600.0, 1000.0, 0.0), (4500.0, 1000.0, 0.0), (6900.0, 1000.0, 0.0)]
+    grid = navgrid.NavGrid(road_pts, [[1], [0, 2], [1]])
+    goal = [7000.0, 1000.0, 0.0]
+    obs = {"pos": list(TOP), "cell_id": "0x0000D297", "cflags": 0}
+    session = SimpleNamespace(ground=se_land, world=SimpleNamespace(worldspace=lambda cell: "00009F18"))
+    assert grid.route(list(TOP), goal) == [goal]  # > START_RADIUS (900u) from road
+    way, sure = near._over_land(session, grid, obs, [], goal, [])
+    assert sure and max(p[1] for p in way) > 4000
+    assert list(road_pts[0]) in way and list(road_pts[-1]) in way

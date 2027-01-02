@@ -14,7 +14,7 @@ The caller says where to and when to end: at an enemy, a menu, the thing itself.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from vibqa.play import climb, companions, edges, footing, lava, leaps, levers, lifts, solid, swings, trip
@@ -59,6 +59,24 @@ BOUNCE_STEPS, BOUNCE_AREA = 16, 80.0
 DEEP = solid.FALL / 3  # below the highest point of a flight. On a steep path she drops 240 more from here
 SETTLE, SETTLES = 6, 10  # frames of a step without a key, and so many of them until she stands
 WORD = "walk"  # the kind of an ordinary step
+GOAL_SHORT = 90.0  # stop short of goal when avoiding obstacles on a direct leg
+
+
+def _ahead_targets(pos: Sequence[float], points: list[list[float]], goal: list[float] | None
+                   ) -> list[list[float]]:
+    """Targets for `footing.ahead`: remaining waypoints, or a clamped direct leg toward `goal`."""
+    if points:
+        return points
+    if goal is None:
+        return []
+    far = dist_xy(pos, goal)
+    if far > footing.LEG:
+        return [goal]
+    if far > near.GOAL_NODE:
+        t = (far - GOAL_SHORT) / far
+        return [[pos[0] + (goal[0] - pos[0]) * t, pos[1] + (goal[1] - pos[1]) * t,
+                 pos[2] + (goal[2] - pos[2]) * t]]
+    return []
 
 
 def blades_about(session: Any, obs: dict[str, Any]) -> bool:
@@ -190,7 +208,9 @@ class Walker:
             self.left_from = self.points.pop(0)
             self.depth = None
             self._fresh(pos, LADDER_RESET)
-        if not afloat and (more := footing.ahead(self.session, obs, self.points)):
+        if not afloat and (
+            more := footing.ahead(self.session, obs, _ahead_targets(pos, self.points, self.goal))
+        ):
             self.points[:0], self.left_from = more, list(pos)
 
     def _passed(self, pos: list[float], afloat: bool) -> bool:

@@ -31,6 +31,8 @@ from vibqa.play.esm_names import _subrecords, grid_of
 ON = os.environ.get("VIBQA_GROUND", "1") == "1"
 VERSION = 3
 WORLD = 0x3C  # Tamriel. The walled cities are mostly walls, and the network is dense there
+SHIVERING_ISLES = 0x9F18  # Realm of Sheogorath (SEWorld)
+WORLDS = frozenset({WORLD, SHIVERING_ISLES})
 ON_LAND = 150.0  # higher above the land than this she stands on a bridge, a wall or a rock
 CELL = 4096.0
 SIDE = 33  # heights along one side of a cell, the last row shared with the next cell
