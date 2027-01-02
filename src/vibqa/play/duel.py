@@ -2397,7 +2397,12 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             bodies.LOOK_DOWN, math.degrees(math.atan2(float(ppos[2]) + EYE_HEIGHT - aim_z, flat))))
         dp = want_p - (P.pitch_deg_of(obs) or 0.0)
         dx, dy = P.look_counts(max(-60.0, min(60.0, face.b)), max(-30.0, min(30.0, dp)))
-        mlines, n = skills._mouse_lines(dx, dy)
+        if tick == FAR_TICK and abs(face.b) < 25.0:
+            from vibqa.play.nav.motor import smooth_mouse_lines
+
+            mlines, n = smooth_mouse_lines(dx, dy, 3, ease=0.0)
+        else:
+            mlines, n = skills._mouse_lines(dx, dy)
         lines += mlines
         tick = max(tick, n)
         # A step over an edge is not taken (`edges.mind`). Here it counts for the way to the foe.

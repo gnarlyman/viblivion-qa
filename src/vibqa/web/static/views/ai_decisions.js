@@ -285,16 +285,36 @@ function timelinePart(list) {
   return `<h3>Newest decisions</h3>${rows.length ? `<ol class="aid-log">${rows.map(decisionRow).join("")}</ol>` : '<p class="aip-note">None yet.</p>'}`;
 }
 
+function fluidityPart(fluidity) {
+  if (!fluidity || typeof fluidity !== "object" || !measured(fluidity)) return "";
+  const f = fluidity;
+  const grace = known(f.carry_grace_frames) ? `${whole(f.carry_grace_frames)}f (${Math.round((f.carry_grace_frames * 1000) / 60)} ms)` : DASH;
+  const deg = (v) => (known(v) ? `${v < 10 ? Number(v.toFixed(1)) : Math.round(v)}°/s` : DASH);
+  const fdeg = (v) => (known(v) ? `${Number(v.toFixed(2))}°/f` : DASH);
+  return `<h3>Fluidity &amp; turning</h3><div class="aid-meters">
+    ${meter("Zero-gap steps", f.zero_gap_pct, "Share of steps started inline before the next game frame (gap = 0). Green from 75%, red below 40%.", toneOf(f.zero_gap_pct, 75, 40), `${whole(f.zero_gap_steps)} steps`)}
+    ${meter("Smooth turns", f.smooth_turn_pct, "Share of turning steps distributed smoothly across multiple frames without 1-frame camera snaps. Green from 85%, red below 50%.", toneOf(f.smooth_turn_pct, 85, 50), `${whole(f.turn_steps)} turn steps`)}
+    ${meter("Oscillation", f.oscillation_pct, "Share of carried walk steps reversing yaw direction sharply (sign flips >= 15 counts). Green to 10%, red above 30%.", toneOf(f.oscillation_pct, 10, 30), `${whole(f.yaw_sign_flips)} flips`)}
+    </div>${lines([
+      ["Turn rate", `${deg(f.turn_rate_p50_deg_s)} <small>/ ${deg(f.turn_rate_p95_deg_s)}</small>`, "Typical / slow peak camera yaw speed in degrees per second"],
+      ["Max frame step", fdeg(f.max_frame_step_p95_deg), "95th-percentile single-frame yaw step in degrees (old snap cap was 11.46°/f)"],
+      ["Moving think glide", known(f.glide_think_s) ? time(f.glide_think_s * 1000) : DASH, "Time spent gliding smoothly forward while the decision model answered instead of braking to a stop"],
+      ["Carry grace", grace, "Maximum uncontrolled gap before the shim releases carried movement keys"],
+    ])}`;
+}
+
 /** [key, html] parts, as in ai_panels.js: the viewer replaces only the parts that changed. */
 export function decisionsPanel(d) {
   const stats = d.decision_stats;
   if (!stats) return [["none", `<p class="aip-note">${d.session?.active === false ? "This session kept no decision statistics." : "No decision statistics yet."}</p>`]];
   const shown = stats[span] || {};
+  const fluid = fluidityPart(stats.fluidity?.[span]);
   return [
     ...(stats.live?.commitment ? [["expedition", expedition(stats.live.commitment)]] : []),
     ["live", livePart(d, stats.live)],
     ["span", spanPart(stats)],
     ["loop", loopPart(shown.loop)],
+    ...(fluid ? [["fluidity", fluid]] : []),
     ["layers", layersPart(shown.layers)],
     ["log", timelinePart(stats.recent_decisions)],
   ];

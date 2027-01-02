@@ -28,6 +28,20 @@ from vibqa.play.ui import menus
 from vibqa.play.ui.memory import ui_memory
 
 _REFUSAL_WORDS = ("may not exit", "until you have", "cannot leave", "authorized")
+_NO_PICK_SPELL_RE = re.compile(
+    r'Your (?:spell|scroll) "([^"]+)" opens it at once: cast with that name as item\.'
+)
+
+
+def _lock_open_action(
+    seen: Mapping[str, Any], lock_action: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    if lock_action is not None:
+        return lock_action
+    note = str((seen.get("target") or {}).get("lock_note") or "")
+    if m := _NO_PICK_SPELL_RE.search(note):
+        return {"type": "cast", "item": m.group(1)}
+    return None
 
 
 def refused_door_text(session: Any, ref: Any) -> str | None:
@@ -189,6 +203,7 @@ def listed(
     blocked: Callable[[Move], bool] = lambda _move: False,
     refused_doors: Container[str] = (),
     unlootable: Container[str] = (),
+    lock_action: dict[str, Any] | None = None,
 ) -> list[Move]:
     """Each action once, the plan's first. `plan` holds (key, text, action), `quests` the titles that `travel`
     finds the way for, `unasked` the people she has not asked everything yet, `wanted` the words of the plan.
@@ -197,7 +212,8 @@ def listed(
     `in_vain`: what she did last, when the menu looks as it did before."""
     rows = [Move(key, text, action, "plan") for key, text, action in plan]
     rows += _menu(seen, wanted.casefold(), lost, in_vain) if seen.get("menu") else _world(
-        seen, quests, unasked, wanted.casefold(), emptied, victims, refused_doors, unlootable)
+        seen, quests, unasked, wanted.casefold(), emptied, victims, refused_doors, unlootable,
+        lock_action=lock_action)
     if question(seen.get("menu") or {}):
         rows = [r for r in rows if r.action["type"] == "menu_select"]
     if seen.get("over_encumbered") and not seen.get("menu"):  # she cannot take a step
@@ -623,9 +639,11 @@ def _world(
     victims: Mapping[str, str] = MappingProxyType({}),
     refused_doors: Container[str] = (),
     unlootable: Container[str] = (),
+    lock_action: dict[str, Any] | None = None,
 ) -> list[Move]:
     # `heal` drinks by itself when a spell is too slow, where v1's card opens the pack for it.
     pick = _lock(seen)
+    open_act = _lock_open_action(seen, lock_action) if pick else None
     bleak = {r["ref"]: r["outlook"] for r in seen.get("nearby") or () if r.get("outlook")}
     vials = {r["ref"]: _vials(r) for r in seen.get("nearby") or () if r.get("poison")}
     # Two mages "with 100% health" had 14 and 12 in all, and batch1_knight_003 ran from them (AI-771).
@@ -633,7 +651,9 @@ def _world(
     whole = str(seen.get("fight_outlook") or "")
     out = [Move(str(row["id"]),
                 pick if pick and row["id"] == "activate_target" else _card(row, bleak, vials, whole),
-                {"type": "heal"} if "drink" in str(row["id"]) else row["action"], "situation")
+                {"type": "heal"} if "drink" in str(row["id"]) else (
+                    open_act if open_act is not None and row["id"] == "activate_target" else row["action"]
+                ), "situation")
            for row in (seen.get("situation") or {}).get("options") or ()
            if pick != "" or row["id"] != "activate_target"]
     hurt = seen.get("injury") or {}

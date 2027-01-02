@@ -17,10 +17,11 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from vibqa.play import climb, companions, footing, lava, leaps, levers, lifts, solid, swings, trip
+from vibqa.play import climb, companions, edges, footing, lava, leaps, levers, lifts, solid, swings, trip
 from vibqa.play import protocol as P
 from vibqa.play.nav import dive, near
 from vibqa.play.nav.motor import (
+    EDGE_LOOKAHEAD,
     STEP_FRAMES,
     STUCK_MIN_PROGRESS,
     SWIM_EYE,
@@ -57,6 +58,21 @@ BOUNCE_STEPS, BOUNCE_AREA = 16, 80.0
 DEEP = solid.FALL / 3  # below the highest point of a flight. On a steep path she drops 240 more from here
 SETTLE, SETTLES = 6, 10  # frames of a step without a key, and so many of them until she stands
 WORD = "walk"  # the kind of an ordinary step
+
+
+def blades_about(session: Any, obs: dict[str, Any]) -> bool:
+    """Whether any swinging or falling blade hazard is within `swings.NEAR`."""
+    if swings.look(session, obs):
+        return True
+    known = swings._known(session)
+    pos = obs.get("pos")
+    if not known or not pos:
+        return False
+    for row in obs.get("nearby") or ():
+        at = row.get("pos")
+        if at and swings._id(row.get("ref")) in known and math.dist(at[:2], pos[:2]) <= swings.NEAR:
+            return True
+    return False
 
 
 class Bounce:
@@ -203,12 +219,32 @@ class Walker:
         )
 
     def aim(self, obs: dict[str, Any], goal: list[float]) -> list[float]:
-        """What to walk at now. She keeps to the edge of the path between two points."""
+        """What to walk at now. She keeps to the edge of the path between two points, looking smoothly
+        around gentle open corners so the carrot never collapses right before a waypoint pops."""
         if not self.points:
             return goal
         if self.left_from is None:
             return self.points[0]
-        return edge_aim(obs["pos"], self.left_from, self.points[0])
+        p0 = self.points[0]
+        if (
+            len(self.points) >= 2
+            and not self._tight(obs["pos"])
+            and abs(self.points[1][2] - p0[2]) <= TRAVEL_Z_TOL
+        ):
+            rem = dist_xy(obs["pos"], p0)
+            if rem < EDGE_LOOKAHEAD:
+                p1 = self.points[1]
+                s0 = dist_xy(self.left_from, p0)
+                s1 = dist_xy(p0, p1)
+                if s0 > 1.0 and s1 > 1.0:
+                    ux, uy = (p0[0] - self.left_from[0]) / s0, (p0[1] - self.left_from[1]) / s0
+                    vx, vy = (p1[0] - p0[0]) / s1, (p1[1] - p0[1]) / s1
+                    if ux * vx + uy * vy > 0.25:
+                        extra = min(s1, (EDGE_LOOKAHEAD - rem) * 0.55)
+                        t = extra / s1
+                        return [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t,
+                                p0[2] + (p1[2] - p0[2]) * t]
+        return edge_aim(obs["pos"], self.left_from, p0)
 
     def _fresh(self, pos: list[float], far: float) -> None:
         """Well past where she got loose blindly she has all the tries again. The step to the side alone is
@@ -232,6 +268,7 @@ class Walker:
 
     def go_on(self, obs: dict[str, Any], aim: list[float], goal: list[float]) -> ActionResult | None:
         """One step on the way, or whatever it takes to get her loose. The result when she cannot get on."""
+        self.session._cut_walk_clear_ahead = 0.0
         if self._turn_at and (not self.points or dist_xy(obs["pos"], self._turn_at) <= WAYPOINT_ARRIVE):
             self._let_them_come()
             return None
@@ -294,6 +331,27 @@ class Walker:
         slow = near_wp <= 105.0 and abs(turn) <= WALK_MAX_BEARING
         step_frames = max(4, min(STEP_FRAMES, round(near_wp / 4.5))) if slow else 0
         pitch = self.pitch(obs, aim, turn)
+        edge_recent = edges.last_intervened_seq(self.session) >= self.session.seq - 2
+        can_smooth = (
+            not slow
+            and not tight
+            and not self.aloft
+            and not submerged(obs)
+            and not edge_recent
+        )
+        eff_turn = turn
+        grace = 0
+        near_blades = False
+        target_pt = self.points[0] if self.points else aim
+        self.session._cut_walk_clear_ahead = 0.0
+        if can_smooth:
+            if abs(turn) < 8.0 and (not self.points or dist_xy(before, self.points[0]) > 140.0):
+                eff_turn = 0.0 if abs(turn) < 0.35 else turn * 0.78
+            if abs(eff_turn) < 15.0:
+                near_blades = blades_about(self.session, obs)
+                clear_ahead = dist_xy(before, target_pt) - 100.0
+                if not near_blades and clear_ahead > 54.0:
+                    grace = min(18, max(6, int(clear_ahead / 9.0)))
         if slow:
             try:
                 paced = walk_step(self.session.seq, turn, pitch, run=False, frames=step_frames)
@@ -301,10 +359,27 @@ class Walker:
                 paced = walk_step(self.session.seq, turn, pitch)
         elif abs(turn) <= WALK_MAX_BEARING and (
                 stop := swings.halt(self.session, obs, [aim, *self.points])):
+            self.session._cut_walk_clear_ahead = 0.0
             paced = close_step(self.session.seq, turn, *stop, run=True)
+        elif can_smooth:
+            try:
+                paced = walk_step(self.session.seq, eff_turn, pitch, smooth=True, grace=grace)
+            except TypeError:
+                paced = walk_step(self.session.seq, eff_turn, pitch)
         else:
             paced = walk_step(self.session.seq, turn, pitch)
         after = self.step(leaps.along(self.session, obs, paced, [aim, *self.points]), WORD)
+        if (
+            can_smooth
+            and abs(eff_turn) < 15.0
+            and not near_blades
+            and after.get("mode") == 1
+            and after.get("pos")
+            and not blades_about(self.session, after)
+        ):
+            self.session._cut_walk_clear_ahead = max(0.0, dist_xy(after["pos"], target_pt) - 100.0)
+        else:
+            self.session._cut_walk_clear_ahead = 0.0
         self._stride = [list(before), list(after["pos"])] if after.get("pos") else []
         if not after.get("pos") or abs(turn) > WALK_MAX_BEARING or (
                 submerged(obs) and abs(after["pos"][2] - before[2]) >= STUCK_MIN_PROGRESS):

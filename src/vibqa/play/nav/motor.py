@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 import os
+from dataclasses import dataclass
 from typing import Any
 
 from vibqa.play import climb
@@ -55,19 +56,97 @@ def mouse_lines(dx: int, dy: int, start: int = 0) -> tuple[list[str], int]:
     return lines, n
 
 
-def walk_step(seq: int, bearing: float, dpitch: float = 0.0, *, run: bool = True, frames: int = 0
-              ) -> P.TurnFile:
-    """Re-aim by `bearing` degrees (and `dpitch`, used when swimming) over the first frames; hold forward
-    unless the ref is far off-axis."""
+@dataclass(slots=True)
+class FlowTurnFile(P.TurnFile):
+    """TurnFile carrying per-step flow grace or carried-run deduction in real-time flow mode."""
+
+    grace: int = 0
+    deduct_carry: bool = False
+
+    def text(self) -> str:
+        body = super().text()
+        if not self.hold:
+            extra = ""
+            if self.grace > 6 and "\ncarry " in body:
+                extra += f"grace {min(120, int(self.grace))}\n"
+            if self.deduct_carry and "\ncarry " not in body:
+                extra += "deduct_carry 1\n"
+            if extra and "hold 0\n" in body:
+                return body.replace("hold 0\n", f"hold 0\n{extra}", 1)
+        return body
+
+
+def _spread_smooth(total: int, n: int, *, ease: float = 0.0) -> list[int]:
+    """Spread integer `total` across `n` frames with exact sum (`sum(out) == total`).
+
+    `ease=0.0` is uniform constant velocity (ideal across back-to-back carried walk slices);
+    `ease>0.0` uses a blended linear + raised-cosine CDF (`ease` in 0..1) for smooth start/stop turns."""
+    if n <= 1 or total == 0:
+        return [total] + [0] * max(0, n - 1)
+    if ease <= 0.0:
+        return P._spread(total, n)
+    e = max(0.0, min(1.0, float(ease)))
+    two_pi = 2.0 * math.pi
+    out: list[int] = []
+    prev = 0
+    for i in range(1, n + 1):
+        u = i / n
+        cdf = (1.0 - e) * u + e * (u - math.sin(two_pi * u) / two_pi)
+        cur = round(total * cdf) if i < n else total
+        out.append(cur - prev)
+        prev = cur
+    return out
+
+
+def smooth_mouse_lines(dx: int, dy: int, span: int, *, start: int = 0, ease: float = 0.0
+                       ) -> tuple[list[str], int]:
+    """Spread `(dx, dy)` smoothly across `span` frames starting at `start`, preserving exact sums."""
+    n = max(1, int(span))
+    lines: list[str] = []
+    if dx or dy:
+        for i, (sx, sy) in enumerate(zip(
+            _spread_smooth(dx, n, ease=ease), _spread_smooth(dy, n, ease=ease), strict=True
+        )):
+            if sx or sy:
+                lines.append(f"{start + i} mouse_move {sx} {sy}")
+    return lines, n
+
+
+def walk_step(seq: int, bearing: float, dpitch: float = 0.0, *, run: bool = True, frames: int = 0,
+              smooth: bool = False, grace: int = 0) -> P.TurnFile:
+    """Re-aim by `bearing` degrees (and `dpitch`, used when swimming); hold forward unless far off-axis.
+
+    When `smooth=True` (open non-tight walking only, H-541):
+    - `< 20 deg`: spread across all `frames` at uniform angular velocity (no 6 Hz pulsing).
+    - `20..45 deg`: finish within ~4 frames (keeping sideways arc error <= 6 units).
+    - `> 45 deg`: turn in place with raised-cosine ease-in/ease-out (no forward key, 0 sideways drift)."""
     dx, dy = P.look_counts(bearing, dpitch)
-    lines, n = mouse_lines(dx, dy)
-    frames = max(frames or STEP_FRAMES, n + 1)
+    if smooth:
+        min_n = max(1, math.ceil(max(abs(dx), abs(dy)) / P.MAX_COUNTS_PER_FRAME))
+        if abs(bearing) < 20.0:
+            frames = max(frames or STEP_FRAMES, min_n + 1)
+            lines, _ = smooth_mouse_lines(dx, dy, frames, ease=0.0)
+        elif abs(bearing) <= WALK_MAX_BEARING:
+            frames = max(frames or STEP_FRAMES, min_n + 1)
+            span = min(frames, max(4, min_n))
+            lines, _ = smooth_mouse_lines(dx, dy, span, ease=0.25)
+        else:
+            turn_span = max(min_n, min(42, max(8, math.ceil(max(abs(dx), abs(dy)) / 38))))
+            frames = max(frames or STEP_FRAMES, turn_span + 1)
+            lines, _ = smooth_mouse_lines(dx, dy, turn_span, ease=0.55)
+    else:
+        lines, n = mouse_lines(dx, dy)
+        frames = max(frames or STEP_FRAMES, n + 1)
     if abs(bearing) <= WALK_MAX_BEARING:
         fwd = P.KEY_DIK["forward"]
         lines += [f"0 key_down 0x{fwd:02X}", f"{frames - 1} key_up 0x{fwd:02X}"]
         if HOLD_RUN and run:  # the Run key too (it would invert Always Run, which the saves leave off)
             key = P.KEY_DIK["run"]
             lines += [f"0 key_down 0x{key:02X}", f"{frames - 1} key_up 0x{key:02X}"]
+        if grace > 6:
+            return FlowTurnFile(
+                seq=seq, frames=frames, stop_on_target=False, lines=lines, grace=min(120, int(grace))
+            )
     return P.TurnFile(seq=seq, frames=frames, stop_on_target=False, lines=lines)
 
 
@@ -81,6 +160,10 @@ def close_step(seq: int, bearing: float, dist: float, pace: float = CLOSE_PACE, 
     walk = max(2, min(RUN_FRAMES if run else CLOSE_FRAMES, round(dist / pace)))
     for name in ("forward", "run") if run and HOLD_RUN else ("forward",):
         lines += [f"{n} key_down 0x{P.KEY_DIK[name]:02X}", f"{n + walk} key_up 0x{P.KEY_DIK[name]:02X}"]
+    if run:
+        return FlowTurnFile(
+            seq=seq, frames=n + walk + 3, stop_on_target=False, lines=lines, deduct_carry=True
+        )
     return P.TurnFile(seq=seq, frames=n + walk + 3, stop_on_target=False, lines=lines)
 
 

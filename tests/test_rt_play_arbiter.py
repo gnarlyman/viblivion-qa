@@ -52,6 +52,21 @@ def test_she_braces_as_long_as_she_falls_and_no_longer(flying):
     assert hangs == [False, False, True, True, False, False, False]
 
 
+def test_ai1268_hanging_with_sub_unit_tremor_counts_as_hanging(flying):
+    """batch1_knight_237 (AI-1268): z trembles by 0.0-0.5 units while fall_time grows."""
+    _, p = flying(life._Mind(), life._Planner())
+    samples = (
+        (1.38, -311.9),
+        (1.52, -312.0),
+        (1.65, -312.1),
+        (2.03, -312.2),
+        (2.87, -312.5),
+        (3.30, -312.5),
+    )
+    hangs = [p._hangs(dict(pos=[0.0, 0.0, z], body=dict(fall_time=fell))) for fell, z in samples]
+    assert hangs == [False, True, True, True, True, True]
+
+
 @pytest.mark.parametrize(
     "raw",
     [

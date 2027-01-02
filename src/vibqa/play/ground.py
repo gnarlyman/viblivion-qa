@@ -106,6 +106,7 @@ class Ground:
         self._faces: dict[int, list[list[list[float]]]] = {}
         self._priced: dict[tuple[int, int, int, bool], np.ndarray] = {}
         self._ways: dict[tuple, tuple[int, list[list[float]]] | None] = {}  # the last answers
+        self._on_land_floors: dict[tuple[Any, ...], list[float]] = {}
 
     def _cell(self, world: int, i: int, j: int) -> int | None:
         """Which land lies at this corner. The game's own rule (`TESWorldSpace::FindLandDataInFile`)."""
@@ -264,24 +265,34 @@ class Ground:
         while world in self.within:
             world = self.within[world]
         n, seen = SIDE - 1, 0
+        heappop, heappush, hypot, inf = heapq.heappop, heapq.heappush, math.hypot, math.inf
+        moves_off = tuple((di, dj) for (di, dj), _ in MOVES)
+        moves_cache_key: tuple[int, int] | None = None
+        moves_grid: Any = None
+        moves_fn = self._moves
         while heap and seen < MOST:
-            _, g, spot = heapq.heappop(heap)
+            _, g, spot = heappop(heap)
             if g > cost[spot]:
                 continue
             seen += 1
             if spot == END:
                 break
-            if spot in ends and (total := g + ends[spot]) < cost.get(END, math.inf):
+            if spot in ends and (total := g + ends[spot]) < cost.get(END, inf):
                 cost[END], back[END] = total, spot
-                heapq.heappush(heap, (total, total, END))
-            prices = self._moves(world, spot[0] // n, spot[1] // n, dry)[spot[1] % n, spot[0] % n].tolist()
-            for ((di, dj), _), price in zip(MOVES, prices, strict=True):
-                there = spot[0] + di, spot[1] + dj
+                heappush(heap, (total, total, END))
+            sx, sy = spot
+            ck = (sx // n, sy // n)
+            if ck != moves_cache_key:
+                moves_cache_key = ck
+                moves_grid = moves_fn(world, ck[0], ck[1], dry)
+            for (di, dj), price in zip(moves_off, moves_grid[sy % n, sx % n].tolist(), strict=True):
+                if price == inf:
+                    continue
+                there = (sx + di, sy + dj)
                 ng = g + price
-                if ng < cost.get(there, math.inf) and there not in shut:
+                if ng < cost.get(there, inf) and there not in shut:
                     cost[there], back[there] = ng, spot
-                    x, y = there[0] * STEP, there[1] * STEP
-                    heapq.heappush(heap, (ng + math.hypot(x - gx, y - gy), ng, there))
+                    heappush(heap, (ng + hypot(there[0] * STEP - gx, there[1] * STEP - gy), ng, there))
         if END not in back:
             return None
         spot, path = back[END], []
@@ -321,7 +332,7 @@ AVOID = 110.0  # round a place where a walk got stuck
 LEG = 1400.0  # the longest straight leg over open ground
 MOST = 40000  # corners looked at
 CELLS_KEPT = 128  # priced cells: 130 kB each
-WAYS_KEPT = 16
+WAYS_KEPT = 128
 PATHS = 0.5  # what a unit of the path network costs, where one of open ground is 1
 END = (1 << 30, 0)  # no corner of the land, but it sorts like one: two ways can cost the same (AI-754)
 MOVES = [((i, j), math.hypot(i, j) * STEP) for i in range(-2, 3) for j in range(-2, 3)

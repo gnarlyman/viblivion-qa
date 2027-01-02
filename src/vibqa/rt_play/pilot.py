@@ -32,7 +32,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Container, Mapping
 from copy import copy
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from queue import Empty
@@ -96,6 +96,7 @@ from vibqa.play.brain import (
 )
 from vibqa.play.drivers import Decision
 from vibqa.play.nav import traps
+from vibqa.play.nav.walker import blades_about
 from vibqa.play.quests import DialogueOwner, struck
 from vibqa.play.results import ActionCause, ActionResult, ActionStatus, StateDelta, Until
 from vibqa.play.situation_v1.runner import SituationController
@@ -119,7 +120,7 @@ LATELY = 14  # moves
 PAGES = 10  # decisions in lists of things without a thing gained, sold, worn or dropped
 TRIES = 2  # of one step of the plan
 CUT_SHORT = 8  # times a step may be broken off by something else
-PLAN_REST_S = 6.0  # between two plans
+PLAN_REST_S = 1.5  # between two plans
 PLAN_FAILED_S = 20.0  # after an error
 PLAN_OLD = 15  # decisions without a step done
 FRESH = 5  # decisions a plan is left alone, unless its steps are done
@@ -326,6 +327,10 @@ class PlanJob:
     turn: int
     done: threading.Event | None = None
     result: Decision | None = None
+    cancel_event: threading.Event = field(default_factory=threading.Event, compare=False)
+    enqueued_at: float = field(default_factory=time.monotonic, compare=False)
+    started_at: float = field(default=0.0, compare=False)
+    session_ref: Any = field(default=None, compare=False)
 
 
 def _plan(request: PlannerRequest) -> tuple[PlanStep, ...]:
@@ -336,7 +341,21 @@ def _plan(request: PlannerRequest) -> tuple[PlanStep, ...]:
             raise ValueError("Invalid visual plan")
         return job.diagnosis.steps
     assert isinstance(job, PlanJob)
-    job.result = job.planner.plan(request.goal, job.recent, job.strategy, job.about, job.turn)
+    job.started_at = time.monotonic()
+    cancel_ev = job.cancel_event
+    if getattr(job.planner, "supports_cancel", False) is True and cancel_ev is not None:
+        try:
+            job.result = job.planner.plan(
+                request.goal, job.recent, job.strategy, job.about, job.turn, cancel=cancel_ev.is_set
+            )
+        except TypeError:
+            job.result = job.planner.plan(request.goal, job.recent, job.strategy, job.about, job.turn)
+    else:
+        job.result = job.planner.plan(request.goal, job.recent, job.strategy, job.about, job.turn)
+    if cancel_ev is None or not cancel_ev.is_set():
+        ds = getattr(job.session_ref, "decision_stats", None)
+        if getattr(ds, "supports_planner_ready", False) is True:
+            ds.on_planner_ready()
     parsed = read_plan(job.result.reply) if job.result and not job.result.error else None
     if not parsed:
         raise ValueError("Invalid plan")
@@ -478,6 +497,7 @@ class RtPilot(SituationController):
         self.plan: Plan | None = None
         self.brain = BrainState()
         self.planner = AsyncPlanner(_plan, timeout_s=PLAN_S, backoff_s=PLAN_FAILED_S, max_backoff_s=120)
+        self._glide_frames_this_call = 0
         self.planning: PlanJob | None = None
         self._pending_reply = None
         self._plan_stage = None
@@ -1121,6 +1141,8 @@ class RtPilot(SituationController):
         self._keep_state()
 
     def invalidate_planning(self, reason: str) -> None:
+        if self.planning is not None and getattr(self.planning, "cancel_event", None) is not None:
+            self.planning.cancel_event.set()
         epoch = self.planner.invalidate(reason)
         self.planning = self._pending_reply = self._diagnosing = None
         self.brain = BrainState()
@@ -1602,8 +1624,15 @@ class RtPilot(SituationController):
         about = [ledger.CHOICE]
         asking = Later(lambda: self.minds.decision.choose(text, {m.key: m.text for m in rows}, asks,
                                                           about=lambda: about[0]))
+        self._glide_frames_this_call = 0
+        can_glide = (
+            not seen.get("menu")
+            and s.cur.get("mode") == 1
+            and s.flows()
+            and float(getattr(s, "_cut_walk_clear_ahead", 0.0) or 0.0) >= 220.0
+        )
         try:
-            self._live_on(asking.done.wait)
+            self._live_on(asking.done.wait, glide=can_glide)
         except P.Overtaken:
             about[0] = ledger.DROPPED
             raise
@@ -1834,9 +1863,13 @@ class RtPilot(SituationController):
             ds.on_stand_by(stood_s=stood)
         raise P.Overtaken("she has stood by for the plan")
 
-    def _live_on(self, over: Callable[[float], bool]) -> None:
-        """The game runs until it is `over`: the answer is there. In a menu it stands still by itself."""
+    def _live_on(self, over: Callable[[float], bool], *, glide: bool = False) -> None:
+        """The game runs until it is `over`: the answer is there. In a menu it stands still by itself.
+
+        When `glide=True` (short DecisionMind choices only), keep walking forward for up to 12 frames
+        (200 ms) if the previous step carried forward motion and no hostile/hazard is close."""
         s, start = self.session, self.session.cur
+        glided = 0
         while not over(0.01):
             s._honour_control()
             s._check_wall()
@@ -1850,19 +1883,53 @@ class RtPilot(SituationController):
                 s._check_shim_end()
                 over(0.05)
                 continue
+            can_glide = glide and glided < 12
+            tf = self._stance(glide=can_glide)
+            did_glide = "0 key_down 0x11" in tf.lines
+            if did_glide:
+                glided += tf.frames
+                self._glide_frames_this_call += tf.frames
+                s._pending_glide_frames = getattr(s, "_pending_glide_frames", 0) + tf.frames
+                s._cut_walk_clear_ahead = max(
+                    0.0, float(getattr(s, "_cut_walk_clear_ahead", 0.0) or 0.0) - tf.frames * 8.5
+                )
             s.execute({"type": "wait", "ms": THINK_FRAMES * 1000 / P.SHIM_FPS}, actor="harness",
-                      phase="think", turnfile=self._stance())
+                      phase="think", turnfile=tf)
             why = "she is running out of air" if breath.due(s, s.cur) else startled(start, s.cur)
             if why and self._overtaken < OVERTAKEN:
                 self._overtaken += 1
                 self._log("overtaken.jsonl", {"why": why, "t_ms": s._t_ms()})
                 raise P.Overtaken(why)
 
-    def _stance(self) -> P.TurnFile:
+    def _stance(self, *, glide: bool = False) -> P.TurnFile:
         obs = self.session.cur
         close = [r for r in P.nearby_raw(obs) if r.get("hostile") and not r.get("dead")
                  and r["dist"] <= GUARD_NEAR]
         up = bool(close) and (obs.get("body") or {}).get("weapon_out") == 1
+        if (
+            glide
+            and not close
+            and obs.get("mode") == 1
+            and float(getattr(self.session, "_cut_walk_clear_ahead", 0.0) or 0.0) >= 220.0
+            and not (obs.get("body") or {}).get("swimming")
+            and not breath.held(obs)
+            and not (obs.get("target") or {}).get("ref")
+            and not blades_about(self.session, obs)
+        ):
+            hp, full = obs.get("hp"), obs.get("max_hp")
+            healthy = not (
+                isinstance(hp, (int, float))
+                and isinstance(full, (int, float))
+                and full > 0
+                and hp < WELL * full
+            )
+            if healthy:
+                end = THINK_FRAMES - 1
+                lines = ["0 key_down 0x11", f"{end} key_up 0x11"]
+                if getattr(self.session, "_last_step_carried_run", True):
+                    lines.extend(["0 key_down 0x2A", f"{end} key_up 0x2A"])
+                return care.on_the_go(self.session, P.TurnFile(
+                    self.session.seq, THINK_FRAMES, False, lines))
         return care.on_the_go(self.session, P.TurnFile(
             self.session.seq, THINK_FRAMES, False, ["0 mouse_button 1 down"] if up else [],
             keep_buttons=2 if up else 0))
@@ -2056,11 +2123,19 @@ class RtPilot(SituationController):
         door_refs = [r.get("ref") for r in nearby_items if r.get("type") == "DOOR" and r.get("ref")]
         refused_doors = M.refused_door_refs(s, door_refs) if in_world else ()
         unlootable = M.unlootable_corpse_refs(s, nearby_items) if in_world else ()
+        target_level = (listed_seen.get("target") or {}).get("lock_prompt") if in_world else None
+        lock_action = (
+            {"type": "cast", "item": sp.name}
+            if target_level
+            and locks.picks_carried(s) == 0
+            and (sp := locks.opener(s, target_level)) is not None
+            else None
+        )
         rows = M.listed(
             listed_seen, plan=steps, quests=quests, unasked=unasked, allowed=allowed, wanted=wanted,
             lost=self._pages > PAGES, emptied=loot.emptied(s), victims=self._victims(seen),
             in_vain=self.last_action if face and face == before else None, blocked=blocked,
-            refused_doors=refused_doors, unlootable=unlootable,
+            refused_doors=refused_doors, unlootable=unlootable, lock_action=lock_action,
         )
         if kind == "dialogue" and seen["menu"].get("options") and not talk.more(
                 s, seen["menu"], getattr(talk._memory(s), "_speaker", None)):
@@ -2480,8 +2555,8 @@ class RtPilot(SituationController):
             return False
         steps = self.plan.steps if self.plan else []
         n = next((n for n, x in enumerate(steps) if x.state == "open"), None)
-        return n is None or n > 0 and self._patience > 0 and steps[n - 1].state == "failed" and (
-            steps[n - 1].action["type"] in RESTS_ON)
+        return (n is None or (n > 0 and steps[n - 1].state == "failed" and (
+            steps[n - 1].action["type"] in RESTS_ON))) and self._patience > 0
 
     def _used_up(self, what: str, most: int = AGAIN, goes: bool = False) -> tuple[bool, list[ActionResult]]:
         """Whether she has done this often enough lately, or found nothing in it. And how it ended.
@@ -3464,7 +3539,14 @@ class RtPilot(SituationController):
         a rock: there was nothing to brace for, and each session waited until it counted as stalled."""
         fell, pos = (obs.get("body") or {}).get("fall_time") or 0.0, obs.get("pos")
         if fell != self._aloft[0]:
-            self._aloft = fell, pos, fell > self._aloft[0] > 0 and pos is not None and pos == self._aloft[1]
+            last, last_pos, _ = self._aloft
+            stuck = (
+                fell > last > 0
+                and pos is not None
+                and last_pos is not None
+                and math.dist(pos[:3], last_pos[:3]) < 50.0 * (fell - last)
+            )
+            self._aloft = fell, (tuple(pos[:3]) if pos is not None else None), stuck
         return self._aloft[2]
 
     def _current(self, job: Diagnosis) -> bool:
@@ -3879,7 +3961,7 @@ class RtPilot(SituationController):
         self._asked_shut_doors = frozenset(str(r) for r in levers.doors_off(s))
         self._in_a_talk = (seen.get("menu") or {}).get("kind") == "dialogue"
         recent = [_without_counts(row) for row in past]
-        job = PlanJob(self.minds.planner, recent, strategy, about, turn)
+        job = PlanJob(self.minds.planner, recent, strategy, about, turn, session_ref=s)
         job.done = self.planner.request(WorldSnapshot.from_obs(s.cur), goal=goal, context=job)
         self.planning = job
         self.brain = replace(self.brain, refresh_pending=True)
@@ -4270,9 +4352,15 @@ class RtPilot(SituationController):
             "epoch": self.planner.epoch, "turn": asked, "taken_over": turn, "why": why,
             "latency_s": round(d.latency_s, 2),
             "cost_usd": d.cost_usd, "error": d.error or (None if new else "not a plan"), "plan": d.reply})
+        qwait_ms = (
+            max(0.0, (job.started_at - job.enqueued_at) * 1000.0)
+            if isinstance(job, PlanJob) and job.started_at > 0.0
+            else 0.0
+        )
         self._count_plan(
             "timeout" if d.error == "timeout" else "done", self.planner.epoch, reason=why,
-            latency_ms=1000.0 * d.latency_s, tokens_in=int(d.usage.get("input_tokens") or 0),
+            latency_ms=1000.0 * d.latency_s, queue_wait_ms=qwait_ms,
+            tokens_in=int(d.usage.get("input_tokens") or 0),
             tokens_out=int(d.usage.get("output_tokens") or 0), cost_usd=d.cost_usd or 0.0,
             error=d.error or ("" if new else "not a plan"))
         if new is None:

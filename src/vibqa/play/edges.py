@@ -44,6 +44,12 @@ from vibqa.play import ground, lava, solid
 from vibqa.play import protocol as P
 from vibqa.play.state.memory import world_memory
 
+_LAST_INTERVENED_SEQ: dict[int, int] = {}
+
+
+def last_intervened_seq(session: Any) -> int:
+    return max(int(getattr(session, "_edge_stop", -99)), _LAST_INTERVENED_SEQ.get(id(session), -99))
+
 LOW = 90.0  # a jump brings her back up
 AROUND = 500.0  # units a look reaches to each side
 NEXT, KEPT = 150.0, 320.0  # from its middle: where the next one begins, and where it is of no more use
@@ -313,6 +319,9 @@ def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile, kind: str | None =
         return turn
     if FORWARD in pressed - left:
         session._edge_stop = session.seq
+    if len(_LAST_INTERVENED_SEQ) > 64:
+        _LAST_INTERVENED_SEQ.clear()
+    _LAST_INTERVENED_SEQ[id(session)] = int(session.seq)
     if write := getattr(session, "_append", None):
         write("edges.jsonl", {"seq": session.seq, "kind": kind, "cell": obs["cell_id"], "pos": [
             round(v) for v in obs["pos"][:3]], "keys": sorted(pressed), "left": sorted(left)})
