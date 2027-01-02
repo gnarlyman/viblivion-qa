@@ -370,7 +370,7 @@ def test_she_takes_the_quests_thing_unseen_and_nothing_else(monkeypatch):
 
 @pytest.mark.parametrize("door,potion,active,outcome", [
     (None, "drunk", False, "done"), (None, "not_carried", True, "done"),
-    ("00053025", "drunk", False, "door_shut")])
+    ("00053025", "drunk", False, "locked_door")])
 def test_what_is_guarded_is_taken_invisible_or_not_approached(monkeypatch, door, potion, active, outcome):
     # Upright and crouched Veyra was thrown out of the armory of Vitharn. Invisible the arrows were taken.
     s, log = _room(monkeypatch, wants="")
@@ -379,6 +379,7 @@ def test_what_is_guarded_is_taken_invisible_or_not_approached(monkeypatch, door,
     walk = loot.skills.go_to
     monkeypatch.setattr(loot.quest_guide, "unseen", lambda ref: ref == "00000A01")
     monkeypatch.setattr(loot.skills, "shut_door_on_the_way", lambda session, obs, goal: door)
+    monkeypatch.setattr(loot, "_unbar", lambda run, ref: {"outcome": "locked_door", "blocked_by": ref})
     monkeypatch.setattr(loot.skills, "go_to", lambda session, ref: log.append(("went", bool(
         session.cur["body"]["sneaking"]))) or walk(session, ref))
     monkeypatch.setattr(loot.potions, "drink", lambda session, query: drunk.append(query) or {
@@ -387,7 +388,7 @@ def test_what_is_guarded_is_taken_invisible_or_not_approached(monkeypatch, door,
     assert out["outcome"] == outcome and drunk == ([] if active or door else ["Invisibility"])
     walks = [row[1] for row in log if row[0] == "went"]
     assert walks == ([True] if outcome == "done" else []) and s.cur["body"]["sneaking"] == 0
-    assert outcome == "done" or out["hint"]
+    assert outcome == "done" or out["blocked_by"] == door
 
 
 @pytest.mark.parametrize("can_brew,picked,outcome", [
@@ -407,6 +408,55 @@ def test_without_a_potion_she_brews_one_or_runs_for_it(monkeypatch, can_brew, pi
     out = loot.loot(s, "00000A01")
     assert out["outcome"] == outcome and bool(out["took"]) == (outcome == "done")
     assert ("brew" in out.get("hint", "")) == (outcome != "done")
+
+
+@pytest.mark.parametrize("gets_there,tries", [(1, 1), (3, 3), (9, loot.DASHES)])
+def test_thrown_out_by_the_guard_she_opens_the_door_and_runs_again(monkeypatch, gets_there, tries):
+    # Brienne was put outside six times, each time heard "locked door", and spent five decisions on a run.
+    s, _ = _room(monkeypatch)
+    s.cur["crime_warning"] = False
+    gate, runs, drunk = {"state": 3, "locked": True}, [], []
+    monkeypatch.setattr(loot, "someone_elses", lambda session, ref: False)
+    monkeypatch.setattr(loot.quest_guide, "unseen", lambda ref: ref == "00000A01")
+    monkeypatch.setattr(loot.skills, "shut_door_on_the_way",
+                        lambda session, obs, goal: "00053025" if gate["state"] == 3 else None)
+    monkeypatch.setattr(loot.skills, "gate_seen",
+                        lambda session, ref: "shut" if gate["state"] == 3 else "open")
+    monkeypatch.setattr(loot.skills, "stands_open", lambda session, ref: gate["state"] == 1)
+    monkeypatch.setattr(loot.skills, "locked_target", lambda obs: "00053025")
+    monkeypatch.setattr(loot.locks, "has_key", lambda session, ref: True)
+    monkeypatch.setattr(chores, "recipes", lambda session, query=None: [])
+    monkeypatch.setattr(loot.potions, "drink", lambda session, query: drunk.append(query) or {
+        "outcome": "not_carried", "steps": 0, "frames": 0})
+    reach, real = loot.skills.go_to, loot._Search.step
+    monkeypatch.setattr(loot.skills, "go_to", lambda session, ref, **_: {
+        "outcome": "arrived", "steps": 1, "frames": 10})
+
+    def step(self, action, kind, frames=6):
+        if kind == "open_gate":
+            gate["state"] = 2
+        elif kind == "gate_swings":
+            gate["state"] = 1
+        return real(self, action, kind, frames)
+
+    def walk(session, ref, risky):
+        assert gate["state"] == 1  # she waited outside until the leaf had swung
+        assert loot.world_memory(session).hurried  # no smooth turns with the guard's spell on its way
+        runs.append(ref)
+        if len(runs) < gets_there:
+            gate["state"] = 3
+            return {"outcome": "locked_door", "blocked_by": "00053025", "steps": 1, "frames": 10}
+        return reach(session, ref)
+
+    monkeypatch.setattr(loot._Search, "step", step)
+    monkeypatch.setattr(loot, "_walk_to", walk)
+    out = loot.loot(s, "00000A01")
+    assert len(runs) == tries and drunk[:2] == ["Invisibility", "Chameleon"] and "thrown_out" not in out
+    assert not loot.world_memory(s).hurried
+    if gets_there > loot.DASHES:
+        assert out["outcome"] == "not_taken" and f"{tries} times" in out["hint"] and "blocked_by" not in out
+    else:
+        assert out["outcome"] == "done" and out["took"]
 
 
 def test_before_the_eyes_of_others_she_leaves_it(monkeypatch):

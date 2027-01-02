@@ -13,6 +13,7 @@ from vibqa.play import climb
 from vibqa.play import protocol as P
 
 STEP_FRAMES = 10
+BEND = 120.0  # the sharpest turn that is run through in a hurry
 WALK_MAX_BEARING = 45.0  # turn in place first when the ref is further off than this
 STUCK_STEPS = 3  # steps without STUCK_MIN_PROGRESS of approach count as blocked
 STUCK_MIN_PROGRESS = 10.0
@@ -113,8 +114,10 @@ def smooth_mouse_lines(dx: int, dy: int, span: int, *, start: int = 0, ease: flo
 
 
 def walk_step(seq: int, bearing: float, dpitch: float = 0.0, *, run: bool = True, frames: int = 0,
-              smooth: bool = False, grace: int = 0) -> P.TurnFile:
+              smooth: bool = False, grace: int = 0, hurry: bool = False) -> P.TurnFile:
     """Re-aim by `bearing` degrees (and `dpitch`, used when swimming); hold forward unless far off-axis.
+    With `hurry` she turns at once and runs on through the bend, 40 units wide of it: to stop, turn and get
+    going again cost 20 to 30 frames at each corner.
 
     When `smooth=True` (open non-tight walking only, H-541):
     - `< 20 deg`: spread across all `frames` at uniform angular velocity (no 6 Hz pulsing).
@@ -137,7 +140,7 @@ def walk_step(seq: int, bearing: float, dpitch: float = 0.0, *, run: bool = True
     else:
         lines, n = mouse_lines(dx, dy)
         frames = max(frames or STEP_FRAMES, n + 1)
-    if abs(bearing) <= WALK_MAX_BEARING:
+    if abs(bearing) <= (BEND if hurry else WALK_MAX_BEARING):
         fwd = P.KEY_DIK["forward"]
         lines += [f"0 key_down 0x{fwd:02X}", f"{frames - 1} key_up 0x{fwd:02X}"]
         if HOLD_RUN and run:  # the Run key too (it would invert Always Run, which the saves leave off)

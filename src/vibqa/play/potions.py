@@ -16,6 +16,7 @@ from vibqa.play import protocol as P
 
 CURE = "Cure Disease"
 UNSEEN = "Invisibility"
+BLURRED = "Chameleon"
 UNSEEN_ENDS = ("It ends as soon as you open a door, strike, cast, or take or use anything. So walk or run "
                "from here, and do nothing else until you are away from them.")
 HEMOPHILIA = 0x3DB3D  # Porphyric Hemophilia

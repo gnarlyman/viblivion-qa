@@ -510,6 +510,7 @@ class _Search(menus.Clicks):
         self.heavy: dict[str, dict[str, int]] = {}  # quest things left for their weight
         self.enchanted: list[dict[str, Any]] = []
         self.dashed = False  # in plain sight to what is only surely had invisible
+        self.gates: set[str] = set()  # the doors that stood open then
 
     def step(self, action: dict[str, Any] | None, kind: str, frames: int = 6) -> None:
         turn = P.compile_action(action, self.s.seq) if action else P.TurnFile(self.s.seq, frames, False)
@@ -1246,6 +1247,13 @@ def _at_her_feet(session: Any, ref: str) -> bool:
         for r in P.nearby_raw(session.cur))
 
 
+def foe_forbids(session: Any, ref: str | None) -> bool:
+    """Whether a search of this one ends before it begins, for an enemy near. Mograsha was offered five
+    skeletons beside the Gatekeeper, and was refused all of them 23 times in seven seconds."""
+    return bool(skills._hostiles(session.cur, skills.HOSTILE_NEAR)) and not (
+        ref and _worth_the_risk(session, ref))
+
+
 def _walk_to(session: Any, ref: str, risky: bool) -> dict[str, Any]:
     if skills._target_ref(session.cur) == ref:
         return {"outcome": "arrived", "steps": 0, "frames": 0}
@@ -1259,22 +1267,55 @@ def _walk_to(session: Any, ref: str, risky: bool) -> dict[str, Any]:
         session._walk_under_fire, session._fetching = before, False
 
 
-INVISIBLE = "INVI"
+INVISIBLE, CHAMELEON = "INVI", "CHML"
 DASHED = ("Somebody guards this and throws out whoever he notices near it. You had no potion of invisibility "
-          "and nothing to brew one from, so you ran for it in plain sight, and it did not work. That cost "
-          "nothing. Open the door again and loot this at once, or come back invisible.")
+          "and nothing to brew one from, so you opened the door and ran for it {tries} times. Each time you "
+          "were noticed and put outside. That cost nothing, and it is luck: loot this again, or come back "
+          "invisible.")
+DASHES = 4  # quick runs in one go: one in ten or so gets there
+SWINGS = 40  # looks at a gate that opens, of 15 frames each
+
+
+def _unbar(run: _Search, door: str) -> dict[str, Any] | None:
+    """Open the door to a guarded thing, with its key if it is locked, and stay outside until it stands open.
+    None once it does, else what keeps it shut.
+
+    Brienne opened the armory of Vitharn by hand for each run: go there, activate, close the notice, wait,
+    loot. That was five decisions for one run, and the guard had locked it again each time."""
+    s = run.s
+    walk = skills.go_to(s, door, open_gates=False)
+    run.steps, run.frames = run.steps + walk.get("steps", 0), run.frames + walk.get("frames", 0)
+    if walk["outcome"] != "arrived":
+        return {"blocked_by": door, **{k: walk[k] for k in ("outcome", "hostile", "hint") if k in walk}}
+    if skills.gate_seen(s, door) != "open":
+        if skills.locked_target(s.cur) == door and not locks.has_key(s, door):
+            return {"outcome": "locked_door", "blocked_by": door}
+        run.step({"type": "activate"}, "open_gate")
+    run.gates.add(door)
+    for _ in range(SWINGS):
+        run.steps += care._close_message(s)  # the game names the key that opened it
+        if s.cur.get("mode") != 1:
+            return {"outcome": "menu_opened"}
+        if skills.stands_open(s, door):
+            return None
+        run.step(None, "gate_swings", 15)
+    return {"outcome": "door_shut", "blocked_by": door, "hint": (
+        f"The door {door} on the way to this did not open. Go to it and open it. Do not go in. Then loot "
+        "this again from there.")}
 
 
 def _vanish(run: _Search, row: dict[str, Any]) -> dict[str, Any] | None:
     """Invisible and crouched before the first step to it, or what keeps her from that. To open a door ends
-    it, so no shut one may be left on the way."""
+    it, so the shut one on the way is opened first."""
     s = run.s
-    if door := skills.shut_door_on_the_way(s, s.cur, list(row["pos"])):
-        return {"outcome": "door_shut", "blocked_by": door, "hint": (
-            f"It takes invisibility to get this, and to open a door ends that. Open {door} first: go_to it "
-            "and activate it. Do not go in. Then loot this again from there.")}
-    if not any(e.get("active") and e.get("code") == INVISIBLE
-               for e in (s.cur.get("possessions") or {}).get("effects") or ()):
+    if (door := skills.shut_door_on_the_way(s, s.cur, list(row["pos"]))) and (no := _unbar(run, door)):
+        return no
+
+    def has(code: str) -> bool:
+        return any(e.get("active") and e.get("code") == code
+                   for e in (s.cur.get("possessions") or {}).get("effects") or ())
+
+    if not has(INVISIBLE):
         out = potions.drink(s, potions.UNSEEN)
         run.steps, run.frames = run.steps + out["steps"], run.frames + out["frames"]
         if out["outcome"] != "drunk":
@@ -1285,7 +1326,14 @@ def _vanish(run: _Search, row: dict[str, Any]) -> dict[str, Any] | None:
                     "Whoever is seen near this is thrown out. You have no potion of invisibility, and what "
                     f"you carry makes one: brew with query \"{potions.UNSEEN}\", then loot this again.")}
             # To be thrown out costs nothing. Of two quick runs for the arrows of Althel, one got them.
-            run.dashed = True
+            # Bat of Vitharn has his spell out 150 frames after she comes near. A clean run takes 90, and
+            # turning smoothly at three corners took another 60.
+            run.dashed = world_memory(s).hurried = True
+            run.gates |= {r["ref"] for r in P.nearby_raw(s.cur)
+                          if r["type"] == "DOOR" and skills.stands_open(s, r["ref"])}
+            if not has(CHAMELEON):  # harder to notice, and a door does not end it
+                out = potions.drink(s, potions.BLURRED)
+                run.steps, run.frames = run.steps + out["steps"], run.frames + out["frames"]
             return None
     if not _sneaking(s.cur):
         run.step({"type": "press", "key": "sneak"}, "hide")
@@ -1309,7 +1357,24 @@ def _hide_at(run: _Search, ref: str, risky: bool) -> str | None:
 
 
 def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
-    """Search `ref`, or everything in reach. Stops for danger with what it has."""
+    """Search `ref`, or everything in reach. Stops for danger with what it has. Thrown out by a guard after a
+    quick run, she runs again at once: that costs nothing, and a decision for each run was all it took."""
+    steps = frames = 0
+    for tries in range(1, DASHES + 1):
+        try:
+            out = _search(session, ref)
+        finally:
+            world_memory(session).hurried = False
+        steps, frames = steps + out["steps"], frames + out["frames"]
+        if not out.pop("thrown_out", False):
+            break
+        out["hint"] = DASHED.format(tries=tries)
+        if session.cur.get("mode") != 1:
+            break
+    return {**out, "steps": steps, "frames": frames}
+
+
+def _search(session: Any, ref: str | None) -> dict[str, Any]:
     run = _Search(session)
     risky = bool(ref) and _worth_the_risk(session, ref)
     done = combat_memory(session).opened_bodies
@@ -1360,7 +1425,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         if session.cur.get("mode") != 1:
             outcome = "menu_opened"
             break
-        if not risky and skills._hostiles(session.cur, skills.HOSTILE_NEAR):
+        if not risky and foe_forbids(session, ref):
             outcome = "hostile_near"
             break
         here = places(session, ref)
@@ -1530,8 +1595,9 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         # wall of the room with the Suspicious Letter six times, and each time heard "done".
         end = unseen[-1]["walk"] if unseen else None
         outcome = "not_reached" if end in (None, "arrived") else end
-    if run.dashed and not found and outcome == "done":
-        outcome, hint = "not_taken", {"hint": DASHED}
+    if run.dashed and not found and (
+            outcome == "done" or any(skills.gate_seen(session, gate) == "shut" for gate in run.gates)):
+        outcome, hint, stopped = "not_taken", {"thrown_out": True}, {}
     took: dict[str, int] = {}
     for s in found:
         for k, n in s["took"].items():
