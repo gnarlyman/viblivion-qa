@@ -354,7 +354,7 @@ class Walker:
         pitch = self.pitch(obs, aim, turn)
         edge_recent = edges.last_intervened_seq(self.session) >= self.session.seq - 2
         hurried = world_memory(self.session).hurried
-        can_smooth = (
+        can_flow_grace = (
             not hurried
             and not slow
             and not tight
@@ -367,7 +367,7 @@ class Walker:
         near_blades = False
         target_pt = self.points[0] if self.points else aim
         self.session._cut_walk_clear_ahead = 0.0
-        if can_smooth:
+        if can_flow_grace:
             if abs(turn) < 8.0 and (not self.points or dist_xy(before, self.points[0]) > 140.0):
                 eff_turn = 0.0 if abs(turn) < 0.35 else turn * 0.78
             if abs(eff_turn) < 15.0:
@@ -375,31 +375,41 @@ class Walker:
                 clear_ahead = dist_xy(before, target_pt) - 100.0
                 if not near_blades and clear_ahead > 54.0:
                     grace = min(18, max(6, int(clear_ahead / 9.0)))
-        if slow:
+        if hurried:  # as long as it turns, and never past the corner
+            corner = dist_xy(before, self.points[0] if self.points else aim)
+            pace = max(world_memory(self.session).strides, default=5.0)
+            paced = walk_step(self.session.seq, turn, pitch, hurry=True, frames=(
+                1 if abs(turn) > WALK_MAX_BEARING else
+                max(4, min(STEP_FRAMES, round(corner / pace)))))
+        elif slow:
             try:
-                paced = walk_step(self.session.seq, turn, pitch, run=False, frames=step_frames)
+                paced = walk_step(
+                    self.session.seq, turn, pitch, run=False, frames=step_frames,
+                    smooth=True, tight=True,
+                )
             except TypeError:
                 paced = walk_step(self.session.seq, turn, pitch)
         elif abs(turn) <= WALK_MAX_BEARING and (
                 stop := swings.halt(self.session, obs, [aim, *self.points])):
             self.session._cut_walk_clear_ahead = 0.0
             paced = close_step(self.session.seq, turn, *stop, run=True)
-        elif can_smooth:
+        else:
+            is_tight = tight or edge_recent
             try:
-                paced = walk_step(self.session.seq, eff_turn, pitch, smooth=True, grace=grace)
+                paced = walk_step(
+                    self.session.seq,
+                    eff_turn,
+                    pitch,
+                    smooth=True,
+                    tight=is_tight,
+                    air=self.aloft and not is_tight,
+                    grace=grace,
+                )
             except TypeError:
                 paced = walk_step(self.session.seq, eff_turn, pitch)
-        elif hurried:  # as long as it turns, and never past the corner
-            corner = dist_xy(before, self.points[0] if self.points else aim)
-            pace = max(world_memory(self.session).strides, default=5.0)
-            paced = walk_step(self.session.seq, turn, pitch, hurry=True, frames=(
-                1 if abs(turn) > WALK_MAX_BEARING else
-                max(4, min(STEP_FRAMES, round(corner / pace)))))
-        else:
-            paced = walk_step(self.session.seq, turn, pitch)
         after = self.step(leaps.along(self.session, obs, paced, [aim, *self.points]), WORD)
         if (
-            can_smooth
+            can_flow_grace
             and abs(eff_turn) < 15.0
             and not near_blades
             and after.get("mode") == 1

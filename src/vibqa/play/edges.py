@@ -44,11 +44,12 @@ from vibqa.play import ground, lava, solid
 from vibqa.play import protocol as P
 from vibqa.play.state.memory import world_memory
 
-_LAST_INTERVENED_SEQ: dict[int, int] = {}
+_SEQ_KEY = ("_last_intervened_seq",)
 
 
 def last_intervened_seq(session: Any) -> int:
-    return max(int(getattr(session, "_edge_stop", -99)), _LAST_INTERVENED_SEQ.get(id(session), -99))
+    known = world_memory(session).edge_backs
+    return max(int(getattr(session, "_edge_stop", -99)), int(known.get(_SEQ_KEY, -99)))
 
 LOW = 90.0  # a jump brings her back up
 AROUND = 500.0  # units a look reaches to each side
@@ -224,7 +225,10 @@ def _back_up(session: Any, floors: solid.Surfaces, low: list[float], pos: list[f
     key = (floors.x0, floors.y0, *(round(v / 64.0) for v in (*low, *pos)))
     if key not in known:
         if len(known) > 200:
+            last_seq = known.get(_SEQ_KEY)
             known.clear()
+            if last_seq is not None:
+                known[_SEQ_KEY] = last_seq
         known[key] = floors.way(low, [(pos, 0.0)]) is not None
     return known[key]
 
@@ -319,9 +323,7 @@ def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile, kind: str | None =
         return turn
     if FORWARD in pressed - left:
         session._edge_stop = session.seq
-    if len(_LAST_INTERVENED_SEQ) > 64:
-        _LAST_INTERVENED_SEQ.clear()
-    _LAST_INTERVENED_SEQ[id(session)] = int(session.seq)
+    world_memory(session).edge_backs[_SEQ_KEY] = int(session.seq)
     if write := getattr(session, "_append", None):
         write("edges.jsonl", {"seq": session.seq, "kind": kind, "cell": obs["cell_id"], "pos": [
             round(v) for v in obs["pos"][:3]], "keys": sorted(pressed), "left": sorted(left)})

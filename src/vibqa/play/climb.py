@@ -146,7 +146,13 @@ def _land(session: Any, top: list[float], out: dict[str, Any],
         if (far := math.dist(pos[:2], top[:2])) > THERE and not past_top:
             frames = max(3, min(LAND, round(far / PACE)))
             turn = P.bearing_deg(pos, P.yaw_deg_of(obs) or 0.0, top)
-            step = skills.walk_step(session.seq, turn, -(P.pitch_deg_of(obs) or 0.0), frames=frames)
+            try:
+                step = skills.walk_step(
+                    session.seq, turn, -(P.pitch_deg_of(obs) or 0.0),
+                    frames=frames, smooth=True, air=True,
+                )
+            except TypeError:
+                step = skills.walk_step(session.seq, turn, -(P.pitch_deg_of(obs) or 0.0), frames=frames)
         else:
             step = P.TurnFile(seq=session.seq, frames=frames, stop_on_target=False, lines=[])
         obs = session.step(step, KIND)
@@ -223,10 +229,14 @@ def _hop(session: Any, obs: dict[str, Any], top: list[float], back: int, side: s
          run: int = RUN) -> P.TurnFile:
     """`run`: frames forward from the jump on. She is in the air for longer, and the step may be narrow: what
     is left of the jump is for `_land`."""
-    from vibqa.play import skills
-
     turn = P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0.0, top)
-    lines, at = skills._mouse_lines(*P.look_counts(turn, -(P.pitch_deg_of(obs) or 0.0)))
+    dx, dy = P.look_counts(turn, -(P.pitch_deg_of(obs) or 0.0))
+    if dx or dy:
+        min_n = max(1, math.ceil(max(abs(dx), abs(dy)) / P.MAX_COUNTS_PER_FRAME))
+        span = max(min_n, min(28, max(3, math.ceil(max(abs(dx), abs(dy)) / 42))))
+        lines, at = motor.smooth_mouse_lines(dx, dy, span, ease=0.45)
+    else:
+        lines, at = [], 1
 
     def hold(key: str, start: int, frames: int) -> int:
         lines.extend([f"{start} key_down 0x{P.KEY_DIK[key]:02X}",

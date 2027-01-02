@@ -114,29 +114,45 @@ def smooth_mouse_lines(dx: int, dy: int, span: int, *, start: int = 0, ease: flo
 
 
 def walk_step(seq: int, bearing: float, dpitch: float = 0.0, *, run: bool = True, frames: int = 0,
-              smooth: bool = False, grace: int = 0, hurry: bool = False) -> P.TurnFile:
+              smooth: bool = False, tight: bool = False, air: bool = False, grace: int = 0,
+              hurry: bool = False) -> P.TurnFile:
     """Re-aim by `bearing` degrees (and `dpitch`, used when swimming); hold forward unless far off-axis.
     With `hurry` she turns at once and runs on through the bend, 40 units wide of it: to stop, turn and get
     going again cost 20 to 30 frames at each corner.
 
-    When `smooth=True` (open non-tight walking only, H-541):
-    - `< 20 deg`: spread across all `frames` at uniform angular velocity (no 6 Hz pulsing).
-    - `20..45 deg`: finish within ~4 frames (keeping sideways arc error <= 6 units).
-    - `> 45 deg`: turn in place with raised-cosine ease-in/ease-out (no forward key, 0 sideways drift)."""
+    When `smooth=True` (H-541, decoupled from flow grace):
+    - `> 45 deg`: turn in place with raised-cosine ease-in/ease-out (no forward key, 0 sideways drift).
+    - `tight`: finish within 3-4 frames (micro-ramp with minimal sideways drift).
+    - `air`: spread `< 35 deg` across all `frames` and `35..45 deg` over `>= 6` frames.
+    - open ground `< 20 deg`: spread across all `frames` at uniform angular velocity (no 6 Hz pulsing).
+    - open ground `20..45 deg`: finish within ~4 frames (keeping sideways arc error <= 6 units)."""
     dx, dy = P.look_counts(bearing, dpitch)
     if smooth:
         min_n = max(1, math.ceil(max(abs(dx), abs(dy)) / P.MAX_COUNTS_PER_FRAME))
-        if abs(bearing) < 20.0:
-            frames = max(frames or STEP_FRAMES, min_n + 1)
-            lines, _ = smooth_mouse_lines(dx, dy, frames, ease=0.0)
-        elif abs(bearing) <= WALK_MAX_BEARING:
-            frames = max(frames or STEP_FRAMES, min_n + 1)
-            span = min(frames, max(4, min_n))
-            lines, _ = smooth_mouse_lines(dx, dy, span, ease=0.25)
-        else:
+        ab = abs(bearing)
+        if ab > WALK_MAX_BEARING:
             turn_span = max(min_n, min(42, max(8, math.ceil(max(abs(dx), abs(dy)) / 38))))
             frames = max(frames or STEP_FRAMES, turn_span + 1)
             lines, _ = smooth_mouse_lines(dx, dy, turn_span, ease=0.55)
+        elif tight:
+            frames = max(frames or STEP_FRAMES, min_n + 1)
+            target_span = 4 if (not run or ab < 15.0) else 3
+            span = min(frames, max(min_n, target_span))
+            lines, _ = smooth_mouse_lines(dx, dy, span, ease=0.0)
+        elif air:
+            frames = max(frames or STEP_FRAMES, min_n + 1)
+            if ab < 35.0:
+                lines, _ = smooth_mouse_lines(dx, dy, frames, ease=0.0)
+            else:
+                span = min(frames, max(6, min_n))
+                lines, _ = smooth_mouse_lines(dx, dy, span, ease=0.15)
+        elif ab < 20.0:
+            frames = max(frames or STEP_FRAMES, min_n + 1)
+            lines, _ = smooth_mouse_lines(dx, dy, frames, ease=0.0)
+        else:
+            frames = max(frames or STEP_FRAMES, min_n + 1)
+            span = min(frames, max(4, min_n))
+            lines, _ = smooth_mouse_lines(dx, dy, span, ease=0.20)
     else:
         lines, n = mouse_lines(dx, dy)
         frames = max(frames or STEP_FRAMES, n + 1)
