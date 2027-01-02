@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from vibqa.play import curiosity, talk, v3
+from vibqa.play import curiosity, dialogue_gates, talk, v3
 from vibqa.play.quests.branches import REST, TIRED, Branches
 
 ROLAND, ERIDOR = "0001DB1D", "000039A7"
@@ -60,6 +60,93 @@ def test_with_an_answer_left_to_try_the_topic_stays_open(s):
     assert [r["label"] for r in again["options"] if r.get("tried_before")] == ["I'm not going to kill you."]
 
 
+def test_a_question_that_is_looked_at_twice_came_of_the_same_topic(s):
+    """After each step the view is made with the decision, and once more for the next one. That one booked the
+    questions of "Seridur" under the greeting, and Roland was left alone for good (vanilla_new_good_066)."""
+    s.progress.curiosity._speaker = ROLAND
+    said = {"action": "ask", "result": {"outcome": "choice", "speaker": {"ref": ROLAND},
+                                        "asked": [{"topic": "Seridur"}]}}
+    before = {}
+    for _ in range(TIRED):
+        for last, labels in zip((said, *CHAIN), (CHAIN[:1], CHAIN[1:2], CHAIN[2:], LIST), strict=True):
+            last = last if last is said else {"action": "menu_select", "clicked_label": last, "result": {}}
+            menu = _menu(labels)
+            talk.follow(s, before, menu, last)
+            talk.follow(s, {}, menu, last)  # as the next view does
+            before = menu
+    assert list(s._stash["talks"]) == [f"{ROLAND}|seridur"]
+    assert s._stash["talks"][f"{ROLAND}|seridur"]["vain"] == TIRED
+    assert talk._branches(s).tired(ROLAND, "GREETING", 0.0, talk._quests_at(s)) == 0
+
+
+@pytest.fixture
+def roland(s, monkeypatch):
+    """She has heard "Vampire" from Roland at stage 60. At 80 it has him ask whether she would kill him."""
+    at = [60]
+    monkeypatch.setattr(talk.quest_log, "stages_now", lambda session: {0x1D21C: at[0]})
+    s.name_of = lambda ref, base: "Roland Jenseric"
+    s.dialogue_gates = dialogue_gates.Gates(staged={("roland jenseric", "vampire"): (
+        ((0x1D21C, 3, 100.0),), ((0x1D21C, 3, 80.0),), ((0x1D21C, 3, 50.0),))})
+    s.progress.curiosity._speaker = ROLAND
+    for topic in LIST[:3]:
+        s.progress.curiosity._answers[ROLAND, topic] = curiosity._Answer("Heard.", False, 1)
+    talk._branches(s).note(ROLAND, "Vampire", 2)
+    s.stage = at
+    return s
+
+
+def _offered(s):
+    return [row["label"] for row in talk.topics(s, _menu(LIST), ROLAND, set())]
+
+
+def test_a_topic_with_another_answer_since_the_quest_moved_is_news(roland):
+    s = roland
+    assert _offered(s) == []
+    s.stage[0] = 80
+    talk.spoken(s, ROLAND)  # her own talk with him moved it: nothing has happened since
+    assert _offered(s) == ["Vampire"]
+    menu = _menu(LIST)
+    menu["options"][2]["already_heard"] = True
+    talk.follow(s, {}, menu, {"action": "menu_select", "clicked_label": CHAIN[2], "result": {}})
+    assert "already_heard" not in menu["options"][2] and menu["options"][2]["new_answer"]
+    talk._branches(s).note(ROLAND, "Vampire", 1)
+    assert _offered(s) == []  # once
+    s.stage[0] = 100
+    assert _offered(s) == ["Vampire"]
+    s.quest_updates = NS(pending=set(), moves=0, complete=True, quests={0x1D21C: NS(completed=True)})
+    assert _offered(s) == []  # a word of thanks is no news
+
+
+def test_that_holds_for_what_ended_in_a_question_too(roland):
+    """A notice of a quest clears what she has heard. "Seridur" stood only among the questions then, and she
+    left without Roland's word about Phintias (lab_rol1)."""
+    s = roland
+    s.progress.curiosity._answers.clear()
+    s.progress.curiosity.choices.update((ROLAND, topic) for topic in LIST[:3])
+    talk.quest_memory(s).asked_at.update({(ROLAND, topic.casefold()): s.hours for topic in LIST[:3]})
+    assert _offered(s) == []
+    s.stage[0] = 80
+    assert _offered(s) == ["Vampire"]
+
+
+def test_whoever_has_another_answer_is_asked_though_they_only_repeated_themselves(roland, monkeypatch):
+    s = roland
+    monkeypatch.setattr(talk.skills, "go_to", lambda *_: {"outcome": "stuck", "steps": 0, "frames": 0})
+    monkeypatch.setattr(Branches, "tired", lambda *_: TIRED)
+
+    def asks():
+        s.cur = {"mode": 1, "pos": [0, 0, 0], "nearby": []}
+        return talk.ask(s, ROLAND)["outcome"]
+
+    assert asks() == "nothing_new"
+    s.stage[0] = 80
+    assert asks() == "stuck"  # she sets out
+    assert asks() == "nothing_new"  # one look for each state of her quests
+    s.stage[0] = 100
+    s.progress.curiosity._answers.clear()  # as in the next session
+    assert asks() == "stuck"
+
+
 def _through(s):
     _asks(s, ERIDOR, None, ASKS, (ASKS[0], MORE), (MORE[0], MORE), (MORE[1], MORE), (MORE[2], None))
     _asks(s, ERIDOR, None, ASKS, (ASKS[1], None))
@@ -91,7 +178,7 @@ def test_the_book_is_plain_data_and_does_not_grow_for_ever():
     branches = Branches(book)
     for n in range(300):
         branches.turn(ROLAND, None, ["Yes", "No"], f"topic {n}")
-    assert json.loads(json.dumps(book)) == book and len(book["branches"]) == 200
+    assert json.loads(json.dumps(book)) == book and len(book["talks"]) == 200
     assert not branches.heard(ROLAND, "topic 0") and not branches.tired(ROLAND, "topic 299", 0.0, 0)
 
 
