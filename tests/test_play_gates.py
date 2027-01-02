@@ -534,6 +534,7 @@ end
 
 @pytest.mark.parametrize("script, once", [
     (ONE_TIME, True),
+    (ONE_TIME.replace("fanacasgate01ref.activate myself 1", "activate"), True),  # Vahtacen: it works its own
     (ONE_TIME + "begin onreset\nset activated to 0\nend\n", False),  # new again with its place
     (ONE_TIME.replace("activated == 0", "getstage mq16 > 10"), False),
     (ONE_TIME.replace("getdistance player < 64", "fighter.getdead == 1"), False),  # it waits for something
