@@ -18,3 +18,9 @@ The session ended `stalled` after step 97.
 **Idea (rule, for every character).** A wait that was chosen for a lock or for a person belongs to the step it is for: when it ends and the door is open or the person is there, go on with that step before a plan from before the wait. Owner: `rt_play/pilot.py`, `moves.py`, `commitment.py` (agy).
 
 **Also seen.** The door was still locked at 09:17 and 09:39, though the data say it opens at 09:00.
+
+## Fix (gnarlyman/viblivion-qa#604)
+- Bound `wait_hour` chosen for a locked door or waiting person to the step it serves via `_WaitGoal` in `src/vibqa/rt_play/pilot.py`.
+- When the wait ends and the door unlocks/opens or the person appears: retires pre-wait `wait_hour`/redundant `survey` steps (preserving an open `drop` ahead while over-encumbered), clears pre-wait visual detours and lock/time failures in `lately`/`_strikes`, drops in-flight pre-wait `stuck loop` / `locked_door` plans (also detecting unlocked closed doors under the crosshair and arrived NPCs), and emits single-option `just_found` targets directly as `plan_1` (gated behind all combat/safety guards).
+- Tests: `tests/test_rt_play_wait_resume.py` (4 unit tests); `ruff check` clean; `pytest` `534 passed` across `test_play_architecture_guard.py` + `test_rt_play*.py` (re-verified `6 passed` after duplicate dict-key lint fix).
+- Zero changes to `src/vibqa/play/**` or `_CHECKED_BY`.
