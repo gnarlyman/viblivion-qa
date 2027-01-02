@@ -529,7 +529,7 @@
 
 ---
 
-## Open AI Play Issues (535)
+## Open AI Play Issues (536)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1560,6 +1560,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1298](issues/AI-1298/README.md)** | AI play | **OPEN** | The floor map leaps through walls that run aslant | - |
 | **[AI-1299](issues/AI-1299/README.md)** | AI play | **OPEN** | At exactly the carry limit nobody can move, and nothing says why | - |
 | **[AI-1300](issues/AI-1300/README.md)** | AI play | **OPEN** | After waiting at a locked door nobody looks whether it is open now | - |
+| **[AI-1301](issues/AI-1301/README.md)** | AI play | **OPEN** | Standing in a village and told to go there, a character leaves for a thing named after it | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
