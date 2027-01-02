@@ -286,11 +286,12 @@ def buy(session: Any) -> dict[str, Any]:
 
 
 def shop_text(session: Any) -> str:
-    """Who sells souls that she can pay for. Asked for at every look, so it is kept for an hour."""
+    """Who sells souls that she can pay for. Asked for at every look, so it is kept for an hour. It was worked
+    out anew in every cell, and out of doors she runs into the next one every few seconds."""
     obs = getattr(session, "cur", None) or {}
     if not _budget(session) or not lacks(session):
         return ""
-    key = obs.get("cell_id"), int(obs.get("game_hour") or 0), len(ui_memory(session).sold_out)
+    key = int(obs.get("game_hour") or 0), len(ui_memory(session).sold_out)
     kept = ui_memory(session).gem_shop
     if kept is None or kept[0] != key:
         shop = market._open_shop(session, set(_sellers(session, LIKELY)))

@@ -1394,6 +1394,11 @@ def _not_back(obs: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]
                  and (r.get("estimated_walk") or math.inf) <= MUCH_FARTHER * walk), None)
 
 
+def forget_survey(session: Any) -> None:
+    """What was looked up is of no more use. The next look asks for nothing."""
+    session.survey_query, session.survey, session.survey_cache_key = None, [], None
+
+
 def refresh_survey(session: Any, visible: dict) -> None:
     """Carry the query across an exterior boundary or a route leg, never its old options."""
     cell = session.cur.get("cell_id")
@@ -1407,9 +1412,7 @@ def refresh_survey(session: Any, visible: dict) -> None:
             world.same_space(session.survey_cell, cell)
             or (via.get("destination") and world.same_space(via["destination"], cell))
         )):
-            session.survey_query = None
-            session.survey = []
-            session.survey_cache_key = None
+            forget_survey(session)
             return
         session.survey_cell = cell
     world = getattr(session, "world", None)
