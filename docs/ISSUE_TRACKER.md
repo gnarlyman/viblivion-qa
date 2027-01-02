@@ -1511,7 +1511,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1253](issues/AI-1253/README.md)** | AI play | FIXED (#563, verified live in batch1_good_231 and batch1_knight_235) | No blow at Shivering Isles creatures from where it already reaches them | - |
 | **[AI-1254](issues/AI-1254/README.md)** | AI play | IN SOAK (#564, unverified live) | Under water the same ceiling is pushed against twice | - |
 | **[AI-1255](issues/AI-1255/README.md)** | AI play | IN SOAK (#565, d0bf133f, unverified live) | A quest that moved on is called complete when its new entry is not known yet | PR #565 |
-| **[AI-1256](issues/AI-1256/README.md)** | AI play | **OPEN** | The game stops for 1 to 6 s at every arrival by map | - |
+| **[AI-1256](issues/AI-1256/README.md)** | AI play | IN SOAK (#566, unverified live) | The game stops for 1 to 6 s at every arrival by map | #566, #565 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
