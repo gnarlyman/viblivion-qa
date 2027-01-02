@@ -525,7 +525,7 @@
 
 ---
 
-## Open AI Play Issues (472)
+## Open AI Play Issues (473)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1493,6 +1493,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1235](issues/AI-1235/README.md)** | AI play | **OPEN** | A chase in a fight runs off a slope into a cleft nobody gets out of | - |
 | **[AI-1236](issues/AI-1236/README.md)** | AI play | **OPEN** | A curse that drains Strength pins a loaded character, and nothing says that it passes | - |
 | **[AI-1237](issues/AI-1237/README.md)** | AI play | **OPEN** | The floor search gives up on a slope because she came down it before, and leads through gaps as narrow as she is | - |
+| **[AI-1238](issues/AI-1238/README.md)** | AI play | **OPEN** | After a wait the search result still has people where they were before it | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
