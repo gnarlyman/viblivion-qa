@@ -930,8 +930,8 @@ def test_an_answer_waits_for_the_next_plan_while_there_is_something_to_do(flying
 def test_nobody_runs_from_what_the_quest_has_just_asked_for(
     flying, monkeypatch, hp, reply, expects_gate
 ):
-    """After a journal move-on (AI-892 / AI-1156), hold the game still and wait for the new plan regardless
-    of HP, falling back to old rows only if the planner fails or times out."""
+    """After a journal move-on, keep the game running live (never calling stand_still) while awaiting the new
+    plan regardless of HP, falling back to old rows only if the planner fails or times out."""
     log = {"Defense of Bruma": "Protect Martin until the Great Gate opens."}
     monkeypatch.setattr(pilot.quest_log, "current", lambda _s: dict(log))
     planner = _Planner(reply)
@@ -967,8 +967,8 @@ def test_nobody_runs_from_what_the_quest_has_just_asked_for(
         },
     }
     action, _ = p.consult(seen, 5, "", nearby_refs={foe["ref"]})
-    assert held == [True]
-    assert not s.held
+    assert held == []
+    assert len(s.held) >= 1 and all(phase == "think" and not h for phase, h, _ in s.held)
     if expects_gate:
         assert action["action"] == {"type": "travel", "query": "0002756E", "past_enemies": True}
     else:

@@ -545,6 +545,7 @@ class RtPilot(SituationController):
         self._death_noted = False
         self._no_getaway: tuple[str, frozenset[str]] | None = None
         self._idle_wait = False
+        self._combat_news_epoch: int | None = None
         self._rested_cache: tuple[Any, frozenset[str]] = (None, frozenset())
         self._lead_attempt: tuple[str, int, bool] | None = None
         self._kept: dict[str, Any] | None = None  # the last row of STATE
@@ -1151,6 +1152,7 @@ class RtPilot(SituationController):
             self._plan_failed = False
             self._no_getaway = None
             self._idle_wait = False
+            self._combat_news_epoch = None
             self._rested_cache = (None, frozenset())
             self._lead_attempt = None
             self.lately.clear()
@@ -1930,7 +1932,11 @@ class RtPilot(SituationController):
             strike = self._strikes.get(key)
             return bool(self.quarantine.remaining(*key) and (not strike or strike.local(s.cur)))
 
-        for x in self.plan.open if self.plan and not (in_world and waiting) else ():
+        for x in (
+            self.plan.open
+            if self.plan and not (in_world and (waiting or self._combat_bailing_news(seen)))
+            else ()
+        ):
             action, how = self._in_world_step(x, seen, allowed, dealer) if in_world else (x.action, "")
             if in_world and x is urged and action["type"] in RUNS and self._foes() and not heels.no_run(s):
                 action, how = {**action, "past_enemies": True}, f"{how}, with no stop for a fight"
@@ -2088,6 +2094,23 @@ class RtPilot(SituationController):
                 rows.append(back)
             rows = [row for row in rows if row.action["type"] != "retreat"] or rows
         rows = M.no_escape(rows, seen) if in_world else rows
+        if in_world and self._combat_bailing_news(seen):
+            hp_now, full_now = seen.get("hp"), seen.get("max_hp")
+            above_emergency = not (
+                isinstance(hp_now, (int, float))
+                and isinstance(full_now, (int, float))
+                and full_now > 0
+                and hp_now < 0.25 * full_now
+            )
+            if above_emergency and any(
+                row.action["type"] in ("attack", "heal", "drink", "protect") and not blocked(row)
+                for row in rows
+            ):
+                rows = [
+                    row
+                    for row in rows
+                    if not row.key.startswith(FLIGHTS) and row.action["type"] != "retreat"
+                ] or rows
         if in_world and (friends := {ref for ref, _ in companions.turned(s, s.cur)}) and (
                 alignment.of(s).moral != "evil"):  # her own blow made them fight her (AI-614)
             rows = [row for row in rows if row.action["type"] != "attack" or (
@@ -2139,9 +2162,18 @@ class RtPilot(SituationController):
             and _urgent_plan_reason(self._asked[1])
         )
 
-    def _await_news(self, seen: dict[str, Any], turn: int, allowed: M.Allowed) -> bool:
-        """Hold the game still and wait for a `MOVED_ON` plan before choosing on the old one."""
+    def _combat_bailing_news(self, seen: dict[str, Any] | None = None) -> bool:
         if not self._news_to_come(seen):
+            return False
+        cur_epoch = getattr(getattr(self, "planner", None), "epoch", None)
+        return cur_epoch is not None and getattr(self, "_combat_news_epoch", None) == cur_epoch
+
+    def _await_news(self, seen: dict[str, Any], turn: int, allowed: M.Allowed) -> bool:
+        """Keep the game running live while waiting for an urgent replacement plan."""
+        if not self._news_to_come(seen):
+            return False
+        cur_epoch = getattr(self.planner, "epoch", None)
+        if cur_epoch is not None and self._combat_news_epoch == cur_epoch:
             return False
         s, job = self.session, self.planning
         if job is None:
@@ -2153,8 +2185,10 @@ class RtPilot(SituationController):
         )
         if budget <= 0:
             return False
-        if callable(hold := getattr(s, "stand_still", None)):
-            hold(paused=True)
+        start_obs = getattr(s, "cur", None) or {}
+        start_hp = start_obs.get("hp")
+        full_hp = (start_obs.get("possessions") or {}).get("max_hp") or seen.get("max_hp") or 0.0
+        flows = callable(getattr(s, "flows", None)) and bool(s.flows())
         until = time.monotonic() + budget
         before = self.plan
         self._advance_planner()
@@ -2169,17 +2203,54 @@ class RtPilot(SituationController):
                 self._poll_planner()
                 if self._pending_reply is not None or job.done.is_set():
                     break
-                wait_s = min(0.05, max(0.0, until - time.monotonic()))
-                if wait_s <= 0:
+                cur = getattr(s, "cur", None) or {}
+                if hasattr(s, "_game_over") and (over_now := s._game_over()):
+                    self._log("overtaken.jsonl", {"why": over_now, "t_ms": s._t_ms()})
+                    raise P.Overtaken("game over")
+                if start_obs.get("mode", 1) == 1 and cur.get("mode", 1) != 1:
+                    self._log("overtaken.jsonl", {"why": MENU, "t_ms": s._t_ms()})
+                    raise P.Overtaken(MENU)
+                if flows and breath.due(s, cur):
+                    self._log("overtaken.jsonl", {"why": "she is running out of air", "t_ms": s._t_ms()})
+                    raise P.Overtaken("she is running out of air")
+                cur_hp = cur.get("hp")
+                if (
+                    isinstance(start_hp, (int, float))
+                    and isinstance(cur_hp, (int, float))
+                    and (
+                        start_hp - cur_hp > max(15.0, 0.08 * float(full_hp or 100.0))
+                        or (full_hp and cur_hp < 0.35 * float(full_hp) and cur_hp < start_hp - 1.0)
+                    )
+                ):
+                    self._combat_news_epoch = getattr(self.planner, "epoch", None)
+                    return False
+                rem = until - time.monotonic()
+                if rem <= 0:
                     break
-                if job.done.wait(wait_s):
-                    self._poll_planner()
-                    break
+                if flows and cur.get("mode", 1) == 1:
+                    if job.done.wait(min(0.005, rem)):
+                        self._poll_planner()
+                        break
+                    s.execute(
+                        {"type": "wait", "ms": THINK_FRAMES * 1000 / P.SHIM_FPS},
+                        actor="harness",
+                        phase="think",
+                        turnfile=self._stance(),
+                    )
+                    self._advance_planner()
+                    if self.planning is not job:
+                        break
+                else:
+                    if job.done.wait(min(0.05, rem)):
+                        self._poll_planner()
+                        break
                 s._honour_control()
                 s._check_wall()
                 if hasattr(s, "_check_shim_end"):
                     s._check_shim_end()
             self._poll_planner()
+            if self.planning is None and _urgent_plan_reason(self._wish) and not self._plan_failed:
+                continue
             if self._pending_reply is None and not (not isinstance(job, PlanJob) and job.done.is_set()):
                 return False
             self._take_plan(turn, seen)
@@ -2249,6 +2320,22 @@ class RtPilot(SituationController):
                       f"{s.name_of(ref, None) or 'the door'}, {M._far(door)}",
                       {"type": "go_to", "ref": ref, "past_enemies": True}, "here")
 
+    def _quest_is_over(self, title: str) -> bool:
+        s = self.session
+        low = title.casefold()
+        if any(str(t).casefold() == low for t in getattr(s, "completed_quests", None) or ()):
+            return True
+        catalog = getattr(s, "quest_catalog", None)
+        if isinstance(catalog, Mapping) and catalog:
+            over_forms = quest_log.over(s)
+            forms = [f for f, q in catalog.items() if getattr(q, "title", "").casefold() == low]
+            if forms:
+                return all(f in over_forms for f in forms)
+        updates = getattr(s, "quest_updates", None)
+        if getattr(updates, "quests", None) is not None and isinstance(catalog, Mapping):
+            return False
+        return getattr(s, "quest_catalog", None) is None and getattr(updates, "quests", None) is None
+
     def _plan_quest_moved(self, plan: Plan) -> str | None:
         if plan.journal is None or (now := self._journal()) == plan.journal:
             return None
@@ -2276,10 +2363,18 @@ class RtPilot(SituationController):
         if matched is not None:
             if now_map.get(matched) == before[matched]:
                 return None
-            return f'"{matched}" is complete' if matched not in now_map else f'"{matched}" moved on'
+            return (
+                f'"{matched}" is complete'
+                if matched not in now_map and self._quest_is_over(matched)
+                else f'"{matched}" moved on'
+            )
         if any(x.state == "done" and not x.sent for x in plan.steps):
-            if ended := next((q for q in before if q not in now_map), None):
-                return f'"{ended}" is complete'
+            if disappeared := next((q for q in before if q not in now_map), None):
+                return (
+                    f'"{disappeared}" is complete'
+                    if self._quest_is_over(disappeared)
+                    else f'"{disappeared}" moved on'
+                )
             if moved := next((q for q, v in now_map.items() if before.get(q) != v), None):
                 return f'"{moved}" moved on'
         return None
@@ -3703,7 +3798,12 @@ class RtPilot(SituationController):
             return
         self._sync_expedition(seen, turn)
         s, self._wish, self._idle_wait = self.session, None, False
-        if refresh := getattr(s, "planner_view", None):
+        has_hostiles = (
+            self._foes()
+            or bool((seen.get("situation") or {}).get("hostiles"))
+            or bool(skills._hostiles(s.cur, skills.HOSTILE_NEAR))
+        )
+        if not has_hostiles and (refresh := getattr(s, "planner_view", None)):
             seen = refresh(seen)
         past = s._recent()
         on_q = self._on_quest()
@@ -4340,6 +4440,7 @@ class RtPilot(SituationController):
             self.plan, self.since_plan, self._sought, self._offered = plan, news + behind, None, set()
             self._wish = self._still_wished(plan)
             self._idle_wait = False
+            self._combat_news_epoch = None
             self._plans += 1
         if errand:
             errands.take(s, errand)
