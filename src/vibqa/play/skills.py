@@ -3174,6 +3174,14 @@ def surface(session: Any) -> dict[str, Any]:
     jump = P.KEY_DIK["jump"]
     top, held, looked = (obs.get("pos") or [0, 0, -math.inf])[2], 0, False
     breath.ends(session, obs)  # what she has against it is used now (AI-493)
+
+    def ceiling() -> dict[str, Any]:
+        return {"outcome": "ceiling", "steps": steps, "frames": frames, "hint": NO_AIR,
+                **({"way_out": way} if (way := _nearest_way_out(session, obs)) else {})}
+
+    roof = combat_memory(session).air_tries.get("roof")
+    if roof and _submerged(obs) and math.dist(roof, obs["pos"][:3]) <= RISE:
+        return ceiling()  # 26 of 61 such ends had the same push after them, each in vain
     while True:
         if obs.get("mode") != 1 or _body(obs).get("underwater") not in (0, 1):
             return {"outcome": "interrupted", "steps": steps, "frames": frames}
@@ -3203,9 +3211,8 @@ def surface(session: Any) -> dict[str, Any]:
                 top = (obs.get("pos") or [0, 0, -math.inf])[2]
                 continue
         if held >= CEILING_STEPS:  # eight seconds of air went into this, twice, and she had nine
-            combat_memory(session).air_tries["roof"] = 1
-            return {"outcome": "ceiling", "steps": steps, "frames": frames, "hint": NO_AIR,
-                    **({"way_out": way} if (way := _nearest_way_out(session, obs)) else {})}
+            combat_memory(session).air_tries["roof"] = list(obs["pos"][:3])
+            return ceiling()
         if frames >= SURFACE_MAX_FRAMES:
             return {"outcome": "timeout", "steps": steps, "frames": frames}
         cur = P.pitch_deg_of(obs) or 0.0

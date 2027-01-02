@@ -111,6 +111,11 @@ def test_surfacing_ends_at_a_ceiling_and_names_the_way_out() -> None:
     result = skills.surface(s)
     assert result["outcome"] == "ceiling" and s.body["breath"] > 23
     assert result["way_out"]["ref"] == "0002E550" and "go_to" in result["hint"]
+    # From the same spot it is no use again, and takes no air. Elsewhere it may be open.
+    left, again = s.body["breath"], skills.surface(s)
+    assert again == {**result, "steps": 0, "frames": 0} and s.body["breath"] == left
+    s.cur = {**s.cur, "pos": [s.pos[0], s.pos[1] - 60, s.pos[2] - 40]}
+    assert skills.surface(s)["steps"] > 0
     # In a lake with open air above her she comes up from any depth.
     s = Flooded(level=0, z=-400)
     assert skills.surface(s)["outcome"] == "surfaced"
