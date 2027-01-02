@@ -1,0 +1,25 @@
+# She does not strike at the creatures of the Shivering Isles from where her blow already reaches them
+
+**AI Play Issue.** Found by comparing fights by kind of enemy.
+
+## What happens
+`batch1_neutral_189`, step 716: Veyra stands 155 units from an Elytra Noble, both bodies touching, and runs on at it
+for seconds without a blow (`step_in`). The fight code held the reach of Goldbrand to end at 112 units there.
+
+The game measures between the bodies: the distance less half the length of both (`GetDistanceBetweenFacingActors`).
+`bodies.py` took those lengths from `Oblivion - Meshes.bsa` only. The skeletons of the Isles are in
+`DLCShiveringIsles - Meshes.bsa`, so 304 creatures passed for as short as a person (17.6). Real: Elytra 73, Grummite 65,
+Baliwog 64, Gnarl 75, Hunger 80, Shambles 48, Flesh Atronach 40, Scalon 84, Gatekeeper 61.
+
+## How much it costs
+- Last 96 hours, fights with one enemy: 192 with Elytras spend 17.8 % of their steps in `step_in` (4,240 fights with
+  others: 1.9 %) and 17.3 % in a blow (others: 39.4 %).
+- Elytra Matron: 1.06 blows in 10 s, the middle of 132 kinds is 2.74.
+- Last five days, weapons held to reach 112: from between the old and the right reach 796 blows hit and 37 missed
+  (96 %). Within the old reach: 2,003 and 71 (97 %). For those held to reach 138: 295 and 5.
+
+It concerns every weapon with a reach other than 1.0. With a longsword a hit can teach a longer reach.
+
+## Fix
+`bodies.boxes` reads the skeletons from every mesh archive, with the reader that `nif.py` has already. The second
+archive reader in `bodies.py` is gone. Sizes of the 663 creatures known before: unchanged.
