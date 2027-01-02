@@ -37,3 +37,13 @@ and one, no `step_in`. The weapon was longer than in the slow fights above, so t
 ## Open
 In `batch1_knight_233`, steps 778 and 781, Urzara healed 8 and 14 times in a row 230 to 280 units from a Matron that
 strikes from there, and struck 0 times and once. Whether the right reach ends that too has to be seen.
+
+## Seen live (2027-01-01, evening)
+Five kills or broken-off fights of `batch1_good_231` (steps 167, 191 to 194: Grummite Deathdealer, Hulking Scalon, Mended
+Flesh Atronach) and one of `batch1_knight_235` (step 148: Elder Gnarl).
+- 26 blows in six attacks, two of which ended `unreachable`. Everything they attacked died.
+- The reach is now 177 for the Grummite, 188 for the Atronach and 195 for the Gnarl. Blows from 175, 181 and 188 hit the
+  Atronach. The one recorded miss came from 240.
+- No `step_in` among the most frequent kinds of steps; 40 to 69 % of the steps belong to a blow.
+
+An Elytra has not been fought live with it yet.
