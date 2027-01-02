@@ -1434,7 +1434,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1176](issues/AI-1176/README.md)** | AI play | IN SOAK (#480, unverified live) | A thing that only the quest's mark points at is not named, so it is looked for under the journal's word | #480 |
 | **[AI-1177](issues/AI-1177/README.md)** | AI play | IN SOAK (#482, unverified live) | A trip that is to end outside a building goes in | #481 · #482 |
 | **[AI-1178](issues/AI-1178/README.md)** | AI play | IN SOAK (#483, unverified live) | Quests that point only at a named chest, shrine or door never name it | #483 |
-| **[AI-1179](issues/AI-1179/README.md)** | AI play | **OPEN** | A person's weekday hours are told as 'on some days' | - |
+| **[AI-1179](issues/AI-1179/README.md)** | AI play | **OPEN** | A person's weekday hours are told as 'on some days' | batch1_knight_234 |
 | ~~**[AI-1180](issues/AI-1180/README.md)**~~ | AI play | FIXED (#485, #486; seen live in batch1_good_216) | The Arena's exit passes for locked after the match is won | #485 · #486 |
 | ~~**[AI-1181](issues/AI-1181/README.md)**~~ | AI play | NON-ISSUE (duplicate of AI-1180) | The Arena's exit passes for locked after the match is won | - |
 | **[AI-1182](issues/AI-1182/README.md)** | AI play | IN SOAK (#487, unverified live) | After repeated deaths the old plan leads back to the same place before the new plan is there | #487 |
