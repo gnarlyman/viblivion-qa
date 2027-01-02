@@ -15,3 +15,6 @@
 The other pieces of such an entry are as the worn one. All 2,400 saves are read without an error.
 
 Merged as #601 (`e01b3dee`) on 2027-01-02. The career starts again with it.
+
+## Seen live, 2027-01-02
+`batch1_knight_245` started with #601 from `batch1_knight_241_t29846`, the node on which 242-244 had failed.

@@ -1553,7 +1553,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1292](issues/AI-1292/README.md)** | AI play | IN SOAK (#599, lab proven, unverified live) | Heal is refused in calm water when another spell is selected | #599 |
 | **[AI-1293](issues/AI-1293/README.md)** | AI play | FIXED (#600, verified live) | Broken copies in the pack are taken for whole ones, and repair repeats for ever | #600 |
 | **[AI-1294](issues/AI-1294/README.md)** | AI play | **OPEN** | A plan step that named the exit sends the character back in after coming out by it | - |
-| **[AI-1295](issues/AI-1295/README.md)** | AI play | IN SOAK (#601, unverified live) | A worn quiver keeps a career from starting | #601 |
+| ~~**[AI-1295](issues/AI-1295/README.md)**~~ | AI play | FIXED (#601, verified live in batch1_knight_245) | A worn quiver keeps a career from starting | #601 |
 | **[AI-1296](issues/AI-1296/README.md)** | AI play | IN SOAK (#602, lab proven, unverified live) | A switch that shows from one side only is given up, and with it the only way out | #602 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
