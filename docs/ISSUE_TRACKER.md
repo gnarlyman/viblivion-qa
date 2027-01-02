@@ -527,7 +527,7 @@
 
 ---
 
-## Open AI Play Issues (516)
+## Open AI Play Issues (517)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1539,6 +1539,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1279](issues/AI-1279/README.md)** | AI play | IN SOAK (#586, unverified live) | The way leads to an Oblivion Gate that its quest has not switched on | #586 |
 | **[AI-1280](issues/AI-1280/README.md)** | AI play | **OPEN** | A door that opens to the key in the pack counts as out of reach (Malada) | - |
 | **[AI-1281](issues/AI-1281/README.md)** | AI play | **OPEN** | A weapon that killed three wraiths counts as one that cannot kill them | - |
+| **[AI-1282](issues/AI-1282/README.md)** | AI play | **OPEN** | Surveys lead to things in test rooms that nobody can enter | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
