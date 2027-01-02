@@ -404,6 +404,17 @@ def test_a_lock_that_picks_will_not_do_for_is_worth_it_with_the_scroll():
     assert "opens it at once" in locks.note(_opens(spells=(OWN,)), {**door, "type": "CONT"})
 
 
+@pytest.mark.parametrize("picks", [0, 3])
+def test_a_locked_door_in_the_way_names_the_spell_that_opens_it(monkeypatch, picks):
+    """vanilla_new_knight_065 had Minor Latch Crack and no pick left. The walk spoke of picks only."""
+    s = _opens(scrolls=(), spells=(OWN,))
+    monkeypatch.setattr(locks, "picks_carried", lambda _: picks)
+    said = locks._by_hand(s, "Average")
+    assert 'Your spell "Open Hard Lock" opens it at once: cast with that name as item' in said
+    assert ("Auto Attempt" in said) is bool(picks)  # no menu comes without one
+    assert "Open Hard Lock" not in locks._by_hand(s, "Very Hard")
+
+
 @pytest.fixture
 def throws(monkeypatch):
     """What was cast at which door. The lock is open then, when the scroll is the strong one."""
