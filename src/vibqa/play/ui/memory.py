@@ -19,6 +19,7 @@ class UiMemory:
     # Shops and errands
     sold_out: dict[tuple[str, str], float] = field(default_factory=dict)
     gem_shop: tuple[tuple, str] | None = None
+    heal_shop: tuple[tuple, tuple[str, tuple[str, str, str]] | None] | None = None
     recharges_failed: int = 0
     carried_names: tuple[int, dict[str, str], dict[tuple[str, bool], list]] | None = None
     quest_things: tuple[tuple, dict[str, int]] | None = None
