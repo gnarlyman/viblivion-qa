@@ -522,6 +522,21 @@ def test_beside_an_open_gate_she_goes_before_its_middle_first(monkeypatch, pos, 
         assert "open_gate" in s.inputs
 
 
+@pytest.mark.parametrize("pos,mid,way", [
+    ([278, 329], [171, 281], [[314, 269], [214, 209], [105, 392]]),  # beside a wing: back past its end first
+    ([210, 310], [171, 281], [[187, 254], [105, 392]]),  # between the two
+    ([165, 300], [171, 281], []),  # in the middle already
+    ([290, 300], [98, 367], [])])  # the way does not lead through it
+def test_a_wing_that_swung_toward_her_is_passed_at_its_free_end(monkeypatch, pos, mid, way):
+    """batch1_good_234 at the same gate, from the other side: pushed at the wing, shut it, opened it again."""
+    s = Hall()
+    s.gate_known, s.open, s._doorways = {GATE: "open"}, True, {GATE: [146, 323, 170]}
+    s.cur["nearby"][0].update(pos=[146, 323, 242], mid=[*mid, 170], rad=252, open_state=1)
+    s.cur.update(pos=[*pos, 0], target=dict(ref=GATE, form_type=24))
+    found = skills._GateWalk(s, EXIT)._in_line(GATE, s.cur, [196, 503, 0] if mid[0] > 146 else [320, 200, 0])
+    assert [[round(v) for v in p[:2]] for p in found] == way
+
+
 def test_a_box_that_comes_up_ends_the_aiming():
     s = Hall()
     s.cur["target"] = None
