@@ -548,3 +548,143 @@ def test_a_hurried_turn_takes_no_longer_than_the_mouse_needs() -> None:
     assert hurried.frames <= 9 < 16 <= smooth.frames
     assert any("key_down" in line for line in hurried.lines)  # and she runs on through the bend
     assert not any("key_down" in line for line in motor.walk_step(5, 170.0, frames=1, hurry=True).lines)
+
+
+def test_walker_smooth_turns_when_midair_tight_slow_submerged_or_edge_recent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(walker.swings, "pause", lambda *_a: None)
+    monkeypatch.setattr(walker.swings, "halt", lambda *_a: None)
+    monkeypatch.setattr(walker.swings, "look", lambda *_a: [])
+    monkeypatch.setattr(walker.climb, "step_ahead", lambda *_a: False)
+    monkeypatch.setattr(walker.leaps, "along", lambda _s, _o, tf, _w: tf)
+
+    def run_case(*, aloft=False, tight=False, dist_pt=350.0, turn=12.0, subm=False, edge_recent=False):
+        sent: list[P.TurnFile] = []
+        sess = SimpleNamespace(
+            seq=10,
+            world=SimpleNamespace(hazards={}),
+            _edge_stop=9 if edge_recent else -99,
+            _cut_walk_clear_ahead=0.0,
+        )
+        w = walker.Walker.__new__(walker.Walker)
+        w.session = sess
+        w.points = [[0.0, dist_pt, 0.0]]
+        w.left_from = [0.0, 0.0, 0.0]
+        w.strict = w.exact = w.indoors = False
+        w.aloft = aloft
+        w.ref = None
+        w.gains = []
+        w._tight = lambda _pos: tight
+        w._lets_go = lambda _obs: False
+        w.pitch = lambda *_a: 0.0
+        w.step = lambda tf, _k: (sent.append(tf) or {"mode": 1, "pos": [0.0, 60.0, 0.0]})
+        obs = {
+            "mode": 1,
+            "pos": [0.0, 0.0, 0.0],
+            "body": {"underwater": int(subm), "submerged": int(subm)},
+            "nearby": [],
+        }
+        w._pace(obs, [0.0, dist_pt, 0.0], turn)
+        assert len(sent) == 1
+        return sent[0], sess
+
+    # Midair (jumping / slight fall): all 10 frames spread, grace=0, no glide credit
+    tf_air, s_air = run_case(aloft=True, turn=12.0)
+    mm_air = [ln for ln in tf_air.lines if "mouse_move" in ln]
+    assert len(mm_air) == 10
+    assert max(abs(int(ln.split()[2])) for ln in mm_air) <= 15
+    assert "grace " not in tf_air.text()
+    assert s_air._cut_walk_clear_ahead == 0.0
+
+    # Midair 38 deg: spread over >= 6 frames
+    tf_air38, _ = run_case(aloft=True, turn=38.0)
+    assert len([ln for ln in tf_air38.lines if "mouse_move" in ln]) >= 6
+
+    # Tight corridor 12 deg & >45 deg turn-in-place
+    tf_tight, s_tight = run_case(tight=True, turn=12.0)
+    assert 3 <= len([ln for ln in tf_tight.lines if "mouse_move" in ln]) <= 4
+    assert s_tight._cut_walk_clear_ahead == 0.0
+    tf_tight_big, _ = run_case(tight=True, turn=90.0)
+    assert len([ln for ln in tf_tight_big.lines if "mouse_move" in ln]) >= 10
+    assert "key_down 0x11" not in tf_tight_big.text()
+
+    # Slow approach (tight <= 105u, run=False)
+    tf_slow, s_slow = run_case(tight=True, dist_pt=80.0, turn=12.0)
+    assert len([ln for ln in tf_slow.lines if "mouse_move" in ln]) >= 3
+    assert "key_down 0x2A" not in tf_slow.text()
+    assert s_slow._cut_walk_clear_ahead == 0.0
+
+    # Submerged & post-edge
+    tf_sub, s_sub = run_case(subm=True, turn=12.0)
+    assert len([ln for ln in tf_sub.lines if "mouse_move" in ln]) == 10
+    assert s_sub._cut_walk_clear_ahead == 0.0
+    tf_edge, s_edge = run_case(edge_recent=True, turn=12.0)
+    assert 3 <= len([ln for ln in tf_edge.lines if "mouse_move" in ln]) <= 4
+    assert s_edge._cut_walk_clear_ahead == 0.0
+
+
+def test_edges_last_intervened_seq_scoped_to_world_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    from vibqa.play import edges
+    from vibqa.play.state.memory import world_memory
+
+    tf = P.TurnFile(5, 10, False, ["0 key_down 0x11", "9 key_up 0x11"])
+    monkeypatch.setattr(edges, "_judge", lambda *_a: (lambda keys, _reach: 0x11 in keys))
+    s1 = SimpleNamespace(seq=120)
+    s2 = SimpleNamespace(seq=1)
+    obs = {"cell_id": "00000001", "pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0]}
+    edges.mind(s1, obs, tf, kind="walk")
+    assert edges.last_intervened_seq(s1) == 120
+    assert edges.last_intervened_seq(s2) == -99
+
+    # Preserved when edge_backs evicts >200 entries
+    mem = world_memory(s1)
+    for k in range(205):
+        mem.edge_backs[(0, 0, k, 0, 0, 0, 0, 0)] = True
+    fake_floors = SimpleNamespace(x0=0, y0=0, way=lambda *_a: None)
+    edges._back_up(s1, fake_floors, [1.0, 2.0, 3.0], [4.0, 5.0, 6.0])
+    assert edges.last_intervened_seq(s1) == 120
+
+
+def test_climb_hop_and_land_smooth_mouse_moves(monkeypatch: pytest.MonkeyPatch) -> None:
+    from vibqa.play import climb
+
+    sent: list[P.TurnFile] = []
+    sess = SimpleNamespace(
+        seq=3,
+        cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0, 0.0], "body": {"support": 0}},
+    )
+    sess.step = lambda tf, _k: (sent.append(tf) or sess.cur)
+
+    hop = climb._hop(sess, sess.cur, [200.0, 0.0, 60.0], 0, None)
+    mm_hop = [ln for ln in hop.lines if "mouse_move" in ln]
+    assert len(mm_hop) >= 4
+    assert sum(int(ln.split()[2]) for ln in mm_hop) == P.look_counts(90.0, 0.0)[0]
+
+    monkeypatch.setattr(climb, "LANDS", 1)
+    climb._land(sess, [100.0, 400.0, 0.0], {"steps": 0, "frames": 0})
+    assert len(sent) == 1
+    mm_land = [ln for ln in sent[0].lines if "mouse_move" in ln]
+    assert len(mm_land) >= 4
+
+
+def test_duel_mouse_lines_spreads_tracking_without_lengthening_tick() -> None:
+    from vibqa.play import duel
+
+    dx, dy = P.look_counts(18.0, 4.0)
+    ml, n = duel._duel_mouse_lines(dx, dy, duel.TICK, urgent=False)
+    assert n == 2 and len(ml) == 4
+    assert sum(int(ln.split()[2]) for ln in ml) == dx
+    assert sum(int(ln.split()[3]) for ln in ml) == dy
+
+    ml_u, n_u = duel._duel_mouse_lines(dx, dy, duel.TICK, urgent=True)
+    assert n_u == 2 and len(ml_u) == 2
+    assert sum(int(ln.split()[2]) for ln in ml_u) == dx
+
+    dx_far, dy_far = P.look_counts(45.0, 0.0)
+    ml_f, n_f = duel._duel_mouse_lines(dx_far, dy_far, duel.FAR_TICK)
+    assert n_f == 4 and len(ml_f) == 6
+    assert sum(int(ln.split()[2]) for ln in ml_f) == dx_far
+
+    # Zero delta stays empty with min_n=1
+    assert duel._duel_mouse_lines(0, 0, duel.TICK) == ([], 1)

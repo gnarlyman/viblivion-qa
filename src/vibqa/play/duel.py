@@ -45,6 +45,7 @@ from vibqa.play import shed as ballast
 from vibqa.play.combat.healing import base_cost, ease, exchange, outweighed
 from vibqa.play.combat.memory import combat_memory
 from vibqa.play.nav import near, traps
+from vibqa.play.nav.motor import smooth_mouse_lines
 
 RESUME_PROMOTION = os.environ.get("VIBQA_DUEL_RESUME_PROMOTION", "1") == "1"
 
@@ -65,6 +66,19 @@ STRAT_NONE = 13
 
 TICK = 4  # frames per decision while engaged (about 67 ms)
 FAR_TICK = 10  # frames per decision while closing from afar
+
+
+def _duel_mouse_lines(dx: int, dy: int, tick: int, *, urgent: bool = False) -> tuple[list[str], int]:
+    """Spread camera tracking across the duel tick without lengthening `tick` or delaying end-of-tick aim."""
+    min_n = max(1, math.ceil(max(abs(dx), abs(dy)) / P.MAX_COUNTS_PER_FRAME))
+    if not (dx or dy):
+        return [], min_n
+    eff_tick = max(tick, min_n)
+    span = max(min_n, min(2, eff_tick)) if urgent else max(
+        min_n, min(eff_tick, 6 if eff_tick >= FAR_TICK else 4)
+    )
+    lines, _ = smooth_mouse_lines(dx, dy, span, ease=0.0)
+    return lines, min_n
 HIT_CONE = 20.0  # fCombatHitConeAngle
 AIM_OK = 9.0  # our own heading error that still lands comfortably inside the cone
 OUR_REACH0 = 150.0  # feet-to-feet distance at which a longsword blow is first assumed to land
@@ -2408,12 +2422,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             bodies.LOOK_DOWN, math.degrees(math.atan2(float(ppos[2]) + EYE_HEIGHT - aim_z, flat))))
         dp = want_p - (P.pitch_deg_of(obs) or 0.0)
         dx, dy = P.look_counts(max(-60.0, min(60.0, face.b)), max(-30.0, min(30.0, dp)))
-        if tick == FAR_TICK and abs(face.b) < 25.0:
-            from vibqa.play.nav.motor import smooth_mouse_lines
-
-            mlines, n = smooth_mouse_lines(dx, dy, 3, ease=0.0)
-        else:
-            mlines, n = skills._mouse_lines(dx, dy)
+        urgent_aim = abs(face.b) >= HIT_CONE and any(
+            v.act == ACT_ATTACK and v.d < v.reach.theirs + 30.0 for v in views
+        )
+        mlines, n = _duel_mouse_lines(dx, dy, tick, urgent=urgent_aim)
         lines += mlines
         tick = max(tick, n)
         # A step over an edge is not taken (`edges.mind`). Here it counts for the way to the foe.
@@ -3029,7 +3041,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             keys = []
             if lead.d > LURE_RUN_D:
                 lines.clear()  # far off: turn our back and run for it
-                mlines, n = skills._mouse_lines(*P.look_counts(max(-60.0, min(60.0, wb)), 0.0))
+                dx_l, dy_l = P.look_counts(max(-60.0, min(60.0, wb)), 0.0)
+                mlines, n = _duel_mouse_lines(dx_l, dy_l, tick)
                 lines += mlines
                 tick = max(tick, n)
                 hold.tick = tick
@@ -3101,7 +3114,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 keys = []
                 if opp.d > KITE_RUN_D:
                     lines.clear()  # far behind: turn our back and run for it
-                    mlines, n = skills._mouse_lines(*P.look_counts(max(-60.0, min(60.0, wb)), 0.0))
+                    dx_k, dy_k = P.look_counts(max(-60.0, min(60.0, wb)), 0.0)
+                    mlines, n = _duel_mouse_lines(dx_k, dy_k, tick)
                     lines += mlines
                     tick = max(tick, n)
                     hold.tick = tick
@@ -3185,7 +3199,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 wp = door_cover[0]
                 lines.clear()
                 tb = P.bearing_deg(ppos, yaw, wp)
-                mlines, n = skills._mouse_lines(*P.look_counts(max(-60.0, min(60.0, tb)), 0.0))
+                dx_t, dy_t = P.look_counts(max(-60.0, min(60.0, tb)), 0.0)
+                mlines, n = _duel_mouse_lines(dx_t, dy_t, tick)
                 lines += mlines
                 tick = max(tick, n)
                 hold.tick = tick
@@ -3195,7 +3210,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             elif _xy(tether, ppos) > TETHER_R:
                 lines.clear()
                 tb = P.bearing_deg(ppos, yaw, tether)
-                mlines, n = skills._mouse_lines(*P.look_counts(max(-60.0, min(60.0, tb)), 0.0))
+                dx_t, dy_t = P.look_counts(max(-60.0, min(60.0, tb)), 0.0)
+                mlines, n = _duel_mouse_lines(dx_t, dy_t, tick)
                 lines += mlines
                 tick = max(tick, n)
                 hold.tick = tick
@@ -3230,7 +3246,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 wp = hide_route[0]
                 lines.clear()
                 dx, dy = P.look_counts(max(-60.0, min(60.0, P.bearing_deg(ppos, yaw, wp))), 0.0)
-                mlines, n = skills._mouse_lines(dx, dy)
+                mlines, n = _duel_mouse_lines(dx, dy, tick)
                 lines += mlines
                 tick = max(tick, n)
                 hold.tick = tick
@@ -3322,7 +3338,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             if _xy(anchor, ppos) > 70.0:
                 lines.clear()
                 ab = P.bearing_deg(ppos, yaw, anchor)
-                mlines, n = skills._mouse_lines(*P.look_counts(max(-60.0, min(60.0, ab)), 0.0))
+                dx_a, dy_a = P.look_counts(max(-60.0, min(60.0, ab)), 0.0)
+                mlines, n = _duel_mouse_lines(dx_a, dy_a, tick)
                 lines += mlines
                 tick = max(tick, n)
                 hold.tick = tick
@@ -3343,7 +3360,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             if _off_walked(walked0, ppos) > FRONTIER_R:
                 lines.clear()  # left it (a dodge, a hide): back onto walked ground first
                 eb = P.bearing_deg(ppos, yaw, edge)
-                mlines, n = skills._mouse_lines(*P.look_counts(max(-60.0, min(60.0, eb)), 0.0))
+                dx_e, dy_e = P.look_counts(max(-60.0, min(60.0, eb)), 0.0)
+                mlines, n = _duel_mouse_lines(dx_e, dy_e, tick)
                 lines += mlines
                 tick = max(tick, n)
                 hold.tick = tick
@@ -3413,7 +3431,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 wp = chase_route[0]
                 wb = P.bearing_deg(ppos, yaw, wp)
                 lines.clear()
-                mlines, n = skills._mouse_lines(*P.look_counts(max(-60.0, min(60.0, wb)), 0.0))
+                dx_c, dy_c = P.look_counts(max(-60.0, min(60.0, wb)), 0.0)
+                mlines, n = _duel_mouse_lines(dx_c, dy_c, tick)
                 lines += mlines
                 tick = max(tick, n)
                 hold.tick = tick
