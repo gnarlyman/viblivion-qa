@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import care, immunity, prospects, session, skills
+from vibqa.play import care, immunity, inert, prospects, session, skills, smalltalk
 from vibqa.play.ui.memory import ui_memory
 
 BOAR = "FF00118E"
@@ -465,31 +465,31 @@ def test_an_activation_that_never_does_anything_is_refused_after_three_tries():
     """AI-284: Haiku v17bf activated a quest journal twelve times; nothing opened and it stalled."""
     book = {"ref": "0x00037A69", "base": "0x00037A68", "form_type": 21}
     cur = {"mode": 1, "cell_id": "0x1", "target": book}
-    inert = {"action": {"type": "activate"}, "before": {"target": book, "cell_id": "0x1"},
+    nothing = {"action": {"type": "activate"}, "before": {"target": book, "cell_id": "0x1"},
              "after": {"mode": 1, "top_menu": 0, "target": book, "cell_id": "0x1"}}
-    worked = {**inert, "after": {"mode": 2, "top_menu": 1026, "target": book, "cell_id": "0x1"}}
-    s = SimpleNamespace(new_game=True, cur=cur, turns=[inert, inert],
+    worked = {**nothing, "after": {"mode": 2, "top_menu": 1026, "target": book, "cell_id": "0x1"}}
+    s = SimpleNamespace(new_game=True, cur=cur, turns=[nothing, nothing],
                         name_of=lambda ref, base: "Brenus Astis' Journal")
     act = {"type": "activate"}
-    assert session.PlaySession._inert_activation(s, act) is None
-    s.turns.append(inert)
-    out = session.PlaySession._inert_activation(s, act)
+    assert inert.refusal(s, act) is None
+    s.turns.append(nothing)
+    out = inert.refusal(s, act)
     assert out["outcome"] == "refused" and "3 times and nothing happened" in out["hint"]
-    s.turns = [inert] * 6  # still trying: say to set the task aside
-    assert "set this task aside" in session.PlaySession._inert_activation(s, act)["hint"]
-    s.turns = [inert, inert, worked, inert]  # it opened once since: only later failures count
-    assert session.PlaySession._inert_activation(s, act) is None
-    s.turns = [inert]  # one try from the water: say to get out first
+    s.turns = [nothing] * 6  # still trying: say to set the task aside
+    assert "set this task aside" in inert.refusal(s, act)["hint"]
+    s.turns = [nothing, nothing, worked, nothing]  # it opened once since: only later failures count
+    assert inert.refusal(s, act) is None
+    s.turns = [nothing]  # one try from the water: say to get out first
     s.cur = {**cur, "body": {"in_water": 1, "swimming": 1}}
-    out = session.PlaySession._inert_activation(s, act)
+    out = inert.refusal(s, act)
     assert out["outcome"] == "refused" and "You are swimming" in out["hint"]
     assert "Brenus Astis' Journal" in out["hint"]
     s.cur = {**cur, "body": {"in_water": 1, "swimming": 0}}  # wading in shallows is not swimming
-    assert session.PlaySession._inert_activation(s, act) is None
+    assert inert.refusal(s, act) is None
     s.cur = cur
-    taken = {**inert, "after": {"mode": 1, "top_menu": 0, "target": None, "cell_id": "0x1"}}
+    taken = {**nothing, "after": {"mode": 1, "top_menu": 0, "target": None, "cell_id": "0x1"}}
     s.turns = [taken] * 4  # picked up each time: the target went away
-    assert session.PlaySession._inert_activation(s, act) is None
+    assert inert.refusal(s, act) is None
 
 
 def test_inert_activation_resets_when_a_quest_moves_on():
@@ -518,19 +518,19 @@ def test_inert_activation_resets_when_a_quest_moves_on():
         name_of=lambda ref, base: "Cuirass of the Crusader",
     )
     # Still at stage 30 -> refused after 3 inert tries
-    assert session.PlaySession._inert_activation(s, act)["outcome"] == "refused"
+    assert inert.refusal(s, act)["outcome"] == "refused"
     # Stage advances 30 -> 50 -> pre-stage-50 tries no longer lock out activation
     s.cur["active_quests"] = stage50
-    assert session.PlaySession._inert_activation(s, act) is None
+    assert inert.refusal(s, act) is None
     # Three new inert tries at stage 50 -> refused again
     s.turns.extend([try_50] * 3)
-    assert session.PlaySession._inert_activation(s, act)["outcome"] == "refused"
+    assert inert.refusal(s, act)["outcome"] == "refused"
     # Newly started quest when earlier tries had active_quests_complete=True -> resets too
     s.cur["active_quests"] = [
         *stage50,
         {"id": "00099999", "stage": 10, "completed": 0, "done_stages": [10]},
     ]
-    assert session.PlaySession._inert_activation(s, act) is None
+    assert inert.refusal(s, act) is None
 
     # HUD-only fallback when active_quests is absent
     inert_hud = {
@@ -556,11 +556,36 @@ def test_inert_activation_resets_when_a_quest_moves_on():
         turns=[inert_hud] * 3,
         name_of=lambda ref, base: "Cuirass of the Crusader",
     )
-    assert session.PlaySession._inert_activation(s_hud, act)["outcome"] == "refused"
+    assert inert.refusal(s_hud, act)["outcome"] == "refused"
     s_hud.turns = [*([inert_hud] * 3), hud_move]
-    assert session.PlaySession._inert_activation(s_hud, act) is None
+    assert inert.refusal(s_hud, act) is None
     s_hud.turns = [*([inert_hud] * 3), popup_move]
-    assert session.PlaySession._inert_activation(s_hud, act) is None
+    assert inert.refusal(s_hud, act) is None
+
+def test_when_somebody_has_spoken_since_the_thing_is_worth_another_try():
+    """The strange door in Niben Bay opens when the voice has said its four lines. Brienne had used it three
+    times by then, and was refused at the open door."""
+    door = {"ref": "0x000133BD", "form_type": 24}
+    shut, come_in = "This door will not yet open to you.", "Really, do come in. It's lovely in the Isles."
+    champion = "Bring me a champion! Rend the flesh of my foes!"
+
+    def row(kind, *lines):
+        here = {"mode": 1, "target": door, "cell_id": "0x6622"}
+        return {"action": {"type": kind}, "before": here, "after": {**here, "hud_since": list(lines)}}
+
+    told = frozenset(map(smalltalk._plain, (champion, come_in)))
+    s = SimpleNamespace(new_game=True, cur=row("wait")["after"], name_of=lambda ref, base: "Door",
+                        overheard=smalltalk.Overheard(told, frozenset()),
+                        turns=[row("activate", shut), row("activate", shut, champion), row("activate", shut)])
+    act = {"type": "activate"}
+    assert f'Each time the game said: "{shut}"' in inert.refusal(s, act)["hint"]
+    s.turns += [row("listen", champion), row("wait", "The Fringe")]  # heard before, and no speech
+    assert inert.refusal(s, act)["outcome"] == "refused"
+    s.turns.append(row("listen", come_in))
+    assert inert.refusal(s, act) is None
+    s.turns.append(row("activate", shut))  # one more for a new line, not three
+    assert inert.refusal(s, act)["outcome"] == "refused"
+
 
 def test_running_from_a_nearly_dead_close_foe_is_refused():
     """Haiku v17ba ran from an Imp at 11% with 7 HP and died to its spells."""
