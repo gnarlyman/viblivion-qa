@@ -492,6 +492,17 @@ _LOCKED_IN_PREFIX = "every way out of here is locked:"
 
 
 @dataclass(frozen=True, slots=True)
+class _WaitGoal:
+    step: Step
+    door_ref: str | None
+    person_name: str | None
+    person_ref: str | None
+    cell: str
+    stage: str
+    turn: int
+
+
+@dataclass(frozen=True, slots=True)
 class _LockedIn:
     cell: str
     owner_active: bool
@@ -581,6 +592,9 @@ class RtPilot(SituationController):
         self._no_getaway: tuple[str, frozenset[str]] | None = None
         self._locked_in: _LockedIn | None = None
         self._locked_in_last_sig: tuple[Any, ...] | None = None
+        self._last_lock_goal: _WaitGoal | None = None
+        self._waited_for: _WaitGoal | None = None
+        self._resumed_wait_step: Step | None = None
         self._led_here: tuple[Any, frozenset[str]] = (None, frozenset())
         self._idle_wait = False
         self._combat_news_epoch: int | None = None
@@ -1583,6 +1597,7 @@ class RtPilot(SituationController):
         self._sync_expedition(seen, turn)
         # Only between two moves: a walk that is under way belongs to the plan before.
         self._take_plan(turn, seen)
+        self._resume_waited_step(seen, turn)
         self._sync_expedition(seen, turn)
         self._retire_obsolete_steps()
         self._keep_place()
@@ -1698,6 +1713,31 @@ class RtPilot(SituationController):
         self._key = self._move_key(move, seen, self._stage()) if self._doing else None
         self._ends, self._spoke, self._before = [], None, self._news()
         self._sought = move.action.get("query") or self._sought
+        if move.action.get("type") == "wait_hour":
+            self._detour.clear()
+            target_step = self._find_step_for_wait(seen)
+            if target_step is not None:
+                d_ref, p_name, p_ref = self._extract_wait_target(target_step, seen)
+                last_lock = getattr(self, "_last_lock_goal", None)
+                if (
+                    last_lock is not None
+                    and last_lock.stage == self._stage()
+                    and self._in_current_space(last_lock.cell, seen)
+                ):
+                    d_ref = d_ref or last_lock.door_ref
+                    p_name = p_name or last_lock.person_name
+                    p_ref = p_ref or last_lock.person_ref
+                if d_ref or p_name or p_ref:
+                    self._waited_for = _WaitGoal(
+                        step=Step(dict(target_step.action), target_step.why, needs=target_step.needs),
+                        door_ref=d_ref,
+                        person_name=p_name,
+                        person_ref=p_ref,
+                        cell=commitment.norm_cell(self.session.cur.get("cell_id") or seen.get("cell")),
+                        stage=self._stage(),
+                        turn=turn,
+                    )
+                    self._resumed_wait_step = None
         if step and step.state == "open":
             self._order_ahead(self.plan.open[self.plan.open.index(step):], seen, turn)
         why = " ".join(move.text.split()[:P.WHY_MAX_WORDS])
@@ -1762,6 +1802,8 @@ class RtPilot(SituationController):
             return None
         if rows[0].key != "plan_1":  # the next step cannot be done now, and the ones behind it may rest on it
             return None
+        if step is getattr(self, "_resumed_wait_step", None):
+            return rows[0]
         stood = self._stood_for(rows[0])
         if (stood if stood is not None else step) is not step or (
                 self._used_up(self._what(rows[0], seen), TRIES)[0]):
@@ -2093,10 +2135,20 @@ class RtPilot(SituationController):
             if asked and asked == just_found(seen) and not action.get("past_enemies"):
                 # What was found is offered itself. rt_life_01 looked for the same shaman three times running,
                 # and each time the list of two was before her (AI-572).
-                ways = [{"type": "travel", "option": row.get("i")} for row in M.found(seen)]
-                if there := {M.same(way): x for way in ways if allowed(way) is not None}:
-                    self._stands_for |= there
-                    break
+                ways = [
+                    way
+                    for row in M.found(seen)
+                    if allowed(way := {"type": "travel", "option": row.get("i")}) is not None
+                    and not blocked(M.Move("", "", way, "survey"))
+                    and not self._used_up(M.same(way), AGAIN, goes=True)[0]
+                ]
+                if ways:
+                    if x is getattr(self, "_resumed_wait_step", None) and len(ways) == 1:
+                        action = ways[0]
+                        self._stands_for[M.same(action)] = x
+                    else:
+                        self._stands_for |= {M.same(way): x for way in ways}
+                        break
             n = len(steps) + 1
             steps.append((f"plan_{n}", f"{'NEXT STEP' if n == 1 else 'Later step'} of the plan: "
                           f"{said(x.action)}{how}. {x.why}", action))
@@ -3955,6 +4007,306 @@ class RtPilot(SituationController):
             for row in rows
         )
 
+    def _extract_wait_target(
+        self, step: Step, seen: Mapping[str, Any] | None
+    ) -> tuple[str | None, str | None, str | None]:
+        obs = getattr(self.session, "cur", None) or {}
+        tgt = (seen or {}).get("target") if isinstance((seen or {}).get("target"), Mapping) else {}
+        door_ref = commitment.norm_cell((seen or {}).get("locked_door") or skills.locked_target(obs))
+        if not door_ref and tgt.get("type") == "DOOR" and (tgt.get("lock_prompt") or tgt.get("lock_note")):
+            door_ref = commitment.norm_cell(tgt.get("ref"))
+        if not door_ref and step.action.get("type") == "go_to" and step.action.get("ref"):
+            want_ref = commitment.norm_cell(step.action.get("ref"))
+            for row in (*((seen or {}).get("nearby") or ()), *P.nearby_raw(obs)):
+                if isinstance(row, Mapping) and commitment.norm_cell(row.get("ref")) == want_ref:
+                    rtype = row.get("type") or P.FORM_TYPES.get(row.get("form_type") or row.get("ft"))
+                    if rtype == "DOOR":
+                        door_ref = want_ref
+                        break
+        if not door_ref:
+            nearest_dist = math.inf
+            for row in (seen or {}).get("nearby") or ():
+                if (
+                    isinstance(row, Mapping)
+                    and row.get("type") == "DOOR"
+                    and row.get("locked")
+                ):
+                    dist = row.get("dist")
+                    d = float(dist) if isinstance(dist, int | float) else math.inf
+                    if d <= 200.0 and d < nearest_dist:
+                        nearest_dist = d
+                        door_ref = commitment.norm_cell(row.get("ref"))
+
+        act = step.action
+        kind = act.get("type")
+        person_name: str | None = None
+        person_ref: str | None = None
+        if act.get("ref") and (
+            kind in ("ask", "follow", "protect")
+            or any(
+                isinstance(r, Mapping)
+                and commitment.norm_cell(r.get("ref")) == commitment.norm_cell(act.get("ref"))
+                and r.get("type") == "NPC_"
+                for r in ((seen or {}).get("nearby") or ())
+            )
+        ):
+            person_ref = commitment.norm_cell(act.get("ref")) or None
+            if person_ref:
+                raw_name = getattr(self.session, "name_of", lambda _r, _b: None)(person_ref, None)
+                person_name = str(raw_name).strip() if raw_name else None
+        elif q := str(act.get("query") or "").strip():
+            q_low = q.casefold()
+            if (
+                kind in BY_NAME | PERSONAL
+                or self._step_after(step) in PERSONAL | COUNTER.keys()
+                or bool(re.search(r"\bask|\btalk|\bspeak", step.why.casefold()))
+                or any(
+                    isinstance(r, Mapping)
+                    and r.get("type") == "NPC_"
+                    and str(r.get("name") or "").strip().casefold() == q_low
+                    for r in (*((seen or {}).get("survey") or ()), *((seen or {}).get("nearby") or ()))
+                )
+            ):
+                person_name = q
+        if not person_name and kind in BY_NAME and not act.get("ref") and self.plan:
+            before = self.plan.steps[:next((n for n, y in enumerate(self.plan.steps) if y is step), 0)]
+            prev_q = next(
+                (
+                    str(y.action.get("query") or "").strip()
+                    for y in reversed(before)
+                    if y.action.get("query") and y.action.get("type") in ("travel", "survey")
+                ),
+                "",
+            )
+            person_name = prev_q or None
+        return (door_ref or None, person_name or None, person_ref or None)
+
+    def _find_step_for_wait(self, seen: Mapping[str, Any] | None) -> Step | None:
+        prep = {"wait_hour", "drop", "wear", "heal", "drink", "repair", "cast"}
+        last_lock = getattr(self, "_last_lock_goal", None)
+        last_lock_local = (
+            last_lock
+            if last_lock is not None
+            and last_lock.stage == self._stage()
+            and self._in_current_space(last_lock.cell, seen)
+            else None
+        )
+        if self.plan and self.plan.open:
+            rem = [st for st in self.plan.open if st.action.get("type") not in prep]
+            if rem:
+                first = rem[0]
+                if first.action.get("type") == "survey" and (
+                    q_low := str(first.action.get("query") or "").strip().casefold()
+                ):
+                    for nxt in rem[1:]:
+                        if nxt.action.get("type") == "survey":
+                            continue
+                        nq = str(nxt.action.get("query") or "").strip().casefold()
+                        nref = nxt.action.get("ref")
+                        nname = (
+                            str(getattr(self.session, "name_of", lambda _r, _b: None)(nref, None) or "")
+                            .strip()
+                            .casefold()
+                            if nref
+                            else ""
+                        )
+                        if nq == q_low or nname == q_low:
+                            return nxt
+                if (
+                    last_lock_local is not None
+                    and M._lock_wait_until(seen or {}) is not None
+                    and self._extract_wait_target(first, seen) == (None, None, None)
+                ):
+                    return last_lock_local.step
+                return first
+        return last_lock_local.step if last_lock_local is not None else None
+
+    def _wait_goal_ready(self, goal: _WaitGoal, seen: Mapping[str, Any] | None) -> str | None:
+        obs = getattr(self.session, "cur", None) or {}
+        if goal.stage != self._stage():
+            self._waited_for = None
+            self._resumed_wait_step = None
+            return None
+        here = commitment.norm_cell(obs.get("cell_id") or (seen or {}).get("cell"))
+        if goal.cell and here and not self._in_current_space(goal.cell, seen):
+            world = getattr(self.session, "world", None)
+            crossed = bool(
+                goal.door_ref
+                and hasattr(world, "doors_between")
+                and any(
+                    commitment.norm_cell(r) == goal.door_ref
+                    for r in world.doors_between(goal.cell, here)
+                )
+            )
+            if crossed and not (
+                goal.step.action.get("type") == "go_to"
+                and commitment.norm_cell(goal.step.action.get("ref")) == goal.door_ref
+            ):
+                return "door_crossed"
+            self._waited_for = None
+            self._resumed_wait_step = None
+            return None
+        if goal.step.action.get("type") == "ask" and not goal.step.action.get("topic") and (
+            (goal.person_ref and self._heard_out(goal.person_ref))
+            or (goal.person_name and self._heard_from(goal.person_name))
+        ):
+            self._waited_for = None
+            self._resumed_wait_step = None
+            return None
+        if goal.step.action.get("type") in GOES | PERSONAL and self._done_with(goal.step):
+            self._waited_for = None
+            self._resumed_wait_step = None
+            return None
+        for row in (
+            (seen or {}).get("target"),
+            *((seen or {}).get("nearby") or ()),
+            obs.get("target"),
+            *P.nearby_raw(obs),
+        ):
+            if not isinstance(row, Mapping):
+                continue
+            rtype = row.get("type") or P.FORM_TYPES.get(row.get("form_type") or row.get("ft"))
+            if rtype != "NPC_" or (row.get("dead") and not row.get("rises")):
+                continue
+            if goal.person_ref and commitment.norm_cell(row.get("ref")) == goal.person_ref:
+                return "person_here"
+            if (
+                goal.person_name
+                and str(row.get("name") or "").strip().casefold() == goal.person_name.casefold()
+            ):
+                return "person_here"
+        if goal.door_ref:
+            now_locked = commitment.norm_cell((seen or {}).get("locked_door") or skills.locked_target(obs))
+            tgt = (seen or {}).get("target") if isinstance((seen or {}).get("target"), Mapping) else {}
+            if now_locked == goal.door_ref:
+                return None
+            if commitment.norm_cell(tgt.get("ref")) == goal.door_ref and tgt.get("lock_prompt"):
+                return None
+            if (
+                commitment.norm_cell(tgt.get("ref")) == goal.door_ref
+                and tgt.get("type") in ("DOOR", None)
+                and not tgt.get("lock_prompt")
+            ):
+                return "door_open"
+            for row in (*((seen or {}).get("nearby") or ()), *P.nearby_raw(obs)):
+                if not isinstance(row, Mapping) or commitment.norm_cell(row.get("ref")) != goal.door_ref:
+                    continue
+                if (
+                    str(row.get("door_state") or "").casefold() in ("open", "opening")
+                    or row.get("open_state") in (1, 2)
+                    or bool(row.get("stands_open"))
+                ):
+                    return "door_open"
+            for row in (seen or {}).get("nearby") or ():
+                if (
+                    isinstance(row, Mapping)
+                    and commitment.norm_cell(row.get("ref")) == goal.door_ref
+                    and row.get("type") == "DOOR"
+                    and not row.get("locked")
+                    and not skills.shut_to_her(self.session, obs, goal.door_ref)
+                ):
+                    return "door_open"
+        return None
+
+    def _clear_wait_blockers(self, goal: _WaitGoal, seen: Mapping[str, Any] | None) -> None:
+        self.lately = deque(
+            (
+                (name, r)
+                for name, r in self.lately
+                if not (
+                    isinstance(r, ActionResult)
+                    and (
+                        r.cause in (ActionCause.LOCKED, ActionCause.TIME)
+                        or r.until is Until.LATER
+                        or _label(r) == "locked_door"
+                    )
+                )
+            ),
+            maxlen=LATELY,
+        )
+        obs = getattr(self.session, "cur", None) or {}
+        stage = self._stage()
+        step_key = self._move_key(M.Move("", "", goal.step.action, "plan"), dict(seen or {}), stage)
+        door_k = goal.door_ref.casefold() if goal.door_ref else ""
+        person_k = goal.person_name.casefold() if goal.person_name else ""
+        for key in list(self._strikes):
+            strike = self._strikes[key]
+            if (
+                strike.local(obs)
+                or key == step_key
+                or (door_k and key[1] == door_k)
+                or (person_k and key[1] == person_k)
+            ):
+                self._strikes.pop(key, None)
+                self.quarantine.success(*key)
+        self._detour.clear()
+
+    def _resume_waited_step(self, seen: dict[str, Any], turn: int) -> None:
+        goal = getattr(self, "_waited_for", None)
+        if goal is None or seen.get("menu") or turn <= goal.turn:
+            return
+        ready = self._wait_goal_ready(goal, seen)
+        if not ready:
+            self._resumed_wait_step = None
+            return
+        self._clear_wait_blockers(goal, seen)
+        if self._wish and (
+            self._wish.startswith(FAILED)
+            or self._wish.startswith("stuck loop (")
+            or self._wish in (NOT_FIT, NO_MOVE)
+        ):
+            self._wish = None
+        overloaded = bool(seen.get("over_encumbered"))
+        if self.plan is None:
+            resumed = Step(dict(goal.step.action), goal.step.why, needs=goal.step.needs)
+            self.plan = Plan(
+                goal.step.why,
+                [resumed],
+                quest=self.focus.quest if self.focus else None,
+                turn=turn,
+                journal=self._journal(),
+            )
+            self._resumed_wait_step = resumed
+            return
+        goal_sig = _same_step(goal.step)
+        goal_person = goal.person_name.casefold() if goal.person_name else ""
+        found_now = just_found(seen)
+        for st in list(self.plan.open):
+            if _same_step(st) == goal_sig:
+                break
+            skind = st.action.get("type")
+            if skind == "wait_hour" or (
+                skind == "survey"
+                and goal_person
+                and str(st.action.get("query") or "").strip().casefold() == goal_person
+                and (ready == "person_here" or found_now == goal_person)
+            ):
+                st.state = "done"
+                self.since_plan.append(f"{said(st.action)} -> not needed: {ready} after waiting")
+        target = next((st for st in self.plan.steps if _same_step(st) == goal_sig), None)
+        if target is not None:
+            target.state = "open"
+            target.tries = 0
+            target.cut = 0
+            target.looked = 0
+            target.until = None
+        else:
+            target = Step(dict(goal.step.action), goal.step.why, needs=goal.step.needs)
+            self.plan.steps.append(target)
+        insert_at = next(
+            (
+                i
+                for i, st in enumerate(self.plan.steps)
+                if st.state == "open" and not (overloaded and st.action.get("type") == "drop")
+            ),
+            len(self.plan.steps),
+        )
+        cur_idx = self.plan.steps.index(target)
+        if cur_idx > insert_at:
+            self.plan.steps.pop(cur_idx)
+            self.plan.steps.insert(insert_at, target)
+        self._resumed_wait_step = target
+
     def _judge(self, turn: int = 0, seen: dict[str, Any] | None = None) -> None:
         """How the last choice ended, with what `onward` made of it. "Travel Vidkun" was done when he was
         found in the data, and nobody noticed that the walk to him got stuck (AI-533)."""
@@ -4097,6 +4449,30 @@ class RtPilot(SituationController):
                 self._wish = f"{FAILED}{said(step.action)} ({end})"
                 if self._lead_attempt is not None:
                     self._lead_attempt = (self._lead_attempt[0], self._lead_attempt[1], True)
+        if kind != "wait_hour" and (
+            end == "locked_door"
+            or receipt.cause in (ActionCause.LOCKED, ActionCause.TIME)
+            or receipt.until is Until.LATER
+        ):
+            d_ref, p_name, p_ref = self._extract_wait_target(step, seen)
+            if d_ref or p_name or p_ref:
+                self._last_lock_goal = _WaitGoal(
+                    step=Step(dict(step.action), step.why, needs=step.needs),
+                    door_ref=d_ref,
+                    person_name=p_name,
+                    person_ref=p_ref,
+                    cell=commitment.norm_cell(
+                        (getattr(self.session, "cur", None) or {}).get("cell_id")
+                        or (seen or {}).get("cell")
+                    ),
+                    stage=self._stage(),
+                    turn=turn,
+                )
+        waited = getattr(self, "_waited_for", None)
+        if waited is not None and _same_step(step) == _same_step(waited.step):
+            if step.state == "done" or success or end == "locked_door" or _failed(receipt):
+                self._waited_for = None
+                self._resumed_wait_step = None
 
     def _only_waits(self, receipt: ActionResult) -> Until | None:
         """What would make this step work, when that is known: the hour at which they open or come, the thing
@@ -4280,7 +4656,11 @@ class RtPilot(SituationController):
         return len(self.plan.steps) - 1
 
     def _stale_premise_cleared(self, why: str, seen: dict[str, Any] | None) -> str | None:
-        if not (why.startswith(FAILED) or why.startswith("she is stalled:")):
+        if not (
+            why.startswith(FAILED)
+            or why.startswith("she is stalled:")
+            or why.startswith("stuck loop (")
+        ):
             return None
         obs = self.session.cur or {}
         if transit := self._lift_in_transit(obs):
@@ -4334,6 +4714,12 @@ class RtPilot(SituationController):
             if (step.until is Until.SAFE or "hostile_near" in why or "enemies_near" in why) and not (
                     self._foes()):
                 return "enemies_cleared"
+            if (
+                any(tag in why for tag in ("locked_door", "no_route", "stuck loop"))
+                and (p_name := self._extract_wait_target(step, seen)[1])
+                and self._near(seen or {}, p_name)
+            ):
+                return "person_appeared"
         if self._asked_locked_ref:
             locked_ref = commitment.norm_cell(self._asked_locked_ref)
             here = obs.get("cell_id")
@@ -4354,6 +4740,14 @@ class RtPilot(SituationController):
                 now_locked.get("ref") if isinstance(now_locked, dict) else now_locked
             )
             if now_locked_ref != locked_ref:
+                tgt = (seen or {}).get("target")
+                if (
+                    isinstance(tgt, Mapping)
+                    and commitment.norm_cell(tgt.get("ref")) == locked_ref
+                    and tgt.get("type") in ("DOOR", None)
+                    and not tgt.get("lock_prompt")
+                ):
+                    return "door_opened"
                 for row in (
                     (seen or {}).get("target"),
                     *((seen or {}).get("nearby") or ()),
@@ -4640,8 +5034,19 @@ class RtPilot(SituationController):
             self._record_planner_issue(issue, turn=turn, seen=seen)
         plan, wants, errand = new
         self._took = [*self._took[-4:], d.latency_s]
-        if cleared := self._stale_premise_cleared(why, seen):
-            if (
+        waited = getattr(self, "_waited_for", None)
+        wait_cleared = (
+            f"wait_{w_ready}"
+            if waited is not None
+            and asked <= waited.turn
+            and turn > waited.turn
+            and (w_ready := self._wait_goal_ready(waited, seen))
+            else None
+        )
+        if cleared := (wait_cleared or self._stale_premise_cleared(why, seen)):
+            if cleared.startswith("wait_"):
+                self._resume_waited_step(seen or {}, turn)
+            elif (
                 self.plan is not None
                 and self._asked_step_idx is not None
                 and 0 <= self._asked_step_idx < len(self.plan.steps)
