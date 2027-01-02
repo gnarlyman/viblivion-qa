@@ -21,7 +21,7 @@ from typing import Any, NamedTuple
 
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
-from vibqa.play import quest_guide, quest_targets
+from vibqa.play import quest_guide, quest_targets, switches
 from vibqa.play.quests import spoken
 from vibqa.play.quests.memory import quest_memory
 from vibqa.play.ui import memory as ui_memory
@@ -730,9 +730,10 @@ def doors_to_come(session: Any) -> frozenset[int]:
     """Doors that only a quest brings and that are not there now, by the last save and by what is around her.
     Urzara walked 1.6 km to the Great Gate of Bruma, long before it opens, and stood in the snow."""
     there = getattr(getattr(session, "saved_journal", None), "there", None)
-    doors = getattr(getattr(session, "world", None), "quest_doors", None)
-    if there is None or not doors:
+    if there is None:
         return frozenset()
+    doors = (getattr(getattr(session, "world", None), "quest_doors", None) or frozenset()) | (
+        switches.doors_out(session))
     around = {P.parse_hex_id(row["ref"]) for row in P.nearby_raw(getattr(session, "cur", None) or {})}
     return doors - there - around
 
