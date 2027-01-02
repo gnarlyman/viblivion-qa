@@ -26,7 +26,7 @@ import math
 from collections.abc import Iterable
 from typing import Any, NamedTuple
 
-from vibqa.play import levers
+from vibqa.play import levers, navgrid
 from vibqa.play.protocol import fmt_id, parse_hex_id
 
 PART_XY = 400.0  # a point this close (xy) to a node of a part, at its level, stands on that part
@@ -289,6 +289,19 @@ def lay(grid: Any, rows: list[Any]) -> set[int]:
             i, extra = j, 0.0
     grid._index()
     return between
+
+
+def only_ways(grid: Any, rows: list[Any]) -> None:
+    """Put the ways to the spots before these doors into the paths, as the only ones that lead there. Each
+    begins at such a spot, or ends at one where the way back differs (see `nav.outside`)."""
+    first, fronts = len(grid.pts), set()
+    for row in rows:
+        if not any(abs(grid.pts[n][2] - row[0][2]) <= 2.0 for _, n in grid.near(*row[0][:2], 2.0)):
+            fronts.add(_point(grid, row[0]))
+            grid._index()
+    lay(grid, rows)
+    _put(navgrid.YARDS, grid, {**(_fact(navgrid.YARDS, grid) or {}),
+                               **{i: i in fronts for i in range(first, len(grid.pts))}})
 
 
 def _point(grid: Any, p: Any) -> int:

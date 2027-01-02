@@ -46,6 +46,8 @@ INDOOR_ANCHOR = 120.0  # One waypoint's arrival radius. Longer jumps can cross p
 INDOOR_STRAIGHT = 600.0  # a straight leg indoors is this long at most where the grid has a way
 EXTRA_EXPANSIONS = 6000  # Bound the search past the cheapest off-grid shortcut.
 START_FREE = 200.0  # start legs up to this long cost their length; longer ones (not the nearest) cost double
+YARDS = "yards"  # the fact that names the points of the only ways to doors, and which are before the door
+AT_DOOR = (130.0, 100.0)  # who is no farther from that one, and above or below it, is at the door
 AVOID_RADIUS = 60.0  # nodes this close to a point the walker could not reach are skipped on a replan
 OTHER_SIDE = math.radians(45.0)  # a link this far aside comes to a node from another side
 LINK_SNAP = 48.0  # a PGRI foreign point matches the nearest node within this distance
@@ -448,6 +450,11 @@ class NavGrid:
                 return way
         return []
 
+    def _at_door(self, yards: dict[int, bool], p: Any) -> int | None:
+        """The point before a door with only one way to it that this spot is at."""
+        return next((i for _, i in self.near(p[0], p[1], AT_DOOR[0]) if yards.get(i)
+                     and (len(p) < 3 or abs(self.pts[i][2] - p[2]) <= AT_DOOR[1])), None) if yards else None
+
     def _search(self, start, goal, avoid, max_expand, off_factor, anchored, starts=None) -> list[list[float]]:
         gx, gy = goal[0], goal[1]
         banned: set[int] = set()
@@ -496,9 +503,16 @@ class NavGrid:
         prev: dict[int, int] = {}
         heap: list[tuple[float, float, int]] = []
         near_start = self.near(start[0], start[1], anchor_radius if anchored else START_RADIUS)
+        yards = self.facts.get(YARDS) or {}
+        door = self._at_door(yards, goal)
         stacked = zt is None and not anchored and starts is None and len(start) > 2
         if stacked:
             near_start.sort(key=lambda n: math.hypot(n[0], START_RISE_WEIGHT * (self.pts[n[1]][2] - sz)))
+        at = self._at_door(yards, start) if starts is None else None
+        if yards and starts is None:
+            # A wall is beside such a way: one gets on it only from where it is nearest.
+            near_start = [n for n in near_start if n[1] == at] or [
+                n for k, n in enumerate(near_start) if not k or n[1] not in yards or n[0] <= START_FREE]
         links = starts if starts is not None else [
             n
             for n in near_start
@@ -514,9 +528,9 @@ class NavGrid:
         # for islands, disconnected grids, and searches that exhaust their budget.
         # Indoors that leg goes through rock (AI-381: 2,465 units in Undertow Cavern, though the grid had
         # a way of 6,252). It is for grids without a way.
-        prefer_connected = (
+        prefer_connected = door is not None or (
             not anchored and off_factor > OFF_GRID_FACTOR
-            and straight > (START_RADIUS if zt is None else INDOOR_STRAIGHT)
+            and (at is not None or straight > (START_RADIUS if zt is None else INDOOR_STRAIGHT))
             and links and links[0][0] <= LAND_ANCHOR
             and any(
                 goal_level(self.pts[i][2]) and not climb(self.pts[i][2], d)
@@ -561,7 +575,8 @@ class NavGrid:
             leave = g + off_factor * (h(i) + climb(pi[2], h(i)))
             if leave < best_cost and goal_level(pi[2]) and (not anchored or h(i) <= anchor_radius):
                 best_cost, best_node = leave, i
-            if prefer_connected and h(i) <= LAND_ANCHOR and leave < connected_cost and goal_level(pi[2]):
+            if prefer_connected and (h(i) <= LAND_ANCHOR if door is None else i == door) and (
+                    leave < connected_cost and goal_level(pi[2])):
                 connected_cost, connected_node = leave, i
             hop = self.drops.get(i) if zt is None else None  # in a plane of Oblivion (see crossings)
             for j in self.adj[i] if hop is None else (*self.adj[i], hop):

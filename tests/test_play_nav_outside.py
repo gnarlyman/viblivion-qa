@@ -85,11 +85,49 @@ def test_a_piece_of_the_paths_is_joined_to_the_rest_by_the_floors(wall):
     assert len(set(floorroute._whole(grid))) == 1
 
 
+def _yard(*more):
+    """A door in a yard that is open to the south only, with a path behind its back wall and one before it."""
+    walls = [_box(-300, 200, 300, 230, -10, 300), _box(-300, -300, -270, 230, -10, 300),
+             _box(270, -300, 300, 230, -10, 300)]
+    grid = navgrid.NavGrid([(0.0, 330.0, 0.0), (700.0, 330.0, 0.0), (700.0, -700.0, 0.0), (0.0, -700.0, 0.0)],
+                           [[1], [0, 2], [1, 3], [2]])
+    return _ground(*walls, *more), grid, (0.0, 100.0, 0.0)
+
+
+def test_a_door_in_a_walled_yard_has_only_the_way_through_its_opening():
+    ground, grid, front = _yard()
+    there = grid.route([0.0, 330.0, 0.0], list(front), off_factor=6.0)
+    assert min(p[1] for p in there) == 100.0  # as it was: through the wall
+    near = sorted(grid.pts, key=lambda p: math.dist(p, front))
+    (row,) = outside.only_way(ground, front, [list(p) for p in near], lambda k: True)
+    assert (row[0], tuple(row[1])) == ([*front], (0.0, -700.0, 0.0))
+    floorroute.only_ways(grid, [row])
+    there = grid.route([0.0, 330.0, 0.0], list(front), off_factor=6.0)
+    assert [0.0, -700.0, 0.0] in there and there[-1] == [*front]
+    # Also from a spot by the door to one behind the wall, and for who is a step aside from it.
+    back = grid.route([40.0, 80.0, 0.0], [0.0, 430.0, 0.0], off_factor=6.0)
+    assert [0.0, -700.0, 0.0] in back and [0.0, 330.0, 0.0] in back
+    # In the yard itself nobody goes round.
+    assert all(p[1] > -300.0 for p in grid.route([0.0, -50.0, 0.0], list(front), off_factor=6.0))
+
+
+def test_a_door_that_the_straight_leg_leads_to_keeps_it():
+    ground, grid, _ = _yard()
+    assert outside.only_way(ground, (0.0, -600.0, 0.0), [[0.0, -700.0, 0.0]], lambda k: True) == []
+
+
+def test_a_door_that_no_way_leads_back_to_gets_none():
+    """One can jump down from it. Nothing says how one gets up there, so the search stays as it was."""
+    ground = _ground(_box(-60, -60, 60, 60, 190, 200))
+    assert outside.only_way(ground, (0.0, 0.0, 200.0), [[0.0, 300.0, 0.0]], lambda k: True) == []
+
+
 def test_the_answer_is_kept_and_read_again(tmp_path, monkeypatch):
     master = tmp_path / "land.esm"
     master.write_bytes(b"x")
     made = outside.Outside((outside.Island(7, frozenset({1, 3}), {(0, -1): (400.0, 520.5)}, True),),
-                           {60: [[[0.0, 0.0, 0.0], [9.0, 0.0, 0.0], 9.0, [[[5.0, 0.0, 0.0], False]]]]})
+                           {60: [[[0.0, 0.0, 0.0], [9.0, 0.0, 0.0], 9.0, [[[5.0, 0.0, 0.0], False]]]]},
+                           {61: [[[1.0, 0.0, 0.0], [9.0, 0.0, 0.0], 8.0, []]]})
     monkeypatch.setattr(solid, "load", lambda *a: None)
     monkeypatch.setattr(outside, "_bake", lambda *a: made)
     assert outside.load(None, None, master, tmp_path) == made
