@@ -1501,7 +1501,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1243](issues/AI-1243/README.md)** | AI play | IN SOAK (#552, unverified live) | A quest thing with a version for each level range is not found in its chest (Ayleid Crown of Lindai) | #552 |
 | **[AI-1244](issues/AI-1244/README.md)** | AI play | **OPEN** | A walk to an outdoor door ends behind the wall beside it | - |
 | **[AI-1245](issues/AI-1245/README.md)** | AI Play / quests | **OPEN** | AI-1090 follower filter suppresses active escort in guides.now (stale ExtraFollower after dialogue leaves Modryn Oreyn in Arpenia) | raw_incident #693 · vanilla_new_good_064 (t822-830), vanilla_new_good_065 · Related AI-908, AI-1090 |
-| **[AI-1246](issues/AI-1246/README.md)** | AI play | **OPEN** | A survey ends the session when a taken thing is in no record of the save | - |
+| **[AI-1246](issues/AI-1246/README.md)** | AI play | **OPEN** | A survey ends the session when a taken thing is in no record of the save | #547 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
