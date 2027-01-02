@@ -15,3 +15,12 @@
 ### 2027-01-02: the same in Xeddefen (raw #778), code from before #586
 
 Urzara 239 tried the door `000106B1` from the Fane to the Great Chamber 11 times and stood on fallen stones each time. That door hangs on `SE08FaneRubbleREF` the other way round: it is there only while the rubble is not. `switches.doors_out` names it correctly for all six saves, so sessions with #586 leave it out.
+
+### 2027-01-02: still offered with #586 (raw #777, `batch1_knight_240`)
+
+With #586 Urzara was sent to `000106B1` five more times (steps 133-159), each walk ended "wrong_floor" on the rubble. `doors_to_come` names the door on all 24 saves looked at, but two places went past it:
+
+1. `world.search` leaves barred doors out only while something else fits. Asked for by its number, the door was all there was, and came as a walk of 10,902 units.
+2. `afoot.open_ways` (the "untried" doors of an expedition) did not ask `doors_to_come`, so the planner read again and again that this door was left to try.
+
+Now the survey says "it is not there now: only a quest brings it, or clears what lies in its place" and offers no walk, and the expedition tells the door as one for later, with the same words. A door that a quest of hers points to stays open to choose: it may have come since the last save.
