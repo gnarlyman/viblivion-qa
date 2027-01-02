@@ -1196,25 +1196,36 @@ class _GateWalk:
     def _in_line(self, gate: str, obs: dict, aim: list[float]) -> list[list[float]]:
         """Before the middle of a door that swung away from her, and behind it, when she stands to its side.
         batch1_good_043 opened the gate of the Arcane University from 79 units beside its middle, and walked
-        into the post. Then it looked for the open leaf until the gate fell shut, three times (AI-842)."""
+        into the post. Then it looked for the open leaf until the gate fell shut, three times (AI-842). If it
+        swung toward her, it is between her and the gap: batch1_good_234 was swept beside a wing of that gate,
+        pushed at it, shut it, and opened it again. So back past its free end first."""
         row = next((r for r in obs.get("nearby") or () if P.fmt_id(P.parse_hex_id(r.get("ref"))) == gate), {})
         shut, pos = (getattr(self.session, "_doorways", None) or {}).get(gate), obs.get("pos")
         at, mid = row.get("pos"), row.get("mid")
         if row.get("open_state") != 1 or gate in self.lined or not (shut and pos and at and mid):
             return []
         nx, ny = mid[0] - shut[0], mid[1] - shut[1]  # both wings of a gate together swing straight ahead
+        free = long = 2 * math.hypot(nx, ny)  # from the middle to the side of the gap, and out along a wing
         if (half := _dist_xy(at, shut)) >= 20.0:  # one leaf, on a hinge
             ux, uy = (shut[0] - at[0]) / half, (shut[1] - at[1]) / half
             side = math.copysign(1.0, ux * ny - uy * nx)
             nx, ny = -uy * side, ux * side
+            free, long = half, 2 * half
         if (length := math.hypot(nx, ny)) < 0.5 or _dist_xy(mid, shut) < 20.0:
             return []
         nx, ny = nx / length, ny / length
         x, y = pos[0] - shut[0], pos[1] - shut[1]
-        if x * nx + y * ny >= 0 or not BESIDE_IT <= abs(x * ny - y * nx) <= PICK_DIST or (
-                (aim[0] - shut[0]) * nx + (aim[1] - shut[1]) * ny <= 0):
+        out, off = x * nx + y * ny, abs(x * ny - y * nx)
+        beyond = (aim[0] - shut[0]) * nx + (aim[1] - shut[1]) * ny
+        if not BESIDE_IT <= off <= PICK_DIST or beyond * out >= 0:
             return []
         self.lined.add(gate)
+        if out > 0:
+            past = max(out, long + BESIDE_IT)
+            behind = off > free - BESIDE_IT
+            way = [[pos[0] + (past - out) * nx, pos[1] + (past - out) * ny, pos[2]]] if behind else []
+            return way + [[shut[0] + n * nx, shut[1] + n * ny, pos[2]]
+                          for n in (past if behind else BEFORE_IT, -BEFORE_IT)]
         return [[shut[0] + n * nx, shut[1] + n * ny, pos[2]] for n in (-BEFORE_IT, BEFORE_IT)]
 
     def _leaf(self, obs: dict, aim: list[float], blocked: bool) -> str | None:
