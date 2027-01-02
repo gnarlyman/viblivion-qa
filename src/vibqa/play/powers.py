@@ -76,8 +76,15 @@ def on(obs: dict[str, Any], sid: str) -> bool:
 
 def steady(session: Any, obs: dict[str, Any]) -> None:
     """Take the Strength of a minute out of what she can carry. She would fill the pack after the fight, and
-    then stand there with more than she can move."""
+    then stand there with more than she can move. And full health is what she can get to in what she wears:
+    the Aegis of the Apocalypse takes 20 as long as it is on, and Elara healed again and again for them. A
+    curse or an addiction has no source and is in the game's own number already."""
     source, magic = obs.get("possessions") or {}, getattr(session, "magic", None)
+    worn = sum(abs(e.get("magnitude") or 0) for e in source.get("effects") or () if isinstance(e, dict)
+               and e.get("code") == "DRHE" and e.get("active") and e.get("source_id")
+               and not e.get("remaining_s"))
+    if worn and isinstance(full := source.get("max_hp"), (int, float)) and full > worn:
+        source["max_hp"] = full - worn
     cap = source.get("carry_capacity")
     if not magic or not isinstance(cap, (int, float)):
         return
