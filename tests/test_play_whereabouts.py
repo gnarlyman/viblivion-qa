@@ -4,6 +4,8 @@ import struct
 from functools import partial
 from types import SimpleNamespace
 
+import pytest
+
 from vibqa.compare.ess_diff import ChangeRecord
 from vibqa.play import onward, switches, vision, whereabouts, world
 from vibqa.play import protocol as P
@@ -424,3 +426,40 @@ def test_a_beast_is_where_the_save_has_it_and_dead_once_she_has_seen_it_so() -> 
     body["dead"] = 0  # days later another one lives there
     whereabouts._meet(session, session.cur)
     assert session._stash["seen_dead"] == []
+
+
+STAFF, CHIEF, CHEST = 0x51, 0x52, 0x53
+
+
+@pytest.mark.parametrize("owner, keeps, where", [
+    (CHIEF, True, (2, (7.0, 8.0, 9.0), CHIEF, False)),  # with him, wherever he is by now
+    (CHEST, True, (2, (30.0, 0.0, 5.0), CHEST, True)),
+    (CHIEF, False, None),  # risen again without it
+    (P.PLAYER_REF, True, None),
+])
+def test_a_thing_that_somebody_picked_up_is_with_them(monkeypatch, tmp_path, owner, keeps, where) -> None:
+    """Goblin chief 0002FEF1 took the staff that "Goblin Trouble" is about (vanilla_new_knight_052)."""
+    atlas = world.World({1: world._Cell("Camp", 60, (0, 0)), 2: world._Cell("Hall", None, None)}, {60: ""}, [
+        world._Record(STAFF, 1, "WEAP", "Totem Staff", (10.0, 0.0, 5.0)),
+        world._Record(CHIEF, 1, "CREA", "War Chief", (20.0, 0.0, 5.0)),
+        world._Record(CHEST, 2, "CONT", "Chest", (30.0, 0.0, 5.0))])
+    forms = (0, STAFF, owner, 2)
+    has = struct.pack("<BI", 0x22, 1) if keeps else b""
+    kept = SimpleNamespace(form_ids=forms, header_version=125, change_records=[
+        # The bytes of the staff's record in that save.
+        _record(STAFF, 0x44000021, struct.pack("<IHBI", 0x4042B, 1, 0x22, 2), 49),
+        _record(CHIEF, 0x4, struct.pack("<I6f", 3, 7.0, 8.0, 9.0, 0.0, 0.0, 0.0) + has, 51),
+        _record(CHEST, 0x08000000, has, 49)])
+    monkeypatch.setattr(whereabouts.ess_diff, "parse_ess", lambda path: kept)
+    (path := tmp_path / "save.ess").write_bytes(b"x")
+    memory = WorldMemory()
+    memory.last_save = (path, 0.0)
+    s = SimpleNamespace(world=atlas, world_memory=memory, nav=None, name_of=lambda ref, base: "War Chief",
+                        cur={"cell_id": "1", "pos": [0.0, 0.0, 0.0], "nearby": []})
+    place = whereabouts.thing(s, STAFF)
+    assert place.gone if where is None else (place.cell, place.pos, place.holder, place.kept) == where
+    for asked in ("totem staff", f"{STAFF:08x}"):
+        hits = whereabouts.label(s, atlas.search(asked, "1", [0, 0, 0], where=whereabouts.of(s)))
+        assert [(h["cell"], h["pos"], h["seen"]) for h in hits] == ([] if where is None else [
+            ("00000002", list(where[1]), f"War Chief ({owner:08X}) has it by the last save")])
+    assert whereabouts.thing(s, CHEST) is None and whereabouts.thing(s, 0x77) is None
