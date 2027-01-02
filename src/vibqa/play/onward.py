@@ -1271,7 +1271,19 @@ def is_here(session: Any, name: str, obs: dict[str, Any], seen: dict[str, Any]) 
     if want in TOWNS or not obs.get("cell_id"):
         return False
     here = seen.get("place") if P.is_interior(obs) else look(obs["cell_id"]) if look else None
-    return bool(want) and want == str(here or "").casefold().strip()
+    if want and want == str(here or "").casefold().strip():
+        return True
+    # A village has no room and no land of its own, only its marker. The search made on this spot knows it.
+    hits = getattr(session, "survey", None) or []
+    return (str(getattr(session, "survey_query", None) or "").casefold().strip() == want
+            and P.parse_hex_id(getattr(session, "survey_cell", None)) == P.parse_hex_id(obs["cell_id"])
+            and _at_its_marker(hits, want) and _found(hits, {"query": name}, obs["cell_id"]) is None)
+
+
+def _at_its_marker(hits: list[dict[str, Any]], want: str) -> bool:
+    """Whether the place of this name is the one she stands in."""
+    return any(hit.get("type") == "PLACE" and _called(hit) == want and not hit.get("getting_there")
+               and (hit.get("dist") or 0.0) <= MARKER_NEAR for hit in hits)
 
 
 def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None,
@@ -1299,6 +1311,10 @@ def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None,
                     vision.other_person(hit, want)) and not (
                     hit.get("type") == "PLACE" and (hit.get("dist") or 0.0) <= MARKER_NEAR
                     and not hit.get("getting_there"))]
+        if _at_its_marker(hits, want):
+            # What is left is a way into it, or a thing that only bears its name: Brienne stood in Fellmoor,
+            # asked for it, and left for a Fellmoor Red Wine in another land.
+            fits = [i for i in fits if hits[i].get("type") in ("DOOR", *PLACES) or _called(hits[i]) == want]
         # There are two houses called Weatherleah. No way leads to the one a quest will bring later.
         fits = [i for i in fits if hits[i].get("can_approach")] or fits
         fits = [i for i in fits if not hits[i].get("no_way")] or fits  # (AI-573)

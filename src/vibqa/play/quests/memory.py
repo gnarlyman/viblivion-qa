@@ -8,6 +8,7 @@ from typing import Any
 class QuestMemory:
     put_off: set[tuple[str | None, str]] = field(default_factory=set)
     ask_anew: set[str] = field(default_factory=set)
+    rounds_over: dict[str, int] = field(default_factory=dict)  # name -> disposition no free round raises
     asked_moves: dict[str, int] = field(default_factory=dict)
     they_want: dict[str, list[tuple[tuple[int, int], ...]]] = field(default_factory=dict)
     asked_at: dict[tuple[str | None, str], float] = field(default_factory=dict)

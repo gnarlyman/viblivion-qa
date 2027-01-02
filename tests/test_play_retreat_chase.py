@@ -704,6 +704,7 @@ def test_over_encumbered_player_is_told_it_cannot_move_and_what_to_drop():
     assert alert["over_by"] == 0.7 and alert["burden"] == 55 and alert["burden_ends_s"] == 12
     assert "cannot walk" in alert["alert"] and "of 0.7 or more" in alert["alert"]
     assert care.encumbrance(_overloaded(274.0)) is None
+    assert care.encumbrance(_overloaded(275.0))["over_by"] == 0.1  # AI-1299: it is added up finer
 
 
 def test_moves_and_out_of_reach_attacks_are_refused_while_over_encumbered():

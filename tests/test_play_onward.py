@@ -476,6 +476,29 @@ def test_out_of_doors_a_person_seen_down_the_street_is_the_one_she_looks_for(sam
     assert (onward.decide(s, seen("searched"), "n") is not None) is goes_on
 
 
+def test_in_the_village_she_asked_for_she_does_not_leave_for_a_thing_named_after_it():
+    """vanilla_new_good_074 stood in Fellmoor, was to go to Fellmoor, and took the map to another land for a
+    bottle of Fellmoor Red Wine, twice (AI-1301)."""
+    village = {"name": "Fellmoor", "type": "PLACE", "cell": STREET, "dist": 1486}
+    wine = {"name": "Fellmoor Red Wine", "type": "ALCH", "cell": SHOP, "dist": 33629, "can_approach": True,
+            "getting_there": {"ref": "0005541C"}}
+    way_in = {"name": "Wooden Door to Fellmoor Mine", "type": "DOOR", "ref": "00000D07", "can_approach": True}
+    asked = {"query": "Fellmoor"}
+    assert onward._found([village, wine, {**wine}], asked, STREET) is None
+    assert onward._found([village, wine, way_in], asked, STREET) == 2
+    assert onward._found([{**village, "dist": 60000, "can_approach": True,
+                            "getting_there": {"ref": "0005541C"}}, wine],
+                         asked, STREET) == 0
+    s = player([village, wine])
+    s.survey_query, s.survey_cell = "Fellmoor", STREET
+    s.cur = world(STREET)
+    assert onward.is_here(s, "Fellmoor", s.cur, seen(None))
+    s.survey = [village, wine, way_in]
+    assert not onward.is_here(s, "Fellmoor", s.cur, seen(None))  # there is a way further in
+    s.survey, s.survey_cell = [village, wine], HALL
+    assert not onward.is_here(s, "Fellmoor", s.cur, seen(None))  # seen from somewhere else
+
+
 def test_the_sigil_stone_of_this_tower_is_meant_and_not_those_behind_the_gate():
     # rt_shara_08 looked for it three times and did not set off (AI-561).
     def stone(cell, ref, **more):

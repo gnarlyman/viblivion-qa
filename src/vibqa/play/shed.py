@@ -321,7 +321,7 @@ def _room(session: Any, form: str) -> bool:
     carried, most = has.get("carry_weight"), has.get("carry_capacity")
     if not all(isinstance(v, (int, float)) for v in (carried, most)):
         return True
-    return carried + float((getattr(session, "weights", None) or {}).get(form) or 0.0) <= most
+    return carried + float((getattr(session, "weights", None) or {}).get(form) or 0.0) < most
 
 
 def take_back(session: Any) -> list[str]:
