@@ -103,7 +103,7 @@ class Walker:
         self._freed: list[list[float]] = []
         self._turned: set[tuple[float, ...]] = set()
         self._bounce = Bounce()
-        self._swam_round = False
+        self._swam_round = self._left_it = False
         self._stride: list[list[float]] = []  # where her last step began and ended
         self._draws = 0  # how often she went back to make those who follow her come after her
         self._turn_at: list[float] | None = None  # where she waits for them
@@ -451,6 +451,21 @@ class Walker:
             self.rung, self.goal = 0, None
             if points := way.get("points"):
                 self.lay(self.session.cur, points, goal)
+        return way["outcome"] == "past" or bool(way.get("over"))
+
+    def leaves_the_path(self, goal: list[float]) -> bool:
+        """Over the ground itself to what lies high above or deep below the end of the path. Once a walk, and
+        only in the open: under a roof doors and ledges lead there. True when it is worth going on."""
+        if self.indoors or self._left_it:
+            return False
+        self._left_it = True
+        way = footing.past(self.session, None, [], goal, self.ref, gates=self.gates)
+        if way is None:
+            return False
+        self.spent(way)
+        self.gains.clear()
+        if way["outcome"] == "past" and (points := way.get("points")):
+            self.lay(self.session.cur, points, goal)
         return way["outcome"] == "past" or bool(way.get("over"))
 
     def _get_loose(self, obs: dict[str, Any], goal: list[float]) -> ActionResult | None:

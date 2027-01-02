@@ -485,13 +485,17 @@ def not_a_place(session: Any, query: str) -> str | None:
 
 def nobody_there(session: Any, query: str) -> str | None:
     """Veyra went from chapel to chapel for two healers whom the war on the chapels had taken from the game.
-    The search knew and spoke of scenery."""
+    The search knew and spoke of scenery. Who is only switched off may still come: a Worm Anchorite was
+    called dead, and stood in the cave where the quest had sent Veyra."""
     name = query.strip()
     name = name[7:].strip() if name.casefold().startswith("living ") else name
     if not whereabouts.not_in_world(session, name):
         return None
-    return (f"{name} is dead or not in the world, by your last save. Neither searching nor waiting finds "
-            "them. Drop what needs them, unless a quest says how they come.")
+    if whereabouts.all_dead(session, name):
+        return f"{name} is dead. Neither searching nor waiting finds them. Drop what needs them."
+    return (f"{name} was not in the world at your last save: not come yet, or gone for good. No search finds "
+            "them now. If a step of a quest names them, go to the place it names, at the hour it names, "
+            "and look there. If none does, drop what needs them.")
 
 
 def is_here(session: Any, query: str) -> str:

@@ -2235,6 +2235,9 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 if result["outcome"] != "arrived_no_target":
                     return result
                 obs, w.frames, w.steps = session.cur, result["frames"], result["steps"]
+            if w.leaves_the_path(ent["pos"]):
+                obs = session.cur
+                continue
             dz = round(landing[2] - obs["pos"][2])
             if w.indoors and out_of_height and dz > 0 and ent["type"] in ("ACTI", "CONT"):
                 return _aim(session, ref, obs, w.steps, w.frames, done)  # no way leads higher: it hangs there
@@ -3079,6 +3082,9 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
                 w.gains.clear()
                 if why := interrupted(obs):
                     return done(why)
+                continue
+            if w.leaves_the_path(goal):
+                obs = previous = session.cur
                 continue
             chain = ask.by_doors(session, obs, {"ref": door, "pos": goal})
             return done("wrong_floor", **(chain or {}))
