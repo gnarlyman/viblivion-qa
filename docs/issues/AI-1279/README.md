@@ -9,3 +9,5 @@
 **Fix:** `switches.py` (who or what is kept out by a switch) now knows load doors too, and `doors_to_come` asks it. What the save says of the door itself counts more, and a door that is around the character counts as there.
 
 **Check on recorded play:** 30 sessions. Two doors on the Bloated Float (`0007BADF`, `0007BAE1`) looked like a contradiction. They are not: the saves show them switched on during that quest and off afterwards.
+
+**2027-01-02:** merged as #586. Not yet seen in a live career.

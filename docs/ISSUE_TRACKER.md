@@ -1536,7 +1536,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1276](issues/AI-1276/README.md)** | AI play | IN SOAK (#583, unverified live) | A thing that takes what she carries, and that the quest only counts, was never named | #583 |
 | **[AI-1277](issues/AI-1277/README.md)** | AI play | IN SOAK (#584, lab passed, unverified live) | A gate whose wings swing toward her: pushes at the wing, shuts it, and opens it again | #584 |
 | **[AI-1278](issues/AI-1278/README.md)** | AI play | IN SOAK (#585, unverified live) | The answers to an arrest say nothing about what they cost | #585 |
-| **[AI-1279](issues/AI-1279/README.md)** | AI play | **OPEN** | The way leads to an Oblivion Gate that its quest has not switched on | - |
+| **[AI-1279](issues/AI-1279/README.md)** | AI play | IN SOAK (#586, unverified live) | The way leads to an Oblivion Gate that its quest has not switched on | #586 |
 | **[AI-1280](issues/AI-1280/README.md)** | AI play | **OPEN** | A door that opens to the key in the pack counts as out of reach (Malada) | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
