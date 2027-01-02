@@ -18,3 +18,5 @@ The second Enchanted Bezoar (`04001A15`) of "Unearthing Mehrunes Razor" lies beh
 ## Open
 - A miss breaks a pick. With none left she has to fetch more: nothing knows yet where lockpicks are to be had.
 - The planner asked for "Closet Door" and was offered one of the same name in another place.
+
+Counted from `events.jsonl`: Mograsha went into the Commander's Quarters 15 times between 23:08 and 00:03 MST (steps 332 to 742).
