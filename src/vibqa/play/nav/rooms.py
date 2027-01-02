@@ -8,6 +8,11 @@ A door from which no straight line leads to the paths gets the way there that th
 something that moves is in the way, it counts if its switch is known, and that gate then stands across the way
 like any other.
 
+Some lines of the paths run through a wall. Of the 44 that were only supposed (see `navgrid._join_gaps`) 16
+do, like the one behind the entrance of Lindai. Those are no way, until something moves there. A line that the
+game has keeps its place, at its full price where the paths also lead round it. The ways over the floors are
+looked for as if there was no such line.
+
 Looked for once for each master file, and kept.
 """
 
@@ -25,15 +30,16 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from vibqa.play import esm_names, floorroute, levers, solid
+from vibqa.play import esm_names, floorroute, levers, navgrid, solid
 from vibqa.play.nav import pathside
 
-VERSION = 1
+VERSION = 2
 TILE = 64.0
 WIDE = 1 << 20  # more squares than any place is wide
 MARGIN = 300.0  # of the map round the paths and doors of a place
 ROOM = 1500.0  # and so far over and under them
 MOST = 6000.0  # what a way may cost
+ASIDE = 200.0  # and so much more than twice the line, one round what stands on it
 GOALS = 60  # points of the paths looked at, the nearest first
 WORKERS = 12
 
@@ -74,6 +80,7 @@ class Room(NamedTuple):
     tiles: np.ndarray
     nodes: dict[int, list[int]]
     ways: list[Row]
+    walled: list[list[int]] = []  # two points of the paths each, with a wall on the line between them
 
 
 def _floors(ground: solid.Surfaces) -> dict[tuple[int, int, float], int]:
@@ -160,7 +167,21 @@ def joins(ground: solid.Surfaces, pts: list[Point], part: list[int], nodes: dict
     return out
 
 
-def lay_out(placed: Any, cell: int, pts: list[Point], part: list[int], fronts: list[Point]) -> Room | None:
+def walled(ground: solid.Surfaces, pts: list[Point], adj: list[list[int]]) -> list[list[int]]:
+    """The links of the paths that nobody can walk, not even with some steps aside."""
+    out = []
+    for i, j in ((i, j) for i, row in enumerate(adj) for j in row if i < j):
+        ends = list(pts[i]), list(pts[j])
+        both = ends, ends[::-1]
+        most = 2 * math.dist(*ends) + ASIDE
+        if all(ground.clear(a, b) is False for a, b in both) and not any(
+                ground.ways(a, [b], most) for a, b in both):
+            out.append([i, j])
+    return out
+
+
+def lay_out(placed: Any, cell: int, pts: list[Point], part: list[int], fronts: list[Point],
+            adj: list[list[int]] | tuple = ()) -> Room | None:
     """The floors of one place, and what they add to its paths."""
     low, high = (pick(np.array([*pts, *fronts])[:, :3], axis=0) for pick in (np.min, np.max))
     x, y = ((low + high) / 2).tolist()[:2]
@@ -197,8 +218,10 @@ def lay_out(placed: Any, cell: int, pts: list[Point], part: list[int], fronts: l
             if not any(abs(z - level) <= solid.STEP for level in levels):
                 levels.append(z)
     rows = [(i, j, z, f) for (i, j, f), levels in tiles.items() for z in levels]
+    lines = walled(bare, pts, adj)
+    part = _parts(adj, lines) if lines else part
     return Room(np.array(rows, np.float32).reshape(-1, 4), {name[f]: on for f, on in nodes.items()},
-                [*ways(still, bare, pts, fronts), *joins(bare, pts, part, nodes)])
+                [*ways(still, bare, pts, fronts), *joins(bare, pts, part, nodes)], lines)
 
 
 _PLACED: list[solid.Placed] = []  # of one worker
@@ -208,7 +231,7 @@ def _begin(*files: Any) -> None:
     _PLACED[:] = [solid.load(*files)]
 
 
-def _room(job: tuple[int, list[Point], list[int], list[Point]]) -> Room | None:
+def _room(job: tuple[int, list[Point], list[int], list[Point], list[list[int]]]) -> Room | None:
     return lay_out(_PLACED[0], *job)
 
 
@@ -218,7 +241,7 @@ def _bake(nav: Any, world: Any, *files: Any) -> dict[int, Room]:
         if grid.pts:
             doors = (floorroute._front(rec) for rec in floorroute._doors_by_cell(world).get(cell, ()))
             jobs.append((cell, [tuple(p) for p in grid.pts], floorroute._whole(grid),
-                         list(dict.fromkeys(p for p in doors if p))))
+                         list(dict.fromkeys(p for p in doors if p)), grid.adj))
     jobs.sort(key=lambda job: -len(job[1]))  # the big ones first
     with ProcessPoolExecutor(WORKERS, initializer=_begin, initargs=files) as pool:
         return {job[0]: room for job, room in zip(jobs, pool.map(_room, jobs, chunksize=2), strict=True)
@@ -234,7 +257,7 @@ def load(nav: Any, world: Any, master: Path, cache_dir: Path,
         solid.load(*files)  # one makes the map, not each worker
         found = _bake(nav, world, *files)
         ends = np.cumsum([0, *(len(room.tiles) for room in found.values())])
-        rest = json.dumps([[cell, int(end), list(room.nodes.items()), room.ways]
+        rest = json.dumps([[cell, int(end), list(room.nodes.items()), room.ways, room.walled]
                            for (cell, room), end in zip(found.items(), ends[1:], strict=True)], default=float)
         cache.parent.mkdir(parents=True, exist_ok=True)
         new = cache.with_suffix(f".{uuid.uuid4().hex}.tmp")  # another session may be reading
@@ -245,8 +268,8 @@ def load(nav: Any, world: Any, master: Path, cache_dir: Path,
     with np.load(cache) as data:
         tiles, rows = data["tiles"], json.loads(str(data["rest"]))
     begin, out = 0, {}
-    for cell, end, nodes, found_ways in rows:
-        out[cell] = Room(tiles[begin:end], {f: on for f, on in nodes}, found_ways)
+    for cell, end, nodes, found_ways, lines in rows:
+        out[cell] = Room(tiles[begin:end], {f: on for f, on in nodes}, found_ways, lines)
         begin = end
     return out
 
@@ -272,6 +295,23 @@ def _stairs(gate: levers.Gate, grid: Any, room: Room) -> tuple[Point, Point] | N
         return None
     return (min(paths, key=lambda p: math.dist(p, top)),
             min(next(iter(landings.values())), key=lambda p: math.dist(p, top)))
+
+
+def _parts(adj: list[list[int]], lines: list[list[int]]) -> list[int]:
+    """The pieces of the paths without these lines."""
+    shut = {(i, j) for a, b in lines for i, j in ((a, b), (b, a))}
+    return floorroute._parts_of([[j for j in row if (i, j) not in shut] for i, row in enumerate(adj)])
+
+
+def _go_round(grid: Any, lines: list[list[int]]) -> None:
+    """No way through these walls where it was only supposed, or where the paths lead round. Any other line of
+    the game is all there is, and the floors may be wrong."""
+    part = _parts(grid.adj, lines)
+    for a, b in lines:
+        if (a, b) in grid.gaps:
+            grid.block(grid.pts[a], grid.pts[b])
+        elif part[a] == part[b]:
+            grid.risk[a, b] = grid.risk[b, a] = navgrid.BLOCKED[-1]
 
 
 def add(nav: Any, known: levers.Levers, found: dict[int, Room]) -> levers.Levers:
@@ -301,6 +341,7 @@ def add(nav: Any, known: levers.Levers, found: dict[int, Room]) -> levers.Levers
                 floorroute._point(grid, p)
         grid._index()
         floorroute.lay(grid, new)
+        _go_round(grid, room.walled)
         floors = Floors(room.tiles, defaultdict(list, {f: list(on) for f, on in room.nodes.items()}))
         for i in range(first, len(grid.pts)):
             if (f := floors.at(grid.pts[i])) is not None:
