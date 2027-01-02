@@ -54,6 +54,29 @@ def test_a_shut_gate_between_them_ends_the_fight(monkeypatch):
     assert (result["outcome"], result["steps"]) == ("stuck", 0) and result["blocked_by"] == "000958E9"
 
 
+@pytest.mark.parametrize("where, frames", [
+    (lambda n: 900.0 + 45.0 * (n % 3), (240, 400)),  # paces behind the gate
+    (lambda n: 2000.0 - 8.0 * n, (1500, 2000)),  # comes to her, slowly
+])
+def test_running_at_a_gate_ends_though_the_foe_behind_it_paces(monkeypatch, where, frames):
+    """vanilla_new_knight_057 ran against a stone door for 45 seconds, three times in a row (AI-1240)."""
+    monkeypatch.setattr(duel.levers, "between", lambda session, foe, still: (False, {}))
+    flat = navgrid.NavGrid(pts=[(0.0, 0.0, 0.0), (3000.0, 0.0, 0.0)], adj=[[1], [0]])
+    s = _session(flat, pos=[where(0), 0.0, 0.0], act=duel.ACT_FOLLOW)
+    steps = []
+
+    def held_up(turn, kind):
+        steps.append(kind)
+        far = where(len(steps))
+        s.cur = _obs(pos=[far, 0.0, 0.0], act=duel.ACT_FOLLOW, **({"dead": 1, "hp": 0} if far < 500 else {}))
+        return s.cur
+
+    s.step = held_up
+    result = duel.duel(s, REF)
+    assert result["outcome"] == ("stuck" if frames[0] == 240 else "killed"), (result["outcome"], len(steps))
+    assert frames[0] <= 10 * len(steps) <= frames[1]
+
+
 def test_approach_damage_does_not_poison_fight_memory():
     s = _session(_grid(), los=1)
 

@@ -1515,7 +1515,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     chase_t = -10**9
     round_to: list[float] | None = None  # where the foe stood when `chase_route` led round a solid thing
     round_t = -10**9
-    last_opp_d: float | None = None
+    nearest: dict[str, float] = {}  # how near each foe has come since she last got anywhere
     progress_t = 0  # frame a foe last lost health
     dry = 0  # frames within its reach since our last strike (see DRY_FRAMES)
     foe_hp_seen: dict[str, float] = {}
@@ -1860,14 +1860,14 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         """After a gap. Never infer a hit, a recoil or a release across it. Keep learned reach, opponent
         commitment and spell cooldowns, then reassess health and threats."""
         nonlocal prev, strike, swing_ref, swing_hp, dodge_from
-        nonlocal dodge_left, idle_frames, stuck_frames, last_opp_d
+        nonlocal dodge_left, idle_frames, stuck_frames
         prev = strike = swing_ref = swing_hp = dodge_from = None
         dodge_left = idle_frames = stuck_frames = 0
         windup_mp.clear()
         released.clear()
         act_seen.clear()
         act_age.clear()
-        last_opp_d = None
+        nearest.clear()
 
     while True:
         sr = str(obs.get("stop_reason", ""))
@@ -3411,7 +3411,12 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 hold(lineup or aside)
             elif len(views) > 1 and near:
                 hold("left" if strafe < 0 else "right")
-            closing = last_opp_d is not None and opp.d < last_opp_d - 4.0
+            # Nearer than it has been, not nearer than a moment ago: one that paces behind a gate comes nearer
+            # with every turn, and she ran against the gate for 45 seconds.
+            closing = opp.d < nearest.get(opp.ref, 0.0) - 4.0
+            if moved >= 3.0:
+                nearest.clear()
+            nearest[opp.ref] = min(opp.d, nearest.get(opp.ref, opp.d))
             if moved < 3.0 and opp.d <= opp.reach.ours:
                 short_frames += tick
             if moved < 3.0 and opp.d > opp.reach.ours and not closing:
@@ -3535,7 +3540,6 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         elif shield_held and not shield_want:
             lines.append("0 mouse_button 1 up")
         shield_held = shield_want
-        last_opp_d = opp.d
         last_kind, last_kind_ref = kind, opp.ref
         casting = casting and kind == "casting" or kind in ("mend", "power_up")
         if trace:
