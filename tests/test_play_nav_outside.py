@@ -73,16 +73,48 @@ def test_a_piece_of_the_paths_is_joined_to_the_rest_by_the_floors(wall):
     grid = navgrid.NavGrid(pts, [[1], [0], [3], [2]])
     ground = _ground(*([_box(-900, 100, 900, 200, -10, 300)] if wall else ()))
 
-    def rest(p):
+    def rest(p, far):
         return sorted((math.dist(p, pts[j]), j) for j in (2, 3))
 
-    row = outside.join(lambda p, reach: ground, pts, [0, 1], rest)
+    rows = outside.join(lambda p, reach: ground, pts, [0, 1], rest)
     if wall:
-        assert row is None
+        assert rows == []
         return
+    (row,) = rows
     assert (row[0], row[1]) == ([0.0, -200.0, 0.0], [0.0, 400.0, 0.0])
     floorroute.lay(grid, [row])
     assert len(set(floorroute._whole(grid))) == 1
+
+
+@pytest.mark.parametrize("high, ways", [(0, 1), (90, 2), (600, 0)])
+def test_a_piece_that_no_near_map_joins_gets_the_way_of_the_widest(high, ways):
+    """Nobody walks up to Boethia's Shrine without a jump, and the way round begins 3,000 units from it."""
+    pts = [(0.0, -300.0, 0.0), (0.0, -200.0, 0.0), (0.0, 400.0, 0.0), (0.0, 700.0, 0.0)]
+    grid = navgrid.NavGrid(list(pts), [[1], [0], [3], [2]])
+    near = _ground(_box(-900, 100, 900, 200, -10, 300))
+    wide = _ground(_box(-900, 100, 900, 200, -10, high) if high else _box(-900, 100, 0, 200, -10, 300))
+
+    def rest(p, far):
+        return sorted((math.dist(p, pts[j]), j) for j in (2, 3))
+
+    rows = outside.join(lambda p, reach: wide if reach >= outside.WIDE else near, pts, [0, 1], rest)
+    assert len(rows) == ways
+    floorroute.lay(grid, rows)
+    ahead = navgrid.NavGrid(grid.pts, [[*row, *([grid.drops[i]] if i in grid.drops else ())]
+                                       for i, row in enumerate(grid.adj)])
+    assert all((b in navgrid._reached(ahead, a)) is bool(ways) for a, b in ((0, 3), (3, 0)))
+    if ways == 2:  # there and back, each with its jump
+        assert rows[0][:2] == rows[1][1::-1] and all(any(hop for _, hop in row[3]) for row in rows)
+
+
+def test_a_place_of_the_map_without_a_door_has_its_piece_looked_at_too(monkeypatch):
+    monkeypatch.setattr(outside.crossings, "TOWN", 2)
+    grid = navgrid.NavGrid([(0.0, 0.0, 0.0), (100.0, 0.0, 0.0), (200.0, 0.0, 0.0), (5000.0, 0.0, 0.0),
+                            (5100.0, 0.0, 0.0)], [[1], [0, 2], [1], [4], [3]])
+    marks = [NS(ref=7, cell=9, pos=(5090.0, 0.0, 0.0, 0.0)), NS(ref=8, cell=9, pos=None)]
+    world = NS(_map_points={"shrine": marks}, _cells={9: NS(world=60)}, plane=lambda cell: None)
+    nav = NS(for_world=lambda space: grid)
+    assert outside._pieces(nav, outside._marks(world)) == [(60, 9, [4, 3])]  # the nearest point first
 
 
 def _yard(*more):

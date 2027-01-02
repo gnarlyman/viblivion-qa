@@ -806,9 +806,10 @@ def middles(pos: Sequence[float], reach: float) -> tuple[np.ndarray, np.ndarray]
 
 def surfaces(placed: Placed, ground: Ground | None, space: int | None, cell: int, pos: list[float],
              reach: float = 1200.0, dry_above: float = -math.inf, swim: float | np.ndarray | None = None,
-             deadly: Iterable[Zone] = (), deep: float = 1500.0, rest: bool = False) -> Surfaces:
-    """`deep`: how far below her it looks for floors. `rest`: see `around`."""
-    faces = around(placed, space, cell, pos[0], pos[1], reach, pos[2] - deep, pos[2] + 1500.0, rest)
+             deadly: Iterable[Zone] = (), deep: float = 1500.0, rest: bool = False,
+             high: float = 1500.0) -> Surfaces:
+    """`deep`, `high`: how far below and above her it looks for floors. `rest`: see `around`."""
+    faces = around(placed, space, cell, pos[0], pos[1], reach, pos[2] - deep, pos[2] + high, rest)
     n = 2 * math.ceil(reach / GRAIN)
     land = _land(ground, space, pos[0] - GRAIN * n / 2, pos[1] - GRAIN * n / 2, n) if (
         ground is not None and space is not None) else None
