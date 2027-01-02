@@ -64,10 +64,12 @@ def any_chance(level: Any, skill: Any, picks: Any) -> bool:
 
 
 def _by_picks(session: Any, ref: str | None, level: Any, skill: Any, picks: Any) -> bool:
-    """Whoever is locked in has nothing better to spend their picks on. And at a door where she is to be
-    caught, the try is what counts."""
-    return worth_it(level, skill, picks, door=True) or (
-        any_chance(level, skill, picks) and alignment.no_other_way(session, ref))
+    """Whoever is locked in has nothing better to spend their picks on, and no more has who stands before what
+    a quest waits for. And at a door where she is to be caught, the try is what counts."""
+    from vibqa.play import quest_things
+
+    return worth_it(level, skill, picks, door=True) or any_chance(level, skill, picks) and (
+        alignment.no_other_way(session, ref) or quest_things.behind(session, ref) is not None)
 
 
 def door_worth(session: Any, ref: str | None, level: Any, skill: Any, picks: Any) -> bool:
@@ -186,6 +188,17 @@ def says(level: Any, skill: Any, picks: int) -> str:
         return f"{level} lock at your Security {skill}: {each} opens it, and your Skeleton Key never breaks"
     return (f"{level} lock at your Security {skill}: {each} opens it, each other one breaks a pick. "
             f"You carry {picks}")
+
+
+def short_of(session: Any, level: Any) -> str:
+    """What she lacks to open a door with this lock. Mograsha tried a spell five times that was too weak for
+    it: nothing told her so."""
+    if (n := enough(level, skill := security(session))) is None:
+        return "Only its key opens it. Look for that or for another way, or leave it."
+    weak = next((it.name for strength, it in reversed(struck.spells(session, OPENS))), None)
+    return (f"{says(str(level).title(), skill, picks_carried(session))}, and {n} would do. "
+            + (f"{weak} is too weak for it. " if weak and not opener(session, level) else "")
+            + "Look for more lockpicks, for its key or for another way, or leave it.")
 
 
 def picks_carried(session: Any) -> int:
@@ -527,11 +540,17 @@ def pick(session: Any, option: int, menu_now: Any) -> dict[str, Any]:
     if still and (it := spell_for(session, menu)):
         return {**_instead(session, menu, it, out), "tries": tries,
                 "picks_broken": max(0, had - picks_carried(session))}
-    if not still and (at := P.fmt_id(P.parse_hex_id((session.cur.get("target") or {}).get("ref")))):
+    # The game itself closes the menu over the last one that breaks. The one that opens a lock stays whole.
+    spent = not still and picks_carried(session) == 0
+    opened, hint = not still and not spent, None
+    if opened and (at := P.fmt_id(P.parse_hex_id((session.cur.get("target") or {}).get("ref")))):
         _no_prompt_left(session, at)
-    return {**out, "tries": tries, "opened": not still, "picks_broken": max(0, had - picks_carried(session)),
-            **({"hint": "It is still shut. Close it and look for the key, or come back later."} if still
-               else {})}
+    if spent:
+        hint = "It is still shut, and that was your last lockpick. Look for the key or for more picks."
+    elif still:
+        hint = "It is still shut. Close it and look for the key, or come back later."
+    return {**out, "tries": tries, "opened": opened, "picks_broken": max(0, had - picks_carried(session)),
+            **({"hint": hint} if hint else {})}
 
 
 def _instead(session: Any, menu: dict[str, Any], it: struck.Spell, out: dict[str, Any]) -> dict[str, Any]:

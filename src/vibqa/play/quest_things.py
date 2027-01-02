@@ -48,6 +48,7 @@ COUNTERS = (53, 79)  # and those on a variable that a script or a quest keeps
 OFF = 0x800  # the flag of a placed thing that is not there at first
 UNSEEN = "It is somebody else's. This quest is worth the theft to you, but only while nobody sees it."
 _IS = ("==", "!=", ">", ">=", "<", "<=")
+_ELSE = "else of "  # before a condition that does not hold, for the lines after its `else`
 _HAS = re.compile(r"player\s*\.\s*getitemcount\s+\"?(\w+)\"?\s*(==|>=|>)\s*(\d+)")
 _SETS = re.compile(r"setstage\s+\"?(\w+)\"?[\s,]+(\d+)")
 _COUNTS = re.compile(r"set\s+(?:(\w+)\.)?(\w+)\s+to\s+\(?\s*(?:\w+\.)?\2\s*\+\s*1\s*\)?")
@@ -151,7 +152,7 @@ def read(script: str, quest: str = "") -> list[tuple[str, str, int, int, tuple[t
             elif stack:
                 stack[-1] = match[2]
         elif line.startswith("else") and stack:
-            stack[-1] = "else"
+            stack[-1] = f"{_ELSE}{stack[-1]}"
         elif line.startswith("endif"):
             stack = stack[:-1]
         elif line.startswith("begin"):
@@ -166,7 +167,7 @@ def read(script: str, quest: str = "") -> list[tuple[str, str, int, int, tuple[t
 def _under(stack: list[str], quest: str, own: bool) -> tuple[str, int, tuple[tuple[str, int], ...]] | None:
     """What she must have for the lines under these conditions, or None when they ask for more than that."""
     thing, count, asks = "", 1, ()
-    for part in " && ".join(stack).split("&&"):
+    for part in " && ".join(row for row in stack if not row.startswith(_ELSE)).split("&&"):
         part = part.strip().strip("()").strip()
         if not part or (match := quest_spots._ONCE.fullmatch(part)) and match[2] == "0":
             continue
@@ -179,6 +180,12 @@ def _under(stack: list[str], quest: str, own: bool) -> tuple[str, int, tuple[tup
         elif (match := quest_spots._DONE.fullmatch(part)) and match[1] == quest:
             asks += (("<", ">=")[int(match[3])], int(match[2])),
         else:
+            return None
+    # Who has two of them does not have exactly one: so the script of the Enchanted Bezoar gets to the second.
+    for row in stack:
+        if row.startswith(_ELSE) and ("||" in row or not any(
+                (had := _HAS.fullmatch(part.strip().strip("()").strip())) and had[1] == thing
+                and had[2] == "==" and int(had[3]) < count for part in row[len(_ELSE):].split("&&"))):
             return None
     return (thing, max(1, count), asks) if thing or own else None
 
@@ -306,7 +313,7 @@ def index(master: Path, plugins: Iterable[str | Path] | None = None,
 
 @lru_cache(maxsize=2)
 def _index(files: tuple[Path, ...], signature: str, cache_dir: Path | None) -> QuestData:
-    path = cache_dir / f"quest_data_{signature}_v8.json" if cache_dir else None
+    path = cache_dir / f"quest_data_{signature}_v9.json" if cache_dir else None
     if path and path.is_file():
         try:
             return _restore(json.loads(path.read_text(encoding="utf-8")))
@@ -794,6 +801,20 @@ def under(session: Any, lid: str) -> str | None:
 def lid(session: Any, thing: str | None) -> str | None:
     """The shut lid over this thing of a quest."""
     return next((ref for ref, lies, _ in _lids(session) if lies == thing), None)
+
+
+def behind(session: Any, door: str | None) -> str | None:
+    """The quest that waits for a thing which this shut door keeps from her, in the place where she is."""
+    from vibqa.play import levers
+
+    cell = P.parse_hex_id(session.cur.get("cell_id"))
+    for _, title, _ in quest_spots.open_stages(session) if door and _ready(session) else ():
+        for thing in waiting(session, title):
+            for place in _places_now(session, thing):
+                if place.cell == cell and not place.person and (
+                        gate := levers.known_shut(session, place.pos)) and gate.ref == door:
+                    return title
+    return None
 
 
 def _on_the_dead(session: Any) -> list[tuple[str, str, dict[str, Any]]]:

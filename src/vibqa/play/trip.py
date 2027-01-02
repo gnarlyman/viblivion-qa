@@ -562,7 +562,8 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
         gate = (levers.known_shut(session, goal) or levers.shorter(session, goal)) if out is None else (
             levers.met(session, out, goal) or (
                 levers.caged(session, goal) if out.get("outcome") in AT_IT else None))
-        if gate and out is None and reach.over_the_bars(session, trip.goal):
+        if gate and (out is None and reach.over_the_bars(session, trip.goal)
+                     or gate.locked and gate.ref == trip.goal):
             return None  # she need not get through it
         return gate if gate and gate.ref not in worked else None
 

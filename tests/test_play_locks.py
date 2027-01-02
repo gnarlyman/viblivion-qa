@@ -74,6 +74,22 @@ def test_one_choice_goes_on_until_it_opens(monkeypatch):
         "clicked", 12, True, 11, 360)
 
 
+@pytest.mark.parametrize("opens", [True, False])
+def test_the_last_pick_breaks_and_the_door_is_still_shut(monkeypatch, opens):
+    """lab_clo2: "You have run out of lockpicks." took the place of the menu and counted as open (AI-1267)."""
+    s, state = _session(picks=2), {"n": 0}
+
+    def click(session, option):
+        state["n"] += 1
+        if state["n"] == 1 or not opens:
+            session.cur["possessions"]["items"][0]["count"] -= 1
+        return {"outcome": "clicked", "steps": 1, "frames": 30}
+
+    monkeypatch.setattr(skills, "menu_select", click)
+    out = locks.pick(s, 0, lambda: {} if state["n"] >= 2 else _menu("Very Easy", 27, 2))
+    assert (out["tries"], out["opened"], "last lockpick" in out.get("hint", "")) == (2, opens, not opens)
+
+
 @pytest.mark.parametrize("key, tries, opened", [(True, 9, True), (False, 1, False)])
 def test_a_miss_with_the_skeleton_key_changes_nothing_and_is_no_lost_click(monkeypatch, key, tries, opened):
     s, state = _session(picks=56, security=66), {"n": 0}
