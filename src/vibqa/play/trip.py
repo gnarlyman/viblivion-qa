@@ -96,7 +96,8 @@ def coming(session: Any, obs: dict[str, Any], *, walking: bool = False) -> str |
         if gap > MEET:
             continue
         near, level = gap <= NEAR, not reach.apart(obs, foe)
-        if level and (near or not walking) or (level or near) and reach.closing(session, obs, ref):
+        if (level and (near or not walking) or (level or near) and reach.closing(session, obs, ref)) and not (
+                levers.kept_from_her(session, foe["pos"])):
             return ref
     return None
 

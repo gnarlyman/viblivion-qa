@@ -150,8 +150,8 @@ def test_a_deer_on_the_list_of_enemies_does_not_end_a_walk():
     # onward_try_003, turns 3518 and 3523: hostile for one look each, 200 units off, without a combat package.
     deer = {"ref": "0xFF000921", "base": "0x00031550", "ft": 36, "pos": [200.0, 0.0, 0.0], "dead": 0,
             "hostile": 1, "hp": 12.0, "mp": 0.0, "act": -1}
-    s = SimpleNamespace()
     obs = {"world_frame": 45603, "pos": [0.0, 0.0, 0.0], "mode": 1, "nearby": [deer]}
+    s = SimpleNamespace(cur=obs)
     assert trip.coming(s, obs, walking=True) == "FF000921"
     reach.observe(s, obs)
     assert trip.coming(s, obs, walking=True) is None and not skills._hostiles(obs, 1500.0)

@@ -1293,6 +1293,13 @@ def locked_off(session: Any, pos: Any) -> bool:
     return gate is not None and gate.locked
 
 
+def kept_from_her(session: Any, pos: Any) -> bool:
+    """Whether whoever is there cannot come to her: every way leads through a gate that is shut, and no step
+    on a plate opens it. A Skeleton Hero behind the Stone Door of Malada ended each walk to that door."""
+    gate = known_shut(session, pos) if pos else None
+    return gate is not None and not gate.plates
+
+
 def lock(session: Any, door: dict[str, Any]) -> None:
     """She looks at a locked door inside a place. If she cannot open it, it is a wall like any shut gate.
 
@@ -1969,6 +1976,14 @@ class _Floor:
                       if 0 <= z - self.grid.pts[i][2] <= (ROPE if rope else ARM_UP)), z)
         return self.spot((x, y, under))
 
+    def stands(self, switch: Switch) -> list[int | None]:
+        """Every point where somebody can use it. A door that opens to her hand does so from both sides.
+        The point nearest to the Stone Door of Malada lies behind it. Brienne had its key, and heard that what
+        opens it is out of reach."""
+        sides = {j for i, gate in self.of.items() if gate.ref == switch.ref and not gate.stairs
+                 for j in self.adj[i] if self.of.get(j) is not gate}
+        return sorted(sides) or [self.beside(switch)]
+
     def tread(self, gate: Gate, plate: tuple[float, float, float]) -> tuple[float, float, float]:
         """Where one stands to set this plate off. A box that nobody sees is placed by its middle, which may
         be far above the floor that it reaches down to. In the Tournament of Ten Bloods that is 180: Veyra
@@ -2048,7 +2063,7 @@ class _Floor:
     def openers(self, gate: Gate) -> list[int | None]:
         """Where one stands to open it: None for a switch or a plate that is off the paths."""
         if gate not in self._openers:
-            self._openers[gate] = [*(self.beside(s) for s in gate.switches if not s.cell),
+            self._openers[gate] = [*(i for s in gate.switches if not s.cell for i in self.stands(s)),
                                    *(self.spot(self.tread(gate, plate)) for plate in gate.plates)]
         return self._openers[gate]
 
@@ -2322,8 +2337,8 @@ def shorter(session: Any, goal: Any) -> Gate | None:
         if not _bars(session, gate):
             continue
         for switch in gate.switches:
-            at = floor.beside(switch)
-            if at not in round_it:
+            at = min((i for i in floor.stands(switch) if i in round_it), key=round_it.get, default=None)
+            if at is None:
                 continue
             beyond, _ = floor.ways(at, lambda i, g=gate: i not in floor.of or i in opened or floor.of[i] is g)
             way = round_it[at] + beyond.get(end, math.inf)
@@ -2385,7 +2400,7 @@ def in_reach(session: Any, gate: Gate) -> list[Switch]:
     if floor:
         free = _our_side(session, floor, gate) if gate.ordered else _reach(session, floor)[0]
     rows = [s for s in gate.switches if not s.cell and not _lacks(session.cur, s) and (
-        floor and floor.beside(s) in free or
+        floor and any(i in free for i in floor.stands(s)) or
         not gate.ordered and navguide.own_way(session, s.pos) is not None)]
     return sorted(rows, key=lambda s: math.dist(s.pos, pos))
 

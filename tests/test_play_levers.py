@@ -1530,6 +1530,20 @@ def test_self_activation_needs_the_item_before_aiming_and_opening():
     assert hall.open and levers.needless(hall, GATE)
 
 
+@pytest.mark.parametrize("x", [0.0, 1600.0])
+def test_a_door_that_opens_to_her_own_hand_can_be_used_from_both_sides(x):
+    """The point nearest to the Stone Door of Malada lies behind it. Brienne had its key, and six surveys in a
+    row said that what opens it is out of reach."""
+    door = levers.Switch(GATE, "Stone Door", (850.0, 0.0, 60.0), needs=(123, "High Fane Key"))
+    hall, gate = _Hall(door, x=x), _gate(door)._replace(first=True)
+    hall.levers = levers.Levers({1: (gate,)}, {GATE: (gate,)})
+    _carries(hall, 123)
+    there = [GOAL[0] - x, 0.0, 0.0]
+    assert levers.in_reach(hall, gate) == [door] and levers.barred(hall, there) is None
+    _carries(hall)
+    assert levers.in_reach(hall, gate) == [] and levers.barred(hall, there) == gate
+
+
 TURNED = """begin onactivate
     if isactionref player == 1
         message "This gate is opened elsewhere."
