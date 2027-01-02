@@ -9,3 +9,6 @@ Raw incident #766, Veyrala `vanilla_new_evil_123` steps 531-613 (and `vanilla_ne
 Fix: a wider map (10,000 units) where the near ones show nothing, jumps allowed there when a way leads back too, and pieces with a place of the map on them looked at as well.
 
 Seen beside it: the planner went back to Doomed Mine by map a second time after the walk from there had failed.
+
+## Seen live
+`vanilla_new_evil_124` (Veyrala, 2027-01-02): walked from the Doomed Mine over the joined paths up to the shrine, steps 27-72, spoke with Haekwon, made the offering, and the scene with Boethia played. The hard spot is the jump at (152330, 40960, 14819): about 2,500 frames there, then up. On the way the walk lost some 25,000 frames to a rock that the game's own path leads over (AI-1289).
