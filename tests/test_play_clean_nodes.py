@@ -483,6 +483,25 @@ def test_clean_scan_reorders_deferred_dialogue_before_quicksave(
         assert C.clean_progress(tmp_path, selected) == {"matched": ["create"], "assisted": True, "plan": PLAN}
 
 
+@pytest.mark.parametrize("frame, x, accepted", [(1013, 30.0, True), (1013, 9000.0, False), (5, 0.0, False),
+                                                (90000, 0.0, False)])
+def test_a_game_that_got_a_new_mailbox_goes_on_from_its_later_saves(tmp_path, frame, x, accepted):
+    """The numbers of the steps start again at 0 then. batch1_good_238 could not go on from any save made
+    after that, and the career stopped (H-543)."""
+    first, rows = _fixture(tmp_path, "fresh")
+    selected = _append_checkpoint(tmp_path, first, rows)
+    rows[1]["after"] = {**rows[1]["after"], "frame": 1000, "pos": [0.0, 0.0, 0.0]}
+    for n, row in enumerate(rows[2:]):
+        place = {"cell_id": "0001FBB9", "mode": 1, "frame": frame + 30 * n, "pos": [x, 0.0, 0.0]}
+        row.update(seq=n, before={**place, "seq": n}, after={**place, "seq": n + 1})
+    _write_rows(tmp_path / "fresh", rows)
+    if accepted:
+        assert C.clean_progress(tmp_path, selected)["matched"] == ["create"]
+    else:
+        with pytest.raises(ValueError, match="incomplete physical input sequence"):
+            C.clean_progress(tmp_path, selected)
+
+
 def test_failed_go_to_toward_a_plant_counts_as_an_attempt():
     from vibqa.play import progress as PR
 

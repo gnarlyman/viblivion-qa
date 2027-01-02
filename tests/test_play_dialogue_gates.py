@@ -44,6 +44,33 @@ def _orgnolf(tmp_path):
     )
 
 
+def test_persuasion_is_marked_once_its_free_rounds_are_over(tmp_path):
+    """Brienne opened Cindanwe's screen and left it again four times, at 51 each time (AI-1288)."""
+    gates, seen, over = _orgnolf(tmp_path), {}, {}
+
+    def screen(free, score):
+        menu = dict(kind="persuasion", text=["Orgnolf Hairy-Legs"],
+                    persuasion=dict(disposition=score, free_round=free))
+        dialogue_gates.annotate(menu, gates, seen, over=over)
+
+    def marked():
+        menu = dict(kind="dialogue", text=["Orgnolf Hairy-Legs"], options=[
+            dict(i=i, label=label) for i, label in enumerate(("Gather Clues", "Persuasion", "Goodbye"))])
+        dialogue_gates.annotate(menu, gates, seen, over=over)
+        assert not any("used_up" in row for row in menu["options"] if row["label"] != "Persuasion")
+        return "used_up" in menu["options"][1]
+
+    assert not marked()  # nobody has looked yet
+    screen(True, 45)
+    assert not marked()
+    screen(False, 51)
+    assert marked()
+    seen.clear()  # a Charm: what they think now is not known
+    assert not marked()
+    screen(True, 63)
+    assert not marked()
+
+
 def test_persuasion_names_the_topic_a_higher_disposition_opens(tmp_path):
     gates = _orgnolf(tmp_path)
     assert gates.opens == {"orgnolf hairy-legs": {"Gather Clues": 60}}

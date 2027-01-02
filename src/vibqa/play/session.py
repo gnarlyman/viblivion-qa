@@ -192,7 +192,7 @@ from vibqa.play.nav import ask, carry, drawn, jumps, leaves, outside, rooms, tra
 from vibqa.play.nav.memory import door_memory
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
 from vibqa.play.quests import DialogueOwner, QuestIndex
-from vibqa.play.quests.memory import QuestMemory
+from vibqa.play.quests.memory import QuestMemory, quest_memory
 from vibqa.play.soak.chapters import (
     ChapterWriter,
     SessionCounters,
@@ -1705,6 +1705,7 @@ class PlaySession:
                 visible.get("menu"), getattr(self, "dialogue_gates", None),
                 getattr(self, "dispositions_seen", None), quest_log.stages_now(self),
                 dialogue_gates.carried(obs.get("possessions")), self.name_of, sought.past(self),
+                quest_memory(self).rounds_over,
             )
             arrest.annotate(self, visible)
             sought.note(self, visible.get("menu"))

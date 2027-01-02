@@ -76,6 +76,7 @@ ARM_TRIES = 3  # walks to one weapon while she has none
 CLICKS = 40  # menu clicks at one place
 TABS = 6  # times it goes back to the whole list from one of its tabs
 KEEP_FREE = 20.0  # carry weight never used up by loot, but for what weighs next to nothing
+HAIR = 0.01  # with nothing free at all she stands still
 SWAP_FREE = 5.0  # and that stays when a better piece of armor takes the place of a lighter one
 PRACTICE_WEIGHT = LIGHT_ARM
 NEEDED = ("supply", "quest", "errand")  # reasons to take a thing that leave no weight free
@@ -408,7 +409,7 @@ class _Pack:
         is taken whatever it is good for, as long as she can still walk."""
         if weight <= 0:
             return count
-        free = 0.0 if to_the_last else belongings.A_THING if weight <= belongings.A_THING else KEEP_FREE
+        free = HAIR if to_the_last else belongings.A_THING if weight <= belongings.A_THING else KEEP_FREE
         return max(0, min(count, int((self.room - free) / weight + 1e-6)))
 
     def swaps(self, piece: Any) -> bool:

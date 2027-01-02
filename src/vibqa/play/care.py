@@ -270,8 +270,9 @@ def encumbrance(obs: dict[str, Any]) -> dict[str, Any] | None:
     wolf it could not reach and died without a swing. Dropping any item heavier than the excess frees it."""
     source = obs.get("possessions") or {}
     weight, cap = source.get("carry_weight"), source.get("carry_capacity")
-    if not all(isinstance(v, (int, float)) for v in (weight, cap)) or weight <= cap:
+    if not all(isinstance(v, (int, float)) for v in (weight, cap)) or weight < cap:
         return None
+    # At 500.000 of 500 the game said so too: it adds up finer than we read it. She made none of 92 steps.
     burden = [e for e in source.get("effects") or ()
               if isinstance(e, dict) and e.get("active") and e.get("code") == "BRDN"]
     over = round(weight - cap + 0.05, 1)

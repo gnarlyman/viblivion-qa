@@ -623,12 +623,13 @@ def _for_the_bearer(option: dict, shown: tuple | None, name_of: Any) -> None:
 
 def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None = None,
              stages: dict[int, int] | None = None, pack: dict[int, int] | None = None,
-             name_of: Any = None, past: Any = ()) -> None:
+             name_of: Any = None, past: Any = (), over: dict[str, int] | None = None) -> None:
     """Persuasion: name the topics a higher disposition opens. Dialogue: mark gated and costly choices, and
     those that are for whoever carries a thing.
 
     `seen` remembers the last disposition shown on this speaker's persuasion screen. `stages` is where her
-    quests stand, `pack` what she carries, `past` what is over (see `Gates.shows`).
+    quests stand, `pack` what she carries, `past` what is over (see `Gates.shows`). `over` remembers
+    where the free rounds ended.
     """
     if not menu or not gates or menu.get("kind") not in ("dialogue", "persuasion"):
         return
@@ -642,6 +643,10 @@ def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None
             return
         if seen is not None:
             seen[speaker.casefold()] = score
+        if over is not None and offer.get("free_round") is False:
+            over[speaker.casefold()] = score
+        elif over is not None and offer.get("free_round"):
+            over.pop(speaker.casefold(), None)
         gated = gates.gated(speaker, stages, score)
         above = sorted((needs, topic) for topic, needs in gated.items() if needs > score)
         if not above:
@@ -691,8 +696,12 @@ def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None
     gated = gates.gated(speaker, stages, last if type(last) is int else None)
     labels = {" ".join(str(o.get("label") or "").split()).casefold() for o in menu.get("options") or ()}
     onward = gates.goes_on(speaker, labels, stages or {}) if len(labels) > 1 else None
+    spent = type(last) is int and (over or {}).get(speaker.casefold()) == last
     for option in menu.get("options", []):
         label = option.get("label")
+        if spent and label == "Persuasion":
+            option["used_up"] = (f"No free round is left, and they still think {last} of you. "
+                                 "Only gold, a Charm or a good deed raises that.")
         if onward and " ".join(str(label or "").split()).casefold() == onward[0]:
             option["goes_on"] = f"Of these answers, only this one goes on with {onward[1]}."
         if not isinstance(label, str):

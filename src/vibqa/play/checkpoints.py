@@ -46,6 +46,8 @@ SAVE_BEGINS_S = 4.0  # in a game that runs on: no file by then, and the game has
 # rt_shara_16 saved at 36 doors, five of them in one guild house. She stands still for a second each time, and
 # that was 80 of 1,150 seconds (AI-606).
 DOORS_APART_S = 60.0
+NEW_MAILBOX_FRAMES = 600  # it took 11 to 13 each time
+NEW_MAILBOX_UNITS = 300.0
 SAVE_WAIT_MS = 500  # one harness `wait` turn while the quicksave is written
 PLAYER_REF = 0x14
 NOTICE = 1011  # a text and "Continue", over the world
@@ -477,6 +479,17 @@ def _same_code(session: Path) -> bool:
     return manifest.get("code") == code_id()
 
 
+def _same_game_goes_on(last: dict[str, Any], row: dict[str, Any]) -> bool:
+    """Whether the numbers start again at 0 because the running game got a new mailbox (`_restore_bmp`): its
+    frames go on, and she stands where she stood. The saves of five sessions were refused for it."""
+    now = row.get("before") or {}
+    frames = (last.get("frame"), now.get("frame"))
+    return (row.get("seq") == 0 and all(type(n) is int for n in frames)
+            and 0 <= frames[1] - frames[0] <= NEW_MAILBOX_FRAMES
+            and protocol.parse_hex_id(last.get("cell_id")) == protocol.parse_hex_id(now.get("cell_id"))
+            and math.dist(last["pos"], now["pos"]) <= NEW_MAILBOX_UNITS)
+
+
 def _checkpoint_turns(
     path: Path,
     checkpoints: list[int],
@@ -489,7 +502,8 @@ def _checkpoint_turns(
     first: dict[str, Any] = {}
     pending: dict[int, dict[str, Any]] = {}
     expected = seq = boundary = matched = 0
-    assisted = False
+    last: dict[str, Any] = {}
+    assisted = moved = False
     # Four walks to a journal had failed before the walk was mended. shara_after_054 saw the four, and tried
     # everything else for ten decisions (AI-455).
     walks = visits is None or _same_code(path.parent)
@@ -520,11 +534,15 @@ def _checkpoint_turns(
                         if not isinstance(before, dict):
                             raise ValueError("missing first physical observation for New Game session")
                         first = {key: before.get(key) for key in ("mode", "top_menu", "cell_id")}
+                    if seq and not moved and _same_game_goes_on(last, current):
+                        seq, moved = 0, True  # a session gets such a mailbox once
                     if allow_console:
                         seq, turn_assisted = _verify_turn(current, seq, allow_console=True)
                     else:
                         seq, turn_assisted = _verify_turn(current, seq)
                     assisted |= turn_assisted
+                    if current.get("seq") is not None:
+                        last = current["after"]
                     if visits is not None and current.get("model_turn") is not None:
                         visits.remember_visit(current, source_session=path.parent.name, walks=walks)
                     if (

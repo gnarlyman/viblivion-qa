@@ -255,7 +255,7 @@ def full(obs: dict[str, Any], weight: float = 0.0) -> bool:
     source = obs.get("possessions") or {}
     load, cap = source.get("carry_weight"), source.get("carry_capacity")
     return isinstance(load, (int, float)) and isinstance(cap, (int, float)) and (
-        cap - load < max(A_THING, weight))
+        cap - load <= max(A_THING, weight))
 
 
 def book_permission(view: dict, may_take: bool, decision: dict | None) -> bool:

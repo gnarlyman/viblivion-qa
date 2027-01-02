@@ -44,7 +44,7 @@ def test_what_she_lets_go(need, dropped):
 
 
 def test_she_is_over_the_limit_only_when_the_game_says_so():
-    assert shed.over(_her(291.0).cur) == pytest.approx(11.0, abs=0.2) and shed.over(_her(280.0).cur) == 0.0
+    assert shed.over(_her(291.0).cur) == pytest.approx(11.0, abs=0.2) and shed.over(_her(279.0).cur) == 0.0
 
 
 def _bag(monkeypatch, s):
@@ -196,7 +196,7 @@ def test_a_heavy_thing_that_nothing_asks_for_any_more_is_left(monkeypatch):
     from vibqa.play import errands
 
     ring, wanted = "0002E5AC", {"Ring of Burden"}
-    s = _her(280.0)
+    s = _her(279.0)
     s.weights = {**WEIGHTS, ring: 150.0}
     s.name_of = lambda ref, base: {**NAMES, ring: "Ring of Burden"}.get(base)
     s.apparel.by_id[ring] = apparel.Piece("Ring of Burden", 1 << 6, 0.0, 150.0, True)
