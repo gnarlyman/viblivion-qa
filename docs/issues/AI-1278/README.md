@@ -18,3 +18,5 @@ drop in jail, and that every guard fights to the death. The choice stays with th
 ## Measured
 The real decision model on a short form of this scene: "Resist Arrest" 26 % -> 13 %, "Pay Gold" 58 % -> 77 %.
 For a plain chaotic evil fighter: 40 % -> 29 %, and 48 % -> 62 %.
+
+**2027-01-02:** merged as #585. The decision model on a short version of the scene: resist 26 % -> 13 %, pay 58 % -> 77 %. Not yet seen in a live career.
