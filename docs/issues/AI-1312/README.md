@@ -15,3 +15,8 @@
 - Move `edges.last_intervened_seq` onto `world_memory(session).edge_backs[_SEQ_KEY]` (preserved across cache clears).
 - Smooth `climb._land` (`smooth=True, air=True`) and `climb._hop` (`smooth_mouse_lines`).
 - Add `duel._duel_mouse_lines` to spread combat tracking across `TICK=4` (`2` frames when `urgent_aim`) / `6` frames on `FAR_TICK` without changing `tick` length.
+
+## Resolution (`#614`, `9610b916`)
+- Merged: https://github.com/gnarlyman/viblivion-qa/pull/614 (`9610b916`)
+- Verification: `ruff check src tests` clean; `pytest -q` (15 files: smooth turning, walker, edges, climb, arena/footing, architecture guard, move safety, walk world, and all duel suites): `715 passed in 12.22s`.
+- Triggered safe checkpoint handover on `vanilla_new_knight_074` (`vibqa play handover vanilla_new_knight`); other five careers left untouched to pick up `#614` on next start.
