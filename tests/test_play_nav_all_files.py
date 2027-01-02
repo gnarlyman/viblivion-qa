@@ -71,4 +71,4 @@ def test_the_meshes_of_an_add_on_are_in_an_archive_of_its_own(tmp_path):
                         ("Oblivion - Meshes.bsa", 0x41), ("DLCFrostcrag.bsa", 1)):
         (tmp_path / name).write_bytes(struct.pack("<4s8I", b"BSA\0", 103, 36, 0, 0, 0, 0, 0, holds))
     (tmp_path / "short.bsa").write_bytes(b"BSA\0")
-    assert [p.name for p in nif._archives(tmp_path)] == [*nif.ARCHIVES, "DLCFrostcrag.bsa", "Knights.bsa"]
+    assert [p.name for p in nif.archives(tmp_path)] == [*nif.ARCHIVES, "DLCFrostcrag.bsa", "Knights.bsa"]

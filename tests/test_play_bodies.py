@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import bodies, duel, skills
+from vibqa.play import bodies, duel, nif, skills
 from vibqa.play import protocol as P
 
 
@@ -22,23 +22,34 @@ def _archive(path, folder, box, packed=False):
                      + struct.pack("<QII", 0, 1, 0) + bytes([len(name)]) + name + files + names + data)
 
 
-def test_the_body_box_is_read_from_the_mesh_archive(tmp_path):
-    path = tmp_path / bodies.ARCHIVE
-    _archive(path, r"meshes\creatures\imp", (0.0, -5.0, 160.0, 32.0, 32.0, 160.0))
-    assert bodies.boxes(path) == {r"meshes\creatures\imp": (160.0, 37.0)}
-    path.write_bytes(b"no archive" * 9)
-    with pytest.raises(ValueError):
-        bodies.boxes(path)
+def test_the_body_box_is_read_from_every_mesh_archive(tmp_path):
+    main, isles = (tmp_path / name for name in nif.ARCHIVES)
+    _archive(main, r"meshes\creatures\imp", (0.0, -5.0, 160.0, 32.0, 32.0, 160.0))
+    assert bodies.boxes(tmp_path) == {r"meshes\creatures\imp": (160.0, 37.0)}
+    other = tmp_path / "with_the_isles"
+    other.mkdir()
+    (other / main.name).write_bytes(b"no archive" * 9)
+    _archive(other / isles.name, r"meshes\creatures\elytra", (0.0, 0.0, 44.8, 40.0, 73.4, 44.8))
+    assert bodies.boxes(other) == {r"meshes\creatures\elytra": (pytest.approx(44.8), pytest.approx(73.4))}
 
 
 MASTER = Path(r"C:\Program Files (x86)\Steam\steamapps\common\Oblivion\Data\Oblivion.esm")
 
 
-@pytest.mark.skipif(not MASTER.with_name(bodies.ARCHIVE).is_file(), reason="needs the game")
+@pytest.mark.skipif(not MASTER.with_name(nif.ARCHIVES[0]).is_file(), reason="needs the game")
 def test_the_games_own_creatures():
     known = bodies.load(MASTER)
     assert known["00046698"] == (80.0, 16.0)  # an Imp hovers, and is short
     assert known["000CD335"] == (20.0, 56.0)  # a Rat is low and long
+
+
+@pytest.mark.skipif(not MASTER.with_name(nif.ARCHIVES[1]).is_file(), reason="needs the Shivering Isles")
+def test_a_short_blade_reaches_an_elytra_from_where_their_bodies_touch():
+    """batch1_neutral_189, step 716: 155 apart it ran on at the Elytra with Goldbrand for seconds, as the blow
+    was held to end at 112. Of 1,364 blows that hit an Elytra, 550 came from farther away than assumed."""
+    s = SimpleNamespace(bodies={"E": bodies.boxes(MASTER.parent)[r"meshes\creatures\elytra"]})
+    s.bodies["0000000E"] = s.bodies.pop("E")
+    assert 155 < bodies.strike(s, 0.6, "0000000E") < 180
 
 
 def test_an_imp_is_aimed_at_its_middle_and_a_person_as_before():
