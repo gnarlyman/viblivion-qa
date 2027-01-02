@@ -20,3 +20,16 @@ The second Enchanted Bezoar (`04001A15`) of "Unearthing Mehrunes Razor" lies beh
 - The planner asked for "Closet Door" and was offered one of the same name in another place.
 
 Counted from `events.jsonl`: Mograsha went into the Commander's Quarters 15 times between 23:08 and 00:03 MST (steps 332 to 742).
+
+## Fixed in #575 (not seen live yet)
+- `quest_things.read` reads the `else` of "exactly one" (the second bezoar, stage 50). Of 99 quests only this one changes.
+- `quest_things.behind` + `locks._by_picks`: a door with something behind it that a quest waits for is worth any chance, as a chest already was.
+- `trip.run`: a locked door no longer bars the way to itself, so `go_to` arrives at it.
+- `locks.short_of` tells lock, skill, picks carried and how many would do.
+- `locks.pick` said `opened: true` when the last pick broke, because the game closes the menu then. Now: still shut, last pick gone.
+
+Lab `lab_clo2` (from `vanilla_new_knight_065_t20430`): survey names the door, she walks there, the menu opens, two tries, both picks broke (chance one in four). The door was not seen open.
+
+## Open
+- Nothing knows where lockpicks are to be had.
+- `loot` by ref on a plant answers "did not open" although it was harvested.
