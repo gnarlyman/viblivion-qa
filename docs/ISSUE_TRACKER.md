@@ -1544,7 +1544,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1284](issues/AI-1284/README.md)** | AI play | IN SOAK (#591, unverified live) | The paths round Doomed Mine and Boethia's Shrine are joined to no others | #591, raw #766, raw #780 |
 | **[AI-1285](issues/AI-1285/README.md)** | AI play | IN SOAK (#592, unverified live) | An enemy that waits behind a wall ends every walk past it | #592, raw #769 |
 | **[AI-1286](issues/AI-1286/README.md)** | AI play | IN SOAK (#593, unverified live) | Supposed path lines run through walls (Lindai) | #593 |
-| **[AI-1287](issues/AI-1287/README.md)** | AI play | **OPEN** | Nobody arrests a character who wants to go to jail | raw #775 |
+| **[AI-1287](issues/AI-1287/README.md)** | AI play | IN SOAK (#595, unverified live) | Nobody arrests a character who wants to go to jail | raw #775 · #595 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
