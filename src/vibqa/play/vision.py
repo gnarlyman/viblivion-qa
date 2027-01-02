@@ -1417,7 +1417,8 @@ def refresh_survey(session: Any, visible: dict) -> None:
     revision = getattr(world, "barred_rev", None)
     if revision is None:
         revision = frozenset(getattr(world, "barred", ()) or ())
-    key = session.survey_query, cell, pos, revision
+    # People go their ways by the clock. After a wait the row still had Pyke behind the door he had left.
+    key = session.survey_query, cell, pos, revision, int(session.cur.get("game_hour") or 0)
     previous = getattr(session, "survey_cache_key", None)
     # An explicit survey already populated the hits before the first combat tick.
     fresh_hits = (previous is None and cached and not moved

@@ -41,7 +41,7 @@ FALL = 500.0  # hurts nobody
 _FALL_PRICE = 300.0  # as if so many units longer: she may miss, or get stuck where she lands
 JUMP = 112.0  # what a jump reaches, `climb.HIGH`, and a little hold
 _JUMP_PRICE = 600.0
-_HELD_PRICE = 300.0  # where she was held up a moment ago
+_HELD_PRICE = 300.0  # where she was held up a moment ago, or is as likely as not to be: see `_Net`
 SLOW, _TOIL = 0.6, 3.0  # up a steeper hill she gets slower and slower: at 45 degrees 2 units a frame
 _HOLDS = math.tan(math.radians(47.0))
 _LEAP = 6  # columns from her feet to where a jump lands
@@ -368,7 +368,10 @@ class _Net:
             return out
 
         shut = blocked(0, 0)
-        tight = blocked(1, 0) | blocked(-1, 0) | blocked(0, 1) | blocked(0, -1)
+        east, west, north, south = blocked(1, 0), blocked(-1, 0), blocked(0, 1), blocked(0, -1)
+        tight = east | west | north | south
+        # One column wide. Of 367 walks that led through such a passage 185 ended in it.
+        pinched = east & west | north & south
         hill = np.array([row in ground._hill for row in rows], bool)
         even, steps = np.ones(count, bool), []
         for turn, (a, b) in enumerate(_ROUND):
@@ -388,7 +391,8 @@ class _Net:
                 rise = z[to] - z[here]
                 far = GRAIN * (1.4142 if a and b else 1.0)
                 price = np.hypot(far, rise) + np.where(hill[to] & (rise > SLOW * far), _TOIL * (
-                    rise - SLOW * far), 0.0) + 40.0 * tight[to]  # tight: only where nothing else leads on
+                    rise - SLOW * far), 0.0) + 40.0 * tight[to] + _HELD_PRICE * (
+                        pinched[to] & ~pinched[here])  # tight: only where nothing else leads on
                 ok = ~(tight[to] & shut[to]) & ~(tight[to] if a and b else np.zeros(len(to), bool))
                 steps.append((here[ok], np.full(int(ok.sum()), turn), to[ok], price[ok]))
         self.even = even.tolist()

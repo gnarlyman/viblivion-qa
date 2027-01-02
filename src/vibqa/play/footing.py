@@ -36,7 +36,7 @@ LANDINGS, A_JUMP = 4, 100  # so often at most, and frames that one lasts
 MAPPED = 0.7  # what a unit along her path counts: people walk there
 OTHER_PART = 3000.0  # as if this much farther: a path that does not lead to where she wants to go
 LOST_UP, LOST_STEEP = 150.0, 1.0
-SAME, SERIES = 120.0, 2  # so often at one place
+SAME, SERIES = 120.0, 2  # so often at one place, on the way to one side, within `WITHIN` steps
 LOOKS = 3  # and each time so many ways, when she does not get through
 AHEAD = 24.0  # what holds her up is this far in front of her
 FAR = 160.0  # over the ground: with a run she is still 75 up there
@@ -477,8 +477,11 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
         return None
     first = at = [float(v) for v in obs["pos"][:3]]
     tried, who = world_memory(session).footings, _crowd(obs, at, ref)
-    if sum(row[0] == obs["cell_id"] and math.dist(row[1], at) < SAME and row[2] == who for row in tried
-           ) >= SERIES:
+    there = [(wps[0] if wps else goal)[k] - at[k] for k in (0, 1)]
+    tried[:] = [row for row in tried if session.seq - row[0] <= WITHIN]
+    if sum(cell == obs["cell_id"] and math.dist(spot, at) < SAME and others == who
+           and there[0] * that[0] + there[1] * that[1] >= 0
+           for _, cell, spot, that, others in tried) >= SERIES:
         return None
     out: dict[str, Any] = {"outcome": "no_way", "steps": 0, "frames": 0}
     kept = world_memory(session).held_up  # what held her up a while ago still does
@@ -518,7 +521,7 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
             # harbour away. batch1_knight_202 jumped at the quay wall until the session was given up.
             found = ground.way(at, _ends(grid, at, wps, goal, ASHORE), avoid=shut)
         if not look:
-            tried.append((begin["cell_id"], first, who))
+            tried.append((session.seq, begin["cell_id"], first, there, who))
         if not found and (round_it := _on_foot(session, obs, at, goal, shut, look)):
             return {**out, "outcome": "past", "points": round_it}
         took = round(time.perf_counter() - clock, 2)

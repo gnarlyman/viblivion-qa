@@ -121,6 +121,11 @@ def test_empty_survey_reused_until_key_changes(monkeypatch):
     s.world.barred.add("door")
     vision.refresh_survey(s, {})
     assert len(calls) == 3
+    # After a wait people are elsewhere: batch1_knight_232 waited before a door from ten to four and back.
+    for hour, looks in ((10.1, 4), (10.9, 4), (16.8, 5)):
+        s.cur["game_hour"] = hour
+        vision.refresh_survey(s, {})
+        assert len(calls) == looks
 
 
 def test_gear_needs_break_evidence():
