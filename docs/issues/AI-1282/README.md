@@ -7,3 +7,5 @@
 **Cause:** the game's data holds test rooms of its makers. Nothing in the survey tells them from real places.
 
 **Idea:** leave out what stands in a room that no door leads into and that no script names. Real places that only a script opens (the Crypt of the Night Mother, dream worlds) must stay.
+
+**2027-01-02:** merged as #589. The world leaves out the 252 rooms that no door leads into, unless the character is in there or the save puts the person there. In 12,067 saves with 1,718 different places nobody was ever in one of them. Not yet seen in a live career.

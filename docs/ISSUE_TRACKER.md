@@ -1539,7 +1539,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1279](issues/AI-1279/README.md)** | AI play | IN SOAK (#586, unverified live) | The way leads to an Oblivion Gate that its quest has not switched on | #586 |
 | **[AI-1280](issues/AI-1280/README.md)** | AI play | IN SOAK (#587, lab passed, unverified live) | A door that opens to the key in the pack counts as out of reach (Malada) | #587 |
 | **[AI-1281](issues/AI-1281/README.md)** | AI play | IN SOAK (#588, unverified live) | A weapon that killed three wraiths counts as one that cannot kill them | #588 |
-| **[AI-1282](issues/AI-1282/README.md)** | AI play | **OPEN** | Surveys lead to things in test rooms that nobody can enter | - |
+| **[AI-1282](issues/AI-1282/README.md)** | AI play | IN SOAK (#589, unverified live) | Surveys lead to things in test rooms that nobody can enter | #589 |
 | **[AI-1283](issues/AI-1283/README.md)** | AI play | **OPEN** | The locked exit beside a fight counts as a shut gate between the two | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
