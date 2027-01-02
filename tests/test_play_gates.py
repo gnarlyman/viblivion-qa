@@ -206,6 +206,58 @@ def test_a_locked_door_is_not_called_a_gate_that_no_hand_opens(monkeypatch):
     assert levers.at_gate(hall, DOOR["ref"]) is None  # she aims at it, and sees the lock
 
 
+def _closet(monkeypatch, picks, quest):
+    """A hall in two halves, with a locked door between them and a thing in the other one."""
+    from vibqa.play import locks, quest_spots, quest_things
+
+    hall, _ = _locked_hall(monkeypatch)
+    hall.cur.update(hud=["Gate", "Average"], possessions={"items": [], "spells": []})
+    monkeypatch.setattr(locks, "picks_carried", lambda s: picks)
+    monkeypatch.setattr(locks, "security", lambda s: 36)
+    monkeypatch.setattr(quest_spots, "open_stages", lambda s: [(0, "The Bezoar", 10)] if quest else [])
+    monkeypatch.setattr(quest_things, "_ready", lambda s: True)
+    monkeypatch.setattr(quest_things, "waiting", lambda s, title: ["bezoar"])
+    monkeypatch.setattr(quest_things, "_places_now", lambda s, thing: (quest_things.Place(
+        "04001A15", "", POINTS[8], levers.P.parse_hex_id(hall.cur["cell_id"])),))
+    levers.lock(hall, DOOR)
+    return hall, levers.known_shut(hall, POINTS[8])
+
+
+def test_what_a_quest_waits_for_behind_a_locked_door_is_worth_the_last_picks(monkeypatch):
+    """Mograsha had two lockpicks and the second bezoar of her quest behind an average lock. She came back to
+    that door for an hour, and was sent away from it each time."""
+    went = []
+    monkeypatch.setattr(skills, "_go_to", lambda s, ref: went.append(ref) or {
+        "outcome": "arrived", "steps": 4, "frames": 40})
+    hall, gate = _closet(monkeypatch, 2, quest=True)
+    out = levers.pull(hall, gate)
+    assert went == [DOOR["ref"]] and (out["outcome"], out["blocked_by"]) == ("locked_door", DOOR["ref"])
+    assert "your lockpicks may open it" in levers.shut_by(hall, gate)
+
+
+@pytest.mark.parametrize("picks, quest", [(2, False), (0, True)])
+def test_a_door_that_stays_shut_says_what_she_lacks(monkeypatch, picks, quest):
+    hall, gate = _closet(monkeypatch, picks, quest)
+    out = levers.pull(hall, gate)
+    assert out["outcome"] == levers.SHUT and "you have nothing that opens it" in levers.shut_by(hall, gate)
+    assert f"You carry {picks}, and 5 would do" in out["hint"] and "Security 36" in out["hint"]
+
+
+def test_the_way_to_a_locked_door_is_not_barred_by_that_door(monkeypatch):
+    from vibqa.play import trip
+
+    hall, gate = _closet(monkeypatch, 0, quest=False)
+    monkeypatch.setattr(trip, "coming", lambda *a, **k: None)
+    hall.new_game, went = True, []
+
+    def leg():
+        went.append(1)
+        return {"outcome": "arrived", "steps": 1, "frames": 10}
+
+    assert trip.run(hall, leg, lambda: POINTS[8], goal="000000FF")["outcome"] == levers.SHUT and not went
+    assert trip.run(hall, leg, lambda: POINTS[8], goal=gate.ref)["outcome"] == "arrived" and went
+
+
 @pytest.mark.parametrize("locked, key, says", [
     (0, None, "shut: activate it once"),
     (1, None, "shut and locked: it takes its key, a lockpick or a spell"),

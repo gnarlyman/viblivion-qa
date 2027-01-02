@@ -154,6 +154,22 @@ def test_only_what_having_it_is_enough_for():
         assert not read(more), more
 
 
+def test_who_has_two_does_not_have_exactly_one():
+    """vanilla_new_knight_065: after the first Enchanted Bezoar nothing was known to lead on (AI-1267)."""
+    def read(first, then="player.getitemcount Gem >= 2"):
+        script = f"if {first}\nsetstage MQ 40\nelse\nif {then}\nsetstage MQ 50\nendif\nendif"
+        return [row[1:4] for row in quest_things.read(f"begin gamemode\n{script}\nend", "mq")]
+
+    one = "player.getitemcount Gem == 1"
+    assert read(one) == [("gem", 1, 40), ("gem", 2, 50)]
+    assert read(f"{one} && getstage MQ == 10")[-1] == ("gem", 2, 50)
+    # What else would have to hold is not known for these.
+    for first in (one.replace("== 1", ">= 1"), one.replace("== 1", "== 2"), one.replace("Gem", "Ring"),
+                  "BobRef.getdead == 1", f"{one} || BobRef.getdead == 1"):
+        assert ("gem", 2, 50) not in read(first), first
+    assert ("gem", 1, 50) not in read(one, one)
+
+
 def test_the_quest_leads_to_it_when_she_may_take_it(tmp_path):
     session = _session(quest_things.load(_master(tmp_path / "a.esm")), rank=1)
     assert quest_things.how(session, TITLE) == (

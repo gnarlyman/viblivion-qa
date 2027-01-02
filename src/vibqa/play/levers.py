@@ -1410,8 +1410,18 @@ def shut_by(session: Any, gate: Gate) -> str:
     key = None if by else skills.lock_hint(session, session.cur, gate.ref)
     where = locks.whereabouts(session, session.cur, key["id"]) if key else None
     return f"by the locked {gate.name}{f' in {place}' if place else ''}, and " + (
-        f"only the quest {' or '.join(by)} opens it" if by else "you have nothing that opens it") + (
+        f"only the quest {' or '.join(by)} opens it" if by else
+        f"your lockpicks may open it: go_to {gate.ref}" if _try_it(session, gate) else
+        "you have nothing that opens it") + (
         f". Its key is {key['name']}. {where}".removesuffix(".") if where else "")
+
+
+def _try_it(session: Any, gate: Gate) -> bool:
+    """Whether the lock of this door is worth her picks all the same: a quest waits for what is behind it."""
+    from vibqa.play import locks
+
+    level = (_known(session).get(gate.ref) or {}).get("lock")
+    return locks.door_worth(session, gate.ref, level, locks.security(session), locks.picks_carried(session))
 
 
 def lies_behind(session: Any, gate: Gate, ref: str | None) -> None:
@@ -2859,9 +2869,19 @@ def _let_down(session: Any) -> None:
 
 def pull(session: Any, gate: Gate) -> dict[str, Any]:
     """Open this gate from here, or say what would."""
-    from vibqa.play import navguide, skills
+    from vibqa.play import locks, navguide, skills
     from vibqa.play.nav import traps
 
+    if gate.locked:
+        if not _try_it(session, gate):
+            level = (_known(session).get(gate.ref) or {}).get("lock")
+            return {"outcome": SHUT, "steps": 0, "frames": 0, "blocked_by": gate.ref, "hint": (
+                f"The {gate.name} {gate.ref} on the only way there is locked, and she has no key for it. "
+                f"{locks.short_of(session, level)}")}
+        walk = skills._go_to(session, gate.ref)
+        return walk if walk["outcome"] != "arrived" else {
+            **walk, "outcome": "locked_door", "blocked_by": gate.ref,
+            "hint": "You are at the locked door on the only way there: activate it and pick it."}
     steps = frames = 0
     near = None  # a switch on our side that this walk did not get to
     for switch in in_reach(session, gate):
@@ -2922,10 +2942,6 @@ def pull(session: Any, gate: Gate) -> dict[str, Any]:
 
 
 def _shut(gate: Gate, near: Switch | None = None, empty: Switch | None = None) -> str:
-    if gate.locked:
-        return (f"The {gate.name} {gate.ref} on the only way there is locked. She has no key for it, and too "
-                "little skill or too few lockpicks to pick it. Look for its key or for another way out, or "
-                "leave it.")
     text = (f"It is under a {gate.name}, which nobody raises by hand. " if gate.over else
             f"The {gate.name} is shut across the only way there. ")
     if gate.once and not gate.plates:
