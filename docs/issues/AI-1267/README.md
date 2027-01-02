@@ -33,3 +33,5 @@ Lab `lab_clo2` (from `vanilla_new_knight_065_t20430`): survey names the door, sh
 ## Open
 - Nothing knows where lockpicks are to be had.
 - `loot` by ref on a plant answers "did not open" although it was harvested.
+
+**Verified live, 2027-01-02 01:35 MST:** `vanilla_new_knight_067` (new code, handed over) went straight to the closet (step 1), tried the last lockpick (step 3, opened at the first try, no pick lost) and took the second Enchanted Bezoar (step 7). "I've found both bezoars mentioned in Drothan's Journal." The session before, on the older code, had gone around that door for 25 minutes.
