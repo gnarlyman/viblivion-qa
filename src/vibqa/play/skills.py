@@ -37,7 +37,7 @@ from vibqa.play import (
 )
 from vibqa.play import protocol as P
 from vibqa.play.combat import combat_memory
-from vibqa.play.nav import ask, cleared, dive, near, traps
+from vibqa.play.nav import ask, cleared, dive, leaves, near, traps
 from vibqa.play.nav.memory import door_memory, fall_place
 from vibqa.play.nav.motor import (
     CLOSE as CLOSE,
@@ -2518,7 +2518,8 @@ def shut_door_between(
         along, off = (ox * dx + oy * dy) / length, abs(ox * dy - oy * dx) / length
         ahead = along > 0.0 or ref == before and row.get("pos") and _dist_xy(pos, row["pos"]) < length
         across = off <= DOOR_HALF_WIDTH * rad and abs(mid[2] - pos[2]) <= rad
-        if ahead and across and along < min(length, reach):
+        if ahead and across and along < min(length, reach) and not leaves.same_side(
+                getattr(session, "door_leaves", None), row, door_rot(session, ref), pos, goal):
             found.append((along, ref))
     return min(found)[1] if found else None
 

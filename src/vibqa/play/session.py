@@ -184,7 +184,7 @@ from vibqa.play.drivers import (
 )
 from vibqa.play.esm_names import NameIndex, load_index, sandbox_plugins
 from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, judge_ready, load_goal
-from vibqa.play.nav import ask, carry, drawn, jumps, outside, rooms, traps, walks
+from vibqa.play.nav import ask, carry, drawn, jumps, leaves, outside, rooms, traps, walks
 from vibqa.play.nav.memory import door_memory
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
 from vibqa.play.quests import DialogueOwner, QuestIndex
@@ -527,6 +527,7 @@ def _catalogs(esm: Path, plugins: list[Path], cache: Path) -> SimpleNamespace:
     # Cache static height tests. Bind the live footing callback after deserialization.
     data.world.hanging(data.nav, data.ground, None)
     data.dialogue_gates = dialogue_gates.catalog(esm, plugins)
+    data.door_leaves = leaves.load(esm, plugins)
     data.gate_ends = quests.locations.gates
     data.statues = turning.load(esm, plugins)
     data.apparel = apparel.load(esm, plugins)
