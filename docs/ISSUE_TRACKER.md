@@ -530,7 +530,7 @@
 
 ---
 
-## Open AI Play Issues (541)
+## Open AI Play Issues (542)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1567,6 +1567,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1304](issues/AI-1304/README.md)** | AI play | **OPEN** | While a foe is near and the plan is still being made, body searches that are refused at once are chosen again and again, and end the session as "stalled" | - |
 | **[AI-1305](issues/AI-1305/README.md)** | AI play | **OPEN** | Althel's Arrows: put outside by the guard, a character hears "locked door" and spends five decisions on every new run | - |
 | **[AI-1306](issues/AI-1306/README.md)** | AI play | **OPEN** | The owner gives the key to the chest, and a lawful character still leaves the quest's thing in it as "owned" | - |
+| **[AI-1307](issues/AI-1307/README.md)** | AI play | **OPEN** | At the Gatekeeper with Bone Arrows and no bow, and then shut in behind him in the gate passage | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
