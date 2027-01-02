@@ -42,6 +42,7 @@ class Now:
     held: Callable[[], Mapping[str, int]] = dict  # what she carries
     progress: Any = None  # measurable quest progress (ranks / remaining errand counts)
     untried: bool = False  # untried doors remain inside the current site
+    opened: Sequence[str] = ()  # the gates in this place that stand open
 
 
 class Visits:
@@ -55,7 +56,7 @@ class Visits:
     def observe(self, now: Now) -> None:
         """Called with every decision. A visit begins as she goes in, and is judged as she comes out."""
         new_room = bool(now.indoors and now.cell not in self.book.get("rooms", ()))
-        self._count(now, new_room=new_room)
+        self._count(now, new_room=self._first_opened(now) or new_room)
         visit = self.book.get("visit")
         for title in [t for t, row in self._vain.items() if now.journal.get(t) != row["entry"]]:
             del self._vain[title]
@@ -80,6 +81,15 @@ class Visits:
                 visit["result"] = True
         if now.quest in now.journal:
             visit["quests"].setdefault(now.quest, now.journal[now.quest])
+
+    def _first_opened(self, now: Now) -> bool:
+        """Whether a gate stands open that never did before: what lies behind it is as good as a new room.
+        Mograsha opened the last block before a crown, and was sent away from it with the next decision.
+        One that is opened again does not count, or levers that work in turns would go on forever."""
+        known = self.book.get("opened")
+        fresh = [ref for ref in now.opened if ref not in (known or ())]
+        self.book["opened"] = [*(known or ()), *fresh]
+        return bool(fresh) and known is not None
 
     def _count(self, now: Now, *, new_room: bool = False) -> None:
         spent = self.book.setdefault("spent", {})

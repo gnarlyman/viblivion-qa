@@ -152,3 +152,29 @@ def test_a_worn_quest_is_silent_and_never_behind_a_gate(monkeypatch):
     assert "for 160 decisions" in why and "24 hours" in why
     behind.append(1)
     assert quest_spots.silent(her, QUEST) is None
+
+
+def test_a_gate_that_opens_for_the_first_time_is_progress():
+    """Lindai: the last block before the crown sank in step 42, and step 43 put the quest aside."""
+    walk = Walk()
+    worn = lambda: Visits(walk.book, None).worn(QUEST, walk.hour)  # noqa: E731
+    walk(CAVE, hours=0.01, opened=["A"])  # it stood open when the counting began
+    walk(*[CAVE] * 158, hours=0.01, opened=["A"])
+    walk(CAVE, hours=0.01, opened=["A", "B"])
+    walk(*[CAVE] * 100, hours=0.01, opened=["A", "B"])
+    assert worn() is None
+    for _ in range(30):  # a lever that shuts one and opens the other goes on for ever
+        walk(CAVE, hours=0.01, opened=["A"])
+        walk(CAVE, hours=0.01, opened=["B"])
+    assert worn()
+
+
+def test_the_gates_of_the_place_are_asked(monkeypatch):
+    walk = Walk()
+    s, seen = _session(monkeypatch, walk, cell_id=CAVE, cflags=1), []
+    monkeypatch.setattr(revisits.errands, "short", lambda s: {})
+    monkeypatch.setattr(revisits.levers, "here", lambda s: [NS(ref="A"), NS(ref="B"), NS(ref="C")])
+    monkeypatch.setattr(revisits.levers, "is_open", lambda s, gate: {"A": True, "B": False}.get(gate.ref))
+    monkeypatch.setattr(Visits, "observe", lambda self, now: seen.append(now.opened))
+    revisits.observe(s, QUEST, {})
+    assert seen == [["A"]]
