@@ -57,6 +57,8 @@ _CARRIES = re.compile(r"player\s*\.\s*getitemcount\s+\"?(\w+)\"?\s*(==|>=|>)\s*(
 _IN_IT = re.compile(r"(?<![.\w])getitemcount\s+\"?(\w+)\"?\s*(==|>=|>)\s*(\d+)")
 _FILLS = re.compile(r"(?<![.\w])additem\s")  # with nobody before it: itself
 _ELSEWHERE = re.compile(r"set\s+\w+\.\w+\s+to\b")
+# The quest counts it, as one of several.
+_COUNTED = re.compile(r"set\s+((\w+)\.\w+)\s+to\s+(?:[1-9]\d*\s*$|\(?\s*\1\s*\+)")
 _PRESSED = re.compile(r"set\s+(\w+)\s+to\s+getbuttonpressed\b")
 _DID, _DID_NOT = "done", "not done"  # conditions on the stages behind her, and not on where the quest stands
 
@@ -178,17 +180,27 @@ def stages(asks: tuple[tuple[str, int], ...]) -> tuple[tuple[str, int], ...]:
     return tuple(({_DID: ">=", _DID_NOT: "<"}.get(op, op), n) for op, n in asks)
 
 
-Offer = tuple[str, int, tuple[tuple[str, int], ...], tuple[tuple[str, int], ...], str]
+Offer = tuple[str, float, tuple[tuple[str, int], ...], tuple[tuple[str, int], ...], str]
 
 
 def offers(script: str) -> list[Offer]:
     """(quest, stage it sets, conditions on the stage, what she must carry as (thing, how many), what to
-    answer) of a thing that takes a quest on when she uses it with something in her pack."""
+    answer) of a thing that takes a quest on when she uses it with something in her pack. The stage is endless
+    when the quest only counts it: vanilla_new_knight_067 stood before the first of two pedestals with both
+    bezoars, and walked up and down the tower for another way in."""
     found: list[Offer] = []
+    counted: list[Offer] = []
     asked = []  # (conditions, the thing carried, answers) of each question it asks then
     waits = set()  # variables of its own that say it has asked: messageOn of the cooking pot in Border Watch
     for stack, line in _on_use(script):
         carried: list[tuple[str, int]] = []
+        if count := _COUNTED.match(line):
+            fresh = re.compile(rf"[(\s]*{re.escape(count[1])}\s*==\s*0[)\s]*")  # not counted yet
+            held = _asks([part for part in " && ".join(stack).split("&&") if not fresh.fullmatch(part)],
+                         carried)
+            if held and carried and held[0] in ("", count[2]):
+                counted.append((count[2], math.inf, held[1], tuple(carried), ""))
+            continue
         held = _asks(stack, carried)
         if held is None or not carried:
             continue
@@ -210,7 +222,8 @@ def offers(script: str) -> list[Offer]:
         for (quest, asks), carried, answers in asked:
             if quest in ("", sets[1]) and (n := next(iter(chosen))) < len(answers):
                 found.append((sets[1], int(sets[2]), (*asks, *held[1]), carried, answers[n]))
-    return list(dict.fromkeys(found))
+    moved = {quest for quest, *_ in found}  # where a stage tells it, that says more
+    return list(dict.fromkeys([*found, *(row for row in counted if row[0] not in moved)]))
 
 
 @lru_cache(maxsize=2)
@@ -465,7 +478,8 @@ def waiting(session: Any) -> list[tuple[str, Use]]:
                 continue
             if use.needs:
                 done = quest_log.progress_now(session) if done is None else done
-                if _calls_for(session, use, stage, done.get(form, (frozenset(),))[0]):
+                if (use.stage != math.inf or been.get(use.ref) != _mark(use)) and _calls_for(
+                        session, use, stage, done.get(form, (frozenset(),))[0]):
                     out.append((title, use))
             elif quest_spots.holds(use.asks, use.stage, stage) and been.get(use.ref) != _mark(use):
                 out.append((title, use))
@@ -886,7 +900,7 @@ def reacts(session: Any, base: str | None, ref: str | None = None) -> bool:
 
 
 def used(session: Any, ref: str) -> None:
-    if (use := due(session, ref)) and not use.needs:
+    if (use := due(session, ref)) and (not use.needs or use.stage == math.inf):
         _been(session)[ref] = _mark(use)
 
 

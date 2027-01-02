@@ -423,7 +423,7 @@ def _load(source: quest_spots.Records) -> QuestData:
     for ident, script in scripts.items():
         for quest, stage, asks, carried, _ in quest_uses.offers(script):
             asks = quest_uses.stages(asks)
-            if quest in quests and any(op in quest_uses.BEGUN for op, _ in asks) and all(
+            if quest in quests and stage < math.inf and any(op in quest_uses.BEGUN for op, _ in asks) and all(
                     thing in goods for thing, _ in carried):
                 spent.setdefault(ident, []).append((quest, stage, asks, carried[0][0]))
                 wanted.setdefault(quests[quest][0], []).extend(
