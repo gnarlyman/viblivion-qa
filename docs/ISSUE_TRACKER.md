@@ -424,7 +424,7 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (93)
+## Open Harness / QA / Oracle Issues (94)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -526,6 +526,7 @@
 | ~~**[H-540](issues/H-540/README.md)**~~ | Harness / QA Issue (viblivion-qa) | Fixed (PR #545 8c7d33a8) | Reuse cached Surfaces heightmap in footing.ahead to stop waypoint walk stutters | #545 |
 | ~~**[H-541](issues/H-541/README.md)**~~ | Harness / QA Issue (viblivion-qa) | Resolved (#578) | rt-play fluidity: zero-gap shim flow, non-blocking thinking/planning/checkpoints, multi-door chaining & combat-safe smooth turning | #578 |
 | **[H-542](issues/H-542/README.md)** | Harness | **OPEN** | A short stall on the host makes a session write raw pictures for the rest of its life | - |
+| **[H-543](issues/H-543/README.md)** | AI play | **OPEN** | After the fallback to picture files in mid-play no later save of the session can be used to go on | - |
 
 ---
 
