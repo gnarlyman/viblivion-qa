@@ -528,7 +528,7 @@
 
 ---
 
-## Open AI Play Issues (525)
+## Open AI Play Issues (526)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1549,6 +1549,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1288](issues/AI-1288/README.md)** | AI play | **OPEN** | "Persuasion" is opened again after it is used up | - |
 | **[AI-1289](issues/AI-1289/README.md)** | AI play | IN SOAK (#596, lab proven, unverified live) | On a mountain she climbs to the same impassable rock again and again: a barred way costs less than the way round | #596 |
 | **[AI-1290](issues/AI-1290/README.md)** | AI play | IN SOAK (#598, unverified live) | Refused at an open door: early tries count against it although the scene has moved on | #598 |
+| **[AI-1291](issues/AI-1291/README.md)** | AI play | **OPEN** | A flight runs into a dead end whose only way out is past the enemy | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
