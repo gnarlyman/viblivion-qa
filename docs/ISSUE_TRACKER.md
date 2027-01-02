@@ -527,7 +527,7 @@
 
 ---
 
-## Open AI Play Issues (506)
+## Open AI Play Issues (507)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1529,6 +1529,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1269](issues/AI-1269/README.md)** | AI play | OPEN (texts merged #576, second half in onward.py for agy) | A spell of hers opens the door, she has no pick left, and she activates it instead of casting | #576 |
 | **[AI-1270](issues/AI-1270/README.md)** | AI play | **OPEN** | Lab starts push a career's own entry out of the history cache: its next start re-reads everything | - |
 | **[AI-1271](issues/AI-1271/README.md)** | AI play | IN SOAK (#577, seen in a lab, unverified live) | A door that goes out of sight on the way is looked for too high: seven walks ended under the bridge | #577 |
+| **[AI-1272](issues/AI-1272/README.md)** | AI play | **OPEN** | Wedged among the blocks of a crumbling wall: twelve steps without moving, then the session stalls | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
