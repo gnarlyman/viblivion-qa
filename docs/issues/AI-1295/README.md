@@ -13,3 +13,5 @@
 
 ## Fix
 The other pieces of such an entry are as the worn one. All 2,400 saves are read without an error.
+
+Merged as #601 (`e01b3dee`) on 2027-01-02. The career starts again with it.
