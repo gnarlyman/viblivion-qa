@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from vibqa.play.nav.outside import Island
     from vibqa.play.nav.plan import Atlas, Reach
 
-_VERSION = 50
+_VERSION = 51
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -2039,6 +2039,20 @@ def _spans(hours: list[bool]) -> list[tuple[int, int]]:
     return [(h, next(n for n in range(1, 25) if not hours[(h + n) % 24])) for h in starts]
 
 
+def _always(thing: int, lists: dict[int, tuple[int, int, list[tuple[int, int, int]]]], goods: dict[int, str],
+            path: tuple[int, ...] = ()) -> str | None:
+    """The name of this thing, or the one that a leveled list gives whatever her level. The Ayleid Crown of
+    Lindai is six things, one for each range of levels, and its chest has the list of them. Every search for
+    it led vanilla_new_knight_057 to a room without doors."""
+    if thing not in lists:
+        return goods.get(thing)
+    nothing, _, entries = lists[thing]
+    if nothing or thing in path or not entries or min(level for level, _, _ in entries) > 1:
+        return None
+    names = {_always(item, lists, goods, (*path, thing)) if count > 0 else None for _, item, count in entries}
+    return names.pop() if len(names) == 1 else None
+
+
 def _unlocked_hours(plans: list[_Plan]) -> list[tuple[int, int]]:
     """When somebody leaves their doors unlocked, if they lock them at all. In 420 sessions 1,467 of 1,731
     doors seen in such hours were open. Thorley locks his farmhouse for the night and for his hours with the
@@ -2082,6 +2096,8 @@ def _index(
 ) -> tuple[dict[int, _Cell], dict[int, str], list[_Record], dict, dict, dict, dict, dict, dict, dict]:
     esm_path = paths[0]
     source = E.IndexRecords(paths, _TOP_GROUPS | {b"FACT"})
+    from vibqa.play import shelves  # it asks this module
+
     forms: dict[int, tuple[str, str]] = {}
     meshes = {}
     cells: dict[int, _Cell] = {}
@@ -2099,7 +2115,7 @@ def _index(
     lock_states, scripted_doors, door_models = {}, set(), {}
     door_owners = {}
     guilds, aims = set(), set()
-    goods, contents, refilled, by_lot, stock = {}, {}, set(), set(), set()
+    goods, contents, refilled, lists, stock = {}, {}, set(), {}, set()
     for kind, flags, ref, _, _, raw in source.select({b"FACT", b"QUST"}):
         if flags & _DELETED:
             continue
@@ -2122,7 +2138,7 @@ def _index(
         if flags & _DISABLED and kind not in _PLACED_TYPES:
             continue
         if kind == b"LVLI":
-            by_lot.add(ref)
+            lists[ref] = shelves._list(E._subrecords(raw))
             continue
         subs = dict(E._subrecords(raw))
         if len(chest := subs.get(b"XMRC", b"")) == 4:
@@ -2376,8 +2392,8 @@ def _index(
             continue
         held: dict[str, int] = defaultdict(int)
         for thing, count in contents.get(base := placements[record.ref].base, ()):
-            if count > 0 and thing in goods and thing not in by_lot:
-                held[goods[thing]] += count
+            if count > 0 and (name := _always(thing, lists, goods)):
+                held[name] += count
         for name, count in held.items():
             kept.setdefault(_words(name), (name, []))[1].append((record.ref, count, base in refilled))
     return cells, worlds, records, risks, providers, books, owners, schedules, packed, kept, unlocked
