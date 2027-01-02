@@ -142,7 +142,8 @@ def cast(session: Any, what: str) -> dict[str, Any]:
         other = opener(session, level)
         return {**none, "outcome": "no_effect", "hint": (
             f"This lock is called \"{level}\", and {it.name} is too weak for it. " + (
-                f"{other.name} opens it." if other else "Look for its key, or for another way."))}
+                f"{other.name} opens it." if other else "No key for it exists: it takes lockpicks."
+                if keyless(session, ref) else "Look for its key, or for another way."))}
     if session.cur.get("crime_warning") and skills._target_ref(session.cur) == ref:
         if not alignment.may_enter_or_pick(session, ref):
             return {**none, "outcome": "refused", "hint": (
@@ -190,7 +191,14 @@ def says(level: Any, skill: Any, picks: int) -> str:
             f"You carry {picks}")
 
 
-def short_of(session: Any, level: Any) -> str:
+def keyless(session: Any, ref: str | None) -> bool:
+    """Whether the game data has no key for this lock. Told to look for the key of a closet that has none,
+    Mograsha went around it for 25 minutes."""
+    return bool(ref and getattr(getattr(session, "names_index", None), "lock_keys", None)) and (
+        skills.lock_hint(session, session.cur, ref) is None)
+
+
+def short_of(session: Any, level: Any, ref: str | None = None) -> str:
     """What she lacks to open a door with this lock. Mograsha tried a spell five times that was too weak for
     it: nothing told her so."""
     if (n := enough(level, skill := security(session))) is None:
@@ -198,7 +206,9 @@ def short_of(session: Any, level: Any) -> str:
     weak = next((it.name for strength, it in reversed(struck.spells(session, OPENS))), None)
     return (f"{says(str(level).title(), skill, picks_carried(session))}, and {n} would do. "
             + (f"{weak} is too weak for it. " if weak and not opener(session, level) else "")
-            + "Look for more lockpicks, for its key or for another way, or leave it.")
+            + ("No key for it exists. Look for more lockpicks or for another way, or leave it."
+               if keyless(session, ref) else
+               "Look for more lockpicks, for its key or for another way, or leave it."))
 
 
 def picks_carried(session: Any) -> int:
@@ -376,7 +386,8 @@ def leave(session: Any, ref: str, level: Any) -> str:
     text = "It is locked and stays shut. " + (
         f"{says(str(level).capitalize(), skill, picks)}. " if chance(level, skill) is not None else "") + (
         f"Its key is {key['name']}. {has_it or ''}".strip() if key else "") + (
-        " Come back with more lockpicks or more Security." if TUMBLERS.get(str(level).casefold()) else "")
+        "" if not TUMBLERS.get(str(level).casefold()) else " Try again, or come back with more Security."
+        if picks >= NO_END else " Come back with more lockpicks or more Security.")
     world_memory(session).left_locked[ref] = (*_means(session), " ".join(text.split()))
     return " ".join(text.split())
 
