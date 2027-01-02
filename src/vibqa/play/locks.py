@@ -356,6 +356,8 @@ def _by_hand(session: Any, level: Any) -> str:
     """What it takes to pick this door's lock instead. Veyrala stood before one with 3 picks where 4 would
     do, and heard only that hers would not."""
     skill = security(session)
+    if it := opener(session, level):
+        return f"Go to it. {_with(session, it)}"
     if (n := enough(level, skill)) is None or picks_carried(session) >= NO_END:
         return "Most locks can also be picked: go to it and activate it, with enough lockpicks."
     told = says(level, skill, picks_carried(session))
@@ -486,7 +488,7 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
             return "To pick this lock is a crime. Look for its key, or for another way."
         if alignment.in_sight(session, target.get("ref")):
             how = f"{says(level, skill, picks)}: try with all of them." if any_chance(
-                level, skill, picks) else _with(it) if it else None
+                level, skill, picks) else _with(session, it) if it else None
             return how and f"{IN_SIGHT}: {reason}. {how}"
         if not it and (n := enough(level, skill)) and not _by_picks(
                 session, target.get("ref"), level, skill, picks):
@@ -506,7 +508,7 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
     if not (_by_picks(session, target.get("ref"), level, skill, picks) if door
             else worth_it(level, skill, picks, door=False)):
         if it:
-            return f"{why}{says(level, skill, picks)}. That will hardly do. {_with(it)}"
+            return f"{why}{says(level, skill, picks)}. That will hardly do. {_with(session, it)}"
         return (f"{says(level, skill, picks)}. "
                 f"{_drowned(session, level)}Not worth it: find the key, or leave it.")
     odds = round(100 * opens(level, skill, picks))
@@ -514,9 +516,10 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
             "until it opens.") if door else None
 
 
-def _with(it: struck.Spell) -> str:
+def _with(session: Any, it: struck.Spell) -> str:
+    """Without a pick the menu of the lock does not open, so there is no Auto Attempt."""
     return (f"Your {'scroll' if it.scroll else 'spell'} \"{it.name}\" opens it at once: cast with that name "
-            "as item, or Auto Attempt, which then uses it.")
+            f"as item{', or Auto Attempt, which then uses it' if picks_carried(session) else ''}.")
 
 
 def pick(session: Any, option: int, menu_now: Any) -> dict[str, Any]:
