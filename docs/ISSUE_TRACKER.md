@@ -1568,7 +1568,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1304](issues/AI-1304/README.md)** | AI play | IN SOAK (#609, unverified live) | While a foe is near and the plan is still being made, body searches that are refused at once are chosen again and again, and end the session as "stalled" | #609 · gnarlyman/viblivion-qa#608 |
 | **[AI-1305](issues/AI-1305/README.md)** | AI play | IN SOAK (#609, unverified live) | Althel's Arrows: put outside by the guard, a character hears "locked door" and spends five decisions on every new run | #609 · lab_bat93 |
 | **[AI-1306](issues/AI-1306/README.md)** | AI play | IN SOAK (#609, unverified live) | The owner gives the key to the chest, and a lawful character still leaves the quest's thing in it as "owned" | #609 |
-| **[AI-1307](issues/AI-1307/README.md)** | AI play | **OPEN** | At the Gatekeeper with Bone Arrows and no bow, and then shut in behind him in the gate passage | - |
+| **[AI-1307](issues/AI-1307/README.md)** | AI play | **OPEN** | At the Gatekeeper with Bone Arrows and no bow, and then shut in behind him in the gate passage | G-231 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
