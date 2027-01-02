@@ -1546,7 +1546,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1286](issues/AI-1286/README.md)** | AI play | IN SOAK (#593, unverified live) | Supposed path lines run through walls (Lindai) | #593 |
 | **[AI-1287](issues/AI-1287/README.md)** | AI play | IN SOAK (#595, unverified live) | Nobody arrests a character who wants to go to jail | raw #775 · #595 |
 | **[AI-1288](issues/AI-1288/README.md)** | AI play | **OPEN** | "Persuasion" is opened again after it is used up | - |
-| **[AI-1289](issues/AI-1289/README.md)** | AI play | **OPEN** | On a mountain she climbs to the same impassable rock again and again: a barred way costs less than the way round | - |
+| **[AI-1289](issues/AI-1289/README.md)** | AI play | IN SOAK (#596, lab proven, unverified live) | On a mountain she climbs to the same impassable rock again and again: a barred way costs less than the way round | #596 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 

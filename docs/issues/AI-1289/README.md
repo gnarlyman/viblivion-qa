@@ -13,3 +13,8 @@ Since #591 the paths lead from the Doomed Mine up to the shrine. Veyrala got to 
 
 ## Open
 - She still has to run into the rock once in each session. 356 outdoor links have no way on the floor map (AI-1186); 17 of those were walked all the same, so the map alone is not enough to close them.
+
+## Checked in a lab
+`lab_boe1` (build 407) from Veyrala's save at the rock: stopped twice, turned away, went down past the foot without climbing back, and up the south side (16,000 frames watched, to (148235, 37250, 10819)). The south side is the way on which Veyrala reached the shrine live.
+
+The five steep legs on it are gone round with the floor map.
