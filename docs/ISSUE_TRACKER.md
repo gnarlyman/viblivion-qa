@@ -1492,7 +1492,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1234](issues/AI-1234/README.md)** | AI play | IN SOAK (#547, unverified live) | A quest thing that somebody has picked up is looked for where it lay | #547 |
 | **[AI-1235](issues/AI-1235/README.md)** | AI play | **OPEN** | A chase in a fight runs off a slope into a cleft nobody gets out of | - |
 | **[AI-1236](issues/AI-1236/README.md)** | AI play | **OPEN** | A curse that drains Strength pins a loaded character, and nothing says that it passes | - |
-| **[AI-1237](issues/AI-1237/README.md)** | AI play | **OPEN** | The floor search gives up on a slope because she came down it before, and leads through gaps as narrow as she is | - |
+| **[AI-1237](issues/AI-1237/README.md)** | AI play | IN SOAK (#548, unverified live) | The floor search gives up on a slope because she came down it before, and leads through gaps as narrow as she is | #548 |
 | **[AI-1238](issues/AI-1238/README.md)** | AI play | **OPEN** | After a wait the search result still has people where they were before it | - |
 | **[AI-1239](issues/AI-1239/README.md)** | AI play | **OPEN** | The search leads to the locked secret door of Xaselm again and again, even from inside by the front door | - |
 
