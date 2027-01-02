@@ -427,6 +427,26 @@ def test_a_later_thing_is_not_named_while_an_earlier_step_is_open(tmp_path):
         assert quest_things.waiting(_session(needs, rank=1), TITLE), name
 
 
+def test_who_has_chosen_the_way_without_the_thing_is_not_sent_for_it(tmp_path):
+    """Umbra was told to keep her sword. From that stage the shrine ends the quest, and the next step was
+    still to get "the Umbra" from her (AI-1273)."""
+    sword = quest_things.Thing(f"{ORE:08X}", "Umbra", 1, 50, ((">", 0), ("<", 50)), (
+        quest_things.Place(f"{BOSS:08X}", "Umbra", (1.0, 2.0, 3.0), CAVE, True),))
+    shrine, met = quest_things.Way(105, (("==", 47),)), quest_things.Way(47, (("==", 45),))
+    known = quest_things.load(_master(tmp_path / "a.esm"))[QUEST]
+
+    def waits(stage, thing=sword, *ways):
+        needs = known._replace(things=(thing,), ways=(met, *(ways or (shrine,))))
+        return [t.name for t in quest_things.waiting(_session({QUEST: needs}, stage=stage), TITLE)]
+
+    assert waits(47) == []
+    assert waits(40) == ["Umbra"]  # nothing is settled yet
+    # The thing of this very stage, another way to the same stage, and one that itself wants a thing.
+    assert waits(47, sword._replace(asks=(("==", 47),))) == ["Umbra"]
+    assert waits(47, sword, shrine._replace(stage=50)) == ["Umbra"]
+    assert waits(47, sword, shrine._replace(form=f"{GEM:08X}")) == ["Umbra"]
+
+
 # --- a thing that only a line of dialogue asks for (AI-823) ---
 
 LETTER, DESK_TOP, ULRICH = 0x3C37E, 0x3C37F, 0x31C24
