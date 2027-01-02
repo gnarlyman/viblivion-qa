@@ -528,7 +528,7 @@
 
 ---
 
-## Open AI Play Issues (532)
+## Open AI Play Issues (533)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1556,6 +1556,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-1295](issues/AI-1295/README.md)**~~ | AI play | FIXED (#601, verified live in batch1_knight_245) | A worn quiver keeps a career from starting | #601 |
 | ~~**[AI-1296](issues/AI-1296/README.md)**~~ | AI play | FIXED (#602, verified live in batch1_knight_245) | A switch that shows from one side only is given up, and with it the only way out | #602 |
 | **[AI-1297](issues/AI-1297/README.md)** | AI play | IN SOAK (#603, unverified live) | The brake for a quest that does not move forgets what it counted | #603 |
+| **[AI-1298](issues/AI-1298/README.md)** | AI play | **OPEN** | The floor map leaps through walls that run aslant | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
