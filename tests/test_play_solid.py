@@ -502,6 +502,21 @@ def test_what_grows_below_the_end_of_the_path_is_gone_down_to(known, monkeypatch
     assert (math.dist(world.pos, plant) < 120) == (not roof)
 
 
+@pytest.mark.parametrize("swims", [0, 1])
+def test_chest_deep_on_the_bottom_of_a_pit_the_floor_is_asked_as_on_dry_land(known, swims):
+    """Veyra pushed at the side of a stair in a flooded pit. The game says that one swims there, and nobody
+    looked at the floor, which knew the way round to the foot of the stair."""
+    wall = _ground(_box(-900, 200, 296, 232, -10, 300), _box(424, 200, 900, 232, -10, 300))
+    world = _walk(known(wall), _path((8, 8, 0), (8, 160, 0), (8, 500, 0), (8, 700, 0)), THERE)
+    world.interior = True
+    world.body.update(in_water=swims, swimming=swims)
+    world.cur = world.obs(0)
+    out = skills.travel(world, list(THERE))
+    assert out["outcome"] == "arrived", (out, world.pos)
+    assert footing.stands(world, world.cur)
+    assert not footing.stands(world, {**world.cur, "pos": [8, 8, 200]})  # she floats
+
+
 def test_open_ground_to_the_path_is_simply_walked(known):
     grid = _path((8, 500, 0), (8, 800, 0))
     world = _walk(known(_ground()), grid, (8, 800, 0), (8, 100, 0))
