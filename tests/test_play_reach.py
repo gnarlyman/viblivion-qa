@@ -58,6 +58,26 @@ def test_where_no_path_leads_the_floor_of_the_room_tells(monkeypatch, way, cflag
     assert len(looked) == (0 if cflags else 1)  # nobody has moved: one look is enough
 
 
+def test_who_waits_behind_the_wall_ends_no_walk(monkeypatch):
+    """Vahtacen Lorsel: a Gloom Wraith in a niche 150 units from the way (AI-1285)."""
+    monkeypatch.setattr(reach, "_mapped", lambda *_: True)  # our map shows a path to it
+
+    def look(frame, **more):
+        s.cur = obs = _obs(frame, **{"pos": (150.0, 0.0, 0.0), "los": 0, **more})
+        reach.observe(s, obs)
+        return reach.away(obs, FOE), trip.coming(s, obs)
+
+    s = SimpleNamespace()
+    for frame in range(1000, 1000 + reach.ROOTED, 60):
+        assert look(frame) == (None, P.fmt_id(P.parse_hex_id(FOE)))
+    assert look(1000 + reach.ROOTED) == (reach.NO_WAY, None)
+    for other in ({"los": 1}, {"can": 1}, {"pos": (80.0, 0.0, 0.0)}):  # it sees her, has a way, or sets out
+        assert look(1700 + reach.ROOTED, **other)[0] is None
+        for frame in range(1760 + reach.ROOTED, 1760 + 2 * reach.ROOTED + 60, 60):
+            look(frame)
+        assert look(1760 + 2 * reach.ROOTED)[0] == reach.NO_WAY
+
+
 def test_a_flag_that_comes_and_goes_is_no_way(monkeypatch):
     # batch1_good_216: a Vampire Sorcerer behind a gate in Fanacas, 46 times within a quarter of an hour.
     s = SimpleNamespace()
