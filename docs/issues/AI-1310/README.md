@@ -13,3 +13,8 @@ Fix: steep ground bears her level and down, never up. `beside` finds the floors 
 
 ## Open
 - The game's path link from (146767, 37523) to (146964, 37202) goes up that slope, so she slides off it again until it is given up. 356 outdoor links have no way on the floor map (AI-1186). Idea: where the floor map knows a way round such a link, put it into the paths beforehand.
+
+## Merged as #612
+With slopes of more than 63 degrees taken as cliffs, and a slip at floors of height 0 mended, 40 of the 91 looks show a way, 31 have a floor beside them but no way on, 20 have none. The lab ran before these two changes.
+
+Brienne got to the shrine in the end without this, on the way by the south (step 198).
