@@ -19,3 +19,6 @@ The collision data of the rooms tells it. 303 recorded looks that found a thing 
 Lab `lab_xav5` from `batch1_knight_241_t28708` (build 407): from (4508,652), where the old code ended `arrived_no_target` (`lab_xav4`), the new one goes round by 37 units and has the button under the crosshair. Pressed, the Hidden door opens, and the walk to the way out of Xavara arrives.
 
 Not yet seen in a live career.
+
+## Seen live, 2027-01-02
+`batch1_knight_245`, step 4, turns 366 to 372: in vain from (4501,497), the way round to (4480,478), the button under the crosshair, pressed within the same walk. Urzara left Xavara and was in Skingrad at step 12.
