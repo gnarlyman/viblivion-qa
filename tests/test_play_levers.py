@@ -908,6 +908,54 @@ def test_a_switch_without_what_it_takes_opens_nothing(tmp_path):
     assert levers.row_note(hall, NEAR.ref) == {"opens": "Metal Gate", "used": True}
 
 
+BLOCK = """scn MS27LindaiInnerDoorScript
+short done
+begin onActivate
+if done == 0
+if IsActionRef player == 1
+    if player.getitemcount MS27AyleidKey > 0
+        MessageBox "The carved stone fits seamlessly into the hole in the door."
+        player.removeitem ms27AyleidKey, 1
+        playgroup forward 0
+        set done to 1
+    else
+        MessageBox "The block has a irregular gap in it."
+    endif
+endif
+endif
+end"""
+
+
+@pytest.mark.parametrize("script, at, moves", [
+    (BLOCK, 700.0, True),
+    (BLOCK, 5000.0, True),  # no path runs through it
+    (BLOCK, 700.0, False),  # an altar that takes something, and stays where it is
+    (BLOCK.replace("set done to 1", ""), 700.0, True)])
+def test_a_block_on_the_path_that_opens_to_something_in_the_pack_is_a_gate(
+        tmp_path, monkeypatch, script, at, moves):
+    """Its script says nothing of the paths. The walks ran into it, with the carved stone and without."""
+    monkeypatch.setattr(levers, "_gives_way", lambda data, model: moves)
+    points, links = _path(POINTS, [[j for j in (i - 1, i + 1) if 0 <= j < 9] for i in range(9)])
+    path = tmp_path / "Oblivion.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"SCPT", _rec(b"SCPT", 0x10, _sub(b"SCTX", script.encode()) + _sub(
+            b"SLSD", struct.pack("<I", 1) + bytes(20)) + _sub(b"SCVR", b"done\0")))
+        + _group(0, b"ACTI", _rec(b"ACTI", 0x20, _sub(b"FULL", b"Stone Door\0") + _sub(b"MODL", b"a.nif\0")
+                                  + _sub(b"SCRI", struct.pack("<I", 0x10))))
+        + _group(0, b"KEYM", _rec(b"KEYM", CRYSTAL, _sub(b"EDID", b"MS27AyleidKey\0")
+                                  + _sub(b"FULL", b"Royal Tomb Key\0")))
+        + _group(0, b"CELL", _cell(1, "Lindai", _placed(0xF00, 0x20, (at, 0.0, 96.0)),
+                                   _rec(b"PGRD", 0x50, _sub(b"PGRP", points) + _sub(b"PGRR", links)))))
+    known = levers.load(path, [])
+    if script is not BLOCK or at > 1600.0 or not moves:
+        assert not known.cells
+        return
+    gate, = known.cells[1]
+    assert gate.first and gate.points == (POINTS[3], POINTS[4]) and known.states == {0xF00: (0x10, 1, 1)}
+    assert [(s.ref, s.needs) for s in gate.switches] == [(GATE, (CRYSTAL, "Royal Tomb Key"))]
+
+
 @pytest.mark.parametrize("x, point, reach", [(950.0, 3, [NEAR]), (1050.0, 6, [])])
 def test_between_the_two_points_that_a_gate_closes_the_bars_tell_the_side(x, point, reach):
     hall = _Hall(NEAR, x=x)
@@ -1040,6 +1088,7 @@ def test_a_gate_that_did_not_move_for_her_is_not_called_open():
     row["mid"] = [980.0, 0.0, 560.0]  # it swings up
     assert levers.pull(hall, gate)["outcome"] == levers.OVER and levers.is_open(hall, gate)
     row["mid"] = [800.0, 0.0, 501.0]
+    hall.cur["world_frame"] = (hall.cur.get("world_frame") or 0) + 600
     levers.observe_live(hall, hall.cur)
     assert levers.is_open(hall, gate) is False
 
@@ -1681,6 +1730,13 @@ def test_observe_live_vertical_pose_and_offgrid_alcove_doors_off():
     levers.observe_live(s, s.cur)
     assert levers.is_open(s, gate) is False
     assert levers.row_note(s, "000405A2") == {"no_switch": True}
+    # The block in Lindai stands for half a second after she has opened it. It is not shut for that.
+    levers._opened(s, gate)
+    levers.observe_live(s, s.cur)
+    assert levers.is_open(s, gate) is True
+    s.cur["world_frame"] += levers.SWING * P.SHIM_FPS // 1000
+    levers.observe_live(s, s.cur)
+    assert levers.is_open(s, gate) is False
 
 
 def test_a_stair_that_opens_once_tells_how_it_stands():
