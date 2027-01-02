@@ -67,6 +67,19 @@ def _whole(session: Any) -> solid.Placed | None:
     return memory.solid
 
 
+def body(session: Any, ref: int) -> np.ndarray | None:
+    """The solid faces of this thing where the game has placed it. None when nothing is known of them."""
+    if (whole := _whole(session)) is None:
+        return None
+    memory = world_memory(session)
+    if memory.solid_refs is None:
+        memory.solid_refs = memory.cleared.refs if memory.cleared else solid.refs(
+            session.master, session.cache, session.plugins)
+    rows = np.flatnonzero(memory.solid_refs == ref)
+    faces = solid.body(whole, int(rows[0])) if len(rows) else ()
+    return faces if len(faces) else None
+
+
 def standing(session: Any) -> solid.Placed | None:
     """What stands where, as it is now."""
     known = _known(session)

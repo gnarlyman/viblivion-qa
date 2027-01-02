@@ -2957,14 +2957,19 @@ def pull(session: Any, gate: Gate) -> dict[str, Any]:
                     "frames": frames + late + int(obs.get("frames_run") or 0),
                     "used": "the plate in the floor"}
     return {"outcome": SHUT, "steps": steps, "frames": frames, "blocked_by": gate.ref,
-            "hint": _shut(gate, near, next((s for s in gate.switches if _lacks(session.cur, s)), None))}
+            "hint": _shut(gate, near, next((s for s in gate.switches if _lacks(session.cur, s)), None),
+                          bool(near) and skills.given_up(
+                              session, near.ref, "ACTI", list(near.pos)) >= skills.TARGET_GIVE_UP)}
 
 
-def _shut(gate: Gate, near: Switch | None = None, empty: Switch | None = None) -> str:
+def _shut(gate: Gate, near: Switch | None = None, empty: Switch | None = None, vain: bool = False) -> str:
     text = (f"It is under a {gate.name}, which nobody raises by hand. " if gate.over else
             f"The {gate.name} is shut across the only way there. ")
     if gate.once and not gate.plates:
         return f"{text}For {USED_UP}. Leave it for good."
+    if near and vain:
+        return text + (f"{near.name} {near.ref} opens it, on this side, but every walk to it has failed. "
+                       "Another door of this place may lead round to it: survey doors. Else leave it.")
     if near:
         return text + (f"{near.name} {near.ref} opens it, on this side, but the walk to it ended early: "
                        "go_to that ref and activate it.")

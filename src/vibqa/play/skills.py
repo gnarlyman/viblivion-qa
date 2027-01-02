@@ -37,7 +37,7 @@ from vibqa.play import (
 )
 from vibqa.play import protocol as P
 from vibqa.play.combat import combat_memory
-from vibqa.play.nav import ask, cleared, dive, leaves, near, traps
+from vibqa.play.nav import ask, cleared, dive, leaves, near, pathside, sight, traps
 from vibqa.play.nav.memory import door_memory, fall_place
 from vibqa.play.nav.motor import (
     CLOSE as CLOSE,
@@ -467,6 +467,7 @@ LOW_FIXTURE_MIN = 45.0  # never ask to stand closer than this (a fixture's own b
 OTHER_SIDE = 260.0  # a walkable point this near a thing may show it from another side
 OTHER_ANGLE = 0.7  # cosine: at least 45 degrees round it
 OTHER_WAY = 1500.0  # and no longer way than this for one more look
+ON_PATH = 20.0  # this near to a place she is at it
 
 
 def low_fixture_reach(obs: dict, ent: dict) -> float:
@@ -985,18 +986,22 @@ def _someone_before(obs, ref) -> bool:
     return target.get("form_type") == 35 and _target_ref(obs) != ref
 
 
-def _other_side(grid, pos, ent, avoid, someone=False):
+def _other_side(grid, pos, ent, avoid, someone=False, sees=None):
     """A way to look at a thing from elsewhere, when a post, a shelf or a counter is before it here.
     Or at a person, when it is `someone` else.
 
     life_01_011 stood behind a beam with a sack within arm's reach. In 60 sessions `loot` searched 263 things
     and left 86 as out of reach. The Unusual Painting in Castle Chorrol hangs behind crates.
     The shortest walk decides: Gelebourne's Journal lies behind the drawers of an inn room, and the place
-    nearest to it is in the next room, behind the wall (shara_after_050)."""
+    nearest to it is in the next room, behind the wall (shara_after_050).
+    `sees`: where the walls of the room are known they tell from which places it shows (`sight`)."""
     goal = ent["pos"]
     if ent["type"] not in ("CONT", "ACTI") and ent["type"] not in P.ITEM_TYPES and not (
             someone and ent["type"] == "NPC_") or not hasattr(grid, "near"):
         return []
+    if sees and not someone and not sees(pos) and (
+            way := _soonest(grid, pos, sight.spots(grid, goal, sees, OTHER_SIDE), avoid, sees)):
+        return way
     here = (pos[0] - goal[0], pos[1] - goal[1])
     best: list[list[float]] = []
     least = OTHER_WAY
@@ -1010,6 +1015,21 @@ def _other_side(grid, pos, ent, avoid, someone=False):
         path = near.route(grid, pos, spot, avoid, off_factor=near.OFF_GRID_LAND)
         if path and path[-1] == spot and (far := route_length(pos, path, spot)) <= least:
             best, least = path, far - 1.0  # of two alike the one nearer to it
+    return best
+
+
+def _soonest(grid, pos, spots, avoid, sees):
+    """The shortest way to one of these places on the paths."""
+    best: list[list[float]] = []
+    least = OTHER_WAY
+    for spot in sorted(spots, key=lambda spot: _dist_xy(pos, spot)):
+        if _dist_xy(pos, spot) > least:
+            break
+        path = near.route(grid, pos, spot, avoid, off_factor=near.OFF_GRID_LAND)
+        if len(path) > 1 and pathside.nearest(path[-2], path[-1], spot)[1] < ON_PATH:
+            path = path[:-1]  # it lies before the last point
+        if (path or sees.open(pos, spot)) and (far := route_length(pos, path, spot)) < least:
+            best, least = [*path, spot], far
     return best
 
 
@@ -1582,6 +1602,12 @@ class _ToThing(Walker):
         self.walled = False  # the straight walk outdoors met a wall: from here on the paths lead there
         self.looked_round = self.tried_offset = self.held_off = self.laned = self.pushed = False
         self.tries: dict[str, int] = {}
+        self.sees: sight.Sight | None = None  # from where the thing shows, once she has looked in vain
+
+    def round_it(self, obs: dict[str, Any], thing: dict[str, Any], someone: bool = False) -> list[Any]:
+        """The way to where it can be seen from."""
+        self.sees = sight.of(self.session, obs, thing, eye_z(obs) - float(obs["pos"][2]), PICK_DIST)
+        return _other_side(self.grid, obs["pos"], thing, self.avoid, someone, self.sees)
 
     def pitch(self, obs: dict[str, Any], aim: list[float], turn: float) -> float:
         thing = self.thing
@@ -1594,8 +1620,10 @@ class _ToThing(Walker):
 
     def at_it(self, obs: dict[str, Any]) -> bool:
         if self.looked_round and len(self.points) == 1 and _dist_xy(
-                obs["pos"], self.points[0]) <= WAYPOINT_ARRIVE:
+                obs["pos"], self.points[0]) <= (
+                WAYPOINT_ARRIVE if self.sees is None or self.sees(obs["pos"]) else ON_PATH):
             self.left_from = self.points.pop()  # something stands on the very spot: look from here
+            self.held_off = self.sees is not None and self.sees(obs["pos"])
             self.gains.clear()
             return True
         if self.thing["type"] != "ACTI" or self.thing["dist"] > BLOCKED_REACH or self.following or (
@@ -1626,7 +1654,7 @@ class _ToThing(Walker):
         if not self.tried_offset and not self.straight:
             self.tried_offset = True
             if offset := (_offset_approach(self.grid, obs["pos"], thing, self.avoid)
-                          or _other_side(self.grid, obs["pos"], thing, self.avoid)):
+                          or self.round_it(obs, thing)):
                 self.lay(obs, offset, thing["pos"])
                 return True
         if thing["type"] == "DOOR" and self.straight and not self.laned and (
@@ -2140,8 +2168,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 # guild member in the way had already cost it the one detour of this walk.
                 result["outcome"] != "arrived_no_target" or w.looked_round or not w.indoors
                 or not getattr(session, "new_game", False) or approach and ent["type"] == "DOOR"
-                or not (side := _other_side(grid, session.cur["pos"], ent, w.avoid,
-                                            _someone_before(session.cur, ref)))
+                or not (side := w.round_it(session.cur, ent, _someone_before(session.cur, ref)))
             ):
                 if short and result["outcome"] == "arrived_no_target":
                     # Not its own body but a low rim held batch1_neutral_025 off the Sigil Stone, 207 away.
