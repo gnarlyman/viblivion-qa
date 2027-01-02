@@ -15,3 +15,5 @@ Both count the pieces that an entry stands for. Read again with the fix, the sav
 `wear` reports a piece as put on although it did not click anything, when the piece was worn already.
 
 Merged as . Checked on the real save: the spare copies of vanilla_new_evil_126_t02162 read 0 instead of whole. Session 127 got out of the loop by itself with the old code. Not seen in a live career yet.
+
+Correction: the note above is wrong, nothing is merged yet. The merge was held back because two tests failed under load (both pass alone). The suite is running again.
