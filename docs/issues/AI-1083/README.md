@@ -188,3 +188,12 @@ One Mended Flesh Atronach at a time (two in the room), 465 health to 0 in 520 tu
 - `retreat` worked once (16159-16187, about 100 health healed on the way), then Urzara stood still to heal and the atronach was there again 15 turns later.
 
 Bad reasons: no step out of the corner, and the magicka left over.
+
+## 2027-01-02: Veyrala's death in Rending Halls (`vanilla_new_evil_131`)
+
+350 health to 0 in about 38 seconds against five Daedra at once, the Xivilai with 260 health each.
+
+- Several pieces of armor were broken. The repairs before it had each ended after one click: AI-1311.
+- 90 magicka was left over in the last 30 seconds. Three healing potions were drunk.
+
+Bad reason: the armor. Open as before: magicka left over while health falls.
