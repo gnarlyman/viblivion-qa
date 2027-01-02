@@ -531,7 +531,7 @@
 
 ---
 
-## Open AI Play Issues (546)
+## Open AI Play Issues (547)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1573,6 +1573,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-1309](issues/AI-1309/README.md)**~~ | AI Play Issue (viblivion-qa) | FIXED in #610 (2e9835ea) | Shivering Isles overland straight-line walk: upland pond in_a_lake false positive, SEWorld missing from ground.WORLDS, and empty-points footing.ahead bypass | PR #610 (2e9835ea) |
 | **[AI-1310](issues/AI-1310/README.md)** | AI play | IN SOAK (#612, unverified live) | On ground too steep to stand on a walk knows no way, though a floor is beside it | #612 |
 | **[AI-1311](issues/AI-1311/README.md)** | AI play | **OPEN** | A repair ends after the first click on a broken piece | - |
+| **[AI-1312](issues/AI-1312/README.md)** | AI Play Issue (viblivion-qa) | **OPEN** | Smooth turning drops out while midair/jumping, on sloped indoor corridors/detours, in climb hops, and inside 600u combat ticks | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
