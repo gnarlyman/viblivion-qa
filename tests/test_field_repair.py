@@ -257,6 +257,35 @@ def test_only_an_armorer_perk_resumes_personal_batch_repairs(monkeypatch, case):
                                           left_list=True)]
 
 
+def test_a_broken_piece_is_mended_to_the_end_though_it_is_no_longer_broken_after_one_click(monkeypatch):
+    """The game tells its condition after every click. `vanilla_new_evil_132` brought her greaves from 0 to 8
+    percent, over and over: with the first click they were neither broken nor worn, and the round ended."""
+    def menu(hammers, *rows):
+        return _repair(hammers, *(_option(15 + n, label, now) for n, (label, now) in enumerate(rows)))
+
+    class Told(Session):
+        def take(self, action):
+            outcome = super().take(action)
+            self.broken_items = {"00000011"} if "Steel Shield" in str(self.cur["menu"]) and any(
+                r["label"] == "Steel Shield" and r["stats"]["condition"] == 0
+                for r in self.cur["menu"]["options"]) else set()
+            return outcome
+
+    session = Told(monkeypatch, [
+        ("repair_inventory", _HAMMER, None),
+        (3, menu(20, ("Steel Shield", 0), ("Steel Longsword", 60)), "clicked"),
+        (16, menu(20, ("Steel Shield", 0)), "clicked"),
+        (15, menu(20, ("Steel Shield", 8)), "clicked"),
+        (15, menu(19, ("Steel Shield", 60)), "clicked"),
+        (15, menu(19), "clicked"),
+        *_CLOSE])
+    session.broken_items = {"00000011"}
+    session.cur["possessions"]["items"][2]["equipped"] = False
+    result = field_repair.maintain(session, whole_round=True)
+    assert result["outcome"] == "complete" and not session.transitions
+    assert [r["label"] for r in result["repairs"]] == ["Steel Longsword", "Steel Shield"]
+
+
 def test_the_check_after_a_fight_mends_every_piece_below_ninety(monkeypatch):
     """shara_kv_full3 t5563: sword 80, armor 64 to 77. The screen opened and shut, nothing was mended."""
     from vibqa.play import chores
