@@ -525,7 +525,7 @@
 
 ---
 
-## Open AI Play Issues (482)
+## Open AI Play Issues (483)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1503,6 +1503,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1245](issues/AI-1245/README.md)** | AI Play / quests | IN SOAK (#555, unverified live) | AI-1090 follower filter suppresses active escort in guides.now (stale ExtraFollower after dialogue leaves Modryn Oreyn in Arpenia) | raw_incident #693 · vanilla_new_good_064 (t822-830), vanilla_new_good_065 · Related AI-908, AI-1090 |
 | **[AI-1246](issues/AI-1246/README.md)** | AI play | IN SOAK (#553, unverified live) | A survey ends the session when a taken thing is in no record of the save | #547 |
 | **[AI-1247](issues/AI-1247/README.md)** | AI play | IN SOAK (#556, unverified live) | A block that opens to a quest item in the pack is not known as a gate | #556 |
+| **[AI-1248](issues/AI-1248/README.md)** | AI play | **OPEN** | A floor plate in Vahtacen that is used up is walked to again and again | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
