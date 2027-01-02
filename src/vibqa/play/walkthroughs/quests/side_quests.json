@@ -393,13 +393,9 @@
    "at": [
     30
    ],
-   "do": "Get arrested, hurting nobody: `activate` a locked Prison Cell Door in Castle Bruma Dungeon, choose Auto Attempt, then `listen`. Choose Go to Jail, not the fine. If the jailor lets you off as a friend, they like you above 90: leave this quest.",
+   "do": "Get arrested, hurting nobody: in Castle Bruma Dungeon `activate` the locked Evidence chest 00051803 while the jailor is beside it, choose Auto Attempt, then `listen`. Choose Go to Jail, not the fine. If the jailor lets you off as a friend, they like you above 90: leave this quest.",
    "caught": [
-    "000517D2",
-    "000937E8",
-    "000517CB",
-    "000517CE",
-    "000517CF"
+    "00051803"
    ]
   },
   {

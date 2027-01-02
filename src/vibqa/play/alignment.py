@@ -249,11 +249,18 @@ def watcher(session: Any, but: str | None = None) -> str | None:
     return (session.name_of(seen["ref"], seen["base"]) or "somebody") if seen else None
 
 
-def in_sight(session: Any, door: str | None) -> str | None:
-    """Why she may open this door against the law even while somebody looks on, or None."""
-    if welcome.lets_out(session, door):
+def in_sight(session: Any, lock: str | None) -> str | None:
+    """Why she may open this door or chest against the law even while somebody looks on, or None."""
+    if welcome.lets_out(session, lock):
         return welcome.WHY
-    return "your quest wants you caught at it" if quest_guide.to_be_caught(session, door) else None
+    return "your quest wants you caught at it" if (
+        quest_guide.to_be_caught(session, lock) and watcher(session)) else None
+
+
+def unwatched(session: Any, lock: str | None) -> bool:
+    """Whether a quest wants her caught at this lock, and nobody looks on. Elara opened all five cells
+    in the dungeon of Bruma for that, one on a walk past it, and no lock was left to be arrested for."""
+    return quest_guide.to_be_caught(session, lock) and not watcher(session)
 
 
 def no_other_way(session: Any, door: str | None) -> bool:
@@ -269,6 +276,8 @@ def may_enter_or_pick(session: Any, door: str | None) -> str | None:
         return None
     if why := in_sight(session, door):
         return why
+    if unwatched(session, door):
+        return None
     if of(session).for_gain:
         return "you take what is of use to you"
     if levers.only_by_force(session, door):

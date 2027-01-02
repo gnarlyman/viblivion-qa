@@ -33,6 +33,8 @@ LIKELY = 0.5  # the chance to get through with what she carries, below which it 
 MOST_TRIES = 40  # in one go. The lock is judged anew after each, with the picks and the skill she has then
 DOOR = 24
 UNSEEN = "It is a crime, and nobody would see it"  # so begins the note on a lock she may still pick
+UNWATCHED = ("Your quest wants you caught at this lock, and nobody is here to see it now. Leave it shut "
+             "until somebody stands near.")
 IN_SIGHT = "It is a crime, and you may do it in plain sight"  # or so, see `alignment.in_sight`
 
 
@@ -493,8 +495,10 @@ def note(session: Any, target: dict[str, Any] | None) -> str | None:
     p, door = chance(level, skill), target["type"] == "DOOR"
     it = opener(session, level)
     it = it if it and (door or not it.scroll) else None
-    why = ""
-    if door and level and target.get("crime_warning"):
+    why, ref = "", target.get("ref")
+    if level and target.get("crime_warning") and alignment.unwatched(session, ref):
+        return UNWATCHED
+    if (door or alignment.in_sight(session, ref)) and level and target.get("crime_warning"):
         if not (reason := alignment.may_enter_or_pick(session, target.get("ref"))):
             return "To pick this lock is a crime. Look for its key, or for another way."
         if alignment.in_sight(session, target.get("ref")):
