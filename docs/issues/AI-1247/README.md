@@ -14,3 +14,6 @@ Counted over all scripts that ask for an item when used: only these two are bloc
 
 ## Open
 The brake for quests that do not move (AI-1119) should take a gate that opens for the first time as progress.
+
+## Second part (#558)
+The brake now takes a gate that stands open for the first time as progress for the quest she is on, like a new room. Each gate counts once. Counted before building: six careers, three days, 114 quests put aside, 4 of them within 25 steps after a gate had opened.
