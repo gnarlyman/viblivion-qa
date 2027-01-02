@@ -527,7 +527,7 @@
 
 ---
 
-## Open AI Play Issues (507)
+## Open AI Play Issues (508)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1530,6 +1530,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1270](issues/AI-1270/README.md)** | AI play | **OPEN** | Lab starts push a career's own entry out of the history cache: its next start re-reads everything | - |
 | **[AI-1271](issues/AI-1271/README.md)** | AI play | IN SOAK (#577, seen in a lab, unverified live) | A door that goes out of sight on the way is looked for too high: seven walks ended under the bridge | #577 |
 | **[AI-1272](issues/AI-1272/README.md)** | AI play | **OPEN** | Wedged among the blocks of a crumbling wall: twelve steps without moving, then the session stalls | - |
+| **[AI-1273](issues/AI-1273/README.md)** | AI play | **OPEN** | A quest thing is still asked for after she has chosen the way without it (Umbra's sword) | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
