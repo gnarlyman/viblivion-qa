@@ -25,3 +25,7 @@ they are spoken to once more, and only once.
 ## Correction and state
 The count above is 15 winners who got on with a later `ask`, not 13 (14 ended `closed`, 1 `done`; 37 to 279 s).
 Merged as [#562](https://github.com/gnarlyman/viblivion-qa/pull/562), not yet seen in a live career.
+
+## Seen live (2027-01-01, evening)
+`batch1_knight_235`, step 432: one `ask` with "Ready for a Match". Owyn paid for the last match ("Here's your gold"), she
+spoke to him again at once, and he gave the next match. The step took 6 s, both greetings are in the result.
