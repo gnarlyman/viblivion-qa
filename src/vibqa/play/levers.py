@@ -325,6 +325,24 @@ def _self_switch(ref: int, name: str, pos: Any, script: str,
     return None
 
 
+def _takes(script: str) -> tuple[str, str] | None:
+    """What a wall that moves aside for good asks the player for, and its variable that keeps that it has. The
+    block before the crown in Lindai says nothing of the paths, so they ran through it, and Mograsha got stuck
+    at it with the carved stone in the pack."""
+    if "linkedpathpoints" in script:
+        return None
+    lines = list(_guarded(_block(script, "onactivate")))
+    for cmd, guards in lines:
+        asks = [cond.strip("() ") for guard in guards for cond in guard.split("&&")]
+        wants = [m[1] for cond in asks if (m := _PUT_IN.fullmatch(cond))]
+        keeps = [m[1] for cond in asks if (m := re.fullmatch(r"(\w+)\s*==\s*0", cond))
+                 and (f"set {m[1]} to 1", guards) in lines]
+        if cmd.startswith("playgroup forward") and len(wants) == len(keeps) == 1 and any(
+                re.fullmatch(r"isactionref player\s*==\s*1", cond) for cond in asks):
+            return wants[0], keeps[0]
+    return None
+
+
 def _opens_to_hand(script: str) -> bool:
     """Whether this moves aside for the player who uses it, and asks for nothing first."""
     for cmd, guards in _guarded(_block(script, "onactivate")):
@@ -735,6 +753,11 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
     kinds, marked = {placed[ref][0] for ref in gates}, frozenset(gates)
     doors = {ref for ref, (base, _, _) in placed.items() if ref not in gates and things[base][0] and (
         base in kinds or "enablelinkedpathpoints" in script(ref))}
+    takes = {ref: asked for ref, (base, pos, _) in placed.items()
+             if things[base][0] and ref not in gates and ref not in doors and (asked := _takes(script(ref)))
+             and asked[0] in items and rooms[ref] in grids and pathside.astride(pos, *grids[rooms[ref]])
+             and _gives_way(files[0].parent, models[base])}
+    doors |= takes.keys()
     # Of 62 nameless Ayleid walls the path grid names the points of 30. The path runs through the others too:
     # rt_life_23 stood before the one that leads out of Morimath, and took it for the way in (AI-656).
     # No path runs through six others that a button or a plate opens. Behind one in Vitharn Keep lies a dagger
@@ -778,7 +801,8 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
     requirements = []
     for ref in sorted((gates | doors) - switches.keys() - triggers.keys() - plates.keys()):
         base, pos, _ = placed[ref]
-        if own := _self_switch(ref, things[base][0], pos, script(ref), items):
+        if own := Switch(P.fmt_id(ref), things[base][0], pos, needs=items[takes[ref][0]]) if (
+                ref in takes) else _self_switch(ref, things[base][0], pos, script(ref), items):
             if "stair" in models[base] and ref in poised and ref not in closed and (
                     box := _bounds(files[0].parent, models[base], *poised[ref])):
                 bounds[ref] = box
@@ -820,7 +844,8 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
                     zones=tuple(map(boxes.get, pads)),
                     ordered=bool(trigger and len(pads) > 1), radius=trigger.radius if trigger else FIRES,
                     resets=tuple(placed[p][1] for p in trigger.resets) if trigger else (),
-                    stairs=bounds.get(ref), first=_shut_at_first(script(ref)), called=ref in quests,
+                    stairs=bounds.get(ref), first=ref in takes or _shut_at_first(script(ref)),
+                    called=ref in quests,
                     leaf=placed[ref][1], slow=max(
                         (mover.delay_ms for mover in motion.get(ref, {}).values()), default=0),
                     span=_span(files[0].parent, models[placed[ref][0]], *poised[ref])
@@ -832,7 +857,8 @@ def _load(files: tuple[Path, ...], signature: str) -> Levers:
     states = {}
     for ref in gates:
         form = things[placed[ref][0]][1]
-        if (state := _state(script(ref))) and state[0] in variables[form]:
+        state = (takes[ref][1], 1) if ref in takes else _state(script(ref))
+        if state and state[0] in variables[form]:
             states[ref] = form, variables[form][state[0]], state[1]
     told_by = {}
     for gate, by in motion.items():
@@ -1192,9 +1218,16 @@ def observe_live(session: Any, obs: dict[str, Any] | None) -> None:
             gate = by_ref.get(ref_str)
             if gate is not None and (moved := _stands(levers, row)) is not None:
                 want = gate.first if moved else not gate.first
-                if (known.get(ref_str) or {}).get("open") is not want:
+                told = known.get(ref_str) or {}
+                if told.get("open") and not want and not told.get("seen") and isinstance(
+                        at := told.get("frame"), int) and (
+                        0 <= (obs.get("world_frame") or 0) - at < SWING * P.SHIM_FPS // 1000):
+                    continue  # she has just opened it. It stands for half a second before it moves
+                if told.get("open") is not want:
                     _opened(session, gate, want)
                     changed = True
+                if want:
+                    known[ref_str]["seen"] = True
                 if not want and gate.once and not known[ref_str].get("worn") and _used_up(session, gate):
                     known[ref_str].update(worn=True, behind=[])
                     changed = True
