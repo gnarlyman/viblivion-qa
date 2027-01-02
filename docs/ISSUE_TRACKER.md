@@ -527,7 +527,7 @@
 
 ---
 
-## Open AI Play Issues (512)
+## Open AI Play Issues (513)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1535,6 +1535,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-1275](issues/AI-1275/README.md)** | AI play | IN SOAK (#581, unverified live) | Told to look for the key of a lock that has none (25 minutes around a closet) | - |
 | **[AI-1276](issues/AI-1276/README.md)** | AI play | IN SOAK (#583, unverified live) | A thing that takes what she carries, and that the quest only counts, was never named | #583 |
 | **[AI-1277](issues/AI-1277/README.md)** | AI play | **OPEN** | A gate whose wings swing toward her: pushes at the wing, shuts it, and opens it again | - |
+| **[AI-1278](issues/AI-1278/README.md)** | AI play | **OPEN** | The answers to an arrest say nothing about what they cost | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
